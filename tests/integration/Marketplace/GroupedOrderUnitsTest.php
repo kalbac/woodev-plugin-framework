@@ -33,11 +33,13 @@ use Woodev\Framework\Marketplace\Stock\Stock_Policy;
 use Woodev\Framework\Marketplace\Stock\Sync_State_Queue;
 use Woodev\Framework\Marketplace\Stock\Sync_State_Store;
 use Woodev\Framework\Marketplace\Sync\Stock_Intents;
+use Woodev\Tests\Integration\Mailer_Listens;
 use Woodev\Tests\Integration\TestCase;
 use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace\Fake_Order_Meta;
 
 class GroupedOrderUnitsTest extends TestCase {
 
+	use Mailer_Listens;
 	use Savepoint_Stock;
 
 	private const WAREHOUSE = 22;
@@ -406,6 +408,45 @@ class GroupedOrderUnitsTest extends TestCase {
 
 		$this->assertSame( [], Order_Units::of( wc_get_order( $order->get_id() ) ) );
 		$this->assertSame( [], $this->announced );
+	}
+
+	/**
+	 * A cart whose three units arrive in one poll is written in one call: «New order» goes out once, and it sees all three items
+	 * (#2081). Member by member, the first unit's write gives the new order its status and the e-mail lists one item of three.
+	 *
+	 * @dataProvider datastore_provider
+	 * @param bool $hpos Datastore.
+	 * @return void
+	 */
+	public function test_a_group_written_at_once_mails_one_new_order_with_every_unit( bool $hpos ): void {
+		$this->use_datastore( $hpos );
+		$this->ensure_mailer_listens();
+
+		$items_at_mail = [];
+		$listener      = static function ( $order_id ) use ( &$items_at_mail ): void {
+			$items_at_mail[] = wc_get_order( $order_id )->get_item_count();
+		};
+		add_action( 'woocommerce_order_status_pending_to_processing_notification', $listener );
+
+		$a = $this->product( 'SKU-A', 10 );
+		$b = $this->product( 'SKU-B', 10 );
+		$c = $this->product( 'SKU-C', 10 );
+
+		$order = $this->writer()->upsert_members(
+			[
+				$this->member( '1', 'SKU-A', Status_Map::NEW, 'cart-1', '2026-11-02T10:00:00Z' ),
+				$this->member( '2', 'SKU-B', Status_Map::NEW, 'cart-1', '2026-11-02T10:00:00Z' ),
+				$this->member( '3', 'SKU-C', Status_Map::NEW, 'cart-1', '2026-11-02T10:00:00Z' ),
+			],
+			new Status_Map()
+		);
+
+		remove_action( 'woocommerce_order_status_pending_to_processing_notification', $listener );
+
+		$this->assertSame( [ 3 ], $items_at_mail, 'one «New order», and it sees every unit of the cart' );
+		$this->assertSame( [ '1', '2', '3' ], $this->units_of_items( $order->get_id() ) );
+		$this->assertSame( 'processing', wc_get_order( $order->get_id() )->get_status() );
+		$this->assertSame( [ 9, 9, 9 ], [ $this->stock( $a ), $this->stock( $b ), $this->stock( $c ) ] );
 	}
 
 	/**

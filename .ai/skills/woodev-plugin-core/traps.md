@@ -275,6 +275,11 @@ internals (class-map wiring, build/CI, rig) are left out on purpose. Shipping-sp
 - **A notice inside the product's Variations panel loses its box.** WooCommerce styles `#variable_product_options .notice`
   with an id selector and strips the border, so a class-only rule of yours never wins. Scope the rule with
   `#variable_product_options …` (gotcha `woocommerce-variable-product-options-notice-reset-strips-a-notice-box`, s238).
+- **A grouped cart written member-by-member mails «New order» with one item of many.** The first `upsert_member()` of a new cart
+  gives the order its first real status, and the e-mail sees that member's line alone; the rest arrive silently. Write the whole
+  group a poll brought in one `Group_Order_Writer::upsert_members()` call when the writer implements it (framework 2.1.30), the
+  per-member loop only as the fallback for an older framework (#2081). →
+  `docs-internal/gotchas/a-grouped-orders-first-member-write-mails-an-incomplete-new-order.md`
 
 ## Related
 
