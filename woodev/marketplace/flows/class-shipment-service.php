@@ -42,8 +42,8 @@ defined( 'ABSPATH' ) || exit;
  * unanswered — the same change is refused instead of sent again, so a double click or a repeated request does nothing twice;
  * a change that means something else goes through. A change the marketplace refused, or one that never reached it, frees its claim.
  *
- * Refusals are thrown as {@see Shipment_Refused} with the sentence for the merchant. A lost answer is reported as such, never as
- * success and never as a safe retry.
+ * Refusals are thrown as {@see Shipment_Refused} with the sentence for the merchant, never as a 5xx: a proxy or a bot filter in
+ * front of the shop may replace its body. A lost answer is reported as such, never as success and never as a safe retry.
  *
  * @since 2.1.28
  */
@@ -1005,7 +1005,7 @@ final class Shipment_Service {
 	 * @param string   $unanswered The sentence when no answer came.
 	 * @param string[] $tokens     Claims of a change.
 	 * @return mixed What the call returned.
-	 * @throws Shipment_Refused When the marketplace refused or did not answer.
+	 * @throws Shipment_Refused When the marketplace refused (422, or the refusal's own status below 500) or did not answer (502).
 	 */
 	private function remote( Account $account, callable $call, string $what, string $unanswered, array $tokens = [] ) {
 		try {
@@ -1013,7 +1013,7 @@ final class Shipment_Service {
 		} catch ( Shipment_Refused $e ) {
 			$this->settle( $tokens, null ); // Nothing was done: it can be sent again.
 
-			throw $e;
+			throw self::passed_on( $e ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
 		} catch ( \Throwable $e ) {
 			$this->write_log( sprintf( '%s failed: %s: %s', $what, get_class( $e ), $e->getMessage() ) );
 
@@ -1023,7 +1023,9 @@ final class Shipment_Service {
 				$this->pause->apply( $account, $error );
 			}
 
-			$untouched = null !== $error && ( $error->is( Remote_Error::THROTTLE ) || ! $error->was_sent() );
+			// A refusal the marketplace answered did nothing, so its claim is freed like a Shipment_Refused's.
+			$answered  = null !== $error && $error->was_sent() && ! $error->is( Remote_Error::RETRY );
+			$untouched = $answered || ( null !== $error && ! $error->was_sent() );
 
 			$this->settle( $tokens, $untouched ? null : Wpdb_Seller_Action_Store::UNKNOWN );
 
@@ -1031,8 +1033,25 @@ final class Shipment_Service {
 				throw new Shipment_Refused( __( 'Маркетплейс ограничил число запросов. Повторите через несколько минут.', 'woodev-plugin-framework' ), 429 ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
 			}
 
+			if ( $answered ) {
+				throw new Shipment_Refused( $error->message(), 422 ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
+			}
+
 			throw new Shipment_Refused( $unanswered, 502 ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
 		}
+	}
+
+	/**
+	 * An adapter's refusal as the framework passes it on: never a 5xx, whose body a proxy or a bot filter in front of the shop
+	 * may replace.
+	 *
+	 * @since 2.1.30
+	 *
+	 * @param Shipment_Refused $refusal What the adapter threw.
+	 * @return Shipment_Refused The same refusal, or its sentence as a 422.
+	 */
+	private static function passed_on( Shipment_Refused $refusal ): Shipment_Refused {
+		return $refusal->getCode() < 500 ? $refusal : new Shipment_Refused( $refusal->getMessage(), 422 );
 	}
 
 	/**

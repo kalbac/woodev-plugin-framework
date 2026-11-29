@@ -149,7 +149,8 @@ final class Shipment_Document_Download {
 	 * @param string $key         Shipment key.
 	 * @param string $document_id Document id.
 	 * @return Shipment_File
-	 * @throws Shipment_Refused With the status to answer as its code (403 for a refused person, 409 or 502 otherwise).
+	 * @throws Shipment_Refused With the status to answer as its code (403 for a refused person, 409 for a refusal of the state,
+	 *                          422 for the marketplace's refusal, 502 for a lost answer).
 	 */
 	public function authorise( int $account_id, string $key, string $document_id ): Shipment_File {
 		$allowed = is_user_logged_in() && false !== wp_verify_nonce( isset( $_GET['_wpnonce'] ) ? sanitize_text_field( wp_unslash( $_GET['_wpnonce'] ) ) : '', $this->nonce_action( $account_id, $key, $document_id ) ) && current_user_can( 'edit_shop_orders' ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- This is the check.

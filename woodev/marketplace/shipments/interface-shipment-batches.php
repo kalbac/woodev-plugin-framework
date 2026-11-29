@@ -24,7 +24,9 @@ defined( 'ABSPATH' ) || exit;
  * the marketplace.
  *
  * A refusal the marketplace gives for a whole request is thrown as {@see Shipment_Refused} with the sentence for the merchant;
- * any other failure is a technical one, which the adapter's error classifier reads.
+ * any other failure is a technical one, which the adapter's error classifier reads. A refusal is never answered with a 5xx,
+ * whose body a proxy or a bot filter in front of the shop may replace: a status of 500 or more is passed on as 422, and a
+ * technical failure the classifier knows as a sent refusal (not `RETRY`) is answered 422 with the marketplace's text.
  *
  * @since 2.1.28
  */

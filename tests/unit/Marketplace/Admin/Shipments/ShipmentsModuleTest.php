@@ -143,6 +143,62 @@ final class ShipmentsModuleTest extends Shipments_Test_Case {
 	}
 
 	/**
+	 * A document the marketplace refuses with a reason is answered 422 with that reason, never a 5xx whose body a proxy may
+	 * replace; a lost answer stays a 502 (#2077).
+	 *
+	 * @return void
+	 */
+	public function test_a_refused_download_answers_422_with_the_reason(): void {
+		$this->marketplace->shipments['S-1'] = Fake_Shipment_Marketplace::remote_shipment( 'Первая', false );
+		$this->refresh();
+
+		Functions\when( 'is_user_logged_in' )->justReturn( true );
+		Functions\when( 'wp_verify_nonce' )->justReturn( 1 );
+		Functions\when( 'current_user_can' )->justReturn( true );
+		Functions\when( 'wp_unslash' )->returnArg();
+		Functions\when( 'sanitize_text_field' )->returnArg();
+		Functions\when( 'sanitize_key' )->returnArg();
+		Functions\when( 'absint' )->alias( static fn( $value ): int => (int) $value );
+		Functions\when( 'esc_html' )->returnArg();
+
+		$died = [];
+		Functions\when( 'wp_die' )->alias(
+			static function ( $message, $title = '', $args = [] ) use ( &$died ): void {
+				$died = [ 'message' => $message, 'args' => $args ];
+
+				throw new \RuntimeException( 'wp_die' );
+			}
+		);
+
+		$_GET['account_id'] = (string) $this->account_id;
+		$_GET['shipment']   = md5( 'S-1' );
+		$_GET['document']   = 'qr';
+		$_GET['_wpnonce']   = 'good';
+
+		$download = new Shipment_Document_Download( $this->shipment_service(), $this->accounts(), $this->names(), Sqlite_Tables::MARKETPLACE_ID );
+
+		foreach ( [
+			[ new Shipment_Refused( 'Документ ещё не сформирован.', 502 ), 422, 'Документ ещё не сформирован.' ],
+			[ new \RuntimeException( 'network' ), 502, 'Маркетплейс не ответил. Повторите позже.' ],
+		] as list( $failure, $status, $sentence ) ) {
+			$this->marketplace->failures['shipment_document'] = $failure;
+			$died                                             = [];
+
+			try {
+				$download->handle();
+				$this->fail( 'The download must end with wp_die.' );
+			} catch ( \RuntimeException $e ) {
+				$this->assertSame( 'wp_die', $e->getMessage() );
+			}
+
+			$this->assertSame( $status, $died['args']['response'] );
+			$this->assertSame( $sentence, $died['message'] );
+		}
+
+		unset( $_GET['account_id'], $_GET['shipment'], $_GET['document'], $_GET['_wpnonce'] );
+	}
+
+	/**
 	 * @param bool               $capability Whether the adapter reports the capability.
 	 * @param bool               $contract   Whether it implements the contract.
 	 * @param Shipment_Noun|null $noun       Its words.
