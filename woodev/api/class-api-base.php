@@ -2838,12 +2838,15 @@ if ( ! class_exists( 'Woodev_API_Base' ) ) :
 		 * needs (card #1509). A parsed response whose `to_string_safe()` is falsy still
 		 * logs as empty; the raw bytes are never a fallback for that case.
 		 *
-		 * The unparsed body can echo a credential inside a string value (an error message),
+		 * A body, parsed or not, can echo a credential inside a string value (an error message),
 		 * where the key walk cannot see it, so the request's own secret values are also
-		 * removed from it literally — see {@see self::get_known_secret_values()}.
+		 * removed from it literally — see {@see self::get_known_secret_values()}. A parsed body
+		 * needs it as much as a raw one: a client usually refuses an HTTP error in
+		 * {@see self::do_post_parse_response_validation()}, with the response already parsed (#2069).
 		 *
 		 * @since 2.0.2
 		 * @since 2.1.28 an unparsed response logs its redacted raw body (#1509).
+		 * @since 2.1.30 the request's secret values are removed from a parsed response too (#2069).
 		 *
 		 * @return string
 		 */
@@ -2852,29 +2855,32 @@ if ( ! class_exists( 'Woodev_API_Base' ) ) :
 			$response = $this->get_response();
 
 			if ( null === $response ) {
-				$body = self::redact_secret_request_body( (string) $this->get_raw_response_body(), $this->get_secret_param_names(), '', true === $this->masking_broadcast_for_log );
-
-				return self::redact_known_secret_values( $body, $this->get_known_secret_values() );
+				$body = (string) $this->get_raw_response_body();
+			} else {
+				$body = is_callable( [ $response, 'to_string_safe' ] ) ? (string) $response->to_string_safe() : '';
 			}
 
-			$body = is_callable( [ $response, 'to_string_safe' ] ) ? (string) $response->to_string_safe() : '';
+			$body = self::redact_secret_request_body( $body, $this->get_secret_param_names(), '', true === $this->masking_broadcast_for_log );
 
-			return self::redact_secret_request_body( $body, $this->get_secret_param_names(), '', true === $this->masking_broadcast_for_log );
+			return '' === $body ? $body : self::redact_known_secret_values( $body, $this->get_known_secret_values() );
 		}
 
 		/**
-		 * Credential values the outgoing request carried, for a literal scrub of an unparsed response body.
+		 * Credential values the outgoing request carried, for a literal scrub of the logged response body.
 		 *
 		 * Collected from the request itself: the value of each secret-named request header (every
-		 * token of it, so `Bearer <token>` yields the token) and the value of each secret-named key
-		 * of a JSON request body, at any depth. Only values of at least 4 bytes count, because a
-		 * shorter one would mask ordinary words; the list is longest first, so a longer value is
-		 * replaced before a prefix of it.
+		 * token of it, so `Bearer <token>` yields the token, and a `Basic` credential also yields its
+		 * decoded `login:password` and password — see {@see self::credential_tokens()}) and the value
+		 * of each secret-named key of the request body, at any depth, whether the body is JSON or
+		 * form-encoded. Only values of at least 4 bytes count, because a shorter one would mask
+		 * ordinary words; the list is longest first, so a longer value is replaced before a prefix of it.
 		 *
 		 * A credential that lives outside the request (a key kept in settings) is added by a subclass:
 		 * override and return `array_merge( parent::get_known_secret_values(), [ $key ] )`.
 		 *
 		 * @since 2.1.28
+		 * @since 2.1.30 also collects secret-named fields of a form-encoded request body and the
+		 *              decoded password of a Basic credential — #2069.
 		 *
 		 * @return array<int, string>
 		 */
@@ -2890,11 +2896,21 @@ if ( ! class_exists( 'Woodev_API_Base' ) ) :
 				}
 			}
 
-			$decoded = json_decode( (string) $this->get_request_body(), true );
+			$canonical_names = array_map( [ self::class, 'canonicalize_secret_param_name' ], $this->get_secret_param_names() );
+			$request_body    = (string) $this->get_request_body();
+			$decoded         = json_decode( $request_body, true );
 
 			if ( is_array( $decoded ) ) {
-				$canonical_names = array_map( [ self::class, 'canonicalize_secret_param_name' ], $this->get_secret_param_names() );
-				$values          = array_merge( $values, self::collect_secret_leaf_values( $decoded, $canonical_names ) );
+				$values = array_merge( $values, self::collect_secret_leaf_values( $decoded, $canonical_names ) );
+			} else {
+				// A form-encoded body (CDEK's OAuth token request) is not JSON. parse_str
+				// recovers its secret-named fields so a credential echoed in a refusal is
+				// scrubbed too (#2069). Gathering candidates can only ADD masks,
+				// never remove one, so a body merely shaped like a form is safe to try —
+				// #395 Round 6 concerned reconstructing a body for display, not this scrub.
+				$form = [];
+				parse_str( $request_body, $form );
+				$values = array_merge( $values, self::collect_secret_leaf_values( $form, $canonical_names ) );
 			}
 
 			$values = array_values(
@@ -2921,11 +2937,15 @@ if ( ! class_exists( 'Woodev_API_Base' ) ) :
 		/**
 		 * Replaces each known secret value in an already redacted body with the full mask.
 		 *
-		 * A value is matched both as it is and as it sits inside a JSON string (quotes, slashes and
-		 * unicode escaped by `json_encode()`), because an unparsed body is JSON whenever a credential
-		 * is echoed inside one of its string values.
+		 * A value is matched as it is, in both URL encodings (`%20` and `+` for a space — a service
+		 * echoing a form-encoded request field returns a reversible copy of it), and as each of those
+		 * sits inside a JSON string. In a JSON object/array body only the string values are rewritten:
+		 * keys, numbers, booleans and nulls stay, so a credential that is a common word (`false`,
+		 * `error`) cannot break the document. Any other text is scrubbed as a whole.
 		 *
 		 * @since 2.1.28
+		 * @since 2.1.30 also matches URL-encoded values, and rewrites only the string values of a
+		 *              JSON body — #2069.
 		 *
 		 * @param string             $text          Body already run through {@see self::redact_secret_request_body()}.
 		 * @param array<int, string> $secret_values Values from {@see self::get_known_secret_values()}.
@@ -2933,22 +2953,56 @@ if ( ! class_exists( 'Woodev_API_Base' ) ) :
 		 */
 		protected static function redact_known_secret_values( string $text, array $secret_values ): string {
 
-			foreach ( $secret_values as $secret_value ) {
-				$encoded = (string) json_encode( $secret_value, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ); // phpcs:ignore WordPress.WP.AlternativeFunctions.json_encode_json_encode
-				$escaped = (string) substr( $encoded, 1, -1 );
-				$search  = array_values( array_unique( array_filter( [ $secret_value, $escaped ], 'strlen' ) ) );
+			$replacements = [];
 
-				$text = str_replace( $search, self::FULL_SECRET_MASK, $text );
+			foreach ( $secret_values as $secret_value ) {
+				$secret_value = (string) $secret_value;
+
+				foreach ( [ $secret_value, rawurlencode( $secret_value ), urlencode( $secret_value ) ] as $form ) {
+					$encoded = (string) json_encode( $form, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ); // phpcs:ignore WordPress.WP.AlternativeFunctions.json_encode_json_encode
+
+					foreach ( [ $form, (string) substr( $encoded, 1, -1 ) ] as $needle ) {
+						if ( '' !== $needle ) {
+							$replacements[ $needle ] = self::FULL_SECRET_MASK;
+						}
+					}
+				}
 			}
 
-			return $text;
+			if ( [] === $replacements ) {
+				return $text;
+			}
+
+			// strtr() tries the longest needle first and never rescans what it has just replaced.
+			$decoded = json_decode( $text, true );
+
+			if ( ! is_array( $decoded ) ) {
+				return strtr( $text, $replacements );
+			}
+
+			array_walk_recursive(
+				$decoded,
+				static function ( &$value ) use ( $replacements ): void {
+					if ( is_string( $value ) ) {
+						$value = strtr( $value, $replacements );
+					}
+				}
+			);
+
+			$redacted = json_encode( $decoded, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ); // phpcs:ignore WordPress.WP.AlternativeFunctions.json_encode_json_encode
+
+			return false !== $redacted ? $redacted : self::UNPARSEABLE_BODY_MASK;
 		}
 
 		/**
 		 * The credential tokens of one header value: the whole value and each whitespace-separated
-		 * part, except the scheme words `Bearer` and `Basic`.
+		 * part, except the scheme words `Bearer` and `Basic`. A `Basic` credential additionally
+		 * yields its decoded `login:password` and the password after the first colon: the password
+		 * travels only as base64, so a literal scrub of an echoed raw password would never match the
+		 * encoded blob alone (#2069).
 		 *
 		 * @since 2.1.28
+		 * @since 2.1.30 decodes a Basic credential into its whole value and password — #2069.
 		 *
 		 * @param string $header_value Header value.
 		 * @return array<int, string>
@@ -2964,11 +3018,25 @@ if ( ! class_exists( 'Woodev_API_Base' ) ) :
 				}
 			);
 
-			return array_merge( [ $value ], $tokens );
+			$tokens = array_merge( [ $value ], $tokens );
+
+			if ( 1 === preg_match( '/^Basic\s+(\S+)$/i', $value, $matches ) ) {
+				$decoded = base64_decode( $matches[1], true ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_decode -- Decoding a Basic credential to scrub its password from logs, not obfuscation.
+				if ( false !== $decoded && '' !== $decoded ) {
+					$tokens[] = $decoded;
+					$colon    = strpos( $decoded, ':' );
+					if ( false !== $colon ) {
+						$tokens[] = substr( $decoded, $colon + 1 );
+					}
+				}
+			}
+
+			return $tokens;
 		}
 
 		/**
-		 * The scalar values stored under a secret-named key, at any depth of a decoded JSON body.
+		 * The scalar values stored under a secret-named key, at any depth of a decoded JSON or
+		 * form-encoded body.
 		 *
 		 * @since 2.1.28
 		 *

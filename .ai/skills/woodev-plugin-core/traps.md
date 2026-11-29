@@ -267,7 +267,11 @@ internals (class-map wiring, build/CI, rig) are left out on purpose. Shipping-sp
   `docs-internal/gotchas/a-bank-binds-its-test-keys-to-the-cabinet-domain-so-a-url-less-probe-proves-nothing.md`
 - A 4xx body thrown in `do_pre_parse_response_validation()` was logged EMPTY before framework 2.1.28 (#1509); from 2.1.28 the
   framework logs it redacted (secret keys and the request's own secret values; buyer contact data is not masked). On an older framework override `get_sanitized_response_body()` in the
-  plugin's API client and mask personal data. →
+  plugin's API client and mask personal data. From 2.1.30 (#2069) the literal scrub also reads secret fields of a FORM-ENCODED request body (CDEK's OAuth token call) and decodes a
+  Basic credential's password (Russian Post's user key), matches URL-encoded echoes, and scrubs PARSED responses too (a refusal
+  thrown in `do_post_parse_response_validation()`) — a carrier using any of these shapes needs no extra masking. Only string values of
+  a JSON body are rewritten, not keys or numbers. A credential under an UNCOMMON name, or kept only in settings, still
+  needs the subclass override (`get_secret_param_names()` / `get_known_secret_values()`). →
   `docs-internal/gotchas/a-4xx-body-thrown-in-the-pre-parse-validation-is-logged-empty.md`
 
 - **A notice inside the product's Variations panel loses its box.** WooCommerce styles `#variable_product_options .notice`
