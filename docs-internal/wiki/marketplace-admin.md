@@ -367,6 +367,14 @@ any other, so they reach the order when they are new, and a repeated identical s
 rule is the same on HPOS and CPT (it reads the registry, not order meta) and for grouped orders (it compares the folded raw status
 the row stores). It is marketplace-neutral: adapters add nothing.
 
+A grouped cart written member by member takes that first status on its FIRST member: the order is created inert and the first
+`upsert_member()` call transitions it, so WooCommerce's «New order» e-mail lists that member's line alone and the later members
+arrive without a letter (#2081, measured on Wildberries Seller over 2.1.29). `Group_Order_Writer::upsert_members()` (2.1.30) is
+the optional contract that writes a whole group in one claim — the members fold in arrival order under the same per-member rules
+(staleness, cancellation, the delivery of the last accepted member that carries any), and the status is given once, after every
+line of the batch is in the order. `upsert_member()` is a batch of one; its released contract stands, and a grouped-order plugin
+checks `instanceof Group_Order_Writer` and keeps the per-member loop as the fallback for an older framework.
+
 ## Persistence as built (F8, #1686)
 
 What the code settled in `woodev/marketplace/data/` (`Woodev\Framework\Marketplace\Data`), where the plan above left it open:

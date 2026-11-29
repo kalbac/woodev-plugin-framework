@@ -203,7 +203,8 @@ final class Registry_Stock_Accounting {
 	 * @param Account   $account Its account.
 	 * @return string What happened.
 	 * @throws Order_Claim_Exception When another run holds the row (busy) or the claim was lost mid-way; any other failure of a
-	 *                               stock or registry write is thrown as it is, and the lines accounted before it stay accounted.
+	 *                               stock write or registry read or write is thrown as it is, and the lines accounted before it stay
+	 *                               accounted.
 	 */
 	public function account( Order_DTO $order, Account $account ): string {
 		if ( ! Stock_Mode::is_site( $account ) ) {

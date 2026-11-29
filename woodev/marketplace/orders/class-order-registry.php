@@ -226,12 +226,18 @@ final class Order_Registry {
 	 * @param int    $account_id Account id.
 	 * @param string $key        Group key.
 	 * @return array{wc_order_id:int|null,members:array<string,mixed>,status_raw:string,is_terminal:bool,lines:array<int,array<string,mixed>>,baseline:bool}|null
+	 * @throws \RuntimeException When the database refused the read, which must not be taken for «no row» (since 2.1.30).
 	 */
 	public function find( int $account_id, string $key ): ?array {
 		$row = $this->db->get_row( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- A claimed row must be read fresh.
 			$this->db->prepare( 'SELECT wc_order_id, members, status_raw, is_terminal, `lines`, baseline FROM %i WHERE account_id = %d AND external_key = %s', $this->table, $account_id, $key ),
 			'ARRAY_A'
 		);
+
+		// A failed read answers with no row too; only the error tells them apart.
+		if ( '' !== (string) $this->db->last_error ) {
+			throw new \RuntimeException( 'The order registry row could not be read: ' . $this->db->last_error ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
+		}
 
 		if ( ! is_array( $row ) ) {
 			return null;
@@ -350,7 +356,7 @@ final class Order_Registry {
 	 * @param string|null                                                            $processing_since GMT `Y-m-d H:i:s` the marketplace says the order entered processing ({@see Order_DTO::processing_since()}); null leaves what the row already holds (since 2.1.17).
 	 * @param string                                                                 $scheme           Delivery scheme of the order ({@see Order_DTO::scheme()}); '' leaves what the row already holds (since 2.1.29).
 	 * @return bool False when the claim was lost.
-	 * @throws \RuntimeException When the database refused the write (never read as «claim lost»).
+	 * @throws \RuntimeException When the database refused the row's read or the write (never read as «claim lost»).
 	 */
 	public function record( int $account_id, string $key, string $token, string $status_raw, bool $is_terminal, array $lines, ?array $members, ?string $processing_since = null, string $scheme = '' ): bool {
 		$row    = $this->find( $account_id, $key );
@@ -382,7 +388,7 @@ final class Order_Registry {
 	 * @param string $line_key    Line identity, {@see self::line_identity()}.
 	 * @param int    $qty_applied Units the line has taken from stock now.
 	 * @return bool False when the claim was lost or the line is unknown.
-	 * @throws \RuntimeException When the database refused the write (never read as «claim lost»).
+	 * @throws \RuntimeException When the database refused the row's read or the write (never read as «claim lost»).
 	 */
 	public function apply_line( int $account_id, string $key, string $token, string $line_key, int $qty_applied ): bool {
 		$row = $this->find( $account_id, $key );
@@ -427,7 +433,7 @@ final class Order_Registry {
 	 * @param string $token      Claim token.
 	 * @param bool   $cancelled  Whether the group is cancelled (its lines then take `qty_applied = 0`).
 	 * @return bool False when the claim was lost.
-	 * @throws \RuntimeException When the database refused the write (never read as «claim lost»).
+	 * @throws \RuntimeException When the database refused the row's read or the write (never read as «claim lost»).
 	 */
 	public function mark_baseline( int $account_id, string $key, string $token, bool $cancelled ): bool {
 		$row = $this->find( $account_id, $key );

@@ -7,6 +7,7 @@
 
 namespace Woodev\Tests\Unit\Marketplace\Sync;
 
+use Woodev\Framework\Marketplace\Orders\Order_Claim_Exception;
 use Woodev\Framework\Marketplace\Orders\Order_DTO;
 use Woodev\Framework\Marketplace\Orders\Order_Line;
 use Woodev\Framework\Marketplace\Orders\Status_Map;
@@ -234,6 +235,129 @@ final class RegistryStockGroupedAccountingTest extends Sync_Test_Case {
 		$this->assertSame( 4, $this->wc_stock( $product ) );
 		$this->flush();
 		$this->assertSame( [ [ 'a' => 4 ] ], $this->market->sent( Scripted_Stock_Pusher::PUSH ) );
+	}
+
+	/**
+	 * A registry read the database refuses while B joins a cart is not «an empty cart»: A stays taken and kept as it was, the
+	 * row stays open, a retry is queued, and the retry takes B.
+	 *
+	 * @dataProvider reads_of_an_arriving_member
+	 *
+	 * @param int $nth Which read of the registry row fails.
+	 * @return void
+	 */
+	public function test_a_failed_registry_read_never_returns_a_live_members_unit( int $nth ): void {
+		$a    = $this->stock_product( 'a', 1001 );
+		$b    = $this->stock_product( 'b', 1002 );
+		$late = $this->member( 'cart-10', '9002', Status_Map::AWAITING_SHIPMENT, 'b' );
+
+		$this->accounting()->account( $this->member( 'cart-10', '9001', Status_Map::AWAITING_SHIPMENT, 'a' ), $this->account_now() );
+		$before = $this->registry()->find( $this->account_id, 'cart-10' );
+
+		$this->fail_registry_read( $nth );
+		$this->accounting()->on_order( $late, $this->account_now() );
+
+		$this->assertNull( $this->db->fail_read, 'the run reached the read the test loses' );
+		$this->assertSame( [ [ $this->account_id, 'cart-10', Order_Claim_Exception::RETRY_SECONDS ] ], $this->retries );
+		$this->assertCount( 1, $this->log );
+		$this->assertSame( 9, $this->wc_stock( $a ), 'A is still live and stays taken' );
+		$this->assertSame( 10, $this->wc_stock( $b ) );
+
+		$row = $this->registry()->find( $this->account_id, 'cart-10' );
+		$this->assertFalse( $row['is_terminal'] );
+		$this->assertSame( $before['members']['9001'], $row['members']['9001'] );
+		$this->assertSame( $before['lines'][0], $row['lines'][0] );
+
+		$this->accounting()->on_order( $late, $this->account_now() );
+
+		$row = $this->registry()->find( $this->account_id, 'cart-10' );
+		$this->assertSame( 9, $this->wc_stock( $a ) );
+		$this->assertSame( 9, $this->wc_stock( $b ) );
+		$this->assertSame( [ '9001', '9002' ], array_map( 'strval', array_keys( $row['members'] ) ) );
+		$this->assertSame( [ 1, 1 ], array_column( $row['lines'], 'qty_applied' ) );
+		$this->assertCount( 1, $this->retries, 'the retry succeeds' );
+	}
+
+	/**
+	 * The reads of one run: the snapshots, the one inside the record, the lines to account, the line being applied.
+	 *
+	 * @return array<string,array{0:int}>
+	 */
+	public static function reads_of_an_arriving_member(): array {
+		return [
+			'the snapshots'          => [ 1 ],
+			'inside the record'      => [ 2 ],
+			'the lines to account'   => [ 3 ],
+			'the line being applied' => [ 4 ],
+		];
+	}
+
+	/**
+	 * A registry read the database refuses never finishes a delivered unit that was not taken: the row stays open, a retry is
+	 * queued, and the retry takes the unit once.
+	 *
+	 * @dataProvider reads_of_a_delivered_member
+	 *
+	 * @param int $nth           Which read of the registry row fails.
+	 * @param int $stock_between Stock after the failed run: taken only when the failure came after the line was accounted.
+	 * @return void
+	 */
+	public function test_a_failed_registry_read_never_finishes_an_untaken_delivered_unit( int $nth, int $stock_between ): void {
+		$product   = $this->stock_product( 'a', 1001 );
+		$delivered = $this->member( 'cart-11', '9001', Status_Map::DELIVERED, 'a' );
+
+		$this->fail_registry_read( $nth );
+		$this->accounting()->on_order( $delivered, $this->account_now() );
+
+		$this->assertNull( $this->db->fail_read, 'the run reached the read the test loses' );
+		$this->assertSame( [ [ $this->account_id, 'cart-11', Order_Claim_Exception::RETRY_SECONDS ] ], $this->retries );
+		$this->assertCount( 1, $this->log );
+		$this->assertSame( $stock_between, $this->wc_stock( $product ) );
+		$this->assertFalse( $this->registry()->find( $this->account_id, 'cart-11' )['is_terminal'] );
+
+		$this->accounting()->on_order( $delivered, $this->account_now() );
+
+		$row = $this->registry()->find( $this->account_id, 'cart-11' );
+		$this->assertSame( 9, $this->wc_stock( $product ) );
+		$this->assertTrue( $row['is_terminal'] );
+		$this->assertSame( [ 1 ], array_column( $row['lines'], 'qty_applied' ) );
+		$this->assertCount( 1, $this->retries, 'the retry succeeds' );
+	}
+
+	/**
+	 * The reads of one run that finishes the row: those of {@see self::reads_of_an_arriving_member()} and the one inside the
+	 * record that finishes it.
+	 *
+	 * @return array<string,array{0:int,1:int}>
+	 */
+	public static function reads_of_a_delivered_member(): array {
+		return [
+			'the snapshots'           => [ 1, 10 ],
+			'inside the record'       => [ 2, 10 ],
+			'the lines to account'    => [ 3, 10 ],
+			'the line being applied'  => [ 4, 10 ],
+			'inside the final record' => [ 5, 9 ],
+		];
+	}
+
+	/**
+	 * Makes the database refuse one read of a registry row, once.
+	 *
+	 * @param int $nth Which read from now on, counted from 1.
+	 * @return void
+	 */
+	private function fail_registry_read( int $nth ): void {
+		$reads = 0;
+
+		$this->db->fail_read = function ( string $query ) use ( $nth, &$reads ): bool {
+			if ( 0 !== strpos( $query, 'SELECT wc_order_id, members, status_raw' ) || ++$reads !== $nth ) {
+				return false;
+			}
+
+			$this->db->fail_read = null;
+
+			return true;
+		};
 	}
 
 	/**
