@@ -1,7 +1,7 @@
 # Avito ↔ WooCommerce 1.0 Plugin Design (working name «Listings Seller»)
 
 **Date:** 2026-11-30  
-**Status:** draft — written before the paid-access measurement (§3); card S0 amends it and puts the 1.0 scope back to the owner (D13).  
+**Status:** draft — amended on 30.11.2026 after the critic review of PR #2086 and the owner's answers to all thirteen questions of §22 («всё по рекомендациям»). Written before the paid-access measurement (§3); card S0 amends it again.  
 **Target:** the first release, **1.0.0**, of a NEW plugin for WooCommerce shops that sell goods on Avito, built on the
 framework module `woodev/marketplace/` the way Ozon Seller 2.0.0 and Wildberries Seller 1.0 are. Card
 [#1986](https://github.com/kalbac/woodev-plugin-framework/issues/1986).  
@@ -24,14 +24,15 @@ probe of 28.11 showed and what is still to measure. §4 capability → seam map 
 the central new part. §6 parts switched off by access. §7 listing content. §8 stock, §9 prices, §10 load report, §11
 existing listings, §12 autoload profile and money, §13 orders. §14 the design partner's fourteen requirements. §15
 framework extensions, §16 plugin parts, §17 admin pages, §18 data model, §19 errors, limits, tests. §20 registers
-(unverified facts, interpretations, tensions, residual risks). §21 implementation card list. §22 «Вопросы владельцу».
+(unverified facts, interpretations, tensions, residual risks). §21 implementation card list. §22 «Вопросы владельцу» and his answers.
 
 **Five facts the reader must know.**
 
 1. **Goods listings are created and edited only through a file Avito downloads** (API §3–4). The file is the whole
    list: a listing missing from it is **archived**. No API call creates, edits, stops or deletes a listing.
-2. **Access is paid and split by part** (API §1.2), and **no API tells a goods seller's tariff or subscription**. The
-   token is issued without any such check; refusals come **per method** and mostly without a cause (MEASURED).
+2. **Access is paid and split by part** (API §1.2), and **no API tells a goods seller's tariff or subscription**. A
+   token was issued to a profile whose tariff and subscription state the probe could not read, and the same token was
+   refused **per method**, mostly without a cause (MEASURED).
 3. **The same key can spend the seller's money** — paid placement, promotion, a load that ignores the schedule's
    publication limits (API §1.3, §3.1, §3.2).
 4. **No public seller sandbox was found** (API §8). Measurement and acceptance use real cabinets.
@@ -43,13 +44,15 @@ framework extensions, §16 plugin parts, §17 admin pages, §18 data model, §19
 
 Source: [decisions.md](../research/2026-11-26-avito/decisions.md) (owner, 27.11.2026). Where any research file
 disagrees, that file wins. This spec does not reopen a decision; where a decision cannot be kept to the letter, or the
-design partner's input pulls against it, the place is a tension of §20.3 with a proposal and a question in §22.
+design partner's input pulls against it, the place is a tension of §20.3 with a proposal and a question in §22. **The owner answered all thirteen questions on 30.11.2026, each by its
+recommendation**; the answers are final like D1–D13 and are recorded in §22, §20.3 and
+[decisions.md](../research/2026-11-26-avito/decisions.md).
 
 | Id | Decision (short) | Where it lands |
 |---|---|---|
 | D1 | Feed + load report with the listing link + stocks + Avito Delivery orders + prices; a part the seller has no access to is switched off with a clear reason; no chats, promotion, reviews, statistics | §2, §6; T2, T6 |
 | D2 | Name, slug, icon only after Avito support answers (terms 2.7); neutral working name | §2; T10 |
-| D3 | Orders of Avito partners (pickup points, parcel lockers, the Yandex courier): list, confirm, cancel, labels (pickup points only), courier time. Own delivery, own courier, self-pickup: visible, acted on in the cabinet | §13; T5 |
+| D3 | Orders of Avito partners (pickup points, parcel lockers, the Yandex courier): list, confirm, cancel, labels (pickup points only), courier time. Own courier and self-pickup: visible, acted on in the cabinet. **Amended by the owner, 30.11.2026 (Q4):** orders of the seller's own delivery with a tracking number are in 1.0 | §13; T5 |
 | D4 | Goods sections only; fields from Avito's directory; checked on 2–3 categories and said so | §7.1 |
 | D5 | Existing listings linked (earlier feed `Id` = SKU automatically, else by hand); taken under management only with every required field; own feed link beside others; replacement of description and photos warned | §11 |
 | D6 | Out of stock → stock 0, listing stays; product deleted or unpublished → archived, with a warning; an incomplete build serves the previous file | §5.4–5.6, §8; T1, T8 |
@@ -59,7 +62,7 @@ design partner's input pulls against it, the place is a tension of §20.3 with a
 | D10 | No chats | §2; T6 |
 | D11 | ТН ВЭД, ОКПД 2 and document fields from product properties; «Честный знак» entered in the order | §7.2, §13.4 |
 | D12 | Wildberries first; shared extensions designed for both; the measurement may be earlier | §4, §21 |
-| D13 | Measurement and spec now; the 1.0 scope confirmed after them | §3, §21; Q12 |
+| D13 | Measurement and spec now; the 1.0 scope confirmed after them. **Owner, 30.11.2026 (Q12):** the scope is D1 plus §14; a test build for the partner after wave 1; 1.0 after wave 3 | §3, §21 |
 | R1–R6 | Non-domain logic in `woodev/marketplace/`; PHP-driven React; the «Заказы доставки» table mechanisms; adapter contracts change only by new optional interfaces; licence gate by default; merchant-visible conveniences ship now | every section |
 
 Project rules that also bind: the admin trusts the merchant and no protection is invented without a real case (KISS);
@@ -97,19 +100,19 @@ terms 2.7 changes one value (T10).
 **In 1.0.** Connection by the seller's own keys · goods categories and fields with their dependencies, mappings and
 profiles · listing texts assembled by rules · the file and the autoload profile · load report at the product ·
 existing listings: list, link, take under management, reconcile · stock · prices · Avito Delivery orders of partner
-delivery, courier time, labels, «Честный знак» · several accounts as the module offers them · diagnostics, tools, the
+delivery, courier time, labels, «Честный знак» · orders of the seller's own delivery with a
+tracking number (Q4) · several accounts as the module offers them · diagnostics, tools, the
 shared analytics.
 
 **Not in 1.0.** Chats (D10) · promotion, paid services, discount mailings, reviews, statistics (D1, D9; T4, T6) ·
-cars, real estate, jobs, services (D4) · actions on orders of the seller's own delivery, own courier and self-pickup
-(D3 — unless the owner answers Q4 with «да») · accepting a returned courier parcel (`acceptReturnOrder`: accepted by
+cars, real estate, jobs, services (D4) · actions on orders of the seller's own courier and of self-pickup (D3) · accepting a returned courier parcel (`acceptReturnOrder`: accepted by
 itself after two weeks — SOURCED, API §6.2) · importing a listing into a product: the API gives title, price, category
 and address only (G 11) · one product in several cities (D8) · the `authorization_code` application flow: it has no
 scope for stocks or orders (API §1.1).
 
 **What each part needs from the seller.** SOURCED (API §1.2) unless marked.
 
-| Part | Needs | Probe of 28.11 (a profile without these) |
+| Part | Needs | Probe of 28.11 (one profile; its tariff and subscription state is unknown to the probe) |
 |---|---|---|
 | Keys, listing list, price by API, linking by hand | a tariff (keys exist only with one) | token and listing reads answer 200 |
 | Publication by file, load report, the ids of an earlier feed (so linking by article) | + «Расширенная» or «Максимальная» subscription; in some categories also a verified business | profile 403, reports 401, no cause given |
@@ -132,7 +135,7 @@ One owner profile, 23 `GET` requests and the token call, no write. What it settl
 
 | Finding (MEASURED) | Consequence | Where |
 |---|---|---|
-| The token is issued (24 h, no refresh) without a tariff or subscription check | «the key works» is `GET /core/v1/accounts/self` answering 200 — nothing more | §6, §16 |
+| A token was issued (24 h, no refresh) and accepted by the account and listing reads, while autoload and orders refused the same token. The profile's tariff and subscription state is unknown to the probe | «the key works» is `GET /core/v1/accounts/self` answering 200 — nothing more | §6, §16 |
 | Autoload: profile **403** «Получение профиля недоступно.», reports **401** `Forbidden` — the same token answers 200 elsewhere | A 401 or 403 on one method is a **refusal of that part**, never «bad key»; the account is not paused on it | §6, §19.1 |
 | Orders: **403** with the cause in Russian words; the `code` repeats the status | Show Avito's sentence; never branch on its wording | §6 |
 | `GET /core/v1/items` hides `old` listings by default: 0 rows, yet 5 `old` exist | Every status is asked by name; an empty list is not evidence | §11 |
@@ -160,14 +163,14 @@ stock; any write; orders, labels, report shapes.
 
 ### 3.3 Still to measure
 
-Three sources, in the order they become available. **M0p** — the design partner's cabinet, read-only, if the owner asks
-him (Q11): it has autoload and real listings, which the owner's profile lacks. **M0b** — the owner's profile after the
-access of the [access list](../research/2026-11-26-avito/access-needed.ru.md) is paid (Q10). **M0c** — one permitted
-order (Q13).
+Three sources, in the order they become available. **M0p** — the design partner's cabinet, read-only (the owner approved asking
+him, Q11; his written consent is still needed): it has autoload and real listings, which the owner's profile lacks. **M0b** — the owner's profile after the
+access of the [access list](../research/2026-11-26-avito/access-needed.ru.md) is paid (approved, Q10: one month, right before the measurement). **M0c** — one order, only
+after Avito support allows it (Q13).
 
 | # | Measure | Source | Settles |
 |---|---|---|---|
-| M1 | The same reads as the probe on a profile **with** access: the positive half of each refusal pair. The stock read `POST /stock-management/1/info` with and without access (a read by meaning, a POST by form — needs the owner's word, Q13) | M0p, M0b | §6 — whether stock access is detectable at all |
+| M1 | The same reads as the probe on a profile **with** access: the positive half of each refusal pair. The stock read `POST /stock-management/1/info` with and without access (a read by meaning, a POST by form — allowed by the owner as a read, Q13) | M0p, M0b | §6 — whether stock access is detectable at all |
 | M2 | Fields of 2–3 chosen categories: value lists, `dependencies`; which sections D4's list maps to; which tag groups variations (`MultiItem`, a group identifier — P13); the `Delivery` option values | M0p (read) | §7, AF7 |
 | M3 | Autoload profile: read; add a second link beside an existing one; is `agreement` demanded; meaning of `rate`. Does Avito download a URL served by PHP (query string, REST path, `.xml` ending); fetch times, user agent, compression | M0p (read), M0b | §5.7, §12 |
 | M4 | A file of 2–3 ads: time from fetch to report, report v4 shapes, `avito_status` values, message codes, id lookup both ways and its batch size; a real report of a large catalogue (shape only) | M0p (read), M0b | §10 |
@@ -183,6 +186,7 @@ order (Q13).
 | M14 | Courier order: shape of the time ranges; whether `cncSetDetails` is also required; markings before confirm | M0c | §13.3–13.4 |
 | M15 | Labels: task, download before readiness, formats, ids per request (C3) | M0c | §13.5 |
 | M16 | Limits of the token call and of the autoload **writes**. No 429 is provoked | M0b | §19.2 |
+| M17 | An own-delivery (`dbs`) order: what `delivery` carries — the service, the pickup point's code and address text, the recipient — and whether that is enough to choose the same destination in our CDEK or Yandex plugin; whether Avito accepts the tracking number of a shipment the shop made itself | M0p (read, if his accounts are companies), M0c | §13.6, AP12 |
 
 Output: the same `measurement.md`, every item **proven**, **refuted** or **still open**, with fixtures. What M0c cannot
 run becomes the residual risks of §20.4.
@@ -200,10 +204,10 @@ run becomes the residual risks of §20.4.
 | Categories and fields (4) | `Catalog_Schema`, `Field_Definition` (types, `multi`, dictionary) — no conditional rule | **AF7** |
 | Values per account and per product (5) | mapping and profile sources; per-link `attribute_overrides` are honoured by the resolver, **no screen writes them**; `Settings_Extension` fields are `select` and `toggle` only | **AF8** |
 | Texts assembled from product data (P1, P2, P4) | a mapping source is one value: a fixed text, an attribute, a meta key or a product field | **AF12** |
-| Publication as a file (6) | nothing builds or serves a file | **AF1, AF2, AF3** |
+| Publication as a file (6) | nothing builds or serves a file | **AF1, AF2a–AF2e, AF3** |
 | Result without a task number (7) | **delivered** WF2: `Article_Keyed_Lifecycle`, `Import_Deadlines`, `Releases_Reset_Imports` | delivered; cadence **AF4** |
 | Link states, late ids, report text at the product (8) | link records; **delivered** WF12 `Link_Notes` | fits / delivered |
-| Matching an earlier feed's `Id` to a product (10) | `Card_Matcher`; **delivered** WF3: adapter-declared match keys | delivered |
+| Matching an earlier feed's `Id` to a product (10) | `Card_Matcher` (SKU = article) or, for an adapter with `Sellable_Units`, `Unit_Matcher` with declared `Match_Key`s — **SKU and barcode only** (READ by the critic of PR #2086: `flows/class-match-key.php`, `flows/class-unit-matcher.php`, `flows/class-unit-product-source.php`, `jobs/class-link-jobs.php`). No key and no candidate lookup by WooCommerce product id | SKU shapes delivered (WF3); the product id **AF13** |
 | Manual linking on the cabinet list (10) | `Remote_Cards` actions → `Card_Linker` | fits (not tried with this adapter) |
 | Taking a linked listing under management (10a) | exporting a linked card re-sends it; no marketplace sentence, no hook for one | **AF9** |
 | Export and linking without import (12) | **delivered** WF11: `Capability::CATALOG` | delivered |
@@ -218,7 +222,7 @@ run becomes the residual risks of §20.4.
 | A list field whose choices belong to one order (courier ranges) | `Seller_Action_Options::seller_field_options( account, action, field, search )` — no order | **AF10** |
 | A deadline on the order row | the orders table has no such column | **AF10** |
 | Labels (21) | `Label_Provider` task → file; **delivered** WF7 `Selectable_Label_Format` | fits / delivered |
-| Orders the seller delivers, a carrier for them | **delivered** WF9, WD1, WF10 (`Seller_Delivery`, `Carrier_Actions`) | unused by D3; ready if Q4 is «да» |
+| Orders the seller delivers, a carrier for them | **delivered** WF9, WD1, WF10 (`Seller_Delivery`, `Carrier_Actions`) | delivered; used by AP12 (Q4). What an Avito `dbs` order gives a carrier is unverified (M17) |
 | Notifications (22) | nullable decoder | not used (no order webhook) |
 | Money safety (24), autoload profile (25) | — | plugin |
 | Merchant wording (26) | **delivered** WF11 `Posting_Wording`, WF8 `Shipment_Wording`. «карточка» stands in about 160 translation calls of the module (READ) and «склад» in 35 (spec-input); no seam for either | **AF11** |
@@ -269,7 +273,13 @@ the price through the API (§9), on the same events, so assembling the file load
 a feed generator expects new goods of a category to appear by themselves (P7). An account switch «Добавлять в файл
 новые товары сопоставленных категорий» does that, **off by default**: a new listing is a publication, which may cost
 money on the seller's tariff, and the switch with its sentence is the seller's confirmation D9 asks for (I6, T3).
-Categories without a mapping are never exported; an account-level list excludes categories that have one.
+Categories without a mapping are never exported.
+
+**Categories (P7).** A category is in the file by its mapping and out of it by the account's exclusion list — and the
+list is a rule about the **whole file**, not only about new goods. A product of an excluded category is refused by the
+export with that reason, and an item already in the file **leaves it** by the rule of §5.4, with the same warning and
+under the same hold. Taking the category off the list brings its items back by themselves, with the same `Id`. A
+product in several categories is excluded when any of them is (I33).
 
 ### 5.4 Leaving and coming back (D6)
 
@@ -277,6 +287,7 @@ Categories without a mapping are never exported; an account-level list excludes 
 |---|---|---|
 | Out of stock | item stays | stock 0 by API (§8); without stock access — T1 |
 | Product or variation trashed, deleted, or its status is no longer «опубликован» (a disabled variation included, I7) | item marked removed; warning | archived at the next load |
+| Its category is put on the account's exclusion list (§5.3) | item marked removed («категория исключена»); warning | archived at the next load; returns when the category is taken off the list |
 | Restored or published again | item returns with the same `Id` | reactivated (SOURCED; cost M6) |
 | «Снять связь» | item marked removed; the confirmation says the listing goes to the archive | archived |
 | «Сбросить состояние», account switched off, licence not in force | unchanged (§5.8) | — |
@@ -284,26 +295,28 @@ Categories without a mapping are never exported; an account-level list excludes 
 Today the module acts only on trash and permanent deletion, and **through the stock queue and a warehouse** (READ
 `sync/class-stock-intents.php`: hooks `wp_trash_post`, `before_delete_post`, `untrashed_post`;
 `flows/class-deleted-product-releaser.php`). Leaving the file must not depend on stock access, and a change of status
-to draft, pending or private is not watched at all: AF2 adds both. A link in the module's `archived` state is refused
+to draft, pending or private is not watched at all: AF2a adds both. A link in the module's `archived` state is refused
 by the export queue (READ `Wpdb_Link_Store::queue()`), so a listing the shop can bring back returns **by itself** when
-the product returns (AF2). The adapter's stock rules carry `Archiveless_Stock_Rules` — there is no archive call — and
+the product returns (AF2a). The adapter's stock rules carry `Archiveless_Stock_Rules` — there is no archive call — and
 the page offers «Снять с публикации» instead, which is the same «removed» mark.
 
 **The warning of D6** cannot block a deletion. It is an admin notice after the change and a line on the page
 «Автозагрузка»: «При следующей загрузке уйдут в архив: …» with the list (I8).
 
 **A sudden mass removal** — an import tool that sets the catalogue to draft, a bulk trash by mistake — would archive
-everything in the next load, exactly as D6 says. Proposal (T8, Q7): when the next file would lose more than half of the
+everything in the next load, exactly as D6 says. Decided by the owner (T8, Q7, 30.11.2026): when the next file would lose more than half of the
 listings of the served one and at least 20, the framework **keeps serving the previous file** and the page asks «Снять
-N объявлений с публикации?»; one click confirms. Both numbers are constants with a filter. Not built if the owner
-says no.
+N объявлений с публикации?»; one click confirms. Both numbers are constants with a filter (card AF2e).
 
 ### 5.5 The file that would be empty, and closing by date
 
 An empty file is **not processed** (SOURCED, API §3.4), so absence cannot close the last listing. Removed items are
 therefore written as **closed items**: the item with a past `DateEnd`, which closes that listing by itself. A removed
 item stays in the store, written closed, until a report shows its listing is no longer active (or 30 days pass), then
-it is dropped. `<Id>STOP</Id>` is never written: how far it reaches across several feeds is unknown (I9).
+its built text is dropped and the row stays as a **tombstone**: account, file `Id`, listing number, why and when it was
+removed — nothing else. A tombstone does not depend on the link (unlinking and permanent deletion remove the link and
+its remote ids — READ by the critic: `Wpdb_Link_Store`, `Link_Detacher`), is kept while the account exists, and is
+cleared when the same `Id` comes back under management. It is what reconciliation reads (§11.3). `<Id>STOP</Id>` is never written: how far it reaches across several feeds is unknown (I9).
 
 The same mechanism serves reconciliation (§11.3).
 
@@ -330,7 +343,7 @@ token needs a profile update, which the daily profile check reports (§12).
 
 | Event | Behaviour | Open |
 |---|---|---|
-| Licence not in force | no rebuild, no remote write; **the last file stays served**, frozen; a notice says so (I11) | T9, Q8 |
+| Licence not in force | no rebuild, no remote write; **the last file stays served**, frozen; a notice says so (I11) | decided (Q8); T9 |
 | Account switched off | the same | |
 | Account deleted | the deletion preview says the link will stop working and asks the merchant to remove it in the cabinet first; the plugin does not edit the profile on deletion (I12) | T15, M7 |
 | Plugin deactivated, site down | the address fails; what Avito does is M7 | T15 |
@@ -439,7 +452,7 @@ files served from the site; a changed picture gets a new URL, because Avito does
 Never offered and never written: `AdStatus`, every `Promo…` field, any other paid option, and a `ListingFee` other
 than `Package`. `ListingFee` is written as `Package` — the value both official pages agree on (C2, M5). The same list
 is refused in «Дополнительные поля» with the sentence «Платные услуги Авито плагин не заказывает: настройте их в
-кабинете Авито». The partner asks for exactly these among his per-category parameters (P8): T4, Q3.
+кабинете Авито». The partner asks for exactly these among his per-category parameters (P8); the owner keeps them out of 1.0 (T4, Q3).
 
 ## 8. Stock (D6)
 
@@ -459,9 +472,10 @@ is refused in «Дополнительные поля» with the sentence «Пл
 - «Несколько штук» off means one order per listing, then the archive after payout (SOURCED, API §5); whether an API write
   switches it on is M10. Categories without quantities show Avito's refusal at the product.
 - **A seller who may publish but may not send stock** (no company status) cannot write 0, so D6's first half cannot be
-  done for him: **T1, Q1**. Proposal: an account setting, shown only while the stock part is not available — «Когда
+  done for him: **T1**. Decided by the owner (Q1, 30.11.2026): an account setting, shown only while the stock part is not available — «Когда
   товар закончился: оставлять объявление / снимать с публикации и возвращать при поступлении»; default «оставлять»
-  with the plain line «Остатки не передаются: …; закончившийся товар останется в продаже на Авито».
+  with the plain line «Остатки не передаются: …; закончившийся товар останется в продаже на Авито». The
+  default is looked at again when M6 shows what bringing a listing back costs.
 
 ## 9. Prices (D7)
 
@@ -493,7 +507,7 @@ switches, «sync on link» included; the confirmation of linking already names t
   job wakes the open tasks when a new upload is stored.
 - **States.** `active` → created; `blocked`, `rejected` → an error with Avito's text; `old`, `archived`, `removed` for
   an ad **still in the file** → a note with that status (`Link_Notes`), not the module's `archived` state. A report
-  that arrives after a task's deadline still moves the link to its real state (AF2). The exact table follows M4.
+  that arrives after a task's deadline still moves the link to its real state (AF2d). The exact table follows M4.
 - Messages show at the product and in the products table; a warning does not hide that the ad is live. The help line
   beside a «дубль» refusal says that Avito treats similar listings as duplicates and that this is its ordinary
   behaviour, not a fault of the shop (P4).
@@ -504,9 +518,19 @@ switches, «sync on link» included; the confirmation of linking already names t
 
 1. The cabinet list reads `GET /core/v1/items` for every status by name (25 a minute; it has no SKU and no `Id` —
    MEASURED shape), and asks the id lookup of the autoload API for the file `Id`s — **only with publication access**.
-2. **Automatic linking** is the module's «Связать по артикулу», started by the merchant (I22). The adapter declares
-   match keys (WF3): an earlier `Id` equal to the SKU, to the account prefix + SKU, or to the prefix + product id —
-   the three shapes of §5.1, so a seller moving from his own generator matches without retyping (P3).
+2. **Automatic linking** is the module's «Связать по артикулу», started by the merchant (I22). The adapter takes the
+   WF3 path — it implements `Sellable_Units`, so `Unit_Matcher` runs with the keys it declares — and strips the
+   account prefix before it builds them. Three shapes of an earlier `Id` are promised (§5.1, P3):
+   - the SKU, and the prefix + SKU — a SKU key, **delivered** by WF3;
+   - the prefix + **WooCommerce id** — **not delivered**: a match key is a SKU or a barcode, and candidates are
+     looked up by those two only. Passing the number as a SKU key finds nothing, or the wrong product: with product
+     42 (SKU `BLUE`) and product 17 (SKU `42`), the old `Id` `shop-42` would link product 17, and taking it under
+     management would replace that listing's content with another product's. Card **AF13** adds the product-id key
+     and its lookup.
+
+   Which shape applies is the account's `Id` source (§5.1): a SKU account never tries the product-id key and the
+   reverse, so `42` is never read both ways. An `Id` that fits no product, or more than one, is a reported conflict
+   and links nothing.
 3. Without publication access no `Id` is known and **only manual linking works** (T12): the merchant picks the product
    on the existing screen. Such a seller cannot take a listing under management either — the file needs the same
    access — so for him linking serves prices only.
@@ -526,7 +550,9 @@ Import into products is not possible (G 11): the adapter declares `CATALOG` with
 ### 11.3 Reconciliation (P14)
 
 A listing taken out of the file and activated again by hand in the cabinet stays live, and nothing in the file closes
-it. The daily listing read compares: **active on Avito, removed in the shop**. They are listed on the page
+it. The daily listing read compares the active listings with the removed items and the
+**tombstones** of §5.5 — so it also finds a listing activated months after its item was cleaned up, and one whose
+product was deleted for good or unlinked: **active on Avito, removed in the shop**. They are listed on the page
 «Автозагрузка» with the action «Снять с публикации» (row and bulk), which writes the closed item of §5.5; an account
 switch «Снимать такие объявления автоматически» does it without the click, **off by default** (I24). Whether a past
 `DateEnd` closes a hand-activated ad is M6; if it does not, the list stays and the action becomes a link to the
@@ -545,7 +571,7 @@ cabinet.
   everything publishable is published and may use up the placement package or the view budget.
 - A profile write is a remote write: recorded by `First_Remote_Write` and behind the licence gate.
 
-**What «the plugin does not spend money» means** (proposal, T3, Q2): the plugin (a) writes no paid field and calls no
+**What «the plugin does not spend money» means** (confirmed by the owner, Q2, 30.11.2026; T3): the plugin (a) writes no paid field and calls no
 paid-service method; (b) publishes only what the merchant exported or switched on; (c) changes the schedule and starts
 a load only on a confirmed click. It **cannot** promise that publication is free: on a tariff paid by views or by
 placements a published listing costs money through the tariff itself, a package runs out, and a returned listing may
@@ -572,18 +598,12 @@ The delivery type is the order's **scheme** (`Delivery_Schemes`), so «Зака�
 | `pvz` | Пункт выдачи | ingested, actions of §13.3, labels |
 | `postamat` | Постамат | ingested, actions of §13.3 |
 | `courier` | Курьер Яндекса | ingested, courier time |
-| `dbs`, `rdbs`, `cnc` | Доставка продавца · Курьер продавца · Самовывоз | ingested, stock reduced, **no actions**: «Действия с этим заказом — в кабинете Авито», its deadlines shown (D3, T14); buyer data where Avito gives it |
+| `dbs` | Доставка продавца | ingested as an order the seller delivers; «Указать трек-номер», «Оформить доставку» (§13.6; owner, Q4) |
+| `rdbs`, `cnc` | Курьер продавца · Самовывоз | ingested, stock reduced, **no actions**: «Действия с этим заказом — в кабинете Авито», its deadlines shown (D3, T14); buyer data where Avito gives it |
 | unknown | the raw value | as the previous row |
 
 The type enum in the specification is incomplete (C8): M13 fixes the reading. A partner-delivery order has **no
 buyer** and is created without one.
-
-**If the owner answers Q4 with «да»** (T5), `dbs` leaves the fourth row: the order carries
-`Order_DTO::with_delivery( Seller_Delivery )`, so it is an ordinary WooCommerce order with a recipient and an address
-(WF9); the adapter declares «Указать трек-номер» (`setTrackingNumber`, a text field) and implements `Carrier_Actions`
-with `HANDED_OVER` → that action, reading the number from the shipment the delivery plugin created (WF10 sends the action
-without input; that the adapter can read the number there is confirmed in AP12 against `Carrier_Bridge`), so «Оформить доставку» with CDEK or Yandex replaces the waybill typed by hand. `rdbs` and `cnc` stay
-view-only. One plugin card, AP12; no framework card.
 
 ### 13.2 Statuses
 
@@ -632,6 +652,41 @@ only**; other rows show the button off with that reason. A6 or thermal 58×40 is
 (`Selectable_Label_Format`). 50 orders per request (C3: the smaller figure); the once-a-minute extended method is not
 used.
 
+### 13.6 Orders of the seller's own delivery (`dbs`) — owner, Q4
+
+In 1.0 by the owner's answer of 30.11.2026, which amends D3 for this one type; `rdbs` and `cnc` stay view-only. Card
+AP12. The released framework parts are reused (WF9, WD1, WF10), but **what an Avito `dbs` order gives them is not
+established**, so the part is written in two levels (I34).
+
+**Level 1 — committed.** It needs nothing beyond the order's own fields.
+
+- The order carries `Order_DTO::with_delivery( Seller_Delivery )` with what Avito gives for `dbs`: the buyer's name
+  and phone (after payment — SOURCED, API §6.1) and the delivery block — the service and its pickup point. It is an
+  ordinary WooCommerce order whose recipient, phone and address the manager can edit (WF9's seed-then-leave-alone
+  rules).
+- «Указать трек-номер» (`setTrackingNumber`, one text field), by row and from the order. Avito requires it for `dbs`;
+  its refusals (`incorrect_number`, `already_set`) show at the order and its deadline (`setTrackingNumberTill`) like
+  the others (§13.3).
+
+**Level 2 — the convenience, conditional on M17.** «Оформить доставку» (WD1, through `Carrier_Actions`), so that a
+CDEK or Yandex shipment replaces the waybill typed by hand and its number goes to Avito by itself. Three assumptions
+are **UNVERIFIED**; the Wildberries work does not prove them:
+
+| Assumption | Why it is open | Check |
+|---|---|---|
+| The order names a destination our delivery plugin can use | The API gives a buyer **address only for `rdbs`**; a `dbs` order gives a **pickup point of the seller's partner service** (API §6.1). WF9 stores the address the adapter hands it and translates nothing (READ by the critic: `flows/class-seller-delivery-writer.php`). No mapping from Avito's point to a CDEK or Yandex point is known | M17 |
+| The adapter can read the shipment's tracking number | WF10 sends the hand-over action **without input** (READ by the critic: `flows/class-carrier-bridge.php`), so the adapter must find the number itself | AP12, against `Carrier_Bridge` and the order's shipment data |
+| Avito accepts the number of a shipment the shop made | Whether the service must be the one the buyer chose, and how Avito checks the number, is not documented | M17 |
+
+What follows from each outcome, so that no answer needs a redesign:
+
+- No usable destination in the order → the wizard opens with the recipient, and the pickup point's text as a notice,
+  and **the manager chooses the point** there, as he does today in the carrier's cabinet. Still one card.
+- A real mapping from Avito's point to the carrier's point proves possible and worth it → a **second card**,
+  estimated at S0; it is not part of AP12.
+- The number cannot be read, or Avito refuses it → «Оформить доставку» is not offered for these orders and level 1
+  stays: the merchant types the number.
+
 ## 14. The design partner's fourteen requirements
 
 Source: #1986, the partner's brief of 28.11.2026. **1.0** — built, where; **later** — after 1.0, why; **rejected** —
@@ -641,20 +696,20 @@ with the reason.
 |---|---|---|---|
 | 1 | Variation attribute values appended to `<Title>` | **1.0** | §7.3, AF12, AP3 |
 | 2 | Description from blocks with a separator; only the exported variation's values of a variation attribute; a free text block | **1.0** | §7.3, AF12, AP3 |
-| 3 | `Id` = WooCommerce id or SKU; optional prefix per account | **1.0** | §5.1, §11.1, AP2 |
+| 3 | `Id` = WooCommerce id or SKU; optional prefix per account | **1.0** | §5.1, §11.1, AP2; matching an old `Id` built from the WooCommerce id needs AF13 |
 | 4 | Text inside own tags (`<hide>…</hide>`) removed; say plainly that «дубль» refusals are ordinary | **1.0** | §7.3; §10 and the merchant docs |
 | 5 | Regular-expression text filter (optional) | **later** as a screen; **1.0** as a developer filter | §7.3, I14 — the audience is a WordPress novice |
 | 6 | Images: the variation's gallery, else the product's | **1.0** | §7.4, AP3 |
-| 7 | Include / exclude WooCommerce categories | **1.0** | §5.3: a category is in by its mapping, out by the account's exclusion list; the auto-add switch |
+| 7 | Include / exclude WooCommerce categories | **1.0** | §5.3–5.4: a category is in by its mapping and out by the account's exclusion list — for new goods and for items already in the file; the auto-add switch |
 | 8 | Avito parameters per category, with own field / value pairs; ideally the field list from Avito | **1.0**, except paid fields | §7.1 (directory, no plugin update), §7.2 («Дополнительные поля»). Paid placement and paid service: **T4, Q3** |
 | 9 | Several delivery options, globally and per product | **1.0** | §7.5, AF8 |
 | 10 | Stock: managed as it is; «Несколько штук в наличии» for unmanaged products | **1.0** | §8, AF5 |
-| 11 | Discount mailing as a dialogue, with a balance check | **later**, own research card | T6, Q5: promotion and messages (D1, D10), spends money (D9), the API is not researched and by his own word unstable |
+| 11 | Discount mailing as a dialogue, with a balance check | **later**, own research card | T6; owner, Q5: promotion and messages (D1, D10), spends money (D9), the API is not researched and by his own word unstable |
 | 12 | Order import is unavailable to private-person accounts | **1.0** (as a fact the plugin states) | §2, §6: the orders part is off with Avito's reason |
 | 13 | Grouping of variations (`group_id`) | **1.0** | §7.5; tags from M2 |
-| 14 | Reconcile listings removed from the file but activated by hand | **1.0** | §11.3; depends on M6 |
+| 14 | Reconcile listings removed from the file but activated by hand | **1.0** | §11.3, the tombstones of §5.5; depends on M6 |
 | — | Several accounts — «only as an `Id` prefix for now» (the first letter asked for orders from every account) | **1.0**, as the module offers them | §2, T7, Q6: each account has its own file, prefix and order poll |
-| — | Orders with the seller's own delivery, waybills in CDEK by hand (first letter) | **later** by D3; **1.0** if Q4 is «да» | §13.1, T5 |
+| — | Orders with the seller's own delivery, waybills in CDEK by hand (first letter) | **1.0** (owner, Q4, 30.11.2026): the tracking number; «Оформить доставку» conditional on M17 | §13.6, T5 |
 
 ## 15. Framework extensions
 
@@ -668,7 +723,11 @@ card may refine.
 | Card | Problem | Design | For Ozon and Wildberries |
 |---|---|---|---|
 | **AF1 — File publication** | G 6 | A gateway base whose `submit()` stores items; table `feed_items` with the price as its own column; an optional `Feed_Document` on the adapter (document head and tail, one item with its price, a closed item, limits); resumable streamed assembly with an atomic swap; the per-account address; the fetch log | unused: no table write, route or job without the interface |
-| **AF2 — File lifecycle** | §5.3–5.5, §5.8, §10 | Rebuild on changes; the price column written by the price path; leaving and returning on trash, deletion, status change and unlink, independent of stock; closed items and the never-empty rule; return without the `archived` dead end; auto-add of new products (switch); the hold of a suddenly shrunk file (if Q7 is «да»); a service by which a late report moves a link's state | unused |
+| **AF2a — Leaving and returning** | §5.4–5.5, §5.8 | Items leave on trash, deletion, status change, unlink and category exclusion, independent of stock; closed items and the never-empty rule; tombstones; return without the `archived` dead end | unused |
+| **AF2b — Fresh content and price** | §5.3 | Rebuild on changes of the product, its parent, the mapping, profile, defaults and per-product values; the last good item kept; the price column written by the price path | unused |
+| **AF2c — New products by themselves** | §5.3 | The auto-add switch for mapped categories; the exclusion list | unused |
+| **AF2d — Late reports** | §10 | A service by which a result that arrives after a task's deadline moves the link to its real state | open to both |
+| **AF2e — Hold of a shrunk file** | §5.4 (owner, Q7) | A build that loses more than half of the listings, and at least 20, is held until the merchant confirms | unused |
 | **AF3 — Page of the file** | no screen for any of this | A records and settings page offered to a file marketplace, titled by the descriptor («Автозагрузка»): address and state, last build and its errors, fetches, last upload summary, «уйдут в архив», the reconciliation list, the actions the plugin declares (profile, schedule, upload) | unused |
 | **AF4 — Import poll cadence** | §10 | An optional interface beside the lifecycle (the shape of `Price_Task_Schedule`) and a «results arrived» call that wakes open tasks | open to both; default unchanged |
 | **AF5 — No warehouses; stock of unmanaged products** | G 13, P10 | §8 | Ozon and Wildberries keep their warehouses; the unmanaged-stock seam is open to both |
@@ -679,13 +738,14 @@ card may refine.
 | **AF10 — Choices of one order; order deadline** | §13.3 | An optional interface beside `Seller_Action_Options` that receives the order; an optional deadline shown under the status in the table and in the details box | open to both |
 | **AF11 — The listing noun** | G 26 | An optional descriptor interface, as `Posting_Wording`, for the card noun («объявление») and its forms; with `NO_WAREHOUSES` no warehouse word is shown; the marketplace's name only from the descriptor | Ozon and Wildberries keep «карточка» and «склад» |
 | **AF12 — Assembled texts** | P1, P2, P4 | A mapping source «собранный текст»: blocks, separator, variation-attribute rule, removal of the merchant's own tags, the two filters; settings per account through the settings extension | open to both |
+| **AF13 — Match by WooCommerce id** | §11.1 | A `Match_Key` kind for the product or variation id, its candidate lookup and its place in `Unit_Matcher`; an adapter that declares no such key is matched as today | open to both |
 
 **R1 and a single consumer.** The file model has one consumer today. It still belongs to the framework: stored items,
 assembly, the address and the lifecycle hold nothing of Avito, and R1 says so (T17). The card keeps it small by
 building only what §5 names.
 
 D12 «designed for both»: what Wildberries and Avito shared in the research — results without a task number, catalogue
-gating, cancel and actions, posting wording, dead contracts, seller-delivered orders — is **already built**. The twelve
+gating, cancel and actions, posting wording, dead contracts, seller-delivered orders — is **already built**. The
 cards above are Avito's; each seam that is general is written for any marketplace.
 
 ## 16. Plugin parts
@@ -723,7 +783,7 @@ The module's per-plugin table set, plus (additive, empty for other marketplaces)
 
 | Addition | Card | Holds |
 |---|---|---|
-| `feed_items` | AF1 | account, article, link, the built item, the price, state (included, removed and why, closed until), last build error, when this version was first served. Outlives its link while §5.5 needs it |
+| `feed_items` | AF1, AF2a | account, article, link, the built item, the price, state (included, removed and why, closed until), last build error, when this version was first served. Outlives its link: as a closed item while §5.5 needs it, then as a tombstone (account, `Id`, listing number, reason, time) for as long as the account exists |
 | file state and fetch log | AF1 | per account: address token, current file, build time and error, a held build, a capped list of fetches |
 | per-account part states | AF6 | part, state, the marketplace's sentence, when learned |
 
@@ -777,7 +837,9 @@ about 67 minutes). Every automatic call backs off and stops at a cap; nothing he
 - **Unit and contract** (PHPUnit with Brain Monkey, no network): a fake file marketplace with positive and negative
   controls — an interrupted build serves the old file; a failed item keeps its last version; trash, draft, restore,
   delete and unlink in every order; the emptied file carries closed items and never `STOP`; a shrunk file is held and
-  released by the click; no paid tag can be written, from a mapping or from «Дополнительные поля»; a report older than
+  released by the click; a tombstone survives the clean-up, an unlink and a permanent deletion, and reconciliation
+  finds its listing active again; an excluded category takes its stored items out and re-inclusion returns them; the
+  product-id key links product 42 and not the product whose SKU is `42`; no paid tag can be written, from a mapping or from «Дополнительные поля»; a report older than
   the served item settles nothing; a refused part skips its jobs and a 401 on it pauses nothing; a pair with warehouse
   `0` is sent and Ozon's warehouse paths are unchanged; conditional rules; value precedence over four levels; the text
   rules (a variation shows only its own value; hidden tags; the 50-character cut keeps the attribute values); a stale
@@ -798,7 +860,8 @@ Everything 1.0 depends on and nobody has seen is an item M1–M16 of §3.3. Outs
 2.2 and 2.7 (the support letter); category specifics beyond the checked ones; the manual-linking path with this
 adapter (AP6, on the rig); the storage key of WooCommerce's variation gallery (AP3, from the WooCommerce source);
 whether the partner's accounts are companies (it decides what M0p can read about orders); the discount-mailing API
-(not read at all).
+(not read at all); what an Avito `dbs` order gives a carrier, and whether Avito takes the shop's own tracking number
+(M17).
 
 ### 20.2 Interpretations (the coordinator may revisit)
 
@@ -825,7 +888,7 @@ whether the partner's accounts are companies (it decides what M0p can read about
 | I19 | Upload history every 15 minutes | §10 |
 | I20 | Only an upload started after the served version settles an export | §10 |
 | I21 | Import deadlines 8 days | §10 |
-| I22 | D5's «automatically» is the merchant-started linking run, with three match keys | §11.1 |
+| I22 | D5's «automatically» is the merchant-started linking run, the account's `Id` source chooses the match key | §11.1 |
 | I23 | A duplicate warning before the first publication | §11.1 |
 | I24 | Reconciliation is a list with an action; the automatic switch is off by default | §11.3 |
 | I25 | The plugin does not accept Avito's autoload rules for the merchant | §12 |
@@ -836,33 +899,35 @@ whether the partner's accounts are companies (it decides what M0p can read about
 | I30 | The posting noun is «заказ на Авито» | §13.3 |
 | I31 | One account per Avito cabinet | §16 |
 | I32 | 10 requests a minute where Avito states no limit | §19.2 |
+| I33 | The category exclusion list covers items already in the file; any excluded category of a product excludes it | §5.3 |
+| I34 | Own-delivery orders in two levels: the tracking number committed, «Оформить доставку» conditional on M17 | §13.6 |
 
 ### 20.3 Tensions
 
-Each row: what pulls against what, the resolution this spec **proposes**, and who decides. Nothing in the «owner»
-rows is decided here; the design is written so that either answer costs a setting's default or one card, not a
-redesign.
+Each row: what pulls against what, the resolution, and who decides. **The owner answered every question of §22 on
+30.11.2026, each by its recommendation**: those rows are settled, and a design or implementation session does not
+reopen them. The other rows wait for a measurement or are the coordinator's.
 
 | # | Tension | Proposed resolution | Who decides |
 |---|---|---|---|
-| T1 | **D6 «out of stock → stock 0» against a seller who may publish but may not send stock** (no company status). Nothing can write 0, so a sold-out listing stays orderable. The only other tool is leaving the file, which archives and — on return — may cost a new placement (M6), against D9 | An account setting shown only without stock access: keep the listing (default, D6's letter, no spending) or withdraw it and bring it back. The default is confirmed once M6 shows what a return costs | **owner — Q1** |
+| T1 | **D6 «out of stock → stock 0» against a seller who may publish but may not send stock** (no company status). Nothing can write 0, so a sold-out listing stays orderable. The only other tool is leaving the file, which archives and — on return — may cost a new placement (M6), against D9 | An account setting shown only without stock access: keep the listing (default, D6's letter, no spending) or withdraw it and bring it back. The default is confirmed once M6 shows what a return costs | **Settled by the owner, 30.11.2026 (Q1): as proposed** |
 | T2 | **D1 «switched off with a clear reason» against an API that states no cause.** The probe shows a refusal per method is detectable; for autoload its cause is not; the tariff and subscription are unreadable; stock is unmeasured | A per-part state learned from ordinary reads; the reason is Avito's own sentence plus the usual causes, worded as such; a part's 401/403 never reads as a bad key; stock is `unknown` with a merchant switch until M1 | coordinator (wording). **Owner** only if M1 shows stock refusals are silent: D1 then holds for stock as a stated requirement, not a detected state |
-| T3 | **D9 «the plugin does not spend money» against what publication itself costs**: a view or placement tariff charges for a published listing, a package runs out, «Загрузить сейчас» ignores limits, a returned or adopted listing may be charged or lose paid options (M5, M6, M9) | The promise is defined in §12 as three things the plugin never does by itself; the tariff's own charges are said in words before the first export; auto-add is off by default | **owner — Q2** (confirm the definition) |
-| T4 | **D9 against the partner's P8**: he sets paid placement and paid service per category in his feed, and free «field = value» pairs could carry any paid tag | 1.0 refuses paid tags everywhere, with a sentence pointing to the cabinet. A paid-options section would be its own decision later | **owner — Q3** |
-| T5 | **D3 (final: own-delivery orders are view-only) against the only practising seller we have**, whose orders are mostly own delivery with CDEK waybills typed by hand — and against R6, now that WF9, WD1 and WF10 are released and make the tracking-number flow one plugin card | The baseline follows D3. Card AP12 adds `dbs` (tracking number, «Оформить доставку») if the owner says so; own courier and self-pickup stay later either way | **owner — Q4** |
-| T6 | **D1 and D10 («no promotion, no chats») against P11**, the discount mailing the partner calls the most wanted feature. It sends messages, spends balance, and its API is neither researched nor stable | Not in 1.0. A research card after the release decides whether it becomes 1.1 | **owner — Q5** |
-| T7 | **Several accounts.** A bot's note on #1986 left them out of v1; no owner decision does; the module offers them; the partner needs a prefix per account | Left on as the module offers them: per account a file, a prefix, an order poll; one account per cabinet. Tested on fixtures and by the partner, since the owner has one profile | **owner — Q6** (confirm) |
-| T8 | **D6 «unpublished → archived» against a mass accident** (an import tool drafts the catalogue). D6 itself protects against a half-built file; the research proposed a hold, the draft dropped it as an invented safeguard | Hold a file that loses more than half of its listings (and at least 20) until the merchant confirms | **owner — Q7** |
-| T9 | **The licence gate (R5) against the file.** Serving it is what keeps listings alive; refusing it may archive them (M7); a frozen file ignores later sales and price changes | Serve the last file, frozen, with a notice; no remote write | **owner — Q8** |
-| T10 | **D2 holds the name until Avito support answers; terms 2.7 may also reach menus and texts, 1.1 speaks of registering the application.** A release cannot happen without a name; support may stay silent | Build under placeholders; the marketplace's name lives in one descriptor value; AP10 gates the release only | support letter; **owner — Q9** if it stays unanswered |
+| T3 | **D9 «the plugin does not spend money» against what publication itself costs**: a view or placement tariff charges for a published listing, a package runs out, «Загрузить сейчас» ignores limits, a returned or adopted listing may be charged or lose paid options (M5, M6, M9) | The promise is defined in §12 as three things the plugin never does by itself; the tariff's own charges are said in words before the first export; auto-add is off by default | **Settled by the owner, 30.11.2026 (Q2): as proposed** |
+| T4 | **D9 against the partner's P8**: he sets paid placement and paid service per category in his feed, and free «field = value» pairs could carry any paid tag | 1.0 refuses paid tags everywhere, with a sentence pointing to the cabinet. A paid-options section would be its own decision later | **Settled by the owner, 30.11.2026 (Q3): as proposed** |
+| T5 | **D3 (final: own-delivery orders are view-only) against the only practising seller we have**, whose orders are mostly own delivery with CDEK waybills typed by hand — and against R6, now that WF9, WD1 and WF10 are released and make the tracking-number flow one plugin card | Card AP12 adds `dbs` in two levels (§13.6): the tracking number, and «Оформить доставку» as far as M17 shows the order gives a carrier enough; own courier and self-pickup stay later | **Settled by the owner, 30.11.2026 (Q4):** `dbs` is in 1.0; D3 stands for own courier and self-pickup |
+| T6 | **D1 and D10 («no promotion, no chats») against P11**, the discount mailing the partner calls the most wanted feature. It sends messages, spends balance, and its API is neither researched nor stable | Not in 1.0. A research card after the release decides whether it becomes 1.1 | **Settled by the owner, 30.11.2026 (Q5): as proposed** |
+| T7 | **Several accounts.** A bot's note on #1986 left them out of v1; no owner decision does; the module offers them; the partner needs a prefix per account | Left on as the module offers them: per account a file, a prefix, an order poll; one account per cabinet. Tested on fixtures and by the partner, since the owner has one profile | **Settled by the owner, 30.11.2026 (Q6): as proposed** |
+| T8 | **D6 «unpublished → archived» against a mass accident** (an import tool drafts the catalogue). D6 itself protects against a half-built file; the research proposed a hold, the draft dropped it as an invented safeguard | Hold a file that loses more than half of its listings (and at least 20) until the merchant confirms | **Settled by the owner, 30.11.2026 (Q7): as proposed** |
+| T9 | **The licence gate (R5) against the file.** Serving it is what keeps listings alive; refusing it may archive them (M7); a frozen file ignores later sales and price changes | Serve the last file, frozen, with a notice; no remote write | **Settled by the owner, 30.11.2026 (Q8): as proposed** |
+| T10 | **D2 holds the name until Avito support answers; terms 2.7 may also reach menus and texts, 1.1 speaks of registering the application.** A release cannot happen without a name; support may stay silent | Build under placeholders; the marketplace's name lives in one descriptor value; AP10 gates the release only | support letter; **Settled by the owner, 30.11.2026 (Q9):** a neutral name if support stays silent |
 | T11 | **D7 «by API and in the file» against C7**: a load may bring an older price back | The price is one calculation written to both; prompt rebuild; compare after each processed upload | M11, then coordinator |
 | T12 | **D5 «automatically by `Id`» needs the autoload id lookup**, so it needs the subscription | Without publication access only manual linking; stated at the screen | — (a fact, stated) |
 | T13 | **Stock and price to a linked listing before it is under management.** The research plan held them back; the module sends them when «sync on link» is on; a seller without the subscription never adopts | The module's switches decide; the linking confirmation names the effect | coordinator |
-| T14 | **D3 leaves some orders view-only, yet their deadlines cancel them**; if a courier order needs `cncSetDetails` (M14) it joins 1.0 | Shown with deadlines and «в кабинете Авито» | M14, coordinator; moot for `dbs` if Q4 is «да» |
+| T14 | **D3 leaves some orders view-only, yet their deadlines cancel them**; if a courier order needs `cncSetDetails` (M14) it joins 1.0 | Shown with deadlines and «в кабинете Авито» | M14, coordinator; `dbs` has its own actions (Q4) |
 | T15 | **Unlinking, deleting an account, deactivating the plugin or a site outage end the file's hold on listings** — absence archives them, a dead address does something unmeasured | Confirmations say what will happen; the deletion preview asks to remove the link first; merchant docs; M7 | M7, then coordinator; owner is told the result |
 | T16 | **D4 «checked on 2–3 categories» against thousands of leaf categories offered** | Offer the goods sections, name what was checked | — |
 | T17 | **R1 «non-domain logic in the framework» against building a file model for one consumer** | In the framework, kept to what §5 names | coordinator |
-| T18 | **D13 «confirm the scope after the measurement» against the measurement needing paid access** the owner's profile lacks (autoload 403, orders 403 — MEASURED), and a real order needing support's permission | Three sources in order: the partner's cabinet read-only, the owner's paid month, one permitted order; what stays unproven is §20.4 | **owner — Q10, Q11, Q13** |
+| T18 | **D13 «confirm the scope after the measurement» against the measurement needing paid access** the owner's profile lacks (autoload 403, orders 403 — MEASURED), and a real order needing support's permission | Three sources in order: the partner's cabinet read-only, the owner's paid month, one permitted order; what stays unproven is §20.4 | **Settled by the owner, 30.11.2026 (Q10, Q11, Q13): as proposed** |
 
 ### 20.4 Residual risks if phase 0 leaves them open
 
@@ -878,7 +943,7 @@ redesign.
 
 ## 21. Implementation card list
 
-**Not filed** — the coordinator files them after the owner's answers. S / M / L are relative size. Model tiers follow
+**Not filed** — the coordinator files them; the owner's answers of 30.11.2026 are folded in. S / M / L are relative size. Model tiers follow
 the project rule (Haiku 5.5 for bounded work with a detailed brief, Sonnet 5.5 for routine work against this plan,
 Fable 5.2 for the hardest correctness work and for the specification, one at a time); every card gets a critic of
 another lineage. Every framework card carries the delivery-untouched invariant. Every card that touches a cabinet
@@ -889,9 +954,9 @@ carries the rules of §3.2. **Implementation starts after Wildberries 1.0 (D12);
 | Id | Size · tier | Depends on | Scope · acceptance |
 |---|---|---|---|
 | M0a — Read-only probe | S | — | **Done** (28.11.2026, #2080) |
-| M0p — The partner's cabinet, read-only | S · Sonnet 5.5 | Q11; his written consent; his keys in a file outside the repository | §3.3 items marked M0p. Accept: only the methods the brief lists; no write in the request log; no seller data in any file |
-| M0b — File, stock, price on the owner's profile | M · Sonnet 5.5 | Q10 (paid access); a public HTTPS address | §3.3 items marked M0b. Accept: every write listed before it was sent; money reported; the profile restored; test ads closed |
-| M0c — One order | S · Sonnet 5.5 | M0b; Q13 | M13–M15, or the items declared open |
+| M0p — The partner's cabinet, read-only | S · Sonnet 5.5 | his written consent (the owner approved asking, Q11); his keys in a file outside the repository | §3.3 items marked M0p. Accept: only the methods the brief lists; no write in the request log; no seller data in any file |
+| M0b — File, stock, price on the owner's profile | M · Sonnet 5.5 | paid access (approved, Q10); a public HTTPS address | §3.3 items marked M0b. Accept: every write listed before it was sent; money reported; the profile restored; test ads closed |
+| M0c — One order | S · Sonnet 5.5 | M0b; Avito support's permission (Q13) | M13–M15, M17, or the items declared open |
 | S0 — Amend this spec, confirm the scope | S · Fable 5.2 | M0p, M0b, (M0c); the owner's answers | Measurements folded in; limits and deadlines fixed; **the 1.0 scope confirmed (D13)**; cards re-estimated |
 
 ### Framework (`woodev-plugin-framework`)
@@ -902,17 +967,22 @@ carries the rules of §3.2. **Implementation starts after Wildberries 1.0 (D12);
 | Id | Size · tier | Depends on | Files | Scope · acceptance |
 |---|---|---|---|---|
 | AF1 — File publication | L · Fable 5.2 | S0 (M3) | new `feed/**`, `data/**`, `jobs/**`, `class-flow-wiring.php` | §5.2, §5.6–5.7. Accept: a fake marketplace exports into a file at an address; an interrupted build serves the old one; 10 000 items; an API-push marketplace gets no table write, route or job |
-| AF2 — File lifecycle | L · Sonnet 5.5 | AF1; Q7 | `feed/**`, `flows/**`, `sync/**` | §5.3–5.5, §5.8, §10 states. Accept: the table of §5.4 on both order storages' product events; the emptied file; return after trash and draft; the price column follows a price change without loading products at assembly; auto-add off and on; the held file; a report after the deadline |
-| AF3 — Page of the file | M · Sonnet 5.5 | AF1, AF2 | new `admin/pages/feed/**`, `class-marketplace-plugin.php` | §17. Accept: no page without the interface; a read makes no remote call; the «Заказы доставки» counterpart named and matched |
+| AF2a — Leaving and returning | L · Sonnet 5.5 | AF1 | `feed/**`, `flows/**`, `sync/**` (removal events) | §5.4–5.5, §5.8. Accept: the table of §5.4, category exclusion included, on the product events of both order storages; the emptied file carries closed items; return after trash and draft; **clean-up, then a later hand activation** — after a closure report and the clean-up, after an unlink and after a permanent deletion the tombstone still names the listing |
+| AF2b — Fresh content and price | M · Sonnet 5.5 | AF1 | `feed/**`, `flows/**`, `sync/class-price-intents.php` | §5.3. Accept: each source of change rebuilds the item once; a failed rebuild keeps the last good item and shows the reason; the price column follows a price change and assembly loads no product |
+| AF2c — New products by themselves | S · Sonnet 5.5 | AF2a | `feed/**`, `settings/**` | §5.3. Accept: off — nothing is exported by itself; on — a newly published product of a mapped category is exported once; an excluded category refuses the export, takes its stored items out and returns them when it is included again |
+| AF2d — Late reports | S · Haiku 5.5 | — | `flows/**`, `jobs/**` | §10. Accept: a result that arrives after the task's deadline moves the link to its real state; a task still open is unchanged |
+| AF2e — Hold of a shrunk file | S · Sonnet 5.5 | AF2a | `feed/**` | §5.4. Accept: a build under the threshold is held and the previous file served; the click releases it; both numbers filterable; a file of fewer than 20 listings is never held |
+| AF3 — Page of the file | M · Sonnet 5.5 | AF1, AF2a, AF2e | new `admin/pages/feed/**`, `class-marketplace-plugin.php` | §17. Accept: no page without the interface; a read makes no remote call; the «Заказы доставки» counterpart named and matched |
 | AF4 — Import poll cadence | S · Haiku 5.5 | — | `flows/`, `jobs/class-poll-task-runner.php` | §10. Accept: a slow fake polls by its cadence and is woken by «results arrived»; others unchanged |
 | AF5 — No warehouses; unmanaged stock | M · Sonnet 5.5 | — | `capabilities/**`, `sync/**`, `stock/**`, `diagnostics/**`, `flows/class-card-created-seeder.php`, `settings/**`, `admin/**` | §8. Accept: stock reaches the fake pusher with `0`, read-back and reconcile work, no warehouse control, reason or word; an unmanaged in-stock product sends the declared number; Ozon warehouse tests unchanged |
 | AF6 — Parts per account | M · Sonnet 5.5 | — | `account/**`, `jobs/**` (gate), `diagnostics/**`, `admin/**`, `settings/**` | §6. Accept: each part refused skips its jobs and shows both sentences; `unknown` shows the requirement and the switch; an adapter without the interface unchanged |
 | AF7 — Conditional fields | M · Sonnet 5.5 | M0p (M2) | `catalog/**`, `admin/pages/mappings/**` | §7.1. Accept: and/or rules in the form, the validator and the builder input |
 | AF8 — Account defaults, per-product values | M · Sonnet 5.5 | AF7 | `settings/**`, `admin/product/**`, `flows/class-link-context-resolver.php`, `data/**` | §7.2. Accept: the four-level precedence; text, choice, several choices; variations follow the parent |
-| AF9 — Take-over sentence | S · Haiku 5.5 | AF2 | `flows/**`, `admin/product/**`, `admin/pages/products/**` | §11.2. Accept: sentence or refusal in tab, row and bulk; none without the interface |
+| AF9 — Take-over sentence | S · Haiku 5.5 | AF1 | `flows/**`, `admin/product/**`, `admin/pages/products/**` | §11.2. Accept: sentence or refusal in tab, row and bulk; none without the interface |
 | AF10 — Choices of one order; deadline | S · Sonnet 5.5 | — | `admin/order/**`, `admin/pages/orders/**` | §13.3. Accept: choices differ per order, no remote call on open; the deadline only for an adapter that reports it |
 | AF11 — The listing noun | M · Sonnet 5.5 | AF3, AF5 (shared strings) | strings in `admin/**`, `settings/**`, `diagnostics/**`, `deletion/**` | §15. Accept: a fake with its own noun and `NO_WAREHOUSES` shows no «карточка» or «склад»; defaults unchanged |
 | AF12 — Assembled texts | M · Sonnet 5.5 | AF8 (settings fields) | `catalog/**` (source), `flows/**`, `settings/**` | §7.3. Accept: the rules of §7.3 on a simple product and on a variation; hidden tags; both filters; other sources unchanged |
+| AF13 — Match by WooCommerce id | S · Sonnet 5.5 | — | `flows/class-match-key.php`, `flows/class-unit-matcher.php`, `flows/class-unit-product-source.php` | §11.1. Accept: with product 42 (SKU `BLUE`) and product 17 (SKU `42`) the id key `42` links product 42, the SKU key `42` links product 17, and neither kind is tried for the other; a variation id links the variation; an id of no product links nothing; adapters without the key unchanged |
 
 ### Plugin (working repository `woocommerce-listings-seller`)
 
@@ -920,16 +990,16 @@ carries the rules of §3.2. **Implementation starts after Wildberries 1.0 (D12);
 |---|---|---|---|
 | AP1 — Skeleton, connection, parts | M · Sonnet 5.5 | S0, AF6 | §16, §6. Accept: wrong keys; each refused part in plain words from the measured pairs; a 401 on autoload pauses nothing; no token in a log or report |
 | AP2 — Categories, mappings, values, validation | L · Sonnet 5.5 | AP1, AF7, AF8 | §7.1–7.2, §7.5–7.6, §5.1. Accept: checked categories end to end; `Id` source and prefix; «Дополнительные поля»; no paid field can be saved |
-| AP3 — Items, texts, photos, document | L · Sonnet 5.5 | AP2, AF1, AF12 | §5, §7.3–7.5. Accept: golden documents incl. a variable product with grouping; a live load of the test ads; conversion and stable URLs; the variation gallery read from WooCommerce's own key |
+| AP3 — Items, texts, photos, document | L · Sonnet 5.5 | AP2, AF1, AF2b, AF2c, AF12 | §5, §7.3–7.5. Accept: golden documents incl. a variable product with grouping; a live load of the test ads; conversion and stable URLs; the variation gallery read from WooCommerce's own key; auto-add and a category exclusion on the rig |
 | AP4 — Profile, schedule, upload | M · Sonnet 5.5 | AP3, AF3 | §12. Accept: a foreign link and schedule survive every operation; the confirmations; the first-export sentence |
-| AP5 — Load report and states | M · Sonnet 5.5 | AP3, AF2, AF4 | §10. Accept: late, partial and replaced reports from fixtures; messages at the product |
-| AP6 — Existing listings, reconciliation | M · Sonnet 5.5 | AP5, AF9 | §11. Accept: the three match keys and manual link on the rig; adoption of a hand-published test ad without a duplicate; the reconciliation list and its action |
-| AP7 — Stock and prices | M · Sonnet 5.5 | AP5, AF5 | §8–9. Accept: live write and read-back; wait before the number; formula per M10; the out-of-stock choice (Q1) |
+| AP5 — Load report and states | M · Sonnet 5.5 | AP3, AF2d, AF4 | §10. Accept: late, partial and replaced reports from fixtures; messages at the product |
+| AP6 — Existing listings, reconciliation | M · Sonnet 5.5 | AP5, AF2a, AF9, AF13 | §11. Accept: the SKU, prefix + SKU and prefix + product-id shapes — the colliding numeric SKU included — and manual link on the rig; adoption of a hand-published test ad without a duplicate; the reconciliation list and its action, also for a listing activated by hand after its item was cleaned up |
+| AP7 — Stock and prices | M · Sonnet 5.5 | AP5, AF5, AF2b | §8–9. Accept: live write and read-back; wait before the number; formula per M10; the out-of-stock choice (Q1) |
 | AP8 — Delivery orders | L · Sonnet 5.5 | AP6, AP7, AF10 | §13.1–13.3. Accept: both order storages, every scheme, actions, deadlines; fixtures and, if permitted, one order |
 | AP9 — Labels and marking | M · Sonnet 5.5 | AP8 | §13.4–13.5. Accept: pickup-point only; codes before confirm; withdrawal |
-| AP10 — Name, identifiers, artwork | S · coordinator + Codex for images | support answer or Q9 | §2, T10. Accept: every identifier and text renamed to the final ones before any release |
+| AP10 — Name, identifiers, artwork | S · coordinator + Codex for images | support answer, or the neutral name of Q9 | §2, T10. Accept: every identifier and text renamed to the final ones before any release |
 | AP11 — Acceptance and release materials | M · Haiku 5.5 | all | §19.3, §20.4; the partner's run; merchant docs for a WordPress novice (what a private person gets; «дубль» refusals; what publication costs); the release package |
-| AP12 — Own-delivery orders (`dbs`) — **only if Q4 is «да»** | M · Sonnet 5.5 | AP8 | §13.1. Accept: recipient and address written and kept (WF9's rules); tracking number by hand and from a carrier shipment; `rdbs` and `cnc` still view-only |
+| AP12 — Own-delivery orders (`dbs`) | M · Sonnet 5.5 | AP8; M17 for level 2 | §13.6. Accept, level 1: recipient, phone and the pickup point's text written and kept (WF9's rules); «Указать трек-номер» by row and from the order, both refusals shown; `rdbs` and `cnc` still view-only. Level 2 only as far as M17 allows: the wizard opens for a `dbs` order, the manager chooses the point, the shipment's number reaches Avito once. The report states which of the three assumptions of §13.6 were proven |
 
 ### Order and parallelism
 
@@ -938,94 +1008,101 @@ The partner's requirements are almost all about the file, so the file comes firs
 | Wave | Cards | The merchant gets |
 |---|---|---|
 | 0 | M0p, M0b, (M0c), S0 | — |
-| 1 — publication | AF1, AF2, AF3, AF4, AF6, AF7, AF8, AF9, AF12 → AP1–AP6 | connection, categories, texts, the file, load report, existing listings; prices in the file |
+| 1 — publication | AF1, AF2a–AF2e, AF3, AF4, AF6, AF7, AF8, AF9, AF12, AF13 → AP1–AP6 | connection, categories, texts, the file, load report, existing listings; prices in the file |
 | 2 — stock and price | AF5, AF11 → AP7 | stock and prices by API |
-| 3 — orders | AF10 → AP8, AP9, (AP12) | orders, courier time, labels, marking |
+| 3 — orders | AF10 → AP8, AP9, AP12 | orders, courier time, labels, marking, own-delivery orders with a tracking number |
 | 4 | AP10, AP11 | the release |
 
 ```text
 M0p ─► AF7 ─► AF8 ─► AF12
-(M0b, M0c) ─► S0 ─► AF1 ─► AF2 ─► AF3        AF2 ─► AF9
-AF4, AF5, AF6, AF10 wait for nothing
-AF6 ─► AP1 ─(AF7, AF8)─► AP2 ─(AF1, AF12)─► AP3 ─(AF3)─► AP4
-                                           AP3 ─(AF2, AF4)─► AP5 ─(AF9)─► AP6
-                                           AP5 ─(AF5)─► AP7
-AP6, AP7 ─(AF10)─► AP8 ─► AP9, (AP12)
-AF3, AF5 ─► AF11 ;  support answer ─► AP10 ;  all ─► AP11
+(M0b, M0c) ─► S0 ─► AF1 ─► AF2a ─► AF2c, AF2e        AF1 ─► AF2b, AF9
+AF1, AF2a, AF2e ─► AF3
+AF2d, AF4, AF5, AF6, AF10, AF13 wait for nothing
+AF6 ─► AP1 ─(AF7, AF8)─► AP2 ─(AF1, AF2b, AF2c, AF12)─► AP3 ─(AF3)─► AP4
+                          AP3 ─(AF2d, AF4)─► AP5 ─(AF2a, AF9, AF13)─► AP6
+                          AP5 ─(AF5, AF2b)─► AP7
+AP6, AP7 ─(AF10)─► AP8 ─► AP9, AP12 (its level 2 after M17)
+AF3, AF5 ─► AF11 ;  support answer or Q9 ─► AP10 ;  all ─► AP11
 ```
 
 Framework cards that share files (AF5, AF6 and AF8 in `settings/**` and `admin/**`; AF8 and AF12 in `settings/**`)
-are taken one after another. Whether wave 1 goes to the partner as a test build, and whether 1.0 waits for wave 3, is
-Q12.
+are taken one after another; the AF2 slices share `feed/**` and follow the arrows above. **Owner, Q12 (30.11.2026):**
+the partner gets a test build after wave 1; 1.0 is released after wave 3.
 
 | | L | M | S | Cards |
 |---|---|---|---|---|
 | Phase 0 (left: M0p, M0b, M0c, S0) | — | 1 | 3 | 4 (+1 done) |
-| Framework (AF1–AF12) | 2 | 7 | 3 | 12 |
-| Plugin (AP1–AP11) | 3 | 7 | 1 | 11 |
-| Plugin, conditional (AP12) | — | 1 | — | 1 |
-| **Total left** | 5 | 15–16 | 7 | 27–28 |
+| Framework (AF1, AF2a–AF2e, AF3–AF13) | 2 | 8 | 7 | 17 |
+| Plugin (AP1–AP12) | 3 | 8 | 1 | 12 |
+| **Total left** | 5 | 17 | 11 | 33 |
 
-## 22. Вопросы владельцу
+## 22. Вопросы владельцу — решены 30.11.2026
 
-Под каждым вопросом — рекомендация (★). Можно ответить «всё по рекомендациям, кроме …». Ни один из них спека сама
-не решает: в тексте стоит рекомендованный вариант, второй вариант стоит настройки или одной карточки.
+**Владелец ответил 30.11.2026: «всё по рекомендациям» — по всем тринадцати вопросам.** Ниже каждый вопрос и принятое
+решение. Решения окончательные, как D1–D13; сессия проектирования или разработки их не пересматривает.
 
 1. **Товар закончился, а передавать остатки Авито продавцу не разрешает** (нет статуса компании или ИП). Записать
    «0» нельзя, объявление остаётся в продаже. Снять его можно только убрав из файла — тогда при поступлении товара
    объявление публикуется заново, и на части тарифов это может стоить денег.
-   ★ Настройка в аккаунте: «оставлять объявление» (по умолчанию) или «снимать и возвращать при поступлении»;
-   значение по умолчанию подтвердить после замера, сколько стоит возврат объявления.
+   **Решено:** настройка в аккаунте — «оставлять объявление» (по умолчанию) или «снимать и возвращать при
+   поступлении». К значению по умолчанию возвращаемся после замера, сколько стоит возврат объявления.
 2. **Что именно значит «плагин не тратит деньги».** Сама публикация на тарифе с оплатой за просмотры или размещения
    стоит денег — это тариф продавца, плагин на это не влияет.
-   ★ Обещание такое: плагин сам не заполняет платные поля и не заказывает услуги; публикует только то, что продавец
+   **Решено:** плагин сам не заполняет платные поля и не заказывает услуги; публикует только то, что продавец
    выгрузил или включил; расписание и «Загрузить сейчас» — только по подтверждённому нажатию. Перед первой
    выгрузкой один раз словами говорим, что размещение оплачивается по тарифу Авито.
 3. **Платное размещение и платные услуги по категориям** — партнёр настраивает их в своём фиде и просит то же;
    кроме того, в «Дополнительные поля» можно вписать любой тег.
-   ★ В 1.0 платные теги запрещены везде, с подсказкой «настройте в кабинете Авито». Отдельный раздел платных услуг —
-   позже, отдельным решением.
-4. **Заказы со своей доставкой (трек-номер).** По решению D3 в 1.0 они только видны. Но у партнёра это основной
-   поток (накладные СДЭК вручную), а нужные части фреймворка уже выпущены для Wildberries: заказ становится обычным
-   заказом с адресом, «Оформить доставку» создаёт отправление в СДЭК или Яндексе и сам передаёт трек-номер на Авито.
-   ★ Добавить в 1.0 доставку продавца с трек-номером (одна карточка плагина среднего размера); свой курьер и
-   самовывоз — следующим выпуском, как решено.
+   **Решено:** в 1.0 платные теги запрещены везде, с подсказкой «настройте в кабинете Авито». Отдельный раздел
+   платных услуг — позже, отдельным решением.
+4. **Заказы со своей доставкой (трек-номер).** По решению D3 они в 1.0 были только видны, но у партнёра это основной
+   поток (накладные СДЭК вручную).
+   **Решено:** доставка продавца с трек-номером входит в 1.0 (карточка AP12); свой курьер и самовывоз — следующим
+   выпуском, как и было. Что именно входит: заказ становится обычным заказом с получателем, трек-номер передаётся на
+   Авито кнопкой — это точно. Кнопка «Оформить доставку» (создать отправление в СДЭК или Яндексе и передать
+   трек-номер автоматически) — **с оговоркой**: пока не проверено, что заказ Авито содержит адрес или пункт,
+   пригодный для нашего плагина доставки (по документации адрес покупателя Авито отдаёт только для «своего
+   курьера», а для доставки продавца — пункт выдачи службы), и что Авито принимает трек-номер отправления,
+   созданного магазином. Проверяем на замере (M17). Если адреса нет — менеджер выбирает пункт в мастере сам; если
+   нужно автоматическое сопоставление пунктов — это отдельная карточка после замера.
 5. **Рассылка скидок** — партнёр называет её самой востребованной. Это продвижение и сообщения покупателям, она
    тратит баланс, а её API мы не изучали (по словам партнёра, оно нестабильно).
-   ★ Не в 1.0. После выпуска — карточка-исследование API; по её итогам решить про 1.1.
+   **Решено:** не в 1.0. После выпуска — карточка-исследование API; по её итогам решаем про 1.1.
 6. **Несколько аккаунтов Авито.** Модуль это умеет: у каждого аккаунта свой файл, свой префикс Id и свои заказы.
-   Проверить можем только на заглушках и силами партнёра — у вас один профиль.
-   ★ Оставить включённым, один аккаунт плагина на один кабинет Авито.
+   **Решено:** оставить включённым, один аккаунт плагина на один кабинет Авито. Проверяем на заглушках и силами
+   партнёра.
 7. **Защита от массового снятия.** Если программа импорта переведёт весь каталог в черновики, следующая загрузка
    отправит все объявления в архив.
-   ★ Если новый файл теряет больше половины объявлений (и не меньше 20), плагин продолжает отдавать прежний файл и
-   спрашивает на странице «Автозагрузка»: «Снять N объявлений?» — одно нажатие подтверждает.
+   **Решено:** если новый файл теряет больше половины объявлений (и не меньше 20), плагин продолжает отдавать
+   прежний файл и спрашивает на странице «Автозагрузка»: «Снять N объявлений?» — одно нажатие подтверждает.
 8. **Лицензия закончилась.** Файл — это то, что держит объявления на Авито.
-   ★ Продолжать отдавать последний собранный файл без обновлений и показывать уведомление; новых запросов к Авито
-   не делать. Объявления покупателя из-за лицензии не снимаем.
+   **Решено:** продолжать отдавать последний собранный файл без обновлений и показывать уведомление; новых запросов
+   к Авито не делать. Объявления покупателя из-за лицензии не снимаем.
 9. **Название, если поддержка Авито не ответит** к готовности первой волны.
-   ★ Выпускать под нейтральным названием без слова «Авито» в названии, слаге и иконке; «для Авито» — только в
-   описании. Слаг после выпуска не меняется, поэтому решение нужно до релиза, не раньше.
-10. **Доступ для замера на вашем профиле.** Сейчас автозагрузка и заказы на нём закрыты (замер 28.11). Для проверки
-    файла, остатков и цен нужны реквизиты ИП или юрлица, тариф, подписка «Расширенная» и немного денег на кошельке.
-    ★ Оплатить один месяц непосредственно перед замером; без этого первую волну нельзя принять вживую.
-11. **Кабинет партнёра для чтения.** У него есть автозагрузка и настоящие объявления — это даёт формы отчётов и
-    вторую половину проверки доступа уже сейчас, бесплатно.
-    ★ Попросить у него ключи с письменным согласием: только запросы на чтение, список методов — в задании; ключи
-    хранятся в файле вне репозитория.
-12. **Объём и порядок выпуска (D13).** ★ Объём 1.0 — по D1 (файл, отчёт, остатки, цены, заказы) плюс требования
-    партнёра из таблицы §14. Партнёру отдаём тестовую сборку после первой волны (файл, отчёт, привязка), 1.0
-    выпускаем после третьей. Вариант: выпустить первую волну как 1.0, а остатки и заказы — как 1.1.
-13. **Разрешения на замер.** (а) Чтение остатков у Авито оформлено как POST-запрос, хотя ничего не меняет.
-    (б) Проверочный заказ на своё объявление — после ответа поддержки.
-    ★ (а) разрешить как чтение; (б) если поддержка не разрешит или не ответит — действия с заказами, этикетки и
-    маркировка идут в выпуск как непроверенные на живом заказе, с пометкой в описании (как у Ozon и Wildberries).
+   **Решено:** выпускать под нейтральным названием без слова «Авито» в названии, слаге и иконке; «для Авито» —
+   только в описании.
+10. **Доступ для замера на вашем профиле.** Сейчас автозагрузка и заказы на нём закрыты (замер 28.11).
+    **Решено:** оплатить один месяц (реквизиты ИП или юрлица, тариф, подписка «Расширенная», немного денег на
+    кошельке) непосредственно перед замером.
+11. **Кабинет партнёра для чтения.**
+    **Решено:** попросить у него ключи с письменным согласием: только запросы на чтение, список методов — в
+    задании; ключи хранятся в файле вне репозитория.
+12. **Объём и порядок выпуска (D13).**
+    **Решено:** объём 1.0 — по D1 (файл, отчёт, остатки, цены, заказы) плюс требования партнёра из таблицы §14 и
+    доставка продавца с трек-номером (вопрос 4). Партнёру отдаём тестовую сборку после первой волны (файл, отчёт,
+    привязка), 1.0 выпускаем после третьей.
+13. **Разрешения на замер.**
+    **Решено:** (а) чтение остатков (у Авито это POST-запрос, который ничего не меняет) разрешено как чтение;
+    (б) проверочный заказ на своё объявление — только после ответа поддержки; если она не разрешит или не ответит,
+    действия с заказами, этикетки и маркировка идут в выпуск как непроверенные на живом заказе, с пометкой в
+    описании (как у Ozon и Wildberries).
 
 ## Revision log
 
 | Date | Change |
 |---|---|
 | 30.11.2026 | First version: from the owner's decisions D1–D13, the research, the read-only probe of 28.11 and the design partner's requirements (#1986); framework read at `9a739379` (2.1.29). Supersedes the Sonnet draft of 28.11 |
+| 30.11.2026 | **The owner's answers:** all thirteen questions of §22 by their recommendations — recorded in §22, §20.3 and decisions.md (A1–A13). Own-delivery orders with a tracking number move into 1.0 (Q4, amending D3): AP12 is no longer conditional, new §13.6. **Critic review of PR #2086** (no owner decision changed): (1) matching an old `Id` built from the WooCommerce id is not delivered by WF3 — new card AF13, the collision case in AF13 and AP6; (2) «Оформить доставку» for `dbs` rests on three unverified assumptions — two levels in §13.6, new measurement item M17; (3) reconciliation gets a tombstone that survives the clean-up, an unlink and a deletion — §5.5, §11.3, §18; (4) category exclusion applies to items already in the file — §5.3–5.4; (5) AF2 split into AF2a–AF2e, dependencies re-pointed; (6) the probe's account state is stated as unknown — §0, §2, §3.1. Cards: 17 framework, 12 plugin, 4 phase-0 left |
 
 ## Related
 
