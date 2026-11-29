@@ -481,6 +481,7 @@ return [
 	'Woodev\\Framework\\Marketplace\\Links\\Product_Link' => 'woodev/marketplace/links/class-product-link.php',
 	'Woodev\\Framework\\Marketplace\\Links\\Unit_Key' => 'woodev/marketplace/links/class-unit-key.php',
 	'Woodev\\Framework\\Marketplace\\Marketplace_Plugin' => 'woodev/marketplace/class-marketplace-plugin.php',
+	'Woodev\\Framework\\Marketplace\\Orders\\Group_Order_Writer' => 'woodev/marketplace/orders/interface-group-order-writer.php',
 	'Woodev\\Framework\\Marketplace\\Orders\\Order_Claim_Exception' => 'woodev/marketplace/orders/class-order-claim-exception.php',
 	'Woodev\\Framework\\Marketplace\\Orders\\Order_DTO' => 'woodev/marketplace/orders/class-order-dto.php',
 	'Woodev\\Framework\\Marketplace\\Orders\\Order_Group' => 'woodev/marketplace/orders/class-order-group.php',

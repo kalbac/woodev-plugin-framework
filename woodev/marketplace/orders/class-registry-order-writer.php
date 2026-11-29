@@ -13,7 +13,9 @@ defined( 'ABSPATH' ) || exit;
 
 /**
  * Writes remote orders into WooCommerce idempotently (spec 5.5 step 3, 7.2), for one-order-per-remote-order marketplaces
- * (Ozon, {@see self::upsert()}) and for grouped ones (Wildberries carts, {@see self::upsert_member()}).
+ * (Ozon, {@see self::upsert()}) and for grouped ones (Wildberries carts, {@see self::upsert_member()}). A poll that
+ * reads a whole cart at once writes it in one call ({@see self::upsert_members()}): a new cart takes its first real
+ * status — and WooCommerce's «New order» e-mail — after every line is in it, not the first member's alone (#2081).
  *
  * Every write goes through the registry row of the group and its claim (spec 3.5):
  *
@@ -31,7 +33,7 @@ defined( 'ABSPATH' ) || exit;
  *
  * @since 2.0.29
  */
-final class Registry_Order_Writer implements Order_Writer {
+final class Registry_Order_Writer implements Order_Writer, Group_Order_Writer {
 	/**
 	 * Registry.
 	 *
@@ -126,6 +128,10 @@ final class Registry_Order_Writer implements Order_Writer {
 	 * The delivery data of an order the seller delivers ({@see Order_DTO::delivery()}) travels with the member being written,
 	 * and only while its snapshot is not older than the stored one.
 	 *
+	 * One member is a batch of one ({@see self::upsert_members()}). A poll that reads a whole cart at once writes it
+	 * in one call: member by member, a new cart takes its first real status on the first member, and the «New order»
+	 * e-mail lists one item of many (#2081).
+	 *
 	 * @since 2.0.29
 	 *
 	 * @param Order_DTO  $member One member.
@@ -134,27 +140,77 @@ final class Registry_Order_Writer implements Order_Writer {
 	 * @throws Order_Claim_Exception When another writer holds the row, or the claim was lost during the write.
 	 */
 	public function upsert_member( Order_DTO $member, Status_Map $map ): \WC_Order {
-		$token = $this->claim( $member );
+		return $this->upsert_members( [ $member ], $map );
+	}
+
+	/**
+	 * Writes every member of one grouped order in a single claim, so the order takes its first real status — and
+	 * WooCommerce's «New order» e-mail — once, after every line of the batch is in it (#2081).
+	 *
+	 * The members are applied in the given order under the same rules as {@see self::upsert_member()}: a snapshot
+	 * older than the stored one is ignored, a cancelled member stays cancelled and contributes no line. The delivery
+	 * data of the last accepted member that carries any travels with the order.
+	 *
+	 * @since 2.1.30
+	 *
+	 * @param Order_DTO[] $members Members of one group of one account, in arrival order; at least one.
+	 * @param Status_Map  $map     Status mapping.
+	 * @return \WC_Order
+	 * @throws \InvalidArgumentException When the batch is empty or mixes accounts or groups.
+	 * @throws Order_Claim_Exception When another writer holds the row, or the claim was lost during the write.
+	 */
+	public function upsert_members( array $members, Status_Map $map ): \WC_Order {
+		$first = null;
+
+		foreach ( $members as $member ) {
+			if ( null === $first ) {
+				$first = $member;
+				continue;
+			}
+
+			if ( $member->account_id() !== $first->account_id() || $member->group_key() !== $first->group_key() ) {
+				throw new \InvalidArgumentException( 'A member batch belongs to one group of one account.' );
+			}
+		}
+
+		if ( null === $first ) {
+			throw new \InvalidArgumentException( 'A member batch is empty.' );
+		}
+
+		$token = $this->claim( $first );
 
 		try {
-			$row   = $this->registry->find( $member->account_id(), $member->group_key() );
-			$group = Order_Group::start( $member->group_key() );
+			$row   = $this->registry->find( $first->account_id(), $first->group_key() );
+			$group = Order_Group::start( $first->group_key() );
 
 			foreach ( null === $row ? [] : $row['members'] as $external_id => $snapshot ) {
-				$group = $group->with_member( self::thaw( $member->account_id(), $member->group_key(), (string) $external_id, (array) $snapshot ) );
+				$group = $group->with_member( self::thaw( $first->account_id(), $first->group_key(), (string) $external_id, (array) $snapshot ) );
 			}
 
-			$next     = $group->with_member( $member );
-			$accepted = $next !== $group; // The same object: the snapshot is older than the stored one, so its delivery data is too.
-			$order    = self::fold( $next, $member );
+			$delivery = null;
+			$last     = $first;
 
-			if ( $accepted && null !== $member->delivery() ) {
-				$order = $order->with_delivery( $member->delivery() );
+			foreach ( $members as $member ) {
+				$next     = $group->with_member( $member );
+				$accepted = $next !== $group; // The same object: the snapshot is older than the stored one, so its delivery data is too.
+
+				if ( $accepted && null !== $member->delivery() ) {
+					$delivery = $member->delivery();
+				}
+
+				$group = $next;
+				$last  = $member;
 			}
 
-			return $this->write( $order, $map, $token, $next->member_registry(), self::freeze( $next ) );
+			$order = self::fold( $group, $last );
+
+			if ( null !== $delivery ) {
+				$order = $order->with_delivery( $delivery );
+			}
+
+			return $this->write( $order, $map, $token, $group->member_registry(), self::freeze( $group ) );
 		} finally {
-			$this->registry->release_claim( $member->account_id(), $member->group_key(), $token );
+			$this->registry->release_claim( $first->account_id(), $first->group_key(), $token );
 		}
 	}
 
