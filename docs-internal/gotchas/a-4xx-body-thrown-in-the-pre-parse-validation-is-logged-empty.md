@@ -26,8 +26,18 @@ From 2.1.30 (#2069) the literal scrub also reads secret-named fields out of a **
 token request is `application/x-www-form-urlencoded`, not JSON, so `json_decode()` alone missed its `client_secret`) and
 decodes a **Basic** credential into its `login:password` and password (Russian Post's user key is `Basic base64(login:password)`;
 the password travels only as base64, so a scrub knowing just the encoded blob never matched an echoed raw password). The
-header DISPLAY is unchanged — `Authorization: Basic …` keeps its scheme-preserving partial mask, pinned by tests; the fix is
-only in which values the scrub knows to remove from an unparsed refusal body.
+header DISPLAY is unchanged — `Authorization: Basic …` keeps its scheme-preserving partial mask, pinned by tests.
+
+Three things the first #2069 patch missed (critic, PR #2083), all fixed in 2.1.30:
+
+- ❌ **Scrubbing only the unparsed branch.** The released delivery clients refuse an HTTP error in
+  `do_post_parse_response_validation()`, so the response IS parsed and its echo reached the log. ✅ The literal scrub runs on
+  parsed and unparsed bodies alike; test a refusal through `handle_response()`, not only with a seeded raw body.
+- ❌ **Searching for the decoded value only.** An echoed form field is URL-encoded (`%20` or `+`), a reversible full copy.
+  ✅ Every known value is also matched `rawurlencode()`d and `urlencode()`d.
+- ❌ **`str_replace()` over the serialized JSON.** A Basic password `false` or `error` broke the document or renamed a key.
+  ✅ Only string values of the decoded tree are rewritten; keys, numbers, booleans and nulls stay — so a credential echoed
+  as a key or a bare number is NOT masked.
 
 ## Related
 

@@ -209,6 +209,17 @@ class Testable_Api_Base_For_Response_Body_Test extends \Woodev_API_Base {
 	}
 
 	/**
+	 * Runs the real response handling: pre-parse validation, parsing, post-parse validation.
+	 *
+	 * @param array<string, mixed> $response Transport answer.
+	 * @return void
+	 */
+	public function handle_response_for_test( array $response ): void {
+		$this->response_handler = Testable_Unknown_Secret_Carrying_Response::class;
+		$this->handle_response( $response );
+	}
+
+	/**
 	 * Exposes the protected request-body sanitizer.
 	 *
 	 * @return string
@@ -244,6 +255,30 @@ class Testable_Api_Base_For_Response_Body_Test extends \Woodev_API_Base {
 	 */
 	protected function get_plugin() {
 		return null;
+	}
+}
+
+/**
+ * The shape of the released delivery clients: an HTTP error is rejected AFTER parsing, and the client
+ * names one more credential header (Russian Post's `X-User-Authorization`).
+ */
+class Testable_Post_Parse_Refusing_Api_Base extends Testable_Api_Base_For_Response_Body_Test {
+
+	/**
+	 * {@inheritDoc}
+	 *
+	 * @return void
+	 * @throws \Woodev_API_Exception For an HTTP error.
+	 */
+	protected function do_post_parse_response_validation() {
+		if ( (int) $this->response_code >= 400 ) {
+			throw new \Woodev_API_Exception( 'Refused', (int) $this->response_code );
+		}
+	}
+
+	/** @return array<int, string> */
+	protected function get_secret_header_names(): array {
+		return array_merge( parent::get_secret_header_names(), [ 'X-User-Authorization' ] );
 	}
 }
 
@@ -824,5 +859,185 @@ final class ApiBaseSanitizedResponseBodyTest extends TestCase {
 		$this->assertStringNotContainsString( $login . ':' . $password, $body, 'the whole decoded Basic credential must be scrubbed' );
 		$this->assertStringNotContainsString( $basic, $body, 'the encoded blob must still be scrubbed as before' );
 		$this->assertStringContainsString( 'Rejected password', $body, 'ordinary refusal text must stay readable' );
+	}
+
+	/**
+	 * #2069: the delivery plugins reject an HTTP error AFTER the response is parsed, so a parsed
+	 * response must get the literal scrub too — CDEK's form-encoded token request.
+	 *
+	 * @return void
+	 */
+	public function test_parsed_refusal_echoing_form_encoded_request_credentials_is_scrubbed(): void {
+
+		$client_secret = 'fake-cdek-secret-123';
+
+		$api = new Testable_Post_Parse_Refusing_Api_Base();
+		$api->set_request_for_test(
+			new Testable_Oversized_Secret_Request(
+				'grant_type=client_credentials&client_id=fake-client-id&client_secret=' . $client_secret
+			)
+		);
+
+		$body = $this->get_refused_body(
+			$api,
+			(string) json_encode(
+				[
+					'error'             => 'invalid_client',
+					'error_description' => "Rejected client_secret={$client_secret}",
+				]
+			)
+		);
+
+		$this->assertStringNotContainsString( $client_secret, $body );
+		$this->assertStringContainsString( 'Rejected client_secret=', $body, 'ordinary refusal text must stay readable' );
+	}
+
+	/**
+	 * #2069: the same parsed-refusal path for Russian Post's `X-User-Authorization: Basic …` header.
+	 *
+	 * @return void
+	 */
+	public function test_parsed_refusal_echoing_the_basic_user_key_is_scrubbed(): void {
+
+		$login    = 'fake-login';
+		$password = 'fake-post-password';
+		$basic    = base64_encode( $login . ':' . $password ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode -- Builds the Basic credential the request carries.
+
+		$api = new Testable_Post_Parse_Refusing_Api_Base();
+		$api->set_request_headers_for_test( [ 'X-User-Authorization' => 'Basic ' . $basic ] );
+		$api->set_request_for_test( new Testable_Oversized_Secret_Request( '{"amount":100}' ) );
+
+		$body = $this->get_refused_body(
+			$api,
+			(string) json_encode( [ 'message' => "Rejected {$password}, {$login}:{$password}, {$basic}" ] )
+		);
+
+		$this->assertStringNotContainsString( $password, $body );
+		$this->assertStringNotContainsString( $basic, $body );
+		$this->assertStringContainsString( 'Rejected', $body );
+	}
+
+	/**
+	 * #2069: a refusal echoing the request field as it was sent returns the credential URL-encoded —
+	 * a reversible full copy. Both space encodings must be removed, before and after parsing.
+	 *
+	 * @return void
+	 */
+	public function test_refusal_echoing_url_encoded_request_credentials_is_scrubbed(): void {
+
+		$client_secret = 'fake key+/&=123';
+		$echo          = (string) json_encode(
+			[
+				'raw'     => "secret {$client_secret}",
+				'rfc3986' => 'client_secret=fake%20key%2B%2F%26%3D123',
+				'form'    => 'client_secret=fake+key%2B%2F%26%3D123',
+			]
+		);
+		$request       = new Testable_Oversized_Secret_Request(
+			http_build_query( [ 'client_secret' => $client_secret ], '', '&', PHP_QUERY_RFC3986 )
+		);
+
+		$unparsed = new Testable_Api_Base_For_Response_Body_Test();
+		$unparsed->set_request_for_test( $request );
+		$unparsed->set_raw_response_body_for_test( $echo );
+
+		$parsed = new Testable_Post_Parse_Refusing_Api_Base();
+		$parsed->set_request_for_test( $request );
+
+		$bodies = [
+			$unparsed->get_response_data_for_broadcast_for_test()['body'],
+			$this->get_refused_body( $parsed, $echo ),
+		];
+
+		foreach ( $bodies as $body ) {
+			$this->assertSame(
+				[
+					'raw'     => 'secret [REDACTED]',
+					'rfc3986' => 'client_secret=[REDACTED]',
+					'form'    => 'client_secret=[REDACTED]',
+				],
+				json_decode( $body, true )
+			);
+		}
+	}
+
+	/**
+	 * #2069: a Basic password may be a common word. It is removed from string values only — keys,
+	 * booleans, numbers and nulls stay, and the log stays valid JSON.
+	 *
+	 * @dataProvider provide_common_word_passwords
+	 *
+	 * @param string $password A password that also occurs in the structure of the answer.
+	 * @return void
+	 */
+	public function test_common_word_basic_password_does_not_damage_the_json_structure( string $password ): void {
+
+		$basic = base64_encode( 'fake-login:' . $password ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode -- Builds the Basic credential the request carries.
+
+		$api = new Testable_Post_Parse_Refusing_Api_Base();
+		$api->set_request_headers_for_test( [ 'Authorization' => 'Basic ' . $basic ] );
+		$api->set_request_for_test( new Testable_Oversized_Secret_Request( '{"amount":100}' ) );
+
+		$body = $this->get_refused_body(
+			$api,
+			(string) json_encode(
+				[
+					'error'  => "credential={$password}",
+					'active' => false,
+					'retry'  => true,
+					'detail' => null,
+					'count'  => 12345,
+				]
+			)
+		);
+
+		$this->assertSame(
+			[
+				'error'  => 'credential=[REDACTED]',
+				'active' => false,
+				'retry'  => true,
+				'detail' => null,
+				'count'  => 12345,
+			],
+			json_decode( $body, true )
+		);
+	}
+
+	/** @return array<string, array{0: string}> */
+	public static function provide_common_word_passwords(): array {
+		return [
+			'a JSON literal false' => [ 'false' ],
+			'a JSON literal true'  => [ 'true' ],
+			'a JSON literal null'  => [ 'null' ],
+			'a property name'      => [ 'error' ],
+			'digits of a number'   => [ '2345' ],
+		];
+	}
+
+	/**
+	 * Drives a refused answer through the real response handling and returns the logged body.
+	 *
+	 * @param Testable_Post_Parse_Refusing_Api_Base $api  API double.
+	 * @param string                                $body Raw response body.
+	 * @return string
+	 */
+	private function get_refused_body( Testable_Post_Parse_Refusing_Api_Base $api, string $body ): string {
+
+		Functions\when( 'is_wp_error' )->justReturn( false );
+		Functions\when( 'wp_remote_retrieve_response_code' )->justReturn( 403 );
+		Functions\when( 'wp_remote_retrieve_response_message' )->justReturn( 'Forbidden' );
+		Functions\when( 'wp_remote_retrieve_body' )->justReturn( $body );
+		Functions\when( 'wp_remote_retrieve_headers' )->justReturn( [] );
+
+		try {
+			$api->handle_response_for_test( [] );
+			$this->fail( 'the post-parse validation must refuse the answer' );
+		} catch ( \Woodev_API_Exception $exception ) {
+			$this->assertSame( 403, $exception->getCode() );
+		}
+
+		$this->assertNotNull( $api->get_response(), 'the refusal happens with a parsed response in place' );
+
+		return $api->get_response_data_for_broadcast_for_test()['body'];
 	}
 }

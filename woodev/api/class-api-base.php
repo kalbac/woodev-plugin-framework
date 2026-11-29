@@ -2838,12 +2838,15 @@ if ( ! class_exists( 'Woodev_API_Base' ) ) :
 		 * needs (card #1509). A parsed response whose `to_string_safe()` is falsy still
 		 * logs as empty; the raw bytes are never a fallback for that case.
 		 *
-		 * The unparsed body can echo a credential inside a string value (an error message),
+		 * A body, parsed or not, can echo a credential inside a string value (an error message),
 		 * where the key walk cannot see it, so the request's own secret values are also
-		 * removed from it literally — see {@see self::get_known_secret_values()}.
+		 * removed from it literally — see {@see self::get_known_secret_values()}. A parsed body
+		 * needs it as much as a raw one: a client usually refuses an HTTP error in
+		 * {@see self::do_post_parse_response_validation()}, with the response already parsed (#2069).
 		 *
 		 * @since 2.0.2
 		 * @since 2.1.28 an unparsed response logs its redacted raw body (#1509).
+		 * @since 2.1.30 the request's secret values are removed from a parsed response too (#2069).
 		 *
 		 * @return string
 		 */
@@ -2852,18 +2855,18 @@ if ( ! class_exists( 'Woodev_API_Base' ) ) :
 			$response = $this->get_response();
 
 			if ( null === $response ) {
-				$body = self::redact_secret_request_body( (string) $this->get_raw_response_body(), $this->get_secret_param_names(), '', true === $this->masking_broadcast_for_log );
-
-				return self::redact_known_secret_values( $body, $this->get_known_secret_values() );
+				$body = (string) $this->get_raw_response_body();
+			} else {
+				$body = is_callable( [ $response, 'to_string_safe' ] ) ? (string) $response->to_string_safe() : '';
 			}
 
-			$body = is_callable( [ $response, 'to_string_safe' ] ) ? (string) $response->to_string_safe() : '';
+			$body = self::redact_secret_request_body( $body, $this->get_secret_param_names(), '', true === $this->masking_broadcast_for_log );
 
-			return self::redact_secret_request_body( $body, $this->get_secret_param_names(), '', true === $this->masking_broadcast_for_log );
+			return '' === $body ? $body : self::redact_known_secret_values( $body, $this->get_known_secret_values() );
 		}
 
 		/**
-		 * Credential values the outgoing request carried, for a literal scrub of an unparsed response body.
+		 * Credential values the outgoing request carried, for a literal scrub of the logged response body.
 		 *
 		 * Collected from the request itself: the value of each secret-named request header (every
 		 * token of it, so `Bearer <token>` yields the token, and a `Basic` credential also yields its
@@ -2901,8 +2904,8 @@ if ( ! class_exists( 'Woodev_API_Base' ) ) :
 				$values = array_merge( $values, self::collect_secret_leaf_values( $decoded, $canonical_names ) );
 			} else {
 				// A form-encoded body (CDEK's OAuth token request) is not JSON. parse_str
-				// recovers its secret-named fields so a credential echoed in an unparsed
-				// refusal is scrubbed too (#2069). Gathering candidates can only ADD masks,
+				// recovers its secret-named fields so a credential echoed in a refusal is
+				// scrubbed too (#2069). Gathering candidates can only ADD masks,
 				// never remove one, so a body merely shaped like a form is safe to try —
 				// #395 Round 6 concerned reconstructing a body for display, not this scrub.
 				$form = [];
@@ -2934,11 +2937,15 @@ if ( ! class_exists( 'Woodev_API_Base' ) ) :
 		/**
 		 * Replaces each known secret value in an already redacted body with the full mask.
 		 *
-		 * A value is matched both as it is and as it sits inside a JSON string (quotes, slashes and
-		 * unicode escaped by `json_encode()`), because an unparsed body is JSON whenever a credential
-		 * is echoed inside one of its string values.
+		 * A value is matched as it is, in both URL encodings (`%20` and `+` for a space — a service
+		 * echoing a form-encoded request field returns a reversible copy of it), and as each of those
+		 * sits inside a JSON string. In a JSON object/array body only the string values are rewritten:
+		 * keys, numbers, booleans and nulls stay, so a credential that is a common word (`false`,
+		 * `error`) cannot break the document. Any other text is scrubbed as a whole.
 		 *
 		 * @since 2.1.28
+		 * @since 2.1.30 also matches URL-encoded values, and rewrites only the string values of a
+		 *              JSON body — #2069.
 		 *
 		 * @param string             $text          Body already run through {@see self::redact_secret_request_body()}.
 		 * @param array<int, string> $secret_values Values from {@see self::get_known_secret_values()}.
@@ -2946,15 +2953,45 @@ if ( ! class_exists( 'Woodev_API_Base' ) ) :
 		 */
 		protected static function redact_known_secret_values( string $text, array $secret_values ): string {
 
-			foreach ( $secret_values as $secret_value ) {
-				$encoded = (string) json_encode( $secret_value, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ); // phpcs:ignore WordPress.WP.AlternativeFunctions.json_encode_json_encode
-				$escaped = (string) substr( $encoded, 1, -1 );
-				$search  = array_values( array_unique( array_filter( [ $secret_value, $escaped ], 'strlen' ) ) );
+			$replacements = [];
 
-				$text = str_replace( $search, self::FULL_SECRET_MASK, $text );
+			foreach ( $secret_values as $secret_value ) {
+				$secret_value = (string) $secret_value;
+
+				foreach ( [ $secret_value, rawurlencode( $secret_value ), urlencode( $secret_value ) ] as $form ) {
+					$encoded = (string) json_encode( $form, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ); // phpcs:ignore WordPress.WP.AlternativeFunctions.json_encode_json_encode
+
+					foreach ( [ $form, (string) substr( $encoded, 1, -1 ) ] as $needle ) {
+						if ( '' !== $needle ) {
+							$replacements[ $needle ] = self::FULL_SECRET_MASK;
+						}
+					}
+				}
 			}
 
-			return $text;
+			if ( [] === $replacements ) {
+				return $text;
+			}
+
+			// strtr() tries the longest needle first and never rescans what it has just replaced.
+			$decoded = json_decode( $text, true );
+
+			if ( ! is_array( $decoded ) ) {
+				return strtr( $text, $replacements );
+			}
+
+			array_walk_recursive(
+				$decoded,
+				static function ( &$value ) use ( $replacements ): void {
+					if ( is_string( $value ) ) {
+						$value = strtr( $value, $replacements );
+					}
+				}
+			);
+
+			$redacted = json_encode( $decoded, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ); // phpcs:ignore WordPress.WP.AlternativeFunctions.json_encode_json_encode
+
+			return false !== $redacted ? $redacted : self::UNPARSEABLE_BODY_MASK;
 		}
 
 		/**
