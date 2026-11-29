@@ -215,6 +215,11 @@ For a marketplace where one cart is several remote orders (one per piece of good
 - Write every remote order with `Order_Writer::upsert_member()` (`woodev/marketplace/orders/class-registry-order-writer.php`),
   one line per order, a cancelled one included: the framework keeps one item per live unit, takes a cancelled unit out, returns
   its stock once, records it on the order and sends its stock again. Do none of this yourself.
+- When one poll brings several units of one cart, write them in ONE call: `Group_Order_Writer::upsert_members()`
+  (`woodev/marketplace/orders/interface-group-order-writer.php`, framework 2.1.30) when the writer implements it, the per-member
+  loop only as the fallback for an older framework. Member by member, a new cart takes its first real status on the first unit,
+  and WooCommerce's «New order» e-mail lists one item of many (#2081). The batch keeps every per-member rule: arrival order,
+  staleness, cancellation, and the delivery of the last accepted member that carries any.
 - Declare the marker `Admin\Order\Unit_Orders` on the adapter (`woodev/marketplace/admin/order/interface-unit-orders.php`),
   or the «Заказы» table cannot open an order into its units.
 - Give each `Posting_Unit` the member's external id; read the stored units with `Flows\Order_Units::of()`. Another id and the
