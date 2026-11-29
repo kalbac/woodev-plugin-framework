@@ -191,7 +191,8 @@ final class Label_Download {
 	}
 
 	/**
-	 * Answers the request: streams the document or ends with the status of the refusal.
+	 * Answers the request: streams the document or ends with the status of the refusal. A document that cannot be read from the
+	 * database ends with a plain 500.
 	 *
 	 * @since 2.1.0
 	 *
@@ -206,6 +207,9 @@ final class Label_Download {
 			wp_die( esc_html( $e->getMessage() ), '', [ 'response' => (int) $e->getCode() ] );
 		} catch ( Label_Exception $e ) {
 			wp_die( esc_html( $e->getMessage() ), '', [ 'response' => 500 ] );
+		} catch ( \RuntimeException $e ) {
+			// A refused database read ends up here; its text is for the log (WordPress writes it there), not for the page.
+			wp_die( esc_html__( 'Не удалось открыть этикетки. Повторите позже.', 'woodev-plugin-framework' ), '', [ 'response' => 500 ] );
 		}
 
 		$this->stream( $response );
