@@ -214,6 +214,108 @@ final class Order_Group {
 	}
 
 	/**
+	 * Serialises every member for the registry row, sorted by external id so the stored JSON does not depend on arrival order.
+	 *
+	 * @since 2.1.30
+	 *
+	 * @return array<string,mixed>
+	 */
+	public function snapshots(): array {
+		$frozen = [];
+
+		foreach ( $this->members as $external_id => $member ) {
+			$lines = [];
+			foreach ( $member->lines() as $line ) {
+				$lines[] = [
+					'seller_sku' => $line->seller_sku(),
+					'remote_ids' => $line->remote_ids(),
+					'quantity'   => $line->quantity(),
+					'unit_minor' => $line->unit_price()->minor(),
+					'currency'   => $line->unit_price()->currency(),
+					'name'       => $line->name(),
+				];
+			}
+
+			$frozen[ (string) $external_id ] = [
+				'status_raw'       => $member->status_raw(),
+				'status_canonical' => $member->status_canonical(),
+				'updated_at'       => (string) $member->updated_at(),
+				'created_at'       => (string) ( $member->dates()['created_at'] ?? '' ),
+				'lines'            => $lines,
+			];
+		}
+
+		ksort( $frozen, SORT_STRING );
+
+		return $frozen;
+	}
+
+	/**
+	 * Rebuilds a group from the snapshots its registry row keeps. The snapshots are the accepted state, one per member, so they
+	 * are taken as they stand; {@see self::with_member()} governs only what a new refresh applies.
+	 *
+	 * @since 2.1.30
+	 *
+	 * @param int                 $account_id Account id.
+	 * @param string              $group_key  Group key.
+	 * @param array<string,mixed> $snapshots  Stored snapshots by external id.
+	 * @return self
+	 */
+	public static function from_snapshots( int $account_id, string $group_key, array $snapshots ): self {
+		$members = [];
+
+		foreach ( $snapshots as $external_id => $snapshot ) {
+			$members[ (string) $external_id ] = self::thaw( $account_id, $group_key, (string) $external_id, (array) $snapshot );
+		}
+
+		return new self( $group_key, $members );
+	}
+
+	/**
+	 * Rebuilds a member from its registry snapshot.
+	 *
+	 * @param int                 $account_id  Account id.
+	 * @param string              $group_key   Group key.
+	 * @param string              $external_id Member id.
+	 * @param array<string,mixed> $snapshot    Stored snapshot.
+	 * @return Order_DTO
+	 */
+	private static function thaw( int $account_id, string $group_key, string $external_id, array $snapshot ): Order_DTO {
+		$lines = [];
+		foreach ( (array) ( $snapshot['lines'] ?? [] ) as $line ) {
+			$line    = (array) $line;
+			$lines[] = new Order_Line(
+				(string) ( $line['seller_sku'] ?? '' ),
+				(array) ( $line['remote_ids'] ?? [] ),
+				(int) ( $line['quantity'] ?? 0 ),
+				Money::of( (int) ( $line['unit_minor'] ?? 0 ), (string) ( $line['currency'] ?? 'RUB' ) ),
+				(string) ( $line['name'] ?? '' )
+			);
+		}
+
+		$dates = [];
+		foreach ( [ 'updated_at', 'created_at' ] as $name ) {
+			if ( '' !== (string) ( $snapshot[ $name ] ?? '' ) ) {
+				$dates[ $name ] = (string) $snapshot[ $name ];
+			}
+		}
+
+		$canonical = (string) ( $snapshot['status_canonical'] ?? Status_Map::NEW );
+
+		return new Order_DTO(
+			$account_id,
+			$external_id,
+			$group_key,
+			(string) ( $snapshot['status_raw'] ?? '' ),
+			Status_Map::is_canonical( $canonical ) ? $canonical : Status_Map::NEW,
+			$lines,
+			[],
+			null,
+			$dates
+		);
+	}
+
+	/**
 	 * Tells whether a new snapshot is older than the stored one.
 	 *
 	 * @param Order_DTO $known    Stored snapshot.
