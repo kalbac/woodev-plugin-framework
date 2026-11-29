@@ -304,8 +304,9 @@ the page offers «Снять с публикации» instead, which is the sam
 «Автозагрузка»: «При следующей загрузке уйдут в архив: …» with the list (I8).
 
 **A sudden mass removal** — an import tool that sets the catalogue to draft, a bulk trash by mistake — would archive
-everything in the next load, exactly as D6 says. Decided by the owner (T8, Q7, 30.11.2026): when the next file would lose more than half of the
-listings of the served one and at least 20, the framework **keeps serving the previous file** and the page asks «Снять
+everything in the next load, exactly as D6 says. Decided by the owner (T8, Q7, 30.11.2026): with `removed = previous_count − next_count` (the
+listings of the served file against those of the new one), the new file is held **when `removed > previous_count / 2`
+and `removed ≥ 20`**: the framework **keeps serving the previous file** and the page asks «Снять
 N объявлений с публикации?»; one click confirms. Both numbers are constants with a filter (card AF2e).
 
 ### 5.5 The file that would be empty, and closing by date
@@ -623,9 +624,9 @@ The adapter keeps Avito's own names through `Posting_Status_Names`; `on_return` 
 
 | Action | Call | When offered |
 |---|---|---|
-| «Подтвердить» (row, bulk) | `applyTransition` `confirm` | pickup point, parcel locker, while Avito lists it in `availableActions` |
+| «Подтвердить» (row, bulk) | `applyTransition` `confirm` | pickup point, parcel locker and the seller's own delivery (`dbs`), while Avito lists it in `availableActions` |
 | «Выбрать время курьера» | `getCourierDeliveryRange` → `setCourierDeliveryRange` (which confirms) | courier |
-| «Отменить» | `applyTransition` `reject`, no reason (`Reasonless_Canceller`) | partner types, while available |
+| «Отменить» | `applyTransition` `reject`, no reason (`Reasonless_Canceller`) | partner types and `dbs`, while available |
 | «Честный знак», «Отозвать коды» | `markings` | before confirmation (§13.4) |
 
 - **AF10, choices of one order.** The poll stores the ranges of courier orders that await confirmation (refreshed at
@@ -664,6 +665,10 @@ established**, so the part is written in two levels (I34).
   and phone (after payment — SOURCED, API §6.1) and the delivery block — the service and its pickup point. It is an
   ordinary WooCommerce order whose recipient, phone and address the manager can edit (WF9's seed-then-leave-alone
   rules).
+- **Confirmation and cancellation are the plugin's**, by the same actions as for partner delivery (§13.3): a new `dbs`
+  order waits in `on_confirmation` with a required `confirm` and the deadline `confirmTill`, and `applyTransition`
+  takes `confirm` for `dbs` and `reject` for every type (SOURCED, API §6.2). Both are offered while Avito lists them in
+  `availableActions`; the deadline shows like the others. Nothing of a `dbs` order is left to the cabinet.
 - «Указать трек-номер» (`setTrackingNumber`, one text field), by row and from the order. Avito requires it for `dbs`;
   its refusals (`incorrect_number`, `already_set`) show at the order and its deadline (`setTrackingNumberTill`) like
   the others (§13.3).
@@ -727,7 +732,7 @@ card may refine.
 | **AF2b — Fresh content and price** | §5.3 | Rebuild on changes of the product, its parent, the mapping, profile, defaults and per-product values; the last good item kept; the price column written by the price path | unused |
 | **AF2c — New products by themselves** | §5.3 | The auto-add switch for mapped categories; the exclusion list | unused |
 | **AF2d — Late reports** | §10 | A service by which a result that arrives after a task's deadline moves the link to its real state | open to both |
-| **AF2e — Hold of a shrunk file** | §5.4 (owner, Q7) | A build that loses more than half of the listings, and at least 20, is held until the merchant confirms | unused |
+| **AF2e — Hold of a shrunk file** | §5.4 (owner, Q7) | With `removed = previous_count − next_count`, a build is held until the merchant confirms when `removed > previous_count / 2` and `removed ≥ 20` | unused |
 | **AF3 — Page of the file** | no screen for any of this | A records and settings page offered to a file marketplace, titled by the descriptor («Автозагрузка»): address and state, last build and its errors, fetches, last upload summary, «уйдут в архив», the reconciliation list, the actions the plugin declares (profile, schedule, upload) | unused |
 | **AF4 — Import poll cadence** | §10 | An optional interface beside the lifecycle (the shape of `Price_Task_Schedule`) and a «results arrived» call that wakes open tasks | open to both; default unchanged |
 | **AF5 — No warehouses; stock of unmanaged products** | G 13, P10 | §8 | Ozon and Wildberries keep their warehouses; the unmanaged-stock seam is open to both |
@@ -971,7 +976,7 @@ carries the rules of §3.2. **Implementation starts after Wildberries 1.0 (D12);
 | AF2b — Fresh content and price | M · Sonnet 5.5 | AF1 | `feed/**`, `flows/**`, `sync/class-price-intents.php` | §5.3. Accept: each source of change rebuilds the item once; a failed rebuild keeps the last good item and shows the reason; the price column follows a price change and assembly loads no product |
 | AF2c — New products by themselves | S · Sonnet 5.5 | AF2a | `feed/**`, `settings/**` | §5.3. Accept: off — nothing is exported by itself; on — a newly published product of a mapped category is exported once; an excluded category refuses the export, takes its stored items out and returns them when it is included again |
 | AF2d — Late reports | S · Haiku 5.5 | — | `flows/**`, `jobs/**` | §10. Accept: a result that arrives after the task's deadline moves the link to its real state; a task still open is unchanged |
-| AF2e — Hold of a shrunk file | S · Sonnet 5.5 | AF2a | `feed/**` | §5.4. Accept: a build under the threshold is held and the previous file served; the click releases it; both numbers filterable; a file of fewer than 20 listings is never held |
+| AF2e — Hold of a shrunk file | S · Sonnet 5.5 | AF2a | `feed/**` | §5.4. Accept: `removed = previous_count − next_count`; held iff `removed > previous_count / 2` AND `removed ≥ 20`, the counts being the listings of the served file and of the new one. Examples: **100 → 10 held** (90 removed), **40 → 19 held** (21), **40 → 20 not held** (20 is not more than half), **19 → 0 not held** (19 is under 20). A held build leaves the previous file served; the click releases it; both numbers filterable |
 | AF3 — Page of the file | M · Sonnet 5.5 | AF1, AF2a, AF2e | new `admin/pages/feed/**`, `class-marketplace-plugin.php` | §17. Accept: no page without the interface; a read makes no remote call; the «Заказы доставки» counterpart named and matched |
 | AF4 — Import poll cadence | S · Haiku 5.5 | — | `flows/`, `jobs/class-poll-task-runner.php` | §10. Accept: a slow fake polls by its cadence and is woken by «results arrived»; others unchanged |
 | AF5 — No warehouses; unmanaged stock | M · Sonnet 5.5 | — | `capabilities/**`, `sync/**`, `stock/**`, `diagnostics/**`, `flows/class-card-created-seeder.php`, `settings/**`, `admin/**` | §8. Accept: stock reaches the fake pusher with `0`, read-back and reconcile work, no warehouse control, reason or word; an unmanaged in-stock product sends the declared number; Ozon warehouse tests unchanged |
@@ -995,11 +1000,11 @@ carries the rules of §3.2. **Implementation starts after Wildberries 1.0 (D12);
 | AP5 — Load report and states | M · Sonnet 5.5 | AP3, AF2d, AF4 | §10. Accept: late, partial and replaced reports from fixtures; messages at the product |
 | AP6 — Existing listings, reconciliation | M · Sonnet 5.5 | AP5, AF2a, AF9, AF13 | §11. Accept: the SKU, prefix + SKU and prefix + product-id shapes — the colliding numeric SKU included — and manual link on the rig; adoption of a hand-published test ad without a duplicate; the reconciliation list and its action, also for a listing activated by hand after its item was cleaned up |
 | AP7 — Stock and prices | M · Sonnet 5.5 | AP5, AF5, AF2b | §8–9. Accept: live write and read-back; wait before the number; formula per M10; the out-of-stock choice (Q1) |
-| AP8 — Delivery orders | L · Sonnet 5.5 | AP6, AP7, AF10 | §13.1–13.3. Accept: both order storages, every scheme, actions, deadlines; fixtures and, if permitted, one order |
+| AP8 — Delivery orders | L · Sonnet 5.5 | AP6, AP7, AF10 | §13.1–13.3 (the `dbs` actions are AP12's). Accept: both order storages, every scheme, actions, deadlines; fixtures and, if permitted, one order |
 | AP9 — Labels and marking | M · Sonnet 5.5 | AP8 | §13.4–13.5. Accept: pickup-point only; codes before confirm; withdrawal |
 | AP10 — Name, identifiers, artwork | S · coordinator + Codex for images | support answer, or the neutral name of Q9 | §2, T10. Accept: every identifier and text renamed to the final ones before any release |
 | AP11 — Acceptance and release materials | M · Haiku 5.5 | all | §19.3, §20.4; the partner's run; merchant docs for a WordPress novice (what a private person gets; «дубль» refusals; what publication costs); the release package |
-| AP12 — Own-delivery orders (`dbs`) | M · Sonnet 5.5 | AP8; M17 for level 2 | §13.6. Accept, level 1: recipient, phone and the pickup point's text written and kept (WF9's rules); «Указать трек-номер» by row and from the order, both refusals shown; `rdbs` and `cnc` still view-only. Level 2 only as far as M17 allows: the wizard opens for a `dbs` order, the manager chooses the point, the shipment's number reaches Avito once. The report states which of the three assumptions of §13.6 were proven |
+| AP12 — Own-delivery orders (`dbs`) | M · Sonnet 5.5 | AP8; M17 for level 2 | §13.6. Accept, level 1: a `dbs` order in `on_confirmation` shows «Подтвердить» and «Отменить» with its `confirmTill` deadline, and both reach Avito (fixtures); recipient, phone and the pickup point's text written and kept (WF9's rules); «Указать трек-номер» by row and from the order, both refusals shown; `rdbs` and `cnc` still view-only. Level 2 only as far as M17 allows: the wizard opens for a `dbs` order, the manager chooses the point, the shipment's number reaches Avito once. The report states which of the three assumptions of §13.6 were proven |
 
 ### Order and parallelism
 
@@ -1015,10 +1020,10 @@ The partner's requirements are almost all about the file, so the file comes firs
 
 ```text
 M0p ─► AF7 ─► AF8 ─► AF12
-(M0b, M0c) ─► S0 ─► AF1 ─► AF2a ─► AF2c, AF2e        AF1 ─► AF2b, AF9
+(M0p, M0b, M0c) ─► S0 ─► AF1 ─► AF2a ─► AF2c, AF2e        AF1 ─► AF2b, AF9
 AF1, AF2a, AF2e ─► AF3
 AF2d, AF4, AF5, AF6, AF10, AF13 wait for nothing
-AF6 ─► AP1 ─(AF7, AF8)─► AP2 ─(AF1, AF2b, AF2c, AF12)─► AP3 ─(AF3)─► AP4
+S0, AF6 ─► AP1 ─(AF7, AF8)─► AP2 ─(AF1, AF2b, AF2c, AF12)─► AP3 ─(AF3)─► AP4
                           AP3 ─(AF2d, AF4)─► AP5 ─(AF2a, AF9, AF13)─► AP6
                           AP5 ─(AF5, AF2b)─► AP7
 AP6, AP7 ─(AF10)─► AP8 ─► AP9, AP12 (its level 2 after M17)
@@ -1103,6 +1108,7 @@ the partner gets a test build after wave 1; 1.0 is released after wave 3.
 |---|---|
 | 30.11.2026 | First version: from the owner's decisions D1–D13, the research, the read-only probe of 28.11 and the design partner's requirements (#1986); framework read at `9a739379` (2.1.29). Supersedes the Sonnet draft of 28.11 |
 | 30.11.2026 | **The owner's answers:** all thirteen questions of §22 by their recommendations — recorded in §22, §20.3 and decisions.md (A1–A13). Own-delivery orders with a tracking number move into 1.0 (Q4, amending D3): AP12 is no longer conditional, new §13.6. **Critic review of PR #2086** (no owner decision changed): (1) matching an old `Id` built from the WooCommerce id is not delivered by WF3 — new card AF13, the collision case in AF13 and AP6; (2) «Оформить доставку» for `dbs` rests on three unverified assumptions — two levels in §13.6, new measurement item M17; (3) reconciliation gets a tombstone that survives the clean-up, an unlink and a deletion — §5.5, §11.3, §18; (4) category exclusion applies to items already in the file — §5.3–5.4; (5) AF2 split into AF2a–AF2e, dependencies re-pointed; (6) the probe's account state is stated as unknown — §0, §2, §3.1. Cards: 17 framework, 12 plugin, 4 phase-0 left |
+| 30.11.2026 | Second critic round of PR #2086 (no owner decision changed): the hold of AF2e is one stated calculation with four examples — §5.4, §15, §21; confirmation and cancellation of a `dbs` order are the plugin's and belong to AP12 — §13.3, §13.6; the card graph draws M0p → S0 and S0 → AP1 |
 
 ## Related
 
