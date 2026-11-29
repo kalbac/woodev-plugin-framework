@@ -22,6 +22,13 @@ and so are the request's own secret values wherever the refusal echoes them (`ge
 also inside JSON strings). Buyer personal data (e-mail, phone) echoed in a free-text refusal is NOT masked. Plugins on an older
 framework still need the override from woodev-vkredit#36, which masks those too, until they update.
 
+From 2.1.30 (#2069) the literal scrub also reads secret-named fields out of a **form-encoded** request body (CDEK's OAuth
+token request is `application/x-www-form-urlencoded`, not JSON, so `json_decode()` alone missed its `client_secret`) and
+decodes a **Basic** credential into its `login:password` and password (Russian Post's user key is `Basic base64(login:password)`;
+the password travels only as base64, so a scrub knowing just the encoded blob never matched an echoed raw password). The
+header DISPLAY is unchanged — `Authorization: Basic …` keeps its scheme-preserving partial mask, pinned by tests; the fix is
+only in which values the scrub knows to remove from an unparsed refusal body.
+
 ## Related
 
 - [api layer topic](../gotcha-index/api.md) — neighbouring API gotchas

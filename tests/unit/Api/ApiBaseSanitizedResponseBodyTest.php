@@ -738,4 +738,91 @@ final class ApiBaseSanitizedResponseBodyTest extends TestCase {
 		$this->assertStringContainsString( 'Rejected credential', $body );
 		$this->assertStringContainsString( 'Unknown token', $body );
 	}
+
+	/**
+	 * #2069: CDEK's OAuth token request carries its credentials in a FORM-ENCODED body, not JSON.
+	 * A 4xx refusal that echoes the client_secret inside an error string must still be scrubbed —
+	 * the literal scrub has to read secret-named fields out of a form body, not only a JSON one.
+	 *
+	 * @return void
+	 */
+	public function test_unparsed_refusal_echoing_form_encoded_request_credentials_is_scrubbed(): void {
+
+		$client_secret = 'cdek-secret-value-123';
+
+		$api = new Testable_Api_Base_For_Response_Body_Test();
+		$api->set_request_for_test(
+			new Testable_Oversized_Secret_Request(
+				'grant_type=client_credentials&client_id=cdek-client-id&client_secret=' . $client_secret
+			)
+		);
+		$api->set_raw_response_body_for_test(
+			(string) json_encode(
+				[
+					'error'             => 'invalid_client',
+					'error_description' => "Rejected client_secret={$client_secret}",
+				]
+			)
+		);
+
+		$body = $api->get_response_data_for_broadcast_for_test()['body'];
+
+		$this->assertStringNotContainsString( $client_secret, $body, 'a form-encoded request credential echoed in a refusal must be scrubbed' );
+		$this->assertStringContainsString( 'invalid_client', $body, 'ordinary refusal text must stay readable' );
+	}
+
+	/**
+	 * #2069: a secret nested under a non-secret outer key of a form-encoded body (`auth[token]=…`)
+	 * is collected at depth, the same rule the JSON walk already follows.
+	 *
+	 * @return void
+	 */
+	public function test_unparsed_refusal_echoing_a_nested_form_encoded_secret_is_scrubbed(): void {
+
+		$secret = 'nested-form-secret-value';
+
+		$api = new Testable_Api_Base_For_Response_Body_Test();
+		$api->set_request_for_test( new Testable_Oversized_Secret_Request( 'auth[token]=' . $secret ) );
+		$api->set_raw_response_body_for_test(
+			(string) json_encode( [ 'error' => "bad token {$secret}" ] )
+		);
+
+		$body = $api->get_response_data_for_broadcast_for_test()['body'];
+
+		$this->assertStringNotContainsString( $secret, $body );
+		$this->assertStringContainsString( 'bad token', $body );
+	}
+
+	/**
+	 * #2069: Russian Post's user key is `Basic base64(login:password)`. The password travels only
+	 * as base64, so a refusal echoing the RAW password is invisible to a scrub that knows only the
+	 * encoded blob. The decoded password (and the whole decoded credential) must be scrubbed too.
+	 *
+	 * @return void
+	 */
+	public function test_unparsed_refusal_echoing_the_decoded_basic_password_is_scrubbed(): void {
+
+		$login    = 'post-login';
+		$password = 'post-password-value';
+		$basic    = base64_encode( $login . ':' . $password ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode -- Builds the Basic credential the request carries.
+
+		$api = new Testable_Api_Base_For_Response_Body_Test();
+		$api->set_request_headers_for_test( [ 'Authorization' => 'Basic ' . $basic ] );
+		$api->set_request_for_test( new Testable_Oversized_Secret_Request( '{"amount":100}' ) );
+		$api->set_raw_response_body_for_test(
+			(string) json_encode(
+				[
+					'errorMessage' => "Rejected password {$password}",
+					'errorReason'  => "Rejected credential {$login}:{$password}",
+				]
+			)
+		);
+
+		$body = $api->get_response_data_for_broadcast_for_test()['body'];
+
+		$this->assertStringNotContainsString( $password, $body, 'the decoded Basic password echoed in a refusal must be scrubbed' );
+		$this->assertStringNotContainsString( $login . ':' . $password, $body, 'the whole decoded Basic credential must be scrubbed' );
+		$this->assertStringNotContainsString( $basic, $body, 'the encoded blob must still be scrubbed as before' );
+		$this->assertStringContainsString( 'Rejected password', $body, 'ordinary refusal text must stay readable' );
+	}
 }

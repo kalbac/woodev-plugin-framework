@@ -2866,15 +2866,18 @@ if ( ! class_exists( 'Woodev_API_Base' ) ) :
 		 * Credential values the outgoing request carried, for a literal scrub of an unparsed response body.
 		 *
 		 * Collected from the request itself: the value of each secret-named request header (every
-		 * token of it, so `Bearer <token>` yields the token) and the value of each secret-named key
-		 * of a JSON request body, at any depth. Only values of at least 4 bytes count, because a
-		 * shorter one would mask ordinary words; the list is longest first, so a longer value is
-		 * replaced before a prefix of it.
+		 * token of it, so `Bearer <token>` yields the token, and a `Basic` credential also yields its
+		 * decoded `login:password` and password — see {@see self::credential_tokens()}) and the value
+		 * of each secret-named key of the request body, at any depth, whether the body is JSON or
+		 * form-encoded. Only values of at least 4 bytes count, because a shorter one would mask
+		 * ordinary words; the list is longest first, so a longer value is replaced before a prefix of it.
 		 *
 		 * A credential that lives outside the request (a key kept in settings) is added by a subclass:
 		 * override and return `array_merge( parent::get_known_secret_values(), [ $key ] )`.
 		 *
 		 * @since 2.1.28
+		 * @since 2.1.30 also collects secret-named fields of a form-encoded request body and the
+		 *              decoded password of a Basic credential — #2069.
 		 *
 		 * @return array<int, string>
 		 */
@@ -2890,11 +2893,21 @@ if ( ! class_exists( 'Woodev_API_Base' ) ) :
 				}
 			}
 
-			$decoded = json_decode( (string) $this->get_request_body(), true );
+			$canonical_names = array_map( [ self::class, 'canonicalize_secret_param_name' ], $this->get_secret_param_names() );
+			$request_body    = (string) $this->get_request_body();
+			$decoded         = json_decode( $request_body, true );
 
 			if ( is_array( $decoded ) ) {
-				$canonical_names = array_map( [ self::class, 'canonicalize_secret_param_name' ], $this->get_secret_param_names() );
-				$values          = array_merge( $values, self::collect_secret_leaf_values( $decoded, $canonical_names ) );
+				$values = array_merge( $values, self::collect_secret_leaf_values( $decoded, $canonical_names ) );
+			} else {
+				// A form-encoded body (CDEK's OAuth token request) is not JSON. parse_str
+				// recovers its secret-named fields so a credential echoed in an unparsed
+				// refusal is scrubbed too (#2069). Gathering candidates can only ADD masks,
+				// never remove one, so a body merely shaped like a form is safe to try —
+				// #395 Round 6 concerned reconstructing a body for display, not this scrub.
+				$form = [];
+				parse_str( $request_body, $form );
+				$values = array_merge( $values, self::collect_secret_leaf_values( $form, $canonical_names ) );
 			}
 
 			$values = array_values(
@@ -2946,9 +2959,13 @@ if ( ! class_exists( 'Woodev_API_Base' ) ) :
 
 		/**
 		 * The credential tokens of one header value: the whole value and each whitespace-separated
-		 * part, except the scheme words `Bearer` and `Basic`.
+		 * part, except the scheme words `Bearer` and `Basic`. A `Basic` credential additionally
+		 * yields its decoded `login:password` and the password after the first colon: the password
+		 * travels only as base64, so a literal scrub of an echoed raw password would never match the
+		 * encoded blob alone (#2069).
 		 *
 		 * @since 2.1.28
+		 * @since 2.1.30 decodes a Basic credential into its whole value and password — #2069.
 		 *
 		 * @param string $header_value Header value.
 		 * @return array<int, string>
@@ -2964,11 +2981,25 @@ if ( ! class_exists( 'Woodev_API_Base' ) ) :
 				}
 			);
 
-			return array_merge( [ $value ], $tokens );
+			$tokens = array_merge( [ $value ], $tokens );
+
+			if ( 1 === preg_match( '/^Basic\s+(\S+)$/i', $value, $matches ) ) {
+				$decoded = base64_decode( $matches[1], true ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_decode -- Decoding a Basic credential to scrub its password from logs, not obfuscation.
+				if ( false !== $decoded && '' !== $decoded ) {
+					$tokens[] = $decoded;
+					$colon    = strpos( $decoded, ':' );
+					if ( false !== $colon ) {
+						$tokens[] = substr( $decoded, $colon + 1 );
+					}
+				}
+			}
+
+			return $tokens;
 		}
 
 		/**
-		 * The scalar values stored under a secret-named key, at any depth of a decoded JSON body.
+		 * The scalar values stored under a secret-named key, at any depth of a decoded JSON or
+		 * form-encoded body.
 		 *
 		 * @since 2.1.28
 		 *
