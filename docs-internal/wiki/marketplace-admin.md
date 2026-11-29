@@ -1653,8 +1653,14 @@ row id is `{account}:{order}:{digest of the unit id}`: the marketplace's id neve
 **For the adapter.** `Posting_Unit` ids are the members' external ids (the framework puts each unit's buttons beside its record;
 `Order_Units::of()` gives the stored units to build them from). `Order_Meta_Contract::matches()` need not look at the unit.
 
-**Limit.** An account that creates no WooCommerce orders (`Registry_Stock_Accounting`) gets none of this: its registry row keeps
-the lines of one member at a time.
+**Registry-only accounting.** An account that creates no WooCommerce orders (`Registry_Stock_Accounting`) accounts a grouped
+order by its members since 2.1.30 (#2050): a member — an order whose `external_id` differs from its group key — is folded into
+the row's `members` snapshots under the same `Order_Group` rules the writer applies, the row keeps one line per member line
+tagged with the member's id (`unit`), a cancelled member's line stands at `qty_seen = 0` so only its own units come back, and
+the row is finished only when every member is. A member newly cancelled (one first seen cancelled included) announces its
+articles through the optional `$on_units_cancelled` constructor seam — the plugin wires `Stock_Intents::on_units_cancelled` —
+before the cancellation is recorded, so a death in between repeats the announcement and the resend stays due. The baseline
+exempts one-order postings only; a one-order posting (Ozon) keeps the accounting it always had.
 
 ## Orders the seller delivers (#2007)
 

@@ -873,11 +873,12 @@ abstract class Sync_Test_Case extends TestCase {
 	 * Builds the registry-only accounting. The baseline moment of an account is its `takeover_at` setting, the way a plugin
 	 * with an earlier generation would supply it.
 	 *
-	 * @param callable|null          $checkpoint  Interleaving seam.
-	 * @param Stock_Transaction|null $transaction Transaction; the real one when null.
+	 * @param callable|null          $checkpoint         Interleaving seam.
+	 * @param Stock_Transaction|null $transaction        Transaction; the real one when null.
+	 * @param callable|null          $on_units_cancelled Cancellation announcement seam.
 	 * @return Registry_Stock_Accounting
 	 */
-	protected function accounting( ?callable $checkpoint = null, ?Stock_Transaction $transaction = null ): Registry_Stock_Accounting {
+	protected function accounting( ?callable $checkpoint = null, ?Stock_Transaction $transaction = null, ?callable $on_units_cancelled = null ): Registry_Stock_Accounting {
 		$links = $this->links();
 
 		return new Registry_Stock_Accounting(
@@ -903,7 +904,8 @@ abstract class Sync_Test_Case extends TestCase {
 			static function ( Account $account ): int {
 				return (int) $account->setting( 'takeover_at', 0 );
 			},
-			$checkpoint
+			$checkpoint,
+			$on_units_cancelled
 		);
 	}
 

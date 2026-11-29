@@ -226,12 +226,18 @@ final class Order_Registry {
 	 * @param int    $account_id Account id.
 	 * @param string $key        Group key.
 	 * @return array{wc_order_id:int|null,members:array<string,mixed>,status_raw:string,is_terminal:bool,lines:array<int,array<string,mixed>>,baseline:bool}|null
+	 * @throws \RuntimeException When the database refused the read, which must not be taken for «no row» (since 2.1.30).
 	 */
 	public function find( int $account_id, string $key ): ?array {
 		$row = $this->db->get_row( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- A claimed row must be read fresh.
 			$this->db->prepare( 'SELECT wc_order_id, members, status_raw, is_terminal, `lines`, baseline FROM %i WHERE account_id = %d AND external_key = %s', $this->table, $account_id, $key ),
 			'ARRAY_A'
 		);
+
+		// A failed read answers with no row too; only the error tells them apart.
+		if ( '' !== (string) $this->db->last_error ) {
+			throw new \RuntimeException( 'The order registry row could not be read: ' . $this->db->last_error ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
+		}
 
 		if ( ! is_array( $row ) ) {
 			return null;
@@ -340,17 +346,17 @@ final class Order_Registry {
 	 *
 	 * @since 2.0.29
 	 *
-	 * @param int                                                       $account_id       Account id.
-	 * @param string                                                    $key              Group key.
-	 * @param string                                                    $token            Claim token.
-	 * @param string                                                    $status_raw       Marketplace status.
-	 * @param bool                                                      $is_terminal      Whether the order will not change any more.
-	 * @param array<int,array{offer_id:string,sku:string,qty_seen:int}> $lines            Lines as the marketplace sent them.
-	 * @param array<string,mixed>|null                                  $members          Member snapshots of a grouped order; null for one-member orders.
-	 * @param string|null                                               $processing_since GMT `Y-m-d H:i:s` the marketplace says the order entered processing ({@see Order_DTO::processing_since()}); null leaves what the row already holds (since 2.1.17).
-	 * @param string                                                    $scheme           Delivery scheme of the order ({@see Order_DTO::scheme()}); '' leaves what the row already holds (since 2.1.29).
+	 * @param int                                                                    $account_id       Account id.
+	 * @param string                                                                 $key              Group key.
+	 * @param string                                                                 $token            Claim token.
+	 * @param string                                                                 $status_raw       Marketplace status.
+	 * @param bool                                                                   $is_terminal      Whether the order will not change any more.
+	 * @param array<int,array{offer_id:string,sku:string,qty_seen:int,unit?:string}> $lines            Lines as the marketplace sent them; a grouped order's line carries the member (unit) it belongs to (since 2.1.30).
+	 * @param array<string,mixed>|null                                               $members          Member snapshots of a grouped order; null for one-member orders.
+	 * @param string|null                                                            $processing_since GMT `Y-m-d H:i:s` the marketplace says the order entered processing ({@see Order_DTO::processing_since()}); null leaves what the row already holds (since 2.1.17).
+	 * @param string                                                                 $scheme           Delivery scheme of the order ({@see Order_DTO::scheme()}); '' leaves what the row already holds (since 2.1.29).
 	 * @return bool False when the claim was lost.
-	 * @throws \RuntimeException When the database refused the write (never read as «claim lost»).
+	 * @throws \RuntimeException When the database refused the row's read or the write (never read as «claim lost»).
 	 */
 	public function record( int $account_id, string $key, string $token, string $status_raw, bool $is_terminal, array $lines, ?array $members, ?string $processing_since = null, string $scheme = '' ): bool {
 		$row    = $this->find( $account_id, $key );
@@ -382,7 +388,7 @@ final class Order_Registry {
 	 * @param string $line_key    Line identity, {@see self::line_identity()}.
 	 * @param int    $qty_applied Units the line has taken from stock now.
 	 * @return bool False when the claim was lost or the line is unknown.
-	 * @throws \RuntimeException When the database refused the write (never read as «claim lost»).
+	 * @throws \RuntimeException When the database refused the row's read or the write (never read as «claim lost»).
 	 */
 	public function apply_line( int $account_id, string $key, string $token, string $line_key, int $qty_applied ): bool {
 		$row = $this->find( $account_id, $key );
@@ -427,7 +433,7 @@ final class Order_Registry {
 	 * @param string $token      Claim token.
 	 * @param bool   $cancelled  Whether the group is cancelled (its lines then take `qty_applied = 0`).
 	 * @return bool False when the claim was lost.
-	 * @throws \RuntimeException When the database refused the write (never read as «claim lost»).
+	 * @throws \RuntimeException When the database refused the row's read or the write (never read as «claim lost»).
 	 */
 	public function mark_baseline( int $account_id, string $key, string $token, bool $cancelled ): bool {
 		$row = $this->find( $account_id, $key );
@@ -524,9 +530,9 @@ final class Order_Registry {
 	/**
 	 * Keeps each line's applied quantity when the marketplace sends the same line again.
 	 *
-	 * @param array<int,array<string,mixed>>                            $stored   Lines in the row.
-	 * @param array<int,array{offer_id:string,sku:string,qty_seen:int}> $incoming Lines of the refresh.
-	 * @return array<int,array{offer_id:string,sku:string,qty_seen:int,qty_applied:int}>
+	 * @param array<int,array<string,mixed>>                                         $stored   Lines in the row.
+	 * @param array<int,array{offer_id:string,sku:string,qty_seen:int,unit?:string}> $incoming Lines of the refresh.
+	 * @return array<int,array<string,mixed>>
 	 */
 	private static function merge_lines( array $stored, array $incoming ): array {
 		$applied = [];
@@ -538,12 +544,15 @@ final class Order_Registry {
 		foreach ( $incoming as $line ) {
 			$key = self::line_key( $line );
 
-			$merged[] = [
-				'offer_id'    => (string) $line['offer_id'],
-				'sku'         => (string) $line['sku'],
-				'qty_seen'    => (int) $line['qty_seen'],
-				'qty_applied' => $applied[ $key ] ?? 0,
-			];
+			$merged[] = self::with_unit(
+				[
+					'offer_id'    => (string) $line['offer_id'],
+					'sku'         => (string) $line['sku'],
+					'qty_seen'    => (int) $line['qty_seen'],
+					'qty_applied' => $applied[ $key ] ?? 0,
+				],
+				$line
+			);
 
 			unset( $applied[ $key ] );
 		}
@@ -552,12 +561,15 @@ final class Order_Registry {
 		foreach ( $stored as $line ) {
 			$key = self::line_key( $line );
 			if ( isset( $applied[ $key ] ) && $applied[ $key ] > 0 ) {
-				$merged[] = [
-					'offer_id'    => (string) ( $line['offer_id'] ?? '' ),
-					'sku'         => (string) ( $line['sku'] ?? '' ),
-					'qty_seen'    => 0,
-					'qty_applied' => $applied[ $key ],
-				];
+				$merged[] = self::with_unit(
+					[
+						'offer_id'    => (string) ( $line['offer_id'] ?? '' ),
+						'sku'         => (string) ( $line['sku'] ?? '' ),
+						'qty_seen'    => 0,
+						'qty_applied' => $applied[ $key ],
+					],
+					$line
+				);
 			}
 		}
 
@@ -565,13 +577,31 @@ final class Order_Registry {
 	}
 
 	/**
-	 * Identity of a line inside a row.
+	 * Keeps the member a grouped line belongs to; a one-order posting's line gains nothing.
+	 *
+	 * @param array<string,mixed> $merged Line as merged.
+	 * @param array<string,mixed> $source Line the unit is read from.
+	 * @return array<string,mixed>
+	 */
+	private static function with_unit( array $merged, array $source ): array {
+		if ( isset( $source['unit'] ) ) {
+			$merged['unit'] = (string) $source['unit'];
+		}
+
+		return $merged;
+	}
+
+	/**
+	 * Identity of a line inside a row. A line of a grouped order carries the member (unit) it belongs to, so two equal units of
+	 * one cart are two lines; a one-order posting's line has no unit and keeps the identity it always had.
 	 *
 	 * @param array<string,mixed> $line Line.
 	 * @return string
 	 */
 	private static function line_key( array $line ): string {
-		return (string) ( $line['sku'] ?? '' ) . '|' . (string) ( $line['offer_id'] ?? '' );
+		$unit = (string) ( $line['unit'] ?? '' );
+
+		return ( '' === $unit ? '' : $unit . '|' ) . (string) ( $line['sku'] ?? '' ) . '|' . (string) ( $line['offer_id'] ?? '' );
 	}
 
 	/**

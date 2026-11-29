@@ -7,8 +7,6 @@
 
 namespace Woodev\Framework\Marketplace\Orders;
 
-use Woodev\Framework\Marketplace\Price\Money;
-
 defined( 'ABSPATH' ) || exit;
 
 /**
@@ -181,11 +179,7 @@ final class Registry_Order_Writer implements Order_Writer, Group_Order_Writer {
 
 		try {
 			$row   = $this->registry->find( $first->account_id(), $first->group_key() );
-			$group = Order_Group::start( $first->group_key() );
-
-			foreach ( null === $row ? [] : $row['members'] as $external_id => $snapshot ) {
-				$group = $group->with_member( self::thaw( $first->account_id(), $first->group_key(), (string) $external_id, (array) $snapshot ) );
-			}
+			$group = Order_Group::from_snapshots( $first->account_id(), $first->group_key(), null === $row ? [] : $row['members'] );
 
 			$delivery = null;
 			$last     = $first;
@@ -208,7 +202,7 @@ final class Registry_Order_Writer implements Order_Writer, Group_Order_Writer {
 				$order = $order->with_delivery( $delivery );
 			}
 
-			return $this->write( $order, $map, $token, $group->member_registry(), self::freeze( $group ) );
+			return $this->write( $order, $map, $token, $group->member_registry(), $group->snapshots() );
 		} finally {
 			$this->registry->release_claim( $first->account_id(), $first->group_key(), $token );
 		}
@@ -451,86 +445,6 @@ final class Registry_Order_Writer implements Order_Writer, Group_Order_Writer {
 		);
 
 		return $order->with_units( $members )->with_scheme( $member->scheme() );
-	}
-
-	/**
-	 * Serialises every member for the registry row.
-	 *
-	 * @param Order_Group $group Group.
-	 * @return array<string,mixed>
-	 */
-	private static function freeze( Order_Group $group ): array {
-		$frozen = [];
-
-		foreach ( $group->members() as $external_id => $member ) {
-			$lines = [];
-			foreach ( $member->lines() as $line ) {
-				$lines[] = [
-					'seller_sku' => $line->seller_sku(),
-					'remote_ids' => $line->remote_ids(),
-					'quantity'   => $line->quantity(),
-					'unit_minor' => $line->unit_price()->minor(),
-					'currency'   => $line->unit_price()->currency(),
-					'name'       => $line->name(),
-				];
-			}
-
-			$frozen[ (string) $external_id ] = [
-				'status_raw'       => $member->status_raw(),
-				'status_canonical' => $member->status_canonical(),
-				'updated_at'       => (string) $member->updated_at(),
-				'created_at'       => (string) ( $member->dates()['created_at'] ?? '' ),
-				'lines'            => $lines,
-			];
-		}
-
-		ksort( $frozen, SORT_STRING );
-
-		return $frozen;
-	}
-
-	/**
-	 * Rebuilds a member from its registry snapshot.
-	 *
-	 * @param int                 $account_id  Account id.
-	 * @param string              $group_key   Group key.
-	 * @param string              $external_id Member id.
-	 * @param array<string,mixed> $snapshot    Stored snapshot.
-	 * @return Order_DTO
-	 */
-	private static function thaw( int $account_id, string $group_key, string $external_id, array $snapshot ): Order_DTO {
-		$lines = [];
-		foreach ( (array) ( $snapshot['lines'] ?? [] ) as $line ) {
-			$line    = (array) $line;
-			$lines[] = new Order_Line(
-				(string) ( $line['seller_sku'] ?? '' ),
-				(array) ( $line['remote_ids'] ?? [] ),
-				(int) ( $line['quantity'] ?? 0 ),
-				Money::of( (int) ( $line['unit_minor'] ?? 0 ), (string) ( $line['currency'] ?? 'RUB' ) ),
-				(string) ( $line['name'] ?? '' )
-			);
-		}
-
-		$dates = [];
-		foreach ( [ 'updated_at', 'created_at' ] as $name ) {
-			if ( '' !== (string) ( $snapshot[ $name ] ?? '' ) ) {
-				$dates[ $name ] = (string) $snapshot[ $name ];
-			}
-		}
-
-		$canonical = (string) ( $snapshot['status_canonical'] ?? Status_Map::NEW );
-
-		return new Order_DTO(
-			$account_id,
-			$external_id,
-			$group_key,
-			(string) ( $snapshot['status_raw'] ?? '' ),
-			Status_Map::is_canonical( $canonical ) ? $canonical : Status_Map::NEW,
-			$lines,
-			[],
-			null,
-			$dates
-		);
 	}
 
 	/**

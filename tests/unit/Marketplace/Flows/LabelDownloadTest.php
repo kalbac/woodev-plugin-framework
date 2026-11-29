@@ -163,6 +163,54 @@ final class LabelDownloadTest extends Label_Test_Case {
 	}
 
 	/**
+	 * A registry read the database refuses ends the request with a plain 500: nothing is thrown out of the handler, nothing is
+	 * streamed, and the database's own text is not shown. The lookup is the one the plugin wires, over the real registry.
+	 *
+	 * @return void
+	 */
+	public function test_a_refused_registry_read_ends_with_a_plain_500(): void {
+		$document_id = $this->document( [ '0001-1' ] );
+		$registry    = $this->registry();
+		$registry->reserve( $this->account_id, '0001-1' );
+		$token = (string) $registry->claim( $this->account_id, '0001-1' );
+		$this->assertTrue( $registry->attach_order( $this->account_id, '0001-1', $token, 11 ) );
+
+		$download = $this->download(
+			[
+				'orders'   => [ 11 => 11 ],
+				'order_of' => static function ( int $account_id, string $key ) use ( $registry ): ?int {
+					$row = $registry->find( $account_id, $key );
+
+					return null === $row ? null : $row['wc_order_id'];
+				},
+			]
+		);
+		$this->assertSame( self::PDF, $download->authorise( $document_id )['body'], 'the document downloads while the database answers' );
+
+		Functions\when( 'absint' )->alias( 'intval' );
+		Functions\when( 'wp_unslash' )->returnArg();
+		Functions\when( 'wp_die' )->alias(
+			static function ( string $message, string $title, array $args ): void {
+				throw new \LogicException( $message, $args['response'] );
+			}
+		);
+		$this->db->fail_read = static function ( string $query ): bool {
+			return 0 === strpos( $query, 'SELECT wc_order_id, members, status_raw' );
+		};
+		$_GET['document_id'] = (string) $document_id;
+
+		try {
+			$download->handle();
+			$this->fail( 'The request must end in wp_die().' );
+		} catch ( \LogicException $e ) {
+			$this->assertSame( 500, $e->getCode() );
+			$this->assertSame( 'Не удалось открыть этикетки. Повторите позже.', $e->getMessage() );
+		} finally {
+			unset( $_GET['document_id'] );
+		}
+	}
+
+	/**
 	 * Asserts that the download refuses with a status.
 	 *
 	 * @param int            $status      Expected status.
@@ -182,7 +230,8 @@ final class LabelDownloadTest extends Label_Test_Case {
 
 	/**
 	 * Builds a download handler with doubles. Options: `logged_in`, `nonce`, `licensed` (bool), `orders` (remote key → order id),
-	 * `owner` (stamp on every order), `can` (true/false for every check, or capability → bool|order ids).
+	 * `owner` (stamp on every order), `can` (true/false for every check, or capability → bool|order ids), `order_of` (the order
+	 * lookup, instead of the `orders` map).
 	 *
 	 * @param array<string,mixed> $options Options.
 	 * @return Label_Download
@@ -199,7 +248,7 @@ final class LabelDownloadTest extends Label_Test_Case {
 		return new Label_Download(
 			$this->labels,
 			$this->accounts(),
-			static function ( int $account_id, string $key ) use ( $orders ): ?int {
+			$options['order_of'] ?? static function ( int $account_id, string $key ) use ( $orders ): ?int {
 				return $orders[ $key ] ?? null;
 			},
 			$meta,
