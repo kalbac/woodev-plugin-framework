@@ -464,7 +464,9 @@ final class Shipments_Provider implements Records_Provider, Provides_Field_Optio
 	 * @param string                                           $field   Field id.
 	 * @param array{row_id:string,search:string,cursor:string} $query   Validated input.
 	 * @return array{options:array<int,array{value:string,label:string}>,next_cursor:null}
-	 * @throws \Throwable When the marketplace does not answer (the engine answers a generic error and logs it).
+	 * @throws Action_State_Exception When the marketplace refuses a list or does not answer (since 2.1.30 for the shipping
+	 *                                dialog too): the dialog shows the sentence.
+	 * @throws \Throwable             When anything else fails (the engine answers a generic error and logs it).
 	 */
 	public function get_field_options( array $context, string $action, string $field, array $query ): array {
 		$account = $this->account( $context );
@@ -876,7 +878,8 @@ final class Shipments_Provider implements Records_Provider, Provides_Field_Optio
 	 * @param string  $field   Field id.
 	 * @param string  $search  Search.
 	 * @return array<int,array{value:string,label:string}> The marketplace's choices.
-	 * @throws \Throwable When the marketplace does not answer.
+	 * @throws Action_State_Exception When the marketplace refuses or does not answer: the dialog shows the sentence.
+	 * @throws \Throwable             When the stored copy cannot be read.
 	 */
 	private function shipping_options( Account $account, string $key, string $field, string $search ): array {
 		$row     = $this->store->find( $account->id(), $key );
@@ -886,7 +889,13 @@ final class Shipments_Provider implements Records_Provider, Provides_Field_Optio
 			return $options;
 		}
 
-		foreach ( $this->marketplace->shipping_options( $account, $this->store->shipment( $row ), $field, $search ) as $value => $label ) {
+		try {
+			$choices = $this->service->shipping_options( $account, $this->store->shipment( $row ), $field, $search );
+		} catch ( Shipment_Refused $e ) {
+			throw new Action_State_Exception( $e->getMessage() ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
+		}
+
+		foreach ( $choices as $value => $label ) {
 			$options[] = [
 				'value' => (string) $value,
 				'label' => mb_substr( (string) $label, 0, 200 ),

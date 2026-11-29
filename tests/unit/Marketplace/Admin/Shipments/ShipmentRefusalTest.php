@@ -7,6 +7,7 @@
 
 namespace Woodev\Tests\Unit\Marketplace\Admin\Shipments;
 
+use Woodev\Framework\Admin\Records\Action_State_Exception;
 use Woodev\Framework\Marketplace\Data\Wpdb_Shipment_Store;
 use Woodev\Framework\Marketplace\Jobs\Remote_Error;
 use Woodev\Framework\Marketplace\Shipments\Shipment_Refused;
@@ -56,7 +57,7 @@ final class ShipmentRefusalTest extends Shipments_Test_Case {
 
 	/**
 	 * A technical failure the classifier knows as a sent refusal answers 422 with the marketplace's text, not the generic
-	 * sentence, and its claim is freed.
+	 * sentence, and its claim is held: the failed request may not have been the whole change.
 	 *
 	 * @return void
 	 */
@@ -69,9 +70,74 @@ final class ShipmentRefusalTest extends Shipments_Test_Case {
 		$this->assertSame( 'Поставка уже передана.', $refusal->getMessage() );
 
 		$this->marketplace->failures = [];
-		$this->shipment_service()->create( $this->account(), 'Понедельник' );
 
-		$this->assertSame( 2, $this->calls( 'create_shipment' ), 'A refused creation is sent again at once.' );
+		$this->assertStringContainsString( 'ответа не было', $this->refused_create()->getMessage() );
+		$this->assertSame( 1, $this->calls( 'create_shipment' ), 'A classified refusal does not free the claim.' );
+	}
+
+	/**
+	 * A creation the marketplace made before a follow-up request of the adapter was refused is not made a second time.
+	 *
+	 * @return void
+	 */
+	public function test_a_done_creation_is_not_sent_again_after_a_classified_failure(): void {
+		foreach ( [ Remote_Error::FAIL, Remote_Error::API_CHANGED, Remote_Error::ARTICLE_TAKEN ] as $consequence ) {
+			$this->marketplace->lost['create_shipment'] = Fake_Remote_Exception::of( $consequence, 'Повторное чтение отклонено.' );
+
+			$this->assertSame( 422, $this->refused_create( $consequence )->getCode(), $consequence );
+
+			$this->marketplace->lost = [];
+			$repeat                  = $this->refused_create( $consequence );
+
+			$this->assertSame( 409, $repeat->getCode(), $consequence );
+			$this->assertStringContainsString( 'ответа не было', $repeat->getMessage(), $consequence );
+		}
+
+		$this->assertSame( 3, $this->calls( 'create_shipment' ) );
+		$this->assertCount( 3, $this->marketplace->shipments, 'One shipment per creation, no duplicate.' );
+	}
+
+	/**
+	 * Units the marketplace added before a later request of the adapter was refused are not sent a second time.
+	 *
+	 * @return void
+	 */
+	public function test_added_units_are_not_sent_again_after_a_classified_failure(): void {
+		$key    = $this->shipment_service()->create( $this->account(), 'Понедельник' );
+		$orders = [ $this->wc_orders[101], $this->wc_orders[102] ];
+
+		$this->marketplace->lost['add_units'] = Fake_Remote_Exception::of( Remote_Error::FAIL, 'Вторая часть отклонена.' );
+
+		try {
+			$this->shipment_service()->add( $this->account(), $orders, $key );
+			$this->fail( 'The addition must be refused.' );
+		} catch ( Shipment_Refused $e ) {
+			$this->assertSame( 422, $e->getCode() );
+			$this->assertSame( 'Вторая часть отклонена.', $e->getMessage() );
+		}
+
+		$this->marketplace->lost = [];
+		$repeat                  = $this->shipment_service()->add( $this->account(), $orders, $key );
+
+		$this->assertCount( 2, $repeat->skipped(), 'Both units are held.' );
+		$this->assertStringContainsString( 'ответа не было', $repeat->skipped()[0]['reason'] );
+		$this->assertSame( 1, $this->calls( 'add_units' ) );
+	}
+
+	/**
+	 * A sent refusal the marketplace gave no text for still tells the merchant something.
+	 *
+	 * @return void
+	 */
+	public function test_a_classified_refusal_without_a_text_gets_a_plain_sentence(): void {
+		foreach ( [ '', "  \n" ] as $i => $text ) {
+			$this->marketplace->failures['create_shipment'] = Fake_Remote_Exception::of( Remote_Error::FAIL, $text );
+
+			$refusal = $this->refused_create( 'Пусто ' . $i );
+
+			$this->assertSame( 422, $refusal->getCode() );
+			$this->assertSame( 'Маркетплейс отказал и не назвал причину.', $refusal->getMessage() );
+		}
 	}
 
 	/**
@@ -135,6 +201,11 @@ final class ShipmentRefusalTest extends Shipments_Test_Case {
 
 		$this->assertSame( 429, $refusal->getCode() );
 		$this->assertStringContainsString( 'ограничил число запросов', $refusal->getMessage() );
+
+		$this->marketplace->failures = [];
+		$this->shipment_service()->create( $this->account(), 'Понедельник' );
+
+		$this->assertSame( 2, $this->calls( 'create_shipment' ), 'A throttled creation is sent again.' );
 	}
 
 	/**
@@ -184,11 +255,49 @@ final class ShipmentRefusalTest extends Shipments_Test_Case {
 	}
 
 	/**
+	 * The lists of the shipping dialog answer a refusal the same way: no 5xx, and the dialog reads the sentence.
+	 *
+	 * @return void
+	 */
+	public function test_a_refused_shipping_list_shows_the_reason(): void {
+		$this->marketplace->shipments['S-1'] = Fake_Shipment_Marketplace::remote_shipment( 'Первая' );
+		$this->refresh();
+
+		foreach ( [
+			[ new Shipment_Refused( 'В поставке нет заказов.', 502 ), 'В поставке нет заказов.' ],
+			[ new Shipment_Refused( 'В поставке нет заказов.', 409 ), 'В поставке нет заказов.' ],
+			[ Fake_Remote_Exception::of( Remote_Error::FAIL, 'В поставке нет заказов.' ), 'В поставке нет заказов.' ],
+			[ Fake_Remote_Exception::of( Remote_Error::FAIL, '' ), 'Маркетплейс отказал и не назвал причину.' ],
+			[ Fake_Remote_Exception::of( Remote_Error::THROTTLE, 'slow', 30 ), 'Маркетплейс ограничил число запросов. Повторите через несколько минут.' ],
+			[ new \RuntimeException( 'network' ), 'Маркетплейс не ответил. Повторите позже.' ],
+		] as list( $failure, $sentence ) ) {
+			$this->marketplace->failures['shipping_options'] = $failure;
+
+			try {
+				$this->provider()->get_field_options(
+					$this->context(),
+					'shipping',
+					'point',
+					[
+						'row_id' => $this->row_id( 'S-1' ),
+						'search' => '',
+						'cursor' => '',
+					]
+				);
+				$this->fail( 'The list must be refused.' );
+			} catch ( Action_State_Exception $e ) {
+				$this->assertSame( $sentence, $e->getMessage() );
+			}
+		}
+	}
+
+	/**
+	 * @param string $name Name of the new shipment.
 	 * @return Shipment_Refused The refusal of a creation.
 	 */
-	private function refused_create(): Shipment_Refused {
+	private function refused_create( string $name = 'Понедельник' ): Shipment_Refused {
 		try {
-			$this->shipment_service()->create( $this->account(), 'Понедельник' );
+			$this->shipment_service()->create( $this->account(), $name );
 		} catch ( Shipment_Refused $e ) {
 			return $e;
 		}

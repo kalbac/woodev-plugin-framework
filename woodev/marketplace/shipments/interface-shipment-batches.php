@@ -26,7 +26,12 @@ defined( 'ABSPATH' ) || exit;
  * A refusal the marketplace gives for a whole request is thrown as {@see Shipment_Refused} with the sentence for the merchant;
  * any other failure is a technical one, which the adapter's error classifier reads. A refusal is never answered with a 5xx,
  * whose body a proxy or a bot filter in front of the shop may replace: a status of 500 or more is passed on as 422, and a
- * technical failure the classifier knows as a sent refusal (not `RETRY`) is answered 422 with the marketplace's text.
+ * technical failure the classifier knows as a sent refusal (not `RETRY`) is passed on as 422 with the marketplace's text. The
+ * document download answers that status; the tables and their dialogs answer the sentence as 409.
+ *
+ * A thrown {@see Shipment_Refused} says that nothing was done, so the same change can be sent again at once. Any other failure of
+ * a sent change holds it for an hour, unless the classifier reads it as a throttle: throw {@see Shipment_Refused} only when no
+ * request of the method changed anything.
  *
  * @since 2.1.28
  */
