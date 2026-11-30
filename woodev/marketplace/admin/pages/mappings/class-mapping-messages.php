@@ -7,6 +7,8 @@
 
 namespace Woodev\Framework\Marketplace\Admin\Pages\Mappings;
 
+use Woodev\Framework\Marketplace\Data\Persistence_Exception;
+
 defined( 'ABSPATH' ) || exit;
 
 /**
@@ -255,6 +257,21 @@ final class Mapping_Messages {
 	public static function marketplace_failure( string $reason ): string {
 		/* translators: %s: the reason the marketplace or the plugin gave. */
 		return sprintf( __( 'Не удалось получить данные маркетплейса: %s', 'woodev-plugin-framework' ), $reason );
+	}
+
+	/**
+	 * What the mappings page says about something a read threw: the marketplace's reason, or, when the site's own database
+	 * failed, a sentence that neither blames the marketplace nor quotes the database ({@see Persistence_Exception}).
+	 *
+	 * @since 2.1.31
+	 *
+	 * @param \Throwable $thrown What was thrown.
+	 * @return string
+	 */
+	public static function read_failure( \Throwable $thrown ): string {
+		$reason = Persistence_Exception::reason_for_merchant( $thrown );
+
+		return $thrown instanceof Persistence_Exception ? $reason : self::marketplace_failure( $reason );
 	}
 
 	/**

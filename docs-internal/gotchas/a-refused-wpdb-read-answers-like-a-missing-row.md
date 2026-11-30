@@ -35,6 +35,9 @@ if ( '' !== (string) $this->db->last_error ) {
 Then walk every caller of the method that now throws. A background job usually retries; a render hook, an AJAX answer or a
 method reached from `woocommerce_*` hooks turns the exception into a fatal unless it is caught there.
 
+Walk the catches too. A generic `catch ( \Throwable )` that prints `$e->getMessage()` now puts `wpdb::last_error` on a
+merchant screen: print `Persistence_Exception::reason_for_merchant( $e )` there and log the failure itself.
+
 ## Related
 
 - [get-option-turns-a-failed-select-into-the-default-and-caches-it](get-option-turns-a-failed-select-into-the-default-and-caches-it.md)

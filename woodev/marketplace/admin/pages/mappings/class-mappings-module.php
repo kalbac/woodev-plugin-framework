@@ -128,7 +128,8 @@ final class Mappings_Module {
 			$adapter->price_source(),
 			$parts['fields'],
 			null === $account_store ? null : self::article_preview( $adapter, $account_store ),
-			$adapter->error_classifier()
+			$adapter->error_classifier(),
+			[ $plugin, 'log_error' ]
 		);
 	}
 

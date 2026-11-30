@@ -10,6 +10,7 @@ namespace Woodev\Framework\Marketplace\Jobs;
 use Woodev\Framework\Marketplace\Account\Account;
 use Woodev\Framework\Marketplace\Data\Claim_Fence;
 use Woodev\Framework\Marketplace\Data\Link_Record;
+use Woodev\Framework\Marketplace\Data\Persistence_Exception;
 use Woodev\Framework\Marketplace\Data\Wpdb_Link_Store;
 use Woodev\Framework\Marketplace\Diagnostics\Api_Error_Ring;
 use Woodev\Framework\Marketplace\Flows\Article_Keyed_Lifecycle;
@@ -768,7 +769,7 @@ final class Poll_Task_Runner {
 			return;
 		}
 
-		$this->give_up( $task, sprintf( /* translators: 1: number of attempts, 2: reason. */ __( 'Не удалось обработать ответ маркетплейса после %1$d попыток: %2$s', 'woodev-plugin-framework' ), self::MAX_ATTEMPTS, $e->getMessage() ), 'poll_failed', $fence );
+		$this->give_up( $task, sprintf( /* translators: 1: number of attempts, 2: reason. */ __( 'Не удалось обработать ответ маркетплейса после %1$d попыток: %2$s', 'woodev-plugin-framework' ), self::MAX_ATTEMPTS, Persistence_Exception::reason_for_merchant( $e ) ), 'poll_failed', $fence );
 	}
 
 	/**

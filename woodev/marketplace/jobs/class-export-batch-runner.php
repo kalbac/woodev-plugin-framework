@@ -11,6 +11,7 @@ use Woodev\Framework\Marketplace\Account\Account;
 use Woodev\Framework\Marketplace\Catalog\Export_Validator;
 use Woodev\Framework\Marketplace\Data\Claim_Fence;
 use Woodev\Framework\Marketplace\Data\Link_Record;
+use Woodev\Framework\Marketplace\Data\Persistence_Exception;
 use Woodev\Framework\Marketplace\Data\Wpdb_Link_Store;
 use Woodev\Framework\Marketplace\Diagnostics\Api_Error_Ring;
 use Woodev\Framework\Marketplace\Flows\Article_Keyed_Lifecycle;
@@ -197,7 +198,7 @@ final class Export_Batch_Runner {
 			$this->start( $account_id, $link_ids, $attempt );
 		} catch ( \Throwable $e ) {
 			$this->report( $account_id, 'export_batch failed before it claimed anything: ' . get_class( $e ) . ': ' . $e->getMessage() );
-			$this->retry_or_give_up( $account_id, $link_ids, $attempt, 0, null, sprintf( /* translators: %s: reason. */ __( 'Не удалось подготовить выгрузку: %s', 'woodev-plugin-framework' ), $e->getMessage() ) );
+			$this->retry_or_give_up( $account_id, $link_ids, $attempt, 0, null, sprintf( /* translators: %s: reason. */ __( 'Не удалось подготовить выгрузку: %s', 'woodev-plugin-framework' ), Persistence_Exception::reason_for_merchant( $e ) ) );
 		}
 	}
 
@@ -678,7 +679,7 @@ final class Export_Batch_Runner {
 			$this->ledger->record_poll( $run->task_id, Async_Task::STATUS_FAILED, [ 'error' => 'unexpected: ' . $e->getMessage() ] );
 		}
 
-		$this->retry_or_give_up( $account->id(), $claimed, $attempt, $run->task_id, $fence, sprintf( /* translators: %s: reason. */ __( 'Не удалось подготовить выгрузку: %s', 'woodev-plugin-framework' ), $e->getMessage() ) );
+		$this->retry_or_give_up( $account->id(), $claimed, $attempt, $run->task_id, $fence, sprintf( /* translators: %s: reason. */ __( 'Не удалось подготовить выгрузку: %s', 'woodev-plugin-framework' ), Persistence_Exception::reason_for_merchant( $e ) ) );
 	}
 
 	/**

@@ -1667,7 +1667,10 @@ exempts one-order postings only; a one-order posting (Ozon) keeps the accounting
 when the database refuses the row, the identifier or the identifiers read; null means the row is not there. So the
 registry-only accounting is queued again, a WooCommerce order is not saved with an unlinked line, and a cancelled unit is
 announced again by the next refresh. An adapter's `product_for` lets the exception through. A new caller on an admin screen
-or in a WordPress hook catches it (the product tab prints a sentence and no fields). The list reads (`page`, `offers_of`,
+or in a WordPress hook catches it (the product tab prints a sentence and no fields). Its message carries the database's own
+text, so a merchant screen never prints `getMessage()` of a failure it did not choose: it uses
+`Persistence_Exception::reason_for_merchant()` (a generic sentence for this class, the failure's own text for any other)
+and writes the failure to the log. The list reads (`page`, `offers_of`,
 `offers_of_product`, `rows_of_products`, `by_task`, `identity_map`) and the yes/no reads still answer a refused read as
 «nothing».
 

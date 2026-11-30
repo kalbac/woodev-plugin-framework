@@ -8,6 +8,7 @@
 namespace Woodev\Framework\Marketplace\Jobs;
 
 use Woodev\Framework\Marketplace\Data\Claim_Fence;
+use Woodev\Framework\Marketplace\Data\Persistence_Exception;
 use Woodev\Framework\Marketplace\Diagnostics\Api_Error_Ring;
 
 defined( 'ABSPATH' ) || exit;
@@ -230,7 +231,7 @@ final class Account_Job {
 
 		if ( $this->is_give_up( $exception ) ) {
 			$this->report( $account_id, $context, $exception->getMessage() );
-			$give_up( $exception->getMessage() );
+			$give_up( Persistence_Exception::reason_for_merchant( $exception ) );
 			return;
 		}
 
@@ -242,7 +243,7 @@ final class Account_Job {
 		}
 
 		$this->report( $account_id, $context, get_class( $exception ) . ': ' . $exception->getMessage() );
-		$give_up( sprintf( /* translators: %s: reason. */ __( 'Не удалось выполнить задачу: %s', 'woodev-plugin-framework' ), $exception->getMessage() ) );
+		$give_up( sprintf( /* translators: %s: reason. */ __( 'Не удалось выполнить задачу: %s', 'woodev-plugin-framework' ), Persistence_Exception::reason_for_merchant( $exception ) ) );
 	}
 
 	/**
@@ -284,7 +285,7 @@ final class Account_Job {
 				$this->gate->pause()->apply( $account, $error );
 			}
 
-			$give_up( $thrown->getMessage() );
+			$give_up( Persistence_Exception::reason_for_merchant( $thrown ) );
 			return;
 		}
 
@@ -299,7 +300,7 @@ final class Account_Job {
 			return;
 		}
 
-		$give_up( $thrown->getMessage() );
+		$give_up( Persistence_Exception::reason_for_merchant( $thrown ) );
 	}
 
 	/**

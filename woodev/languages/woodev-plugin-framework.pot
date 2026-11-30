@@ -3956,6 +3956,10 @@ msgstr ""
 msgid "Карточки на маркетплейсе"
 msgstr ""
 
+#: marketplace/data/class-persistence-exception.php:70
+msgid "Сайт не смог сохранить или прочитать данные. Повторите чуть позже."
+msgstr ""
+
 #. translators: %s: the plugin's name.
 #: marketplace/data/class-lifecycle.php:360
 #, php-format
