@@ -1676,7 +1676,9 @@ and writes the failure to the log.
 excepted. `offers_of_product()` alone still answers `[]`: released Ozon Seller 2.0.x calls it on the shop's product page
 without a catch, so whatever records or moves something calls `offers_of_product_or_fail()`. A `Stock_Intents` hook never
 throws that refusal (it runs inside a checkout): `Retry_Stock_Runner` (`woodev_{plugin id}_retry_stock`) records the
-product's present state later, and takes the first send of a fresh link whose row `Card_Linker` could not read. The
+product's present state later (one waiting try per product and kind, whatever its attempt), and takes the first send of a
+fresh link whose row `Card_Linker` could not read. A read that only feeds another one throws too: a refused `account_of()`
+was account 0, which passed the reservation check and stored identifiers nobody could find. The
 article-rename job comes back instead of failing the waiting changes, until its last attempt.
 
 ## Orders the seller delivers (#2007)

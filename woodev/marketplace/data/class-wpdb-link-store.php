@@ -230,8 +230,7 @@ final class Wpdb_Link_Store implements Link_Store {
 					return false;
 				}
 
-				$this->write_ids( $link_id, $this->account_of( $link_id ), (array) ( $card['remote_ids'] ?? [] ), false );
-				$this->write_barcodes( $link_id, $this->account_of( $link_id ), (array) ( $card['barcodes'] ?? [] ) );
+				$this->write_values( $link_id, (array) ( $card['remote_ids'] ?? [] ), (array) ( $card['barcodes'] ?? [] ) );
 
 				return true;
 			}
@@ -958,8 +957,7 @@ final class Wpdb_Link_Store implements Link_Store {
 					return false;
 				}
 
-				$this->write_ids( $link_id, $this->account_of( $link_id ), $remote_ids, false );
-				$this->write_barcodes( $link_id, $this->account_of( $link_id ), $barcodes );
+				$this->write_values( $link_id, $remote_ids, $barcodes );
 
 				return true;
 			}
@@ -1032,6 +1030,27 @@ final class Wpdb_Link_Store implements Link_Store {
 		if ( false === $done ) {
 			throw Persistence_Exception::database( 'the barcodes of link ' . $link_id, (string) $this->db->last_error ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
 		}
+	}
+
+	/**
+	 * Writes what a link holds besides its row: its identifiers and barcodes, under the link's account. With nothing to write
+	 * nothing is read, so a move of the state alone never depends on that read.
+	 *
+	 * @param int                      $link_id    Link id.
+	 * @param array<string,int|string> $remote_ids Identifiers to set.
+	 * @param array<int,mixed>         $barcodes   Barcodes that replace the link's list; an empty list keeps it.
+	 * @return void
+	 * @throws Persistence_Exception When the database refuses the account read or a write.
+	 */
+	private function write_values( int $link_id, array $remote_ids, array $barcodes ): void {
+		if ( [] === $remote_ids && [] === $barcodes ) {
+			return;
+		}
+
+		$account_id = $this->account_of( $link_id );
+
+		$this->write_ids( $link_id, $account_id, $remote_ids, false );
+		$this->write_barcodes( $link_id, $account_id, $barcodes );
 	}
 
 	/**
@@ -1940,9 +1959,10 @@ final class Wpdb_Link_Store implements Link_Store {
 	 *
 	 * @param int $link_id Link id.
 	 * @return int 0 when the link does not exist.
+	 * @throws Persistence_Exception When the database refused the read: account 0 would pass the reservation check and own the identifiers.
 	 */
 	private function account_of( int $link_id ): int {
-		return (int) $this->db->get_var( $this->db->prepare( 'SELECT account_id FROM %i WHERE link_id = %d', $this->table, $link_id ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.DirectDatabaseQuery -- Prepared here.
+		return (int) $this->value( $this->db->prepare( 'SELECT account_id FROM %i WHERE link_id = %d', $this->table, $link_id ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Prepared here.
 	}
 
 	/**

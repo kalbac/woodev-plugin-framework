@@ -1103,6 +1103,113 @@ final class WpdbLinkStoreTest extends TestCase {
 	}
 
 	/**
+	 * An account that cannot be read is not account 0: the article another card is waiting for stays reserved.
+	 *
+	 * @return void
+	 */
+	public function test_a_refused_account_read_never_frees_a_reserved_article(): void {
+		$this->insert_linked_offer();
+		$this->store->set_state( 1, Link_Record::STATE_CREATED );
+		$this->assertTrue( $this->store->request_offer_id_rename( 7, 1, 'RESERVED' ) );
+		$this->assertTrue( $this->store->insert_if_absent( Link_Record::offer( 7, 102, 0, '' ) ) );
+		$this->refuse_the_account_read();
+
+		try {
+			$this->store->queue( 2, 'RESERVED' );
+			$this->fail( 'The refused read must throw.' );
+		} catch ( Persistence_Exception $e ) {
+			$this->assertSame( Link_Record::STATE_UNLINKED, $this->store->get( 2 )->card_state() );
+			$this->assertNull( $this->store->get( 2 )->offer_id() );
+		}
+	}
+
+	/**
+	 * A write of identifiers whose account cannot be read is rolled back whole, never stored under account 0.
+	 *
+	 * @dataProvider writes_of_identifiers
+	 *
+	 * @param \Closure $write `function ( Wpdb_Link_Store $store ): mixed`, over link 1 queued and claimed by task 99, or idle.
+	 * @param bool     $claim Whether the task claims the link first.
+	 * @return void
+	 */
+	public function test_a_refused_account_read_rolls_the_identifiers_back( \Closure $write, bool $claim ): void {
+		$this->assertTrue( $this->store->insert_if_absent( Link_Record::offer( 7, 101, 0, '' ) ) );
+
+		if ( $claim ) {
+			$this->assertTrue( $this->store->queue( 1, 'SKU-1' ) );
+			$this->assertCount( 1, $this->store->claim_for_task( 99, [ 1 ] ) );
+		}
+
+		$before = $this->store->get( 1 )->card_state();
+
+		$this->refuse_the_account_read( $claim ? 0 : 1 );
+
+		try {
+			$write( $this->store );
+			$this->fail( 'The refused read must throw.' );
+		} catch ( Persistence_Exception $e ) {
+			$this->assertNull( $this->db->fail_read, 'the write reached the read the test loses' );
+			$this->assertSame( $before, $this->store->get( 1 )->card_state() );
+			$this->assertSame( [], $this->store->get( 1 )->remote_ids() );
+		}
+	}
+
+	/**
+	 * Every write that stores identifiers under an account it reads.
+	 *
+	 * @return array<string,array{0:\Closure,1:bool}>
+	 */
+	public static function writes_of_identifiers(): array {
+		return [
+			'advance'    => [
+				static function ( Wpdb_Link_Store $store ) {
+					return $store->advance( 1, 99, Link_Record::STATE_CREATED, [ 'remote_ids' => [ 'item' => 2002 ] ] );
+				},
+				true,
+			],
+			'adopt_card' => [
+				static function ( Wpdb_Link_Store $store ) {
+					return $store->adopt_card( 1, [ 'offer_id' => 'SKU-1', 'state' => Link_Record::STATE_CREATED, 'remote_ids' => [ 'item' => 2002 ] ] );
+				},
+				false,
+			],
+		];
+	}
+
+	/**
+	 * A move of the state alone writes nothing under the account, so it does not depend on reading it.
+	 *
+	 * @return void
+	 */
+	public function test_a_move_without_values_never_reads_the_account(): void {
+		$this->assertTrue( $this->store->insert_if_absent( Link_Record::offer( 7, 101, 0, '' ) ) );
+		$this->assertTrue( $this->store->queue( 1, 'SKU-1' ) );
+		$this->assertCount( 1, $this->store->claim_for_task( 99, [ 1 ] ) );
+		$this->refuse_the_account_read();
+
+		$this->assertTrue( $this->store->advance( 1, 99, Link_Record::STATE_FAILED ) );
+		$this->assertNotNull( $this->db->fail_read, 'nothing read the account' );
+	}
+
+	/**
+	 * Makes the database refuse one read of a link's account.
+	 *
+	 * @param int $skip Reads of the account to let through first.
+	 * @return void
+	 */
+	private function refuse_the_account_read( int $skip = 0 ): void {
+		$this->db->fail_read = function ( string $query ) use ( &$skip ): bool {
+			if ( 0 !== strpos( $query, 'SELECT account_id FROM' ) || $skip-- > 0 ) {
+				return false;
+			}
+
+			$this->db->fail_read = null;
+
+			return true;
+		};
+	}
+
+	/**
 	 * `offers_of_product()` keeps answering an empty list: a released plugin asks it on the shop's product page without a catch.
 	 *
 	 * @return void

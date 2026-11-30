@@ -185,6 +185,55 @@ final class StockHookRetryTest extends Sync_Test_Case {
 	}
 
 	/**
+	 * A later attempt that waits covers a new loss too: one product never has two chains.
+	 *
+	 * @return void
+	 */
+	public function test_a_waiting_later_attempt_covers_a_new_loss(): void {
+		$product = $this->stock_product( 'a', 1001, 7 );
+
+		$this->db->fail_reads = true;
+		$this->stock->on_stock_change( $this->products[ $product ] );
+		$this->run_the_retry();
+		$this->stock->on_stock_change( $this->products[ $product ] );
+
+		$this->assertSame( [ [ $product, 0, 1 ] ], $this->waiting_retries() );
+	}
+
+	/**
+	 * A try that fails while a newer one waits adds no successor.
+	 *
+	 * @return void
+	 */
+	public function test_a_failed_try_adds_no_successor_beside_a_waiting_one(): void {
+		$product = $this->stock_product( 'a', 1001, 7 );
+
+		$this->db->fail_reads = true;
+		$this->stock->on_stock_change( $this->products[ $product ] );
+		$this->scheduler->start_running( self::HOOK );
+		$this->stock->on_stock_change( $this->products[ $product ] ); // Lost while the job runs: it may be past its read.
+		$this->runner->run( $product, 0 );
+
+		$this->assertSame( [ [ $product, 0 ] ], $this->waiting_retries() );
+	}
+
+	/**
+	 * A waiting stock change does not stand for the product's removal, which alone may archive.
+	 *
+	 * @return void
+	 */
+	public function test_a_waiting_stock_change_does_not_cover_a_removal(): void {
+		$product = $this->stock_product( 'a', 1001, 7 );
+
+		$this->db->fail_reads = true;
+		$this->stock->on_stock_change( $this->products[ $product ] );
+		$this->run_the_retry();
+		$this->stock->on_removed( $product );
+
+		$this->assertSame( [ [ $product, 0, 1 ], [ $product, 1 ] ], $this->waiting_retries() );
+	}
+
+	/**
 	 * A job that keeps failing waits longer each time and stops after the last attempt.
 	 *
 	 * @return void
@@ -220,6 +269,22 @@ final class StockHookRetryTest extends Sync_Test_Case {
 		$this->stock->on_removed( $product );
 
 		$this->assertStringContainsString( 'was not queued', (string) end( $this->log ) );
+	}
+
+	/**
+	 * The arguments of the jobs that wait to start.
+	 *
+	 * @return array<int,int[]>
+	 */
+	private function waiting_retries(): array {
+		$waiting = array_filter(
+			$this->scheduler->of( self::HOOK ),
+			static function ( array $action ): bool {
+				return 'pending' === $action['status'];
+			}
+		);
+
+		return array_values( array_column( $waiting, 'args' ) );
 	}
 
 	/**

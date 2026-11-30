@@ -17,7 +17,8 @@ defined( 'ABSPATH' ) || exit;
  * nothing else would remember the change it lost, so it is queued here. Nothing is sent: the flush does that. Like the hooks,
  * the job takes no job gate.
  *
- * A try that fails is repeated on the ladder of {@see Backoff} and given up after five attempts with a log line.
+ * A try that fails is repeated on the ladder of {@see Backoff} and given up after five attempts with a log line. One waiting
+ * try of a product, whatever its attempt, covers every later loss of the same kind: a product never has two chains waiting.
  *
  * @since 2.1.31
  */
@@ -94,7 +95,7 @@ final class Retry_Stock_Runner {
 	 */
 	public function defer( int $product_id, bool $removal, \Throwable $failure ): void {
 		$this->log( 'retry_stock: the stock of product ' . $product_id . ' was not recorded: ' . $failure->getMessage() );
-		$this->queue_first_try( $product_id, $removal );
+		$this->queue_try( $product_id, $removal, 0 );
 	}
 
 	/**
@@ -111,7 +112,7 @@ final class Retry_Stock_Runner {
 	 */
 	public function defer_first_send( int $account_id, int $product_id, bool $send_price, \Throwable $failure ): void {
 		$this->log( 'retry_stock: account ' . $account_id . ', product ' . $product_id . ': the first send of the new link was not recorded: ' . $failure->getMessage() );
-		$this->queue_first_try( $product_id, false );
+		$this->queue_try( $product_id, false, 0 );
 
 		if ( ! $send_price || null === $this->prices ) {
 			return;
@@ -146,18 +147,17 @@ final class Retry_Stock_Runner {
 	}
 
 	/**
-	 * Queues the first try of a product, unless the same one already waits. A refusal of Action Scheduler is logged.
+	 * Queues a try of a product, unless one of the same kind already waits. A refusal of Action Scheduler is logged.
 	 *
 	 * @param int  $product_id Product or variation id.
 	 * @param bool $removal    Whether the lost hook was the product's removal.
+	 * @param int  $failed     Failed attempts so far; 0 for a hook that has just lost its read.
 	 * @return void
 	 */
-	private function queue_first_try( int $product_id, bool $removal ): void {
-		$args = [ $product_id, (int) $removal ];
-
+	private function queue_try( int $product_id, bool $removal, int $failed ): void {
 		try {
-			if ( ! $this->is_waiting( $args ) ) {
-				$this->schedule( $args, Backoff::seconds_after( 1 ) );
+			if ( ! $this->is_waiting( $product_id, $removal ) ) {
+				$this->schedule( self::arguments( $product_id, $removal, $failed ), Backoff::seconds_after( $failed + 1 ) );
 			}
 		} catch ( \Throwable $e ) {
 			$this->log( 'retry_stock: product ' . $product_id . ' was not queued: ' . $e->getMessage() );
@@ -182,32 +182,48 @@ final class Retry_Stock_Runner {
 			return;
 		}
 
-		try {
-			$this->schedule( [ $product_id, (int) $removal, $failed ], Backoff::seconds_after( $failed + 1 ) );
-		} catch ( \Throwable $e ) {
-			$this->log( 'retry_stock: the retry was not scheduled: ' . $e->getMessage() );
-		}
+		$this->queue_try( $product_id, $removal, $failed );
 	}
 
 	/**
-	 * Tells whether a try with these arguments waits to start.
+	 * Tells whether a try of this product and kind waits to start, at any attempt. Action Scheduler matches arguments exactly, so
+	 * each attempt is asked for.
 	 *
-	 * @param int[] $args Arguments of the action.
+	 * @param int  $product_id Product or variation id.
+	 * @param bool $removal    Whether the lost hook was the product's removal.
 	 * @return bool
 	 */
-	private function is_waiting( array $args ): bool {
-		$pending = as_get_scheduled_actions(
-			[
-				'hook'     => $this->names->hook( self::JOB ),
-				'args'     => $args,
-				'group'    => $this->names->group(),
-				'status'   => 'pending',
-				'per_page' => 1,
-			],
-			'ids'
-		);
+	private function is_waiting( int $product_id, bool $removal ): bool {
+		for ( $failed = 0; $failed < self::MAX_ATTEMPTS; $failed++ ) {
+			$pending = as_get_scheduled_actions(
+				[
+					'hook'     => $this->names->hook( self::JOB ),
+					'args'     => self::arguments( $product_id, $removal, $failed ),
+					'group'    => $this->names->group(),
+					'status'   => 'pending',
+					'per_page' => 1,
+				],
+				'ids'
+			);
 
-		return [] !== (array) $pending;
+			if ( [] !== (array) $pending ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * Builds the arguments of a try.
+	 *
+	 * @param int  $product_id Product or variation id.
+	 * @param bool $removal    Whether the lost hook was the product's removal.
+	 * @param int  $failed     Failed attempts so far.
+	 * @return int[]
+	 */
+	private static function arguments( int $product_id, bool $removal, int $failed ): array {
+		return $failed > 0 ? [ $product_id, (int) $removal, $failed ] : [ $product_id, (int) $removal ];
 	}
 
 	/**
