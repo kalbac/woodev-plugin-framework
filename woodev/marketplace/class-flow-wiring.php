@@ -102,6 +102,7 @@ use Woodev\Framework\Marketplace\Jobs\Reconcile_Stock_Scheduler;
 use Woodev\Framework\Marketplace\Jobs\Refresh_Catalog_Runner;
 use Woodev\Framework\Marketplace\Jobs\Refresh_Catalog_Scheduler;
 use Woodev\Framework\Marketplace\Jobs\Reseed_Stock_Runner;
+use Woodev\Framework\Marketplace\Jobs\Retry_Stock_Runner;
 use Woodev\Framework\Marketplace\Jobs\Shipment_Jobs;
 use Woodev\Framework\Marketplace\Ledger\Wpdb_Event_Ledger;
 use Woodev\Framework\Marketplace\Ledger\Wpdb_Task_Ledger;
@@ -383,7 +384,12 @@ if ( ! class_exists( '\\Woodev\\Framework\\Marketplace\\Flow_Wiring' ) ) :
 			$stock   = new Stock_Intents( [ $this->accounts, 'get' ], $this->links, $store, $queue, $adapter->stock_policy() );
 			$price   = null === $adapter->price_pusher() ? null : new Price_Intents( $this->accounts, $adapter->id(), $this->links, $this->contexts, $store, $this->log_error );
 
-			return Card_Linker::syncing( $this->links, Effective_Settings::for_adapter( $adapter->id() ), [ $this->accounts, 'get' ], $stock, $price );
+			$linker  = Card_Linker::syncing( $this->links, Effective_Settings::for_adapter( $adapter->id() ), [ $this->accounts, 'get' ], $stock, $price );
+			$retry   = new Retry_Stock_Runner( $this->names, $stock, $this->log_error, null === $price ? null : new Price_Scheduler( $this->names ) );
+
+			$linker->retry_first_send_with( [ $retry, 'defer_first_send' ] );
+
+			return $linker;
 		}
 
 		/**
@@ -407,6 +413,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Marketplace\\Flow_Wiring' ) ) :
 
 			$stock = new Stock_Intents( [ $this->accounts, 'get' ], $this->links, $store, $queue, $adapter->stock_policy() );
 			$stock->register();
+			( new Retry_Stock_Runner( $this->names, $stock, $this->log_error ) )->register();
 			( new Reseed_Stock_Runner( $this->names, $this->links, $stock, $this->log_error ) )->register();
 			$this->stock = $stock;
 

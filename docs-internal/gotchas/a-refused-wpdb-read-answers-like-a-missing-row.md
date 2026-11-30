@@ -1,5 +1,5 @@
 # Gotcha: [framework/marketplace-read] — a refused `wpdb` read answers like a missing row
-> Tags: framework/marketplace-read, php/wpdb | Cards: #2050, #2088
+> Tags: framework/marketplace-read, php/wpdb | Cards: #2050, #2088, #2111
 
 ## What happens
 
@@ -37,6 +37,14 @@ method reached from `woocommerce_*` hooks turns the exception into a fatal unles
 
 Walk the catches too. A generic `catch ( \Throwable )` that prints `$e->getMessage()` now puts `wpdb::last_error` on a
 merchant screen: print `Persistence_Exception::reason_for_merchant( $e )` there and log the failure itself.
+
+**A released plugin may call the same method.** Plugins bundle old framework copies but run the newest one loaded, so a
+method that starts throwing also throws into their code. Grep the released plugins for it. `offers_of_product()` is asked
+by the Ozon Seller buy button on the shop's product page without a catch: it keeps answering `[]`, and the framework asks
+`offers_of_product_or_fail()` (#2111).
+
+**Catching is not enough where nothing repeats the work.** A WooCommerce stock hook that only logs the refusal loses the
+change until the next one: queue a job that records the present state (`Retry_Stock_Runner`).
 
 ## Related
 

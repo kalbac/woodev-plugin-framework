@@ -9,6 +9,7 @@ namespace Woodev\Framework\Marketplace\Sync;
 
 use Woodev\Framework\Marketplace\Account\Account;
 use Woodev\Framework\Marketplace\Data\Link_Record;
+use Woodev\Framework\Marketplace\Data\Persistence_Exception;
 use Woodev\Framework\Marketplace\Data\Wpdb_Link_Store;
 use Woodev\Framework\Marketplace\Stock\Stock_Policy;
 use Woodev\Framework\Marketplace\Stock\Sync_State_Queue;
@@ -76,6 +77,13 @@ final class Stock_Intents {
 	private $policy;
 
 	/**
+	 * Takes a hook whose links could not be read: `function ( int $product_id, bool $removal, \Throwable $failure ): void`.
+	 *
+	 * @var callable|null
+	 */
+	private $retry_unread;
+
+	/**
 	 * Creates the recorder.
 	 *
 	 * @since 2.1.0
@@ -110,6 +118,19 @@ final class Stock_Intents {
 	}
 
 	/**
+	 * Names who tries a hook again when the database refuses to read the product's links. A hook never throws that refusal: it
+	 * runs inside a checkout or a product save. Without a taker the hook records nothing.
+	 *
+	 * @since 2.1.31
+	 *
+	 * @param callable $retry `function ( int $product_id, bool $removal, \Throwable $failure ): void`; must not throw.
+	 * @return void
+	 */
+	public function retry_unread_with( callable $retry ): void {
+		$this->retry_unread = $retry;
+	}
+
+	/**
 	 * Records the new stock of a product for every pair it feeds.
 	 *
 	 * @since 2.1.0
@@ -122,7 +143,7 @@ final class Stock_Intents {
 			return;
 		}
 
-		foreach ( $this->links->offers_of_product( $product->get_id() ) as $link ) {
+		foreach ( $this->offers_or_retry( $product->get_id(), false ) as $link ) {
 			if ( $this->fed_by( $link, $product ) ) {
 				$this->record_stock( $link );
 			}
@@ -142,7 +163,7 @@ final class Stock_Intents {
 			return;
 		}
 
-		foreach ( $this->links->offers_of_product( (int) $post_id ) as $link ) {
+		foreach ( $this->offers_or_retry( (int) $post_id, true ) as $link ) {
 			$this->record_archive( $link );
 		}
 	}
@@ -190,8 +211,38 @@ final class Stock_Intents {
 			return;
 		}
 
-		foreach ( $this->links->offers_of_product( $product->get_id() ) as $link ) {
+		foreach ( $this->offers_or_retry( $product->get_id(), false ) as $link ) {
 			$this->record_stock( $link );
+		}
+	}
+
+	/**
+	 * Records what the links of a product should say now: the later try of a hook whose links could not be read. A product that
+	 * is in the trash or deleted gets the archive intent, and only when the hook that failed was its removal: a stock change
+	 * never archives. A product that is there gets its current stock, also after a removal that was taken back.
+	 *
+	 * @since 2.1.31
+	 *
+	 * @param int  $product_id Product or variation id.
+	 * @param bool $removal    Whether the hook that failed was the product's removal.
+	 * @return void
+	 * @throws \RuntimeException When the database refuses the read of the links or a write.
+	 */
+	public function record_again( int $product_id, bool $removal ): void {
+		// The links first: a database that still refuses reads fails the try here, before a refused product read looks like «gone».
+		$links = $this->links->offers_of_product_or_fail( $product_id );
+		$gone  = in_array( get_post_status( $product_id ), [ false, 'trash' ], true );
+
+		if ( $gone && ! $removal ) {
+			return; // The removal has its own hook.
+		}
+
+		foreach ( $links as $link ) {
+			if ( $gone ) {
+				$this->record_archive( $link );
+			} else {
+				$this->record_stock( $link );
+			}
 		}
 	}
 
@@ -306,6 +357,25 @@ final class Stock_Intents {
 
 			$this->intents->record_vacate( $account->id(), (int) $link->link_id(), $warehouse );
 			$this->queue->retry_failed( Sync_State_Queue::key( $account->id(), (int) $link->link_id(), $warehouse, Sync_State_Store::KIND_STOCK ) );
+		}
+	}
+
+	/**
+	 * Lists the links of a product for a hook. A refused read hands the hook to the retry and gives the hook nothing to do.
+	 *
+	 * @param int  $product_id Product or variation id.
+	 * @param bool $removal    Whether the hook is the product's removal.
+	 * @return Link_Record[]
+	 */
+	private function offers_or_retry( int $product_id, bool $removal ): array {
+		try {
+			return $this->links->offers_of_product_or_fail( $product_id );
+		} catch ( Persistence_Exception $e ) {
+			if ( null !== $this->retry_unread ) {
+				call_user_func( $this->retry_unread, $product_id, $removal, $e );
+			}
+
+			return [];
 		}
 	}
 

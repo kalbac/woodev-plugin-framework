@@ -642,7 +642,7 @@ final class Group_Assembler {
 	 * @throws Claim_Lost When another run took the account claim.
 	 */
 	private function move_links( Account $account, int $parent_id, int $variation_id, Claim_Fence $fence ): void {
-		foreach ( $this->links->offers_of_product( $parent_id ) as $row ) {
+		foreach ( $this->links->offers_of_product_or_fail( $parent_id ) as $row ) {
 			$guard = $row->account_id() === $account->id() ? $fence : null;
 
 			if ( $row->wc_product_id() === $parent_id && ! $this->links->move_offer( (int) $row->link_id(), $variation_id, $parent_id, $guard ) ) {
@@ -650,7 +650,7 @@ final class Group_Assembler {
 			}
 		}
 
-		foreach ( $this->links->offers_of_product( $parent_id ) as $row ) {
+		foreach ( $this->links->offers_of_product_or_fail( $parent_id ) as $row ) {
 			if ( $row->wc_product_id() !== $variation_id ) {
 				continue;
 			}

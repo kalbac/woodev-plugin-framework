@@ -567,7 +567,7 @@ final class PriceGroupFlushTest extends Sync_Test_Case {
 			$this->flush_now();
 			$this->fail( 'a lost read of the group must stop the sender' );
 		} catch ( \RuntimeException $e ) {
-			$this->assertStringContainsString( 'price groups could not be read', $e->getMessage() );
+			$this->assertStringContainsString( 'Could not read a product link', $e->getMessage() );
 		}
 
 		$this->assertNull( $this->db->fail_read, 'the read was lost' );
@@ -580,7 +580,7 @@ final class PriceGroupFlushTest extends Sync_Test_Case {
 			$this->flush_now();
 			$this->fail( 'a lost read of a held group must stop the sender' );
 		} catch ( \RuntimeException $e ) {
-			$this->assertStringContainsString( 'price groups could not be read', $e->getMessage() );
+			$this->assertStringContainsString( 'Could not read a product link', $e->getMessage() );
 		}
 
 		$this->assertSame( [], $this->prices->inner->requests );

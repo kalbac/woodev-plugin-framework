@@ -9,6 +9,7 @@ namespace Woodev\Framework\Marketplace\Jobs;
 
 use Woodev\Framework\Marketplace\Account\Account;
 use Woodev\Framework\Marketplace\Data\Claim_Fence;
+use Woodev\Framework\Marketplace\Data\Persistence_Exception;
 use Woodev\Framework\Marketplace\Diagnostics\Api_Error_Ring;
 use Woodev\Framework\Marketplace\Flows\Offer_Id_Renamer;
 use Woodev\Framework\Marketplace\Flows\Offer_Id_Renames;
@@ -130,8 +131,12 @@ final class Rename_Offer_Ids_Runner {
 				call_user_func( $this->log_error, 'rename_offer_ids: account ' . $account_id . ' gave up: ' . $text );
 			},
 			max( 0, (int) $attempt ),
-			function ( Account $account, Claim_Fence $fence ): void {
-				$this->work( $account, $fence );
+			function ( Account $account, Claim_Fence $fence ) use ( $attempt ): void {
+				try {
+					$this->work( $account, $fence );
+				} catch ( Persistence_Exception $e ) {
+					$this->try_again( $account->id(), (int) $attempt + 1, $e );
+				}
 			},
 			max( 0, (int) $put_offs )
 		);
@@ -166,5 +171,24 @@ final class Rename_Offer_Ids_Runner {
 		}
 
 		$this->scheduler->again( $account->id(), 0, 0, 0 ); // More than one run's worth waits: the next run carries on.
+	}
+
+	/**
+	 * Comes back for the waiting changes after the database refused a read of them. Giving the run up would mark every one of
+	 * them as failed over a passing fault, so only the last attempt does that.
+	 *
+	 * @param int                   $account_id Account id.
+	 * @param int                   $failed     Failed attempts, this one included.
+	 * @param Persistence_Exception $failure    What was refused.
+	 * @return void
+	 * @throws Persistence_Exception On the last attempt.
+	 */
+	private function try_again( int $account_id, int $failed, Persistence_Exception $failure ): void {
+		if ( $failed >= Account_Job::MAX_ATTEMPTS ) {
+			throw $failure;
+		}
+
+		call_user_func( $this->log_error, 'rename_offer_ids: account ' . $account_id . ' (attempt ' . $failed . '): ' . $failure->getMessage() );
+		$this->scheduler->again( $account_id, Backoff::seconds_after( $failed ), $failed, 0 );
 	}
 }

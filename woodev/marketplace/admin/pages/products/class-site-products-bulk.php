@@ -1125,8 +1125,7 @@ final class Site_Products_Bulk {
 			return;
 		}
 
-		// The rows as the switch left them: the intent reads the switch.
-		foreach ( $this->links->offers_of( $account->id(), $created ) as $fresh ) {
+		foreach ( $this->switched_rows( $account, $created, $action ) as $fresh ) {
 			$this->guard();
 
 			try {
@@ -1136,14 +1135,41 @@ final class Site_Products_Bulk {
 					$this->stock->record_stock( $fresh );
 				}
 			} catch ( \RuntimeException $e ) {
-				// Never reported as done: a card that is on with no first send would be skipped as «already so» by every later try.
-				throw new Action_State_Exception(
-					self::SET_WAREHOUSE === $action
-						? __( 'Склад выбран, но отправку остатков записать не удалось. Повторите действие — оно запишет недостающее.', 'woodev-plugin-framework' )
-						: __( 'Синхронизация включена, но первую отправку записать не удалось. Повторите действие — оно запишет недостающее.', 'woodev-plugin-framework' )
-				);
+				throw $this->first_send_lost( $action );
 			}
 		}
+	}
+
+	/**
+	 * Reads the rows as a switch left them: the intent reads the switch.
+	 *
+	 * @param Account $account     Account.
+	 * @param int[]   $product_ids Products of the switched cards.
+	 * @param string  $action      Action id.
+	 * @return Link_Record[]
+	 * @throws Action_State_Exception When they cannot be read.
+	 */
+	private function switched_rows( Account $account, array $product_ids, string $action ): array {
+		try {
+			return $this->links->offers_of( $account->id(), $product_ids );
+		} catch ( Persistence_Exception $e ) {
+			throw $this->first_send_lost( $action );
+		}
+	}
+
+	/**
+	 * Says that a switch took but its first send did not. Never reported as done: a card that is on with no first send would be
+	 * skipped as «already so» by every later try.
+	 *
+	 * @param string $action Action id.
+	 * @return Action_State_Exception
+	 */
+	private function first_send_lost( string $action ): Action_State_Exception {
+		return new Action_State_Exception(
+			self::SET_WAREHOUSE === $action
+				? __( 'Склад выбран, но отправку остатков записать не удалось. Повторите действие — оно запишет недостающее.', 'woodev-plugin-framework' )
+				: __( 'Синхронизация включена, но первую отправку записать не удалось. Повторите действие — оно запишет недостающее.', 'woodev-plugin-framework' )
+		);
 	}
 
 	/**

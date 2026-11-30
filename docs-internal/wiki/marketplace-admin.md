@@ -1670,9 +1670,16 @@ announced again by the next refresh. An adapter's `product_for` lets the excepti
 or in a WordPress hook catches it (the product tab prints a sentence and no fields). Its message carries the database's own
 text, so a merchant screen never prints `getMessage()` of a failure it did not choose: it uses
 `Persistence_Exception::reason_for_merchant()` (a generic sentence for this class, the failure's own text for any other)
-and writes the failure to the log. The list reads (`page`, `offers_of`,
-`offers_of_product`, `rows_of_products`, `by_task`, `identity_map`) and the yes/no reads still answer a refused read as
-«nothing».
+and writes the failure to the log.
+
+**Lists, yes/no reads and counts throw too (#2111, 2.1.31)**, `count_for_account()` and the display read `last_error()`
+excepted. `offers_of_product()` alone still answers `[]`: released Ozon Seller 2.0.x calls it on the shop's product page
+without a catch, so whatever records or moves something calls `offers_of_product_or_fail()`. A `Stock_Intents` hook never
+throws that refusal (it runs inside a checkout): `Retry_Stock_Runner` (`woodev_{plugin id}_retry_stock`) records the
+product's present state later (one waiting try per product and kind, whatever its attempt), and takes the first send of a
+fresh link whose row `Card_Linker` could not read. A read that only feeds another one throws too: a refused `account_of()`
+was account 0, which passed the reservation check and stored identifiers nobody could find. The
+article-rename job comes back instead of failing the waiting changes, until its last attempt.
 
 ## Orders the seller delivers (#2007)
 

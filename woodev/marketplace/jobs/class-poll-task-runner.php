@@ -896,7 +896,7 @@ final class Poll_Task_Runner {
 
 		// Unfinished work is found by its links, whatever the task's age: WP-cron on a quiet shop can be down for hours, and only
 		// the task and card deadlines may end such a link (with a reason), never its absence from the sweep.
-		$owning = $this->ledger->untouched_among( Async_Task::KIND_IMPORT, $this->links->owning_task_ids( self::UNFINISHED_STATES, self::OWNER_SCAN_LIMIT ), $stale, self::SWEEP_LIMIT );
+		$owning = $this->ledger->untouched_among( Async_Task::KIND_IMPORT, $this->owning_task_ids(), $stale, self::SWEEP_LIMIT );
 
 		$tasks = [];
 		foreach ( array_merge( $open, $finished, $owning ) as $task ) {
@@ -909,6 +909,22 @@ final class Poll_Task_Runner {
 			} catch ( \Throwable $e ) {
 				$this->report( $task->account_id(), 'poll_task sweep: task ' . $task->task_id() . ' not recovered: ' . $e->getMessage() );
 			}
+		}
+	}
+
+	/**
+	 * Lists the tasks that still own unfinished links. A refused read leaves them to the next sweep; the tasks found by their
+	 * age are recovered all the same.
+	 *
+	 * @return int[]
+	 */
+	private function owning_task_ids(): array {
+		try {
+			return $this->links->owning_task_ids( self::UNFINISHED_STATES, self::OWNER_SCAN_LIMIT );
+		} catch ( Persistence_Exception $e ) {
+			$this->log( 'poll_task sweep: the tasks of unfinished links were not read: ' . $e->getMessage() );
+
+			return [];
 		}
 	}
 

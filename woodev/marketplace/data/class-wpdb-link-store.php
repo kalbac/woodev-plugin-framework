@@ -164,15 +164,15 @@ final class Wpdb_Link_Store implements Link_Store {
 	 *
 	 * @param int $account_id Account id.
 	 * @return array<int,array{offer_id:?string,has_remote_ids:bool,card_state:string}> By WooCommerce product id.
+	 * @throws Persistence_Exception When the database refused a read (since 2.1.31).
 	 */
 	public function identity_map( int $account_id ): array {
-		$rows = $this->db->get_results(
-			$this->db->prepare( 'SELECT wc_product_id, offer_id, card_state, EXISTS (SELECT 1 FROM %i AS known WHERE known.link_id = %i.link_id) AS has_remote_ids FROM %i WHERE account_id = %d AND kind = %s ORDER BY wc_product_id ASC', $this->ids_table, $this->table, $this->table, $account_id, Link_Record::KIND_OFFER ), // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Prepared here.
-			'ARRAY_A'
+		$rows = $this->rows(
+			$this->db->prepare( 'SELECT wc_product_id, offer_id, card_state, EXISTS (SELECT 1 FROM %i AS known WHERE known.link_id = %i.link_id) AS has_remote_ids FROM %i WHERE account_id = %d AND kind = %s ORDER BY wc_product_id ASC', $this->ids_table, $this->table, $this->table, $account_id, Link_Record::KIND_OFFER ) // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Prepared here.
 		);
 		$map  = [];
 
-		foreach ( is_array( $rows ) ? $rows : [] as $row ) {
+		foreach ( $rows as $row ) {
 			$offer_id = $row['offer_id'];
 
 			$map[ (int) $row['wc_product_id'] ] = [
@@ -230,8 +230,7 @@ final class Wpdb_Link_Store implements Link_Store {
 					return false;
 				}
 
-				$this->write_ids( $link_id, $this->account_of( $link_id ), (array) ( $card['remote_ids'] ?? [] ), false );
-				$this->write_barcodes( $link_id, $this->account_of( $link_id ), (array) ( $card['barcodes'] ?? [] ) );
+				$this->write_values( $link_id, (array) ( $card['remote_ids'] ?? [] ), (array) ( $card['barcodes'] ?? [] ) );
 
 				return true;
 			}
@@ -408,11 +407,12 @@ final class Wpdb_Link_Store implements Link_Store {
 	 * @param int         $account_id Account id.
 	 * @param Claim_Fence $fence      The run's claim.
 	 * @return bool
+	 * @throws Persistence_Exception When the database refused a read (since 2.1.31).
 	 */
 	public function claim_held( int $account_id, Claim_Fence $fence ): bool {
 		$sql = $this->db->prepare( 'SELECT COUNT(*) FROM %i WHERE account_id = %d AND claim_token = %s AND claim_until > %s', $fence->table(), $account_id, $fence->token(), $this->format_time( $this->now() ) );
 
-		return 1 === (int) $this->db->get_var( $sql ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.DirectDatabaseQuery -- Prepared above.
+		return 1 === (int) $this->value( $sql, 'the account claim' );
 	}
 
 	/**
@@ -422,14 +422,12 @@ final class Wpdb_Link_Store implements Link_Store {
 	 * @param int $after_link_id Last link id already seen; 0 starts from the beginning.
 	 * @param int $limit         Rows per page.
 	 * @return Link_Record[]
+	 * @throws Persistence_Exception When the database refused a read (since 2.1.31).
 	 */
 	public function page( int $account_id, int $after_link_id, int $limit ): array {
-		$rows = $this->db->get_results(
-			$this->db->prepare( 'SELECT * FROM %i WHERE account_id = %d AND link_id > %d ORDER BY link_id ASC LIMIT %d', $this->table, $account_id, $after_link_id, $limit ), // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Prepared here.
-			'ARRAY_A'
+		return $this->records(
+			$this->db->prepare( 'SELECT * FROM %i WHERE account_id = %d AND link_id > %d ORDER BY link_id ASC LIMIT %d', $this->table, $account_id, $after_link_id, $limit ) // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Prepared here.
 		);
-
-		return $this->with_ids( is_array( $rows ) ? $rows : [] );
 	}
 
 	/**
@@ -438,13 +436,14 @@ final class Wpdb_Link_Store implements Link_Store {
 	 * @param int         $account_id Account id.
 	 * @param string|null $kind       `offer` or `parent`; null counts both.
 	 * @return int
+	 * @throws Persistence_Exception When the database refused a read (since 2.1.31).
 	 */
 	public function count( int $account_id, ?string $kind = null ): int {
 		$sql = null === $kind
 			? $this->db->prepare( 'SELECT COUNT(*) FROM %i WHERE account_id = %d', $this->table, $account_id )
 			: $this->db->prepare( 'SELECT COUNT(*) FROM %i WHERE account_id = %d AND kind = %s', $this->table, $account_id, $kind );
 
-		return (int) $this->db->get_var( $sql ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.DirectDatabaseQuery -- Prepared above.
+		return (int) $this->value( $sql );
 	}
 
 	/**
@@ -681,6 +680,7 @@ final class Wpdb_Link_Store implements Link_Store {
 	 * @param int[]            $link_ids Link ids.
 	 * @param Claim_Fence|null $fence    The account claim the run holds, or null.
 	 * @return Link_Record[] The rows now owned by the task.
+	 * @throws Persistence_Exception When the database refused a read (since 2.1.31).
 	 */
 	public function claim_for_task( int $task_id, array $link_ids, ?Claim_Fence $fence = null ): array {
 		$ids = array_values( array_unique( array_filter( array_map( 'intval', $link_ids ) ) ) );
@@ -708,6 +708,7 @@ final class Wpdb_Link_Store implements Link_Store {
 	 * @param string[] $states Card states.
 	 * @param int      $limit  Most task ids, oldest first.
 	 * @return int[]
+	 * @throws Persistence_Exception When the database refused a read (since 2.1.31).
 	 */
 	public function owning_task_ids( array $states, int $limit ): array {
 		if ( [] === $states ) {
@@ -719,9 +720,7 @@ final class Wpdb_Link_Store implements Link_Store {
 			array_merge( [ $this->table, Link_Record::KIND_OFFER ], array_values( $states ), [ $limit ] )
 		);
 
-		$rows = $this->db->get_results( $sql, 'ARRAY_A' ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.DirectDatabaseQuery -- Prepared above.
-
-		return array_map( 'intval', array_column( is_array( $rows ) ? $rows : [], 'last_task_id' ) );
+		return array_map( 'intval', array_column( $this->rows( $sql ), 'last_task_id' ) );
 	}
 
 	/**
@@ -732,11 +731,12 @@ final class Wpdb_Link_Store implements Link_Store {
 	 * @param int    $task_id Task that must own the row.
 	 * @param string $state   State the run read.
 	 * @return bool
+	 * @throws Persistence_Exception When the database refused a read (since 2.1.31).
 	 */
 	public function still_owns( int $link_id, int $task_id, string $state ): bool {
 		$sql = $this->db->prepare( 'SELECT COUNT(*) FROM %i WHERE link_id = %d AND last_task_id = %d AND card_state = %s', $this->table, $link_id, $task_id, $state );
 
-		return 1 === (int) $this->db->get_var( $sql ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.DirectDatabaseQuery -- Prepared above.
+		return 1 === (int) $this->value( $sql );
 	}
 
 	/**
@@ -745,6 +745,7 @@ final class Wpdb_Link_Store implements Link_Store {
 	 * @param int      $task_id Task id.
 	 * @param string[] $states  Card states to keep; empty keeps every state.
 	 * @return Link_Record[]
+	 * @throws Persistence_Exception When the database refused a read (since 2.1.31).
 	 */
 	public function by_task( int $task_id, array $states = [] ): array {
 		$sql = $this->db->prepare( 'SELECT * FROM %i WHERE last_task_id = %d', $this->table, $task_id );
@@ -753,24 +754,41 @@ final class Wpdb_Link_Store implements Link_Store {
 			$sql .= $this->db->prepare( ' AND card_state IN (' . implode( ', ', array_fill( 0, count( $states ), '%s' ) ) . ')', $states ); // phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- Only placeholders are concatenated.
 		}
 
-		$rows = $this->db->get_results( $sql . ' ORDER BY link_id ASC', 'ARRAY_A' ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.DirectDatabaseQuery -- Prepared above.
-
-		return $this->with_ids( is_array( $rows ) ? $rows : [] );
+		return $this->records( $sql . ' ORDER BY link_id ASC' );
 	}
 
 	/**
 	 * Lists the offer rows of a product in every account: the product's own and, for a variable product, its variations'.
 	 *
+	 * Answers an empty list when the database refuses a read, so it is for output that may simply show nothing, such as a button on
+	 * a shop page: released plugins call it there without a catch. Anything that records or moves something uses
+	 * {@see self::offers_of_product_or_fail()}.
+	 *
 	 * @param int $wc_product_id Product id.
 	 * @return Link_Record[]
 	 */
 	public function offers_of_product( int $wc_product_id ): array {
-		$rows = $this->db->get_results( // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Own table, read fresh.
-			$this->db->prepare( 'SELECT * FROM %i WHERE kind = %s AND (wc_product_id = %d OR wc_parent_id = %d) ORDER BY link_id ASC', $this->table, Link_Record::KIND_OFFER, $wc_product_id, $wc_product_id ),
-			'ARRAY_A'
-		);
+		try {
+			return $this->offers_of_product_or_fail( $wc_product_id );
+		} catch ( Persistence_Exception $e ) {
+			return [];
+		}
+	}
 
-		return $this->with_ids( is_array( $rows ) ? $rows : [] );
+	/**
+	 * Lists the offer rows of a product in every account, like {@see self::offers_of_product()}, but says when it could not. For
+	 * whatever records or moves something: an empty answer there means «this product feeds no card».
+	 *
+	 * @since 2.1.31
+	 *
+	 * @param int $wc_product_id Product id.
+	 * @return Link_Record[]
+	 * @throws Persistence_Exception When the database refused a read.
+	 */
+	public function offers_of_product_or_fail( int $wc_product_id ): array {
+		return $this->records(
+			$this->db->prepare( 'SELECT * FROM %i WHERE kind = %s AND (wc_product_id = %d OR wc_parent_id = %d) ORDER BY link_id ASC', $this->table, Link_Record::KIND_OFFER, $wc_product_id, $wc_product_id ) // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Prepared here.
+		);
 	}
 
 	/**
@@ -780,6 +798,7 @@ final class Wpdb_Link_Store implements Link_Store {
 	 *
 	 * @param int[] $product_ids Product and variation ids.
 	 * @return Link_Record[]
+	 * @throws Persistence_Exception When the database refused a read (since 2.1.31).
 	 */
 	public function rows_of_products( array $product_ids ): array {
 		$ids = array_values( array_unique( array_filter( array_map( 'intval', $product_ids ) ) ) );
@@ -788,16 +807,14 @@ final class Wpdb_Link_Store implements Link_Store {
 			return [];
 		}
 
-		$in   = implode( ', ', array_fill( 0, count( $ids ), '%d' ) );
-		$rows = $this->db->get_results(
+		$in = implode( ', ', array_fill( 0, count( $ids ), '%d' ) );
+
+		return $this->records(
 			$this->db->prepare(
 				'SELECT * FROM %i WHERE wc_product_id IN (' . $in . ') ORDER BY link_id ASC', // phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- Only placeholders are concatenated.
 				array_merge( [ $this->table ], $ids )
-			),
-			'ARRAY_A'
-		); // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.NotPrepared -- Prepared above.
-
-		return $this->with_ids( is_array( $rows ) ? $rows : [] );
+			)
+		);
 	}
 
 	/**
@@ -884,7 +901,7 @@ final class Wpdb_Link_Store implements Link_Store {
 		}
 
 		// MySQL counts a row whose new values equal the old ones as unchanged: then the fenced row must still be visible.
-		$held = $this->db->get_var( $this->db->prepare( 'SELECT 1 FROM %i WHERE link_id = %d' . $fence_sql, array_merge( [ $this->table, $link_id ], $fence_args ) ) ); // phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.DirectDatabaseQuery -- Only fixed fragments and placeholders are concatenated.
+		$held = $this->value( $this->db->prepare( 'SELECT 1 FROM %i WHERE link_id = %d' . $fence_sql, array_merge( [ $this->table, $link_id ], $fence_args ) ), 'the account claim' ); // phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare,WordPress.DB.PreparedSQL.NotPrepared -- Only fixed fragments and placeholders are concatenated.
 
 		return null !== $held;
 	}
@@ -940,8 +957,7 @@ final class Wpdb_Link_Store implements Link_Store {
 					return false;
 				}
 
-				$this->write_ids( $link_id, $this->account_of( $link_id ), $remote_ids, false );
-				$this->write_barcodes( $link_id, $this->account_of( $link_id ), $barcodes );
+				$this->write_values( $link_id, $remote_ids, $barcodes );
 
 				return true;
 			}
@@ -955,13 +971,18 @@ final class Wpdb_Link_Store implements Link_Store {
 	 *
 	 * @param int $link_id Link id.
 	 * @return string[]
+	 * @throws Persistence_Exception When the database refused a read (since 2.1.31).
 	 */
 	public function barcodes_of( int $link_id ): array {
 		if ( '' === $this->barcodes_table ) {
 			return [];
 		}
 
-		return array_map( 'strval', (array) $this->db->get_col( $this->db->prepare( 'SELECT barcode FROM %i WHERE link_id = %d ORDER BY position ASC', $this->barcodes_table, $link_id ) ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Own table.
+		$barcodes = (array) $this->db->get_col( $this->db->prepare( 'SELECT barcode FROM %i WHERE link_id = %d ORDER BY position ASC', $this->barcodes_table, $link_id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Own table.
+
+		$this->require_lookup_read( 'the barcodes of a link' );
+
+		return array_map( 'strval', $barcodes );
 	}
 
 	/**
@@ -1009,6 +1030,27 @@ final class Wpdb_Link_Store implements Link_Store {
 		if ( false === $done ) {
 			throw Persistence_Exception::database( 'the barcodes of link ' . $link_id, (string) $this->db->last_error ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
 		}
+	}
+
+	/**
+	 * Writes what a link holds besides its row: its identifiers and barcodes, under the link's account. With nothing to write
+	 * nothing is read, so a move of the state alone never depends on that read.
+	 *
+	 * @param int                      $link_id    Link id.
+	 * @param array<string,int|string> $remote_ids Identifiers to set.
+	 * @param array<int,mixed>         $barcodes   Barcodes that replace the link's list; an empty list keeps it.
+	 * @return void
+	 * @throws Persistence_Exception When the database refuses the account read or a write.
+	 */
+	private function write_values( int $link_id, array $remote_ids, array $barcodes ): void {
+		if ( [] === $remote_ids && [] === $barcodes ) {
+			return;
+		}
+
+		$account_id = $this->account_of( $link_id );
+
+		$this->write_ids( $link_id, $account_id, $remote_ids, false );
+		$this->write_barcodes( $link_id, $account_id, $barcodes );
 	}
 
 	/**
@@ -1082,6 +1124,7 @@ final class Wpdb_Link_Store implements Link_Store {
 	 * @param int   $account_id  Account id.
 	 * @param int[] $product_ids Product or variation ids.
 	 * @return Link_Record[]
+	 * @throws Persistence_Exception When the database refused a read (since 2.1.31).
 	 */
 	public function offers_of( int $account_id, array $product_ids ): array {
 		$ids = array_values( array_unique( array_filter( array_map( 'intval', $product_ids ) ) ) );
@@ -1090,16 +1133,14 @@ final class Wpdb_Link_Store implements Link_Store {
 			return [];
 		}
 
-		$in   = implode( ', ', array_fill( 0, count( $ids ), '%d' ) );
-		$rows = $this->db->get_results(
+		$in = implode( ', ', array_fill( 0, count( $ids ), '%d' ) );
+
+		return $this->records(
 			$this->db->prepare(
 				'SELECT * FROM %i WHERE account_id = %d AND kind = %s AND (wc_product_id IN (' . $in . ') OR wc_parent_id IN (' . $in . ')) ORDER BY link_id ASC', // phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- Only placeholders are concatenated.
 				array_merge( [ $this->table, $account_id, Link_Record::KIND_OFFER ], $ids, $ids )
-			),
-			'ARRAY_A'
-		); // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.NotPrepared -- Prepared above.
-
-		return $this->with_ids( is_array( $rows ) ? $rows : [] );
+			)
+		);
 	}
 
 	/**
@@ -1107,7 +1148,8 @@ final class Wpdb_Link_Store implements Link_Store {
 	 * value of one remote identifier; only an offer whose price the shop sends — a created card with price synchronisation on —
 	 * is a member.
 	 *
-	 * A given link that is not a member, or holds no value of the identifier, brings nothing by itself.
+	 * A given link that is not a member, or holds no value of the identifier, brings nothing by itself. A lost read is not «these
+	 * links stand alone»: a price would be sent over a card whose sizes differ.
 	 *
 	 * @since 2.1.26
 	 *
@@ -1115,7 +1157,7 @@ final class Wpdb_Link_Store implements Link_Store {
 	 * @param string $id_name    Remote identifier that ties a group.
 	 * @param int[]  $link_ids   Links whose groups are wanted.
 	 * @return Link_Record[] Every member of those groups, by link id.
-	 * @throws \RuntimeException When the members or their identifiers cannot be read.
+	 * @throws Persistence_Exception When the members or their identifiers cannot be read (this class since 2.1.31).
 	 */
 	public function price_group_members( int $account_id, string $id_name, array $link_ids ): array {
 		$ids = array_values( array_unique( array_filter( array_map( 'intval', $link_ids ) ) ) );
@@ -1124,8 +1166,9 @@ final class Wpdb_Link_Store implements Link_Store {
 			return [];
 		}
 
-		$in   = implode( ', ', array_fill( 0, count( $ids ), '%d' ) );
-		$rows = $this->db->get_results(
+		$in = implode( ', ', array_fill( 0, count( $ids ), '%d' ) );
+
+		return $this->records(
 			$this->db->prepare(
 				'SELECT * FROM %i WHERE account_id = %d AND kind = %s AND card_state = %s AND sync_price = 1 AND link_id IN ('
 				. 'SELECT member.link_id FROM %i AS asked INNER JOIN %i AS member ON member.account_id = asked.account_id AND member.id_name = asked.id_name AND member.id_value = asked.id_value'
@@ -1135,30 +1178,8 @@ final class Wpdb_Link_Store implements Link_Store {
 					[ $this->table, $account_id, Link_Record::KIND_OFFER, Link_Record::STATE_CREATED, $this->ids_table, $this->ids_table, $account_id, $id_name, '', '0' ],
 					$ids
 				)
-			),
-			'ARRAY_A'
-		); // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.NotPrepared -- Prepared above.
-
-		$this->require_group_read( $rows );
-
-		$members = $this->with_ids( $rows );
-		$this->require_group_read( $members );
-
-		return $members;
-	}
-
-	/**
-	 * Stops when the last read of a price group failed. A lost read is not «these links stand alone»: a price would be sent over
-	 * a card whose sizes differ.
-	 *
-	 * @param mixed $found What the read gave.
-	 * @return void
-	 * @throws \RuntimeException When the read failed.
-	 */
-	private function require_group_read( $found ): void {
-		if ( ! is_array( $found ) || '' !== (string) $this->db->last_error ) {
-			throw new \RuntimeException( 'The price groups could not be read: ' . $this->db->last_error ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
-		}
+			)
+		);
 	}
 
 	/**
@@ -1221,6 +1242,7 @@ final class Wpdb_Link_Store implements Link_Store {
 	 * @param int   $account_id Account id.
 	 * @param int[] $link_ids   Link ids.
 	 * @return array<string,int> State => rows.
+	 * @throws Persistence_Exception When the database refused a read (since 2.1.31).
 	 */
 	public function state_counts( int $account_id, array $link_ids ): array {
 		$ids = array_values( array_unique( array_filter( array_map( 'intval', $link_ids ) ) ) );
@@ -1229,16 +1251,15 @@ final class Wpdb_Link_Store implements Link_Store {
 			return [];
 		}
 
-		$rows   = $this->db->get_results(
+		$rows = $this->rows(
 			$this->db->prepare(
 				'SELECT card_state, COUNT(*) AS total FROM %i WHERE account_id = %d AND kind = %s AND link_id IN (' . implode( ', ', array_fill( 0, count( $ids ), '%d' ) ) . ') GROUP BY card_state', // phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- Only placeholders are concatenated.
 				array_merge( [ $this->table, $account_id, Link_Record::KIND_OFFER ], $ids )
-			),
-			'ARRAY_A'
-		); // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.NotPrepared -- Prepared above.
+			)
+		);
 		$counts = [];
 
-		foreach ( is_array( $rows ) ? $rows : [] as $row ) {
+		foreach ( $rows as $row ) {
 			$counts[ (string) $row['card_state'] ] = (int) $row['total'];
 		}
 
@@ -1296,11 +1317,11 @@ final class Wpdb_Link_Store implements Link_Store {
 	 *
 	 * @param int $wc_product_id Product or variation id.
 	 * @return array<int,int> Account id by link id of every deleted row; empty when the product has no rows (one query).
-	 * @throws \RuntimeException When the database refuses a write.
+	 * @throws \RuntimeException When the database refuses a write; a Persistence_Exception when it refuses the read (since 2.1.31).
 	 */
 	public function delete_product_rows( int $wc_product_id ): array {
-		$rows = $this->db->get_results( // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Own table, read fresh.
-			$this->db->prepare(
+		$rows = $this->rows(
+			$this->db->prepare( // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Prepared here.
 				'SELECT link_id, account_id FROM %i WHERE (wc_product_id = %d OR wc_parent_id = %d) AND (kind = %s OR card_state NOT IN (%s, %s))',
 				$this->table,
 				$wc_product_id,
@@ -1308,11 +1329,10 @@ final class Wpdb_Link_Store implements Link_Store {
 				Link_Record::KIND_PARENT,
 				Link_Record::STATE_SUBMITTED,
 				Link_Record::STATE_CREATED
-			),
-			'ARRAY_A'
+			)
 		);
 
-		if ( ! is_array( $rows ) || [] === $rows ) {
+		if ( [] === $rows ) {
 			return [];
 		}
 
@@ -1442,9 +1462,10 @@ final class Wpdb_Link_Store implements Link_Store {
 	 * @param string $offer_id       Article.
 	 * @param int    $except_link_id The row that wants the article (0 for none).
 	 * @return bool
+	 * @throws Persistence_Exception When the database refused a read (since 2.1.31).
 	 */
 	public function offer_id_is_taken( int $account_id, string $offer_id, int $except_link_id ): bool {
-		$found = $this->db->get_var( // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Own table.
+		$found = $this->value(
 			$this->db->prepare( // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Prepared here.
 				'SELECT link_id FROM %i WHERE account_id = %d AND link_id <> %d AND offer_id = %s LIMIT 1',
 				$this->table,
@@ -1486,17 +1507,15 @@ final class Wpdb_Link_Store implements Link_Store {
 	 * @param int $account_id Account id.
 	 * @param int $limit      Most rows.
 	 * @return Link_Record[]
+	 * @throws Persistence_Exception When the database refused a read (since 2.1.31).
 	 */
 	public function pending_offer_id_renames( int $account_id, int $limit ): array {
-		$rows = $this->db->get_results( // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Own table.
+		return $this->records(
 			$this->db->prepare( // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Prepared here.
 				'SELECT * FROM %i WHERE account_id = %d AND kind = %s AND offer_id IS NOT NULL AND pending_offer_id IS NOT NULL AND ( rename_error IS NULL OR rename_confirmed = 1 ) AND card_state IN (' . $this->placeholders( Link_Record::RENAMEABLE_STATES ) . ') ORDER BY link_id ASC LIMIT %d', // phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- Only placeholders are concatenated.
 				array_merge( [ $this->table, $account_id, Link_Record::KIND_OFFER ], Link_Record::RENAMEABLE_STATES, [ max( 1, $limit ) ] )
-			),
-			'ARRAY_A'
+			)
 		);
-
-		return is_array( $rows ) ? $this->with_ids( $rows ) : [];
 	}
 
 	/**
@@ -1506,6 +1525,7 @@ final class Wpdb_Link_Store implements Link_Store {
 	 *
 	 * @param int $account_id Account id.
 	 * @return bool
+	 * @throws Persistence_Exception When the database refused a read (since 2.1.31).
 	 */
 	public function has_pending_offer_id_renames( int $account_id ): bool {
 		return [] !== $this->pending_offer_id_renames( $account_id, 1 );
@@ -1626,17 +1646,15 @@ final class Wpdb_Link_Store implements Link_Store {
 	 *
 	 * @param int $account_id Account id.
 	 * @return Link_Record[]
+	 * @throws Persistence_Exception When the database refused a read (since 2.1.31).
 	 */
 	public function waiting_offer_id_renames_not_ready( int $account_id ): array {
-		$rows = $this->db->get_results( // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Own table.
+		return $this->records(
 			$this->db->prepare( // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Prepared here.
 				'SELECT * FROM %i WHERE account_id = %d AND kind = %s AND pending_offer_id IS NOT NULL AND rename_error IS NULL AND card_state NOT IN (' . $this->placeholders( Link_Record::RENAMEABLE_STATES ) . ') ORDER BY link_id ASC',
 				array_merge( [ $this->table, $account_id, Link_Record::KIND_OFFER ], Link_Record::RENAMEABLE_STATES )
-			),
-			'ARRAY_A'
+			)
 		);
-
-		return is_array( $rows ) ? $this->with_ids( $rows ) : [];
 	}
 
 	/**
@@ -1672,13 +1690,14 @@ final class Wpdb_Link_Store implements Link_Store {
 	 * @param string $offer_id       Article.
 	 * @param int    $except_link_id The row that wants the article (0 for none).
 	 * @return bool
+	 * @throws Persistence_Exception When the database refused a read (since 2.1.31).
 	 */
 	public function offer_id_is_reserved( int $account_id, string $offer_id, int $except_link_id = 0 ): bool {
 		if ( '' === $offer_id ) {
 			return false;
 		}
 
-		$found = $this->db->get_var( // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Own table.
+		$found = $this->value(
 			$this->db->prepare( // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Prepared here.
 				'SELECT link_id FROM %i WHERE account_id = %d AND link_id <> %d AND pending_offer_id = %s AND ( rename_error IS NULL OR rename_confirmed = 1 ) LIMIT 1',
 				$this->table,
@@ -1940,9 +1959,10 @@ final class Wpdb_Link_Store implements Link_Store {
 	 *
 	 * @param int $link_id Link id.
 	 * @return int 0 when the link does not exist.
+	 * @throws Persistence_Exception When the database refused the read: account 0 would pass the reservation check and own the identifiers.
 	 */
 	private function account_of( int $link_id ): int {
-		return (int) $this->db->get_var( $this->db->prepare( 'SELECT account_id FROM %i WHERE link_id = %d', $this->table, $link_id ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.DirectDatabaseQuery -- Prepared here.
+		return (int) $this->value( $this->db->prepare( 'SELECT account_id FROM %i WHERE link_id = %d', $this->table, $link_id ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Prepared here.
 	}
 
 	/**
@@ -1950,6 +1970,7 @@ final class Wpdb_Link_Store implements Link_Store {
 	 *
 	 * @param array<int,array<string,mixed>> $rows Rows of the links table (with `link_id`).
 	 * @return Link_Record[] The identifiers of a record are in the order of their names.
+	 * @throws Persistence_Exception When the database refused to read the identifiers.
 	 */
 	private function with_ids( array $rows ): array {
 		if ( [] === $rows ) {
@@ -1964,7 +1985,10 @@ final class Wpdb_Link_Store implements Link_Store {
 			),
 			'ARRAY_A'
 		); // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.NotPrepared -- Prepared above.
-		$by_link  = [];
+
+		$this->require_lookup_read();
+
+		$by_link = [];
 
 		foreach ( is_array( $found ) ? $found : [] as $id ) {
 			$by_link[ (int) $id['link_id'] ][ (string) $id['id_name'] ] = 'i' === $id['id_type'] ? (int) $id['id_value'] : (string) $id['id_value'];
@@ -1996,23 +2020,62 @@ final class Wpdb_Link_Store implements Link_Store {
 			return null;
 		}
 
-		$record = $this->with_ids( [ $row ] )[0];
-
-		$this->require_lookup_read();
-
-		return $record;
+		return $this->with_ids( [ $row ] )[0];
 	}
 
 	/**
-	 * Stops when the last read of a link lookup failed. A failed read answers with nothing, as a missing link does; only the
-	 * error tells them apart, and «no link» would finish a marketplace order that took no stock (#2088).
+	 * Reads rows.
 	 *
+	 * @param string $sql Prepared statement.
+	 * @return array<int,array<string,mixed>>
+	 * @throws Persistence_Exception When the database refused the read.
+	 */
+	private function rows( string $sql ): array {
+		$rows = $this->db->get_results( $sql, 'ARRAY_A' ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.DirectDatabaseQuery -- Prepared by the caller.
+
+		$this->require_lookup_read();
+
+		return is_array( $rows ) ? $rows : [];
+	}
+
+	/**
+	 * Reads rows of the links table as records with their identifiers.
+	 *
+	 * @param string $sql Prepared statement.
+	 * @return Link_Record[]
+	 * @throws Persistence_Exception When the database refused to read the rows or their identifiers.
+	 */
+	private function records( string $sql ): array {
+		return $this->with_ids( $this->rows( $sql ) );
+	}
+
+	/**
+	 * Reads one value.
+	 *
+	 * @param string $sql  Prepared statement.
+	 * @param string $what What is being read, for the log.
+	 * @return string|null Null when there is no row.
+	 * @throws Persistence_Exception When the database refused the read.
+	 */
+	private function value( string $sql, string $what = 'a product link' ) {
+		$value = $this->db->get_var( $sql ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.DirectDatabaseQuery -- Prepared by the caller.
+
+		$this->require_lookup_read( $what );
+
+		return $value;
+	}
+
+	/**
+	 * Stops when the last read of the store failed. A failed read answers with nothing, as a missing link does; only the error
+	 * tells them apart, and «no link» would finish a marketplace order that took no stock (#2088).
+	 *
+	 * @param string $what What was being read, for the log.
 	 * @return void
 	 * @throws Persistence_Exception When the read failed.
 	 */
-	private function require_lookup_read(): void {
+	private function require_lookup_read( string $what = 'a product link' ): void {
 		if ( '' !== (string) $this->db->last_error ) {
-			throw Persistence_Exception::read( 'a product link', (string) $this->db->last_error ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
+			throw Persistence_Exception::read( $what, (string) $this->db->last_error ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
 		}
 	}
 

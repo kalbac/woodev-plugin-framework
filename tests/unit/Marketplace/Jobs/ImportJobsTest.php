@@ -414,6 +414,26 @@ final class ImportJobsTest extends Export_Test_Case {
 	}
 
 	/**
+	 * A card whose links cannot be read keeps a note without the database's text, which goes to the log (#2111).
+	 *
+	 * @return void
+	 */
+	public function test_the_note_of_a_database_failure_never_carries_the_databases_text(): void {
+		$this->db->fail_read = static function ( string $query ): bool {
+			return 0 === strpos( $query, 'SELECT * FROM' ) && false !== strpos( $query, 'offer_id' );
+		};
+
+		$this->jobs()->import_cards( $this->account_id, [ 'A-1' ], 0 );
+
+		$note = $this->note( 'A-1' );
+
+		$this->assertNotNull( $note );
+		$this->assertStringContainsString( 'Сайт не смог сохранить или прочитать данные', $note['detail'] );
+		$this->assertStringNotContainsString( 'MySQL', $note['text'] . $note['detail'] );
+		$this->assertStringContainsString( 'MySQL server has gone away', implode( "\n", $this->log ) );
+	}
+
+	/**
 	 * A batch with no article does nothing, not even a read.
 	 *
 	 * @return void
