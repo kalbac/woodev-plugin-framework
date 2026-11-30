@@ -531,7 +531,9 @@ final class WpdbLinkStoreTest extends TestCase {
 	 * @return void
 	 */
 	public function test_a_refused_insert_throws_with_the_database_text(): void {
-		$this->db->query( 'DROP TABLE ' . Sqlite_Tables::table( 'links' ) );
+		$this->db->fail_query = static function ( string $query ): bool {
+			return 0 === strpos( $query, 'INSERT' );
+		};
 
 		try {
 			$this->store->insert_if_absent( Link_Record::offer( 7, 101, 0, 'SKU-1', [] ) );
@@ -1003,5 +1005,112 @@ final class WpdbLinkStoreTest extends TestCase {
 				'claim_until'        => gmdate( 'Y-m-d H:i:s', self::NOW + $ttl ),
 			]
 		);
+	}
+
+	/**
+	 * A refused read of a list or a yes/no question throws: «nothing there», «free» or «not held» would be acted on (#2111).
+	 *
+	 * @dataProvider refused_list_reads
+	 *
+	 * @param string   $read  Start of the statement that is refused; empty refuses every read.
+	 * @param \Closure $asked `function ( Wpdb_Link_Store $store ): mixed`.
+	 * @return void
+	 */
+	public function test_a_refused_list_or_yes_no_read_throws( string $read, \Closure $asked ): void {
+		$this->insert_linked_offer();
+		$this->db->fail_read = static function ( string $query ) use ( $read ): bool {
+			return '' === $read || 0 === strpos( $query, $read );
+		};
+
+		$this->expectException( Persistence_Exception::class );
+		$this->expectExceptionMessage( 'MySQL server has gone away' );
+
+		$asked( $this->store );
+	}
+
+	/**
+	 * Every list and yes/no read, and for the lists of records the identifiers they read after the rows.
+	 *
+	 * @return array<string,array{0:string,1:\Closure}>
+	 */
+	public static function refused_list_reads(): array {
+		$records = [
+			'page'                      => static function ( Wpdb_Link_Store $store ) {
+				return $store->page( 7, 0, 10 );
+			},
+			'offers_of'                 => static function ( Wpdb_Link_Store $store ) {
+				return $store->offers_of( 7, [ 101 ] );
+			},
+			'offers_of_product_or_fail' => static function ( Wpdb_Link_Store $store ) {
+				return $store->offers_of_product_or_fail( 101 );
+			},
+			'rows_of_products'          => static function ( Wpdb_Link_Store $store ) {
+				return $store->rows_of_products( [ 101 ] );
+			},
+		];
+		$others  = [
+			'by_task'                            => static function ( Wpdb_Link_Store $store ) {
+				return $store->by_task( 5 );
+			},
+			'identity_map'                       => static function ( Wpdb_Link_Store $store ) {
+				return $store->identity_map( 7 );
+			},
+			'owning_task_ids'                    => static function ( Wpdb_Link_Store $store ) {
+				return $store->owning_task_ids( [ Link_Record::STATE_SUBMITTED ], 10 );
+			},
+			'pending_offer_id_renames'           => static function ( Wpdb_Link_Store $store ) {
+				return $store->pending_offer_id_renames( 7, 10 );
+			},
+			'has_pending_offer_id_renames'       => static function ( Wpdb_Link_Store $store ) {
+				return $store->has_pending_offer_id_renames( 7 );
+			},
+			'waiting_offer_id_renames_not_ready' => static function ( Wpdb_Link_Store $store ) {
+				return $store->waiting_offer_id_renames_not_ready( 7 );
+			},
+			'state_counts'                       => static function ( Wpdb_Link_Store $store ) {
+				return $store->state_counts( 7, [ 1 ] );
+			},
+			'count'                              => static function ( Wpdb_Link_Store $store ) {
+				return $store->count( 7 );
+			},
+			'delete_product_rows'                => static function ( Wpdb_Link_Store $store ) {
+				return $store->delete_product_rows( 101 );
+			},
+			'claim_held'                         => static function ( Wpdb_Link_Store $store ) {
+				return $store->claim_held( 7, new Claim_Fence( Sqlite_Tables::table( 'accounts' ), 'token' ) );
+			},
+			'still_owns'                         => static function ( Wpdb_Link_Store $store ) {
+				return $store->still_owns( 1, 5, Link_Record::STATE_SUBMITTED );
+			},
+			'offer_id_is_taken'                  => static function ( Wpdb_Link_Store $store ) {
+				return $store->offer_id_is_taken( 7, 'SKU-1', 0 );
+			},
+			'offer_id_is_reserved'               => static function ( Wpdb_Link_Store $store ) {
+				return $store->offer_id_is_reserved( 7, 'SKU-1' );
+			},
+		];
+		$cases   = [];
+
+		foreach ( $records + $others as $name => $asked ) {
+			$cases[ $name ] = [ '', $asked ];
+		}
+
+		foreach ( $records as $name => $asked ) {
+			$cases[ $name . ', the identifiers' ] = [ 'SELECT link_id, id_name', $asked ];
+		}
+
+		return $cases;
+	}
+
+	/**
+	 * `offers_of_product()` keeps answering an empty list: a released plugin asks it on the shop's product page without a catch.
+	 *
+	 * @return void
+	 */
+	public function test_the_shop_page_read_of_a_products_offers_never_throws(): void {
+		$this->insert_linked_offer();
+		$this->db->fail_reads = true;
+
+		$this->assertSame( [], $this->store->offers_of_product( 101 ) );
 	}
 }

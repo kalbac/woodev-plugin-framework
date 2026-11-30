@@ -652,6 +652,25 @@ final class BulkRunWorkerTest extends Products_Test_Case {
 		$this->assertNotNull( $this->stock_row( $product ), 'Repeating the action finishes what was missing.' );
 	}
 
+	public function test_a_first_send_whose_rows_cannot_be_read_is_never_reported_as_done(): void {
+		$product = $this->stock_product( 'S-1', 9102, 5, [ 'sync_stock' => false ] );
+
+		// The first read after the switch is written is the one the first send makes.
+		$this->db->fail_read = function ( string $query ): bool {
+			return false !== strpos( $query, 'wc_parent_id IN' ) && [] !== preg_grep( '/^UPDATE .*sync_stock/', $this->db->statements );
+		};
+
+		try {
+			$this->bulk()->run_part( $this->account_now(), Site_Products_Bulk::SYNC_STOCK_ON, [ $product ], [ $product => $product ], null, static function (): bool {
+				return true;
+			} );
+			$this->fail( 'An unread row must not end as accepted.' );
+		} catch ( Action_State_Exception $e ) {
+			$this->assertStringContainsString( 'первую отправку записать не удалось', $e->getMessage() );
+			$this->assertStringNotContainsString( 'MySQL', $e->getMessage() );
+		}
+	}
+
 	public function test_a_busy_detach_asks_for_the_same_part_again_instead_of_reporting_a_failure(): void {
 		$product = $this->add_product();
 		$this->add_link( $product, Link_Record::STATE_CREATED );

@@ -11,6 +11,8 @@ use Woodev\Framework\Marketplace\Data\Claim_Fence;
 use Woodev\Framework\Marketplace\Data\Link_Record;
 use Woodev\Framework\Marketplace\Data\Wpdb_Account_Store;
 use Woodev\Framework\Marketplace\Flows\Card_Linker;
+use Woodev\Framework\Marketplace\Jobs\Price_Scheduler;
+use Woodev\Framework\Marketplace\Jobs\Retry_Stock_Runner;
 use Woodev\Framework\Marketplace\Settings\Effective_Settings;
 use Woodev\Tests\Unit\Marketplace\Data\Support\Sqlite_Tables;
 use Woodev\Tests\Unit\Marketplace\Support\Sync_Test_Case;
@@ -635,5 +637,65 @@ final class CardLinkerTest extends Sync_Test_Case {
 		$this->assertSame( $nothing, $this->linker->remote_effect( $this->account_now(), $nothing ), 'a plain linker never switches anything on' );
 		$this->assertStringContainsString( 'остатки с сайта', $no_pusher->remote_effect( $this->account_now(), $nothing ), 'a marketplace without a price pusher sends no prices' );
 		$this->assertStringNotContainsString( 'цены', $no_pusher->remote_effect( $this->account_now(), $nothing ) );
+	}
+
+	/**
+	 * The first send of a fresh link whose row cannot be read is recorded later: linking again would not repeat it (#2111).
+	 *
+	 * @return void
+	 */
+	public function test_a_first_send_with_an_unread_link_is_recorded_by_the_retry(): void {
+		$stock   = $this->hook_stock();
+		$linker  = Card_Linker::syncing( $this->links(), Effective_Settings::for_adapter( Sqlite_Tables::MARKETPLACE_ID ), [ $this->accounts(), 'get' ], $stock, null );
+		$retry   = new Retry_Stock_Runner( $this->names(), $stock, [ $this, 'log_line' ], new Price_Scheduler( $this->names() ) );
+		$product = $this->product( 12 );
+
+		$linker->retry_first_send_with( [ $retry, 'defer_first_send' ] );
+		$this->refuse_the_read_after_the_insert();
+
+		$this->assertSame( Card_Linker::LINKED, $linker->link( $this->account_id, $product, 0, $this->card() ) );
+		$this->assertNull( $this->db->fail_read, 'the run reached the read the test loses' );
+		$this->assertNull( $this->stock_row( $product ) );
+		$this->assertSame( [ [ $product, 0 ] ], array_column( $this->scheduler->of( 'woodev_fake_seller_retry_stock' ), 'args' ) );
+		$this->assertSame( [ [ $this->account_id, 0 ] ], array_column( $this->scheduler->of( 'woodev_fake_seller_recompute_prices' ), 'args' ) );
+
+		$retry->run( $product, 0 );
+
+		$this->assertSame( [ 'stock' => 12 ], $this->stock_row( $product )['pending_payload'] );
+	}
+
+	/**
+	 * A first send that keeps the price back queues no price recompute.
+	 *
+	 * @return void
+	 */
+	public function test_a_first_send_without_a_price_queues_no_recompute(): void {
+		$stock  = $this->hook_stock();
+		$linker = Card_Linker::syncing( $this->links(), Effective_Settings::for_adapter( Sqlite_Tables::MARKETPLACE_ID ), [ $this->accounts(), 'get' ], $stock, null );
+		$retry  = new Retry_Stock_Runner( $this->names(), $stock, [ $this, 'log_line' ], new Price_Scheduler( $this->names() ) );
+
+		$linker->retry_first_send_with( [ $retry, 'defer_first_send' ] );
+		$this->refuse_the_read_after_the_insert();
+		$linker->link( $this->account_id, $this->product( 12 ), 0, $this->card(), null, false );
+
+		$this->assertCount( 1, $this->scheduler->of( 'woodev_fake_seller_retry_stock' ) );
+		$this->assertSame( [], $this->scheduler->of( 'woodev_fake_seller_recompute_prices' ) );
+	}
+
+	/**
+	 * Makes the database refuse the first read of a row that follows the insert of the link.
+	 *
+	 * @return void
+	 */
+	private function refuse_the_read_after_the_insert(): void {
+		$this->db->fail_read = function ( string $query ): bool {
+			if ( 0 !== strpos( $query, 'SELECT * FROM' ) || [] === preg_grep( '/^INSERT IGNORE/', $this->db->statements ) ) {
+				return false;
+			}
+
+			$this->db->fail_read = null;
+
+			return true;
+		};
 	}
 }

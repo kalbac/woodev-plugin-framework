@@ -82,6 +82,7 @@ final class FlowWiringTest extends TestCase {
 		'woodev_%s_flush_sync'                    => 1,
 		'woodev_%s_reconcile_stock'               => 1,
 		'woodev_%s_reseed_stock'                  => 1,
+		'woodev_%s_retry_stock'                   => 1,
 		'woodev_%s_account_warehouse_changed'     => 1,
 		'woodev_%s_recompute_prices'              => 1,
 		'woodev_%s_refresh_prices'                => 1,

@@ -464,6 +464,7 @@ return [
 	'Woodev\\Framework\\Marketplace\\Jobs\\Rename_Offer_Ids_Runner' => 'woodev/marketplace/jobs/class-rename-offer-ids-runner.php',
 	'Woodev\\Framework\\Marketplace\\Jobs\\Rename_Scheduler' => 'woodev/marketplace/jobs/class-rename-scheduler.php',
 	'Woodev\\Framework\\Marketplace\\Jobs\\Reseed_Stock_Runner' => 'woodev/marketplace/jobs/class-reseed-stock-runner.php',
+	'Woodev\\Framework\\Marketplace\\Jobs\\Retry_Stock_Runner' => 'woodev/marketplace/jobs/class-retry-stock-runner.php',
 	'Woodev\\Framework\\Marketplace\\Jobs\\Shipment_Jobs' => 'woodev/marketplace/jobs/class-shipment-jobs.php',
 	'Woodev\\Framework\\Marketplace\\Ledger\\Account_Rows' => 'woodev/marketplace/ledger/class-account-rows.php',
 	'Woodev\\Framework\\Marketplace\\Ledger\\Async_Task' => 'woodev/marketplace/ledger/class-async-task.php',

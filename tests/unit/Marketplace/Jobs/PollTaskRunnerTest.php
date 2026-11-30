@@ -430,6 +430,25 @@ final class PollTaskRunnerTest extends Export_Test_Case {
 	}
 
 	/**
+	 * A sweep that cannot read the unfinished links says so and still recovers the tasks it finds by their age (#2111).
+	 *
+	 * @return void
+	 */
+	public function test_a_sweep_with_unread_links_still_polls_a_stale_task(): void {
+		$this->sent( 'NB-1' );
+		$this->scheduler->actions = [];
+		$this->db->fail_read      = static function ( string $query ): bool {
+			return 0 === strpos( $query, 'SELECT DISTINCT last_task_id' );
+		};
+
+		$this->now += Poll_Task_Runner::STALE_AFTER + 1;
+		$this->poll_runner()->run( Poll_Task_Runner::SWEEP_TASK, 0 );
+
+		$this->assertPollLater( 0, 0 );
+		$this->assertStringContainsString( 'unfinished links were not read', implode( "\n", $this->log ) );
+	}
+
+	/**
 	 * The job hooks itself under the plugin's name; a task of another kind or a missing one is ignored.
 	 *
 	 * @return void

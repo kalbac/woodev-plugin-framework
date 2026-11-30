@@ -54,6 +54,7 @@ use Woodev\Framework\Marketplace\Jobs\Job_Names;
 use Woodev\Framework\Marketplace\Jobs\License_Gate;
 use Woodev\Framework\Marketplace\Jobs\Link_Scheduler;
 use Woodev\Framework\Marketplace\Jobs\Price_Scheduler;
+use Woodev\Framework\Marketplace\Jobs\Retry_Stock_Runner;
 use Woodev\Framework\Marketplace\Ledger\Wpdb_Task_Ledger;
 use Woodev\Framework\Marketplace\Marketplace_Plugin;
 use Woodev\Framework\Marketplace\Settings\Effective_Settings;
@@ -525,13 +526,14 @@ final class Site_Products_Module {
 		};
 		$price = null === $adapter->price_pusher() ? null : new Price_Intents( $accounts, $adapter->id(), $links, self::export_contexts( $adapter, $db, $links, $ledger, $table ), $store, $log );
 
-		return Card_Linker::syncing(
-			$links,
-			Effective_Settings::for_adapter( $adapter->id() ),
-			[ $accounts, 'get' ],
-			new Stock_Intents( [ $accounts, 'get' ], $links, $store, $queue, $adapter->stock_policy() ),
-			$price
-		);
+		$stock  = new Stock_Intents( [ $accounts, 'get' ], $links, $store, $queue, $adapter->stock_policy() );
+		$linker = Card_Linker::syncing( $links, Effective_Settings::for_adapter( $adapter->id() ), [ $accounts, 'get' ], $stock, $price );
+		$names  = new Job_Names( $plugin->get_id() );
+		$retry  = new Retry_Stock_Runner( $names, $stock, $log, null === $price ? null : new Price_Scheduler( $names ) );
+
+		$linker->retry_first_send_with( [ $retry, 'defer_first_send' ] );
+
+		return $linker;
 	}
 
 	/**

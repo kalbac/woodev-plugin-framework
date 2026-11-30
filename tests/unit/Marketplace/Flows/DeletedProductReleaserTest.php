@@ -376,7 +376,8 @@ final class DeletedProductReleaserTest extends Export_Test_Case {
 	 * @return void
 	 */
 	public function test_a_product_without_links_costs_one_lookup(): void {
-		$db = \Mockery::mock( \wpdb::class );
+		$db             = \Mockery::mock( \wpdb::class );
+		$db->last_error = '';
 
 		$db->shouldReceive( 'prepare' )->once()->andReturn( 'SELECT 1' );
 		$db->shouldReceive( 'get_results' )->once()->andReturn( [] );

@@ -11,6 +11,7 @@ use Woodev\Framework\Marketplace\Account\Account;
 use Woodev\Framework\Marketplace\Catalog\Card_Content;
 use Woodev\Framework\Marketplace\Data\Claim_Fence;
 use Woodev\Framework\Marketplace\Data\Link_Report_Store;
+use Woodev\Framework\Marketplace\Data\Persistence_Exception;
 use Woodev\Framework\Marketplace\Diagnostics\Api_Error_Ring;
 use Woodev\Framework\Marketplace\Flows\Card_Import;
 use Woodev\Framework\Marketplace\Flows\Card_Importer;
@@ -244,7 +245,10 @@ final class Import_Jobs {
 		} catch ( \Throwable $failure ) {
 			$detail = get_class( $failure ) . ': ' . $failure->getMessage();
 
-			$this->notes->set_import_note( $account->id(), $offer_id, __( 'Не удалось импортировать карточку.', 'woodev-plugin-framework' ), $detail );
+			// The card's note can reach the screen (with logging on), so it never carries the database's text.
+			$hint = $failure instanceof Persistence_Exception ? Persistence_Exception::reason_for_merchant( $failure ) : $detail;
+
+			$this->notes->set_import_note( $account->id(), $offer_id, __( 'Не удалось импортировать карточку.', 'woodev-plugin-framework' ), $hint );
 			call_user_func( $this->log_error, $this->scheduler->hook() . ': account ' . $account->id() . ': ' . $offer_id . ': ' . $detail );
 
 			return '';

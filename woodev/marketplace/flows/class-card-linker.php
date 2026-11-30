@@ -10,6 +10,7 @@ namespace Woodev\Framework\Marketplace\Flows;
 use Woodev\Framework\Marketplace\Account\Account;
 use Woodev\Framework\Marketplace\Data\Claim_Fence;
 use Woodev\Framework\Marketplace\Data\Link_Record;
+use Woodev\Framework\Marketplace\Data\Persistence_Exception;
 use Woodev\Framework\Marketplace\Data\Wpdb_Link_Store;
 use Woodev\Framework\Marketplace\Links\Unit_Key;
 use Woodev\Framework\Marketplace\Settings\Effective_Settings;
@@ -80,6 +81,13 @@ final class Card_Linker {
 	private $first_price;
 
 	/**
+	 * Takes a first send whose link could not be read: `function ( int $account_id, int $product_id, bool $send_price, \Throwable $failure ): void`.
+	 *
+	 * @var callable|null
+	 */
+	private $retry_first_send;
+
+	/**
 	 * Creates the linker.
 	 *
 	 * @since 2.1.0
@@ -130,6 +138,19 @@ final class Card_Linker {
 				}
 			}
 		);
+	}
+
+	/**
+	 * Names who records a first send later when the database refuses to read the link just written. Without a taker
+	 * {@see self::link()} throws that refusal, and the send stays unrecorded: the product counts as linked from then on.
+	 *
+	 * @since 2.1.31
+	 *
+	 * @param callable $retry `function ( int $account_id, int $product_id, bool $send_price, \Throwable $failure ): void`; must not throw.
+	 * @return void
+	 */
+	public function retry_first_send_with( callable $retry ): void {
+		$this->retry_first_send = $retry;
 	}
 
 	/**
@@ -351,7 +372,17 @@ final class Card_Linker {
 			return $outcome;
 		}
 
-		$link = $this->links->find( $account_id, $product_id );
+		try {
+			$link = $this->links->find( $account_id, $product_id );
+		} catch ( Persistence_Exception $e ) {
+			if ( null === $this->retry_first_send ) {
+				throw $e;
+			}
+
+			call_user_func( $this->retry_first_send, $account_id, $product_id, $send_price, $e );
+
+			return $outcome;
+		}
 
 		if ( null === $link ) {
 			return $outcome;

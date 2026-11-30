@@ -437,6 +437,36 @@ final class RenameOfferIdsTest extends Sync_Test_Case {
 		$this->assertSame( 'A', $this->link_of( $id )->offer_id() );
 	}
 
+	public function test_waiting_changes_that_cannot_be_read_stay_waiting_and_the_job_comes_back(): void {
+		$id = $this->stock_product( 'A', 7001 );
+		$this->renames()->request( $this->account_now(), $this->link_of( $id ), 'DEST' );
+		$this->scheduler->actions = [];
+		$this->db->fail_read      = static function ( string $query ): bool {
+			return false !== strpos( $query, 'pending_offer_id IS NOT NULL' );
+		};
+
+		$this->run_job();
+
+		$this->assertNull( $this->link_of( $id )->rename_error(), 'a passing database fault fails no change' );
+		$this->assertSame( [ [ $this->account_id, 1, 0 ] ], array_column( $this->scheduler->of( $this->hook() ), 'args' ) );
+		$this->assertSame( [], $this->renamer->calls );
+	}
+
+	public function test_the_last_attempt_that_cannot_read_the_changes_gives_them_up_with_the_merchants_sentence(): void {
+		$id = $this->stock_product( 'A', 7001 );
+		$this->renames()->request( $this->account_now(), $this->link_of( $id ), 'DEST' );
+		$this->db->fail_read = static function ( string $query ): bool {
+			return false !== strpos( $query, 'pending_offer_id IS NOT NULL' ) && 0 === strpos( $query, 'SELECT' );
+		};
+
+		$this->run_job( 0, Account_Job::MAX_ATTEMPTS - 1 );
+
+		$error = (string) $this->link_of( $id )->rename_error();
+		$this->assertStringContainsString( 'Сайт не смог сохранить или прочитать данные', $error );
+		$this->assertStringNotContainsString( 'MySQL', $error );
+		$this->assertStringContainsString( 'MySQL server has gone away', implode( "\n", $this->log ) );
+	}
+
 	public function test_a_variation_is_changed_like_a_simple_product(): void {
 		$parent    = $this->product( null );
 		$variation = $this->stock_product( 'VAR-1', 7201 );
@@ -480,9 +510,10 @@ final class RenameOfferIdsTest extends Sync_Test_Case {
 	 * Runs the job of the account once, as Action Scheduler would.
 	 *
 	 * @param int $put_offs Waits the action already had.
+	 * @param int $attempt  Failed attempts the action already had.
 	 * @return void
 	 */
-	private function run_job( int $put_offs = 0 ): void {
+	private function run_job( int $put_offs = 0, int $attempt = 0 ): void {
 		$scheduler = new Rename_Scheduler( $this->names() );
 		$gate      = $this->job_gate();
 
@@ -494,7 +525,7 @@ final class RenameOfferIdsTest extends Sync_Test_Case {
 			$this->classifier,
 			new Api_Error_Ring( $this->db, Sqlite_Tables::table( 'api_errors' ), $this->clock() ),
 			[ $this, 'log_line' ]
-		) )->run( $this->account_id, 0, $put_offs );
+		) )->run( $this->account_id, $attempt, $put_offs );
 	}
 
 	/**
