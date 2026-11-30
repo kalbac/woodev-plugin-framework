@@ -7097,6 +7097,10 @@ msgstr ""
 msgid "Недостаточно прав для этого действия."
 msgstr ""
 
+#: marketplace/data/class-persistence-exception.php:70
+msgid "Сайт не смог сохранить или прочитать данные. Повторите чуть позже."
+msgstr ""
+
 #. translators: %s: the plugin's name.
 #: marketplace/data/class-lifecycle.php:360
 #, php-format
@@ -9300,6 +9304,12 @@ msgstr ""
 #: marketplace/admin/product/class-panel-view.php:80
 #, php-format
 msgid "Нет подключённых аккаунтов %s."
+msgstr ""
+
+#. translators: %s: marketplace name.
+#: marketplace/admin/product/class-panel-view.php:201
+#, php-format
+msgid "Не удалось прочитать связь товара с «%s». Обновите страницу чуть позже."
 msgstr ""
 
 #. translators: %s: marketplace name.

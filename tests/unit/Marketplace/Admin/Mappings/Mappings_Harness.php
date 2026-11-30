@@ -207,6 +207,13 @@ final class Mappings_Harness {
 	public $controller;
 
 	/**
+	 * Lines the controller wrote to the error log.
+	 *
+	 * @var string[]
+	 */
+	public $log = [];
+
+	/**
 	 * Category finder.
 	 *
 	 * @var Category_Finder
@@ -250,7 +257,17 @@ final class Mappings_Harness {
 				return $base;
 			}
 		);
-		$this->controller     = new Mappings_Controller( 'fake-plugin', 'manage_woocommerce', $this->editor, $this->profile_editor, $this->check, $this->finder, $choices, null, $fields, null, new Fake_Error_Classifier() );
+		$this->controller     = new Mappings_Controller( 'fake-plugin', 'manage_woocommerce', $this->editor, $this->profile_editor, $this->check, $this->finder, $choices, null, $fields, null, new Fake_Error_Classifier(), [ $this, 'log_line' ] );
+	}
+
+	/**
+	 * Takes a line of the error log.
+	 *
+	 * @param string $line Line.
+	 * @return void
+	 */
+	public function log_line( string $line ): void {
+		$this->log[] = $line;
 	}
 
 	/**

@@ -12,6 +12,7 @@ use Woodev\Framework\Marketplace\Admin\Dialog_Assets;
 use Woodev\Framework\Marketplace\Admin\Guard\Admin_Guard;
 use Woodev\Framework\Marketplace\Admin\Shared\Foreign_Answer_Text;
 use Woodev\Framework\Marketplace\Data\Link_Record;
+use Woodev\Framework\Marketplace\Data\Persistence_Exception;
 use Woodev\Framework\Marketplace\Data\Wpdb_Account_Store;
 use Woodev\Framework\Marketplace\Data\Wpdb_Link_Store;
 use Woodev\Framework\Marketplace\Flows\Category_Ancestry;
@@ -289,11 +290,14 @@ final class Product_Tab {
 			return;
 		}
 
-		$blocks   = [];
 		$accounts = $this->accounts->all( $this->names->id(), true );
 
-		foreach ( $accounts as $account ) {
-			$blocks[] = $product->is_type( 'variable' ) ? $this->reader->parent_block( $account, $product ) : $this->reader->offer_block( $account, $product );
+		try {
+			$blocks = $this->panel_blocks( $product, $accounts );
+		} catch ( Persistence_Exception $e ) {
+			// No fields are printed: a form of «not linked» defaults would be saved over the stored choices.
+			$this->view->render_unreadable_tab();
+			return;
 		}
 
 		$screen = [
@@ -318,6 +322,24 @@ final class Product_Tab {
 	}
 
 	/**
+	 * Reads the blocks of the tab, one per enabled account.
+	 *
+	 * @param \WC_Product $product  Simple or variable product.
+	 * @param Account[]   $accounts Enabled accounts of this marketplace.
+	 * @return array<int,array<string,mixed>>
+	 * @throws Persistence_Exception When a link cannot be read.
+	 */
+	private function panel_blocks( \WC_Product $product, array $accounts ): array {
+		$blocks = [];
+
+		foreach ( $accounts as $account ) {
+			$blocks[] = $product->is_type( 'variable' ) ? $this->reader->parent_block( $account, $product ) : $this->reader->offer_block( $account, $product );
+		}
+
+		return $blocks;
+	}
+
+	/**
 	 * Prints the marketplace fields of one variation.
 	 *
 	 * @since 2.1.2
@@ -335,6 +357,12 @@ final class Product_Tab {
 		}
 
 		$blocks = $this->variation_blocks( $product );
+
+		if ( null === $blocks ) {
+			$this->view->render_unreadable_variation();
+			return;
+		}
+
 		$screen = [
 			'blocks'          => $blocks,
 			'default_account' => $this->default_account_id( array_column( $blocks, 'account' ) ),
@@ -375,7 +403,7 @@ final class Product_Tab {
 
 		$blocks = $this->variation_blocks( $product );
 
-		if ( [] !== $blocks ) {
+		if ( ! empty( $blocks ) ) {
 			$this->view->render_variation_header(
 				[
 					'blocks'          => $blocks,
@@ -392,16 +420,16 @@ final class Product_Tab {
 	 * show the same state, so the validator runs once per variation.
 	 *
 	 * @param \WC_Product $variation Variation.
-	 * @return array<int,array<string,mixed>>
+	 * @return array<int,array<string,mixed>>|null Null when a link cannot be read; nothing is kept, so the next call reads again.
 	 */
-	private function variation_blocks( \WC_Product $variation ): array {
+	private function variation_blocks( \WC_Product $variation ): ?array {
 		$id = (int) $variation->get_id();
 
 		if ( ! isset( $this->read_variations[ $id ] ) ) {
-			$this->read_variations[ $id ] = [];
-
-			foreach ( $this->accounts->all( $this->names->id(), true ) as $account ) {
-				$this->read_variations[ $id ][] = $this->reader->offer_block( $account, $variation );
+			try {
+				$this->read_variations[ $id ] = $this->panel_blocks( $variation, $this->accounts->all( $this->names->id(), true ) );
+			} catch ( Persistence_Exception $e ) {
+				return null;
 			}
 		}
 
@@ -691,14 +719,10 @@ final class Product_Tab {
 	 * @return void
 	 */
 	private function detach_product( Account $account, \WC_Product $product ): void {
-		$rows = [];
-
-		foreach ( $this->offer_ids_of( $product ) as $id ) {
-			$row = $this->links->find( $account->id(), $id );
-
-			if ( null !== $row && $row->is_offer() && Link_Record::STATE_UNLINKED !== $row->card_state() ) {
-				$rows[] = $row;
-			}
+		try {
+			$rows = $this->linked_rows( $account, $product );
+		} catch ( Persistence_Exception $e ) {
+			$this->fail( __( 'Не удалось снять связь. Повторите чуть позже.', 'woodev-plugin-framework' ), 500 );
 		}
 
 		if ( [] === $rows ) {
@@ -723,6 +747,28 @@ final class Product_Tab {
 		$message = $outcome['kept'] > 0 ? $message . ' ' . __( 'Часть вариантов выгружается прямо сейчас — для них повторите позже.', 'woodev-plugin-framework' ) : $message;
 
 		$this->succeed( $message, $account, $product );
+	}
+
+	/**
+	 * Reads the offer rows «Снять связь» has something to forget in.
+	 *
+	 * @param Account     $account Account.
+	 * @param \WC_Product $product Product (a variable one stands for its variations).
+	 * @return Link_Record[]
+	 * @throws Persistence_Exception When a link cannot be read.
+	 */
+	private function linked_rows( Account $account, \WC_Product $product ): array {
+		$rows = [];
+
+		foreach ( $this->offer_ids_of( $product ) as $id ) {
+			$row = $this->links->find( $account->id(), $id );
+
+			if ( null !== $row && $row->is_offer() && Link_Record::STATE_UNLINKED !== $row->card_state() ) {
+				$rows[] = $row;
+			}
+		}
+
+		return $rows;
 	}
 
 	/**
@@ -790,14 +836,33 @@ final class Product_Tab {
 	 * @return void
 	 */
 	private function succeed( string $message, Account $account, \WC_Product $product ): void {
-		$row = $this->links->find( $account->id(), (int) $product->get_id() );
-
 		wp_send_json_success(
 			[
 				'message' => $message,
-				'badge'   => $product->is_type( 'variable' ) || null === $row ? null : Card_State_Badge::of( $row->card_state() ),
+				'badge'   => $this->badge_of( $account, $product ),
 			]
 		);
+	}
+
+	/**
+	 * Reads the state badge of a product.
+	 *
+	 * @param Account     $account Account.
+	 * @param \WC_Product $product Product.
+	 * @return array<string,mixed>|null Null for a variable product, a product without a row, and a row that cannot be read.
+	 */
+	private function badge_of( Account $account, \WC_Product $product ): ?array {
+		if ( $product->is_type( 'variable' ) ) {
+			return null;
+		}
+
+		try {
+			$row = $this->links->find( $account->id(), (int) $product->get_id() );
+		} catch ( Persistence_Exception $e ) {
+			return null; // The action is done and says so; only its badge waits for the next page load.
+		}
+
+		return null === $row ? null : Card_State_Badge::of( $row->card_state() );
 	}
 
 	/**

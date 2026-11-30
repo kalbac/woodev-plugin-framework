@@ -1662,6 +1662,18 @@ articles through the optional `$on_units_cancelled` constructor seam — the plu
 before the cancellation is recorded, so a death in between repeats the announcement and the resend stays due. The baseline
 exempts one-order postings only; a one-order posting (Ozon) keeps the accounting it always had.
 
+**A refused link read is not «no link» (#2088, 2.1.31).** Every single-link lookup of `Wpdb_Link_Store` (`find`,
+`find_by_offer_id`, `get`, `by_product`, `by_seller_sku`, `by_remote_id`, `owner_of_article`) throws `Persistence_Exception`
+when the database refuses the row, the identifier or the identifiers read; null means the row is not there. So the
+registry-only accounting is queued again, a WooCommerce order is not saved with an unlinked line, and a cancelled unit is
+announced again by the next refresh. An adapter's `product_for` lets the exception through. A new caller on an admin screen
+or in a WordPress hook catches it (the product tab prints a sentence and no fields). Its message carries the database's own
+text, so a merchant screen never prints `getMessage()` of a failure it did not choose: it uses
+`Persistence_Exception::reason_for_merchant()` (a generic sentence for this class, the failure's own text for any other)
+and writes the failure to the log. The list reads (`page`, `offers_of`,
+`offers_of_product`, `rows_of_products`, `by_task`, `identity_map`) and the yes/no reads still answer a refused read as
+«nothing».
+
 ## Orders the seller delivers (#2007)
 
 Card WF9 of the Wildberries design (`2.1.29`). An order the shop ships itself (DBS) is an ordinary WooCommerce order with a

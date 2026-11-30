@@ -327,7 +327,7 @@ final class Mapping_Editor {
 			$chosen = $this->chosen_category( $body );
 			$fields = null === $chosen['entry'] ? [] : $this->field_map( $chosen['entry']['identity'] );
 		} catch ( \Throwable $e ) {
-			return self::result( 'unavailable', 0, [ Mapping_Messages::marketplace_failure( $e->getMessage() ) ] ) + [ 'cause' => $e ];
+			return self::result( 'unavailable', 0, [ Mapping_Messages::read_failure( $e ) ] ) + [ 'cause' => $e ];
 		}
 
 		if ( null !== $chosen['error'] ) {

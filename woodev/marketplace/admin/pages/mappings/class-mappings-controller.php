@@ -9,6 +9,7 @@ namespace Woodev\Framework\Marketplace\Admin\Pages\Mappings;
 
 use Woodev\Framework\Admin\Records\Query_Validator;
 use Woodev\Framework\Admin\Records\Records_Error;
+use Woodev\Framework\Marketplace\Data\Persistence_Exception;
 use Woodev\Framework\Marketplace\Jobs\Error_Classifier;
 use Woodev\Framework\Marketplace\Jobs\Remote_Error;
 use Woodev\Framework\Marketplace\Price\Price_Source;
@@ -127,6 +128,13 @@ final class Mappings_Controller {
 	private $classifier;
 
 	/**
+	 * Writes a line to the error log: `function ( string $line ): void`; null when none was given.
+	 *
+	 * @var callable|null
+	 */
+	private $log_error;
+
+	/**
 	 * Creates the controller.
 	 *
 	 * @since 2.1.0
@@ -143,6 +151,8 @@ final class Mappings_Controller {
 	 * @param Mapping_Article_Preview|null $articles       The article preview, null for an adapter without one.
 	 * @param Error_Classifier|null        $classifier     Tells the marketplace's answers from other failures (since 2.1.29);
 	 *                                                     null answers every failure 502.
+	 * @param callable|null                $log_error      `function ( string $line ): void`, where a database failure's text goes,
+	 *                                                     for the answer does not carry it (since 2.1.31).
 	 */
 	public function __construct(
 		string $owner,
@@ -155,7 +165,8 @@ final class Mappings_Controller {
 		?Price_Source $price_source,
 		array $product_fields,
 		?Mapping_Article_Preview $articles = null,
-		?Error_Classifier $classifier = null
+		?Error_Classifier $classifier = null,
+		?callable $log_error = null
 	) {
 		$this->owner          = $owner;
 		$this->capability     = $capability;
@@ -168,6 +179,7 @@ final class Mappings_Controller {
 		$this->product_fields = $product_fields;
 		$this->articles       = $articles;
 		$this->classifier     = $classifier;
+		$this->log_error      = $log_error;
 	}
 
 	/**
@@ -675,7 +687,13 @@ final class Mappings_Controller {
 		];
 
 		$message = $result['errors'][0] ?? Mapping_Messages::save_failed();
-		$status  = isset( $result['cause'] ) ? $this->failure_status( $result['cause'] ) : ( $statuses[ $result['status'] ] ?? 500 );
+		$status  = $statuses[ $result['status'] ] ?? 500;
+
+		if ( isset( $result['cause'] ) ) {
+			$this->log_database_failure( $result['cause'] );
+
+			$status = $this->failure_status( $result['cause'] );
+		}
 
 		return $this->error( 'woodev_mappings_' . $result['status'], $message, $status, $result['errors'] );
 	}
@@ -705,9 +723,21 @@ final class Mappings_Controller {
 		try {
 			return $read();
 		} catch ( \Throwable $e ) {
-			$message = Mapping_Messages::marketplace_failure( $e->getMessage() );
+			$this->log_database_failure( $e );
 
-			return $this->error( 'woodev_mappings_unavailable', $message, $this->failure_status( $e ) );
+			return $this->error( 'woodev_mappings_unavailable', Mapping_Messages::read_failure( $e ), $this->failure_status( $e ) );
+		}
+	}
+
+	/**
+	 * Writes a database failure to the error log: the answer on the screen does not carry its text.
+	 *
+	 * @param \Throwable $thrown What was thrown.
+	 * @return void
+	 */
+	private function log_database_failure( \Throwable $thrown ): void {
+		if ( $thrown instanceof Persistence_Exception && null !== $this->log_error ) {
+			call_user_func( $this->log_error, 'mappings: ' . $thrown->getMessage() );
 		}
 	}
 

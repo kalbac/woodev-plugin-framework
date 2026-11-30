@@ -9,6 +9,7 @@ namespace Woodev\Tests\Unit\Marketplace\Jobs;
 
 use Woodev\Framework\Marketplace\Account\Account;
 use Woodev\Framework\Marketplace\Data\Claim_Fence;
+use Woodev\Framework\Marketplace\Data\Persistence_Exception;
 use Woodev\Framework\Marketplace\Jobs\Account_Job;
 use Woodev\Framework\Marketplace\Jobs\Backoff;
 use Woodev\Framework\Marketplace\Jobs\Claim_Lost;
@@ -408,6 +409,37 @@ final class AccountJobTest extends Export_Test_Case {
 
 		$this->assertStringContainsString( 'not trusted', $this->given_up[0] );
 		$this->assertNotSame( 'not trusted', $this->given_up[0], 'unnamed, it is an unexpected failure with the generic text' );
+	}
+
+	/**
+	 * A database failure gives the run up without the database's text, which goes to the error ring and the log.
+	 *
+	 * @dataProvider give_up_lists
+	 *
+	 * @param string[] $give_up_on Exceptions the job names.
+	 * @return void
+	 */
+	public function test_a_database_failure_is_logged_and_not_shown_to_the_merchant( array $give_up_on ): void {
+		$this->run_job( $this->throwing( Persistence_Exception::read( 'a product link', 'MySQL server has gone away' ) ), 0, $give_up_on );
+
+		$this->assertCount( 1, $this->given_up );
+		$this->assertStringContainsString( 'Сайт не смог сохранить или прочитать данные.', $this->given_up[0] );
+		$this->assertStringNotContainsString( 'MySQL', $this->given_up[0] );
+		$this->assertStringNotContainsString( 'product link', $this->given_up[0] );
+		$this->assertStringContainsString( 'MySQL server has gone away', implode( "\n", $this->log ) );
+		$this->assertStringContainsString( 'MySQL server has gone away', (string) $this->ring_rows()[0]['message'] );
+	}
+
+	/**
+	 * An unnamed database failure, and one a job names as a reason to give up.
+	 *
+	 * @return array<string,array{0:string[]}>
+	 */
+	public static function give_up_lists(): array {
+		return [
+			'unexpected' => [ [] ],
+			'named'      => [ [ Persistence_Exception::class ] ],
+		];
 	}
 
 	/**

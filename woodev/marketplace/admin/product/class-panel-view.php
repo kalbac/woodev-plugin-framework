@@ -167,6 +167,41 @@ final class Panel_View {
 	}
 
 	/**
+	 * Prints the tab of a product whose links cannot be read: the sentence and no fields, so a save keeps what is stored.
+	 *
+	 * @since 2.1.31
+	 *
+	 * @return void
+	 */
+	public function render_unreadable_tab(): void {
+		printf(
+			'<div id="%1$s" class="panel woocommerce_options_panel woodev-mp-tab"><div class="options_group"><p class="form-field">%2$s</p></div></div>',
+			esc_attr( $this->names->tab_key() . '_product_data' ),
+			esc_html( $this->unreadable_sentence() )
+		);
+	}
+
+	/**
+	 * Prints the same for one variation whose link cannot be read.
+	 *
+	 * @since 2.1.31
+	 *
+	 * @return void
+	 */
+	public function render_unreadable_variation(): void {
+		printf( '<div class="woodev-mp-variation"><p class="form-row form-row-full">%s</p></div>', esc_html( $this->unreadable_sentence() ) );
+	}
+
+	/**
+	 * What the merchant reads instead of the fields.
+	 *
+	 * @return string
+	 */
+	private function unreadable_sentence(): string {
+		return sprintf( /* translators: %s: marketplace name. */ __( 'Не удалось прочитать связь товара с «%s». Обновите страницу чуть позже.', 'woodev-plugin-framework' ), $this->names->name() );
+	}
+
+	/**
 	 * Prints the fields an adapter added to the tab ({@see Product_Extension}): a titled block per group, a select per field.
 	 *
 	 * @param array{groups:\Woodev\Framework\Marketplace\Settings\Extension_Group[],values:array<string,string>,base:string,id:string}|null $extension What {@see Product_Extension::screen()} built, null for none.

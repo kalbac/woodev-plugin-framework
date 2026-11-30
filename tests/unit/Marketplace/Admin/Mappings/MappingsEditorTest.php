@@ -8,6 +8,7 @@
 namespace Woodev\Tests\Unit\Marketplace\Admin\Mappings;
 
 use Brain\Monkey\Functions;
+use Woodev\Framework\Marketplace\Data\Persistence_Exception;
 use Woodev\Framework\Marketplace\Admin\Pages\Mappings\Category_Finder;
 use Woodev\Framework\Marketplace\Admin\Pages\Mappings\Mapping_Messages;
 use Woodev\Framework\Marketplace\Catalog\Catalog_Schema;
@@ -552,6 +553,31 @@ final class MappingsEditorTest extends TestCase {
 		$this->h->schema->failure = new \RuntimeException( 'нет связи' );
 
 		$this->assertError( $this->h->controller->create_mapping( new Json_Request( $this->body() ) ), 'woodev_mappings_unavailable', 502 );
+	}
+
+	/**
+	 * A database failure is neither blamed on the marketplace nor quoted on the screen, by a lookup or by a save; its text goes
+	 * to the error log.
+	 *
+	 * @return void
+	 */
+	public function test_a_database_failure_is_logged_and_not_shown(): void {
+		$failure                  = Persistence_Exception::read( 'a product link', 'MySQL server has gone away' );
+		$this->h->schema->failure = $failure;
+		$lookup                   = $this->h->controller->get_categories( new Json_Request( [], [ 'search' => 'пл' ] ) );
+
+		$fresh                  = new Mappings_Harness(); // The finder of the first one has already asked.
+		$fresh->schema->failure = $failure;
+		$save                   = $fresh->controller->create_mapping( new Json_Request( $this->body() ) );
+
+		foreach ( [ $lookup, $save ] as $answer ) {
+			$this->assertError( $answer, 'woodev_mappings_unavailable', 502 );
+			$this->assertSame( 'Сайт не смог сохранить или прочитать данные. Повторите чуть позже.', $answer->get_error_message() );
+		}
+
+		$logged = [ 'mappings: Could not read a product link: MySQL server has gone away' ];
+		$this->assertSame( $logged, $this->h->log );
+		$this->assertSame( $logged, $fresh->log );
 	}
 
 	/**

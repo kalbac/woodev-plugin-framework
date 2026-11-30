@@ -136,6 +136,7 @@ final class Wpdb_Link_Store implements Link_Store {
 	 * @param int $account_id    Account id.
 	 * @param int $wc_product_id Product or variation id.
 	 * @return Link_Record|null
+	 * @throws Persistence_Exception When the database refused the read, which must not be taken for «no row» (since 2.1.31).
 	 */
 	public function find( int $account_id, int $wc_product_id ): ?Link_Record {
 		return $this->one(
@@ -149,6 +150,7 @@ final class Wpdb_Link_Store implements Link_Store {
 	 * @param int    $account_id Account id.
 	 * @param string $offer_id   Seller article.
 	 * @return Link_Record|null
+	 * @throws Persistence_Exception When the database refused the read, which must not be taken for «no row» (since 2.1.31).
 	 */
 	public function find_by_offer_id( int $account_id, string $offer_id ): ?Link_Record {
 		return $this->one(
@@ -499,6 +501,7 @@ final class Wpdb_Link_Store implements Link_Store {
 	 * @param int $account_id    Account id.
 	 * @param int $wc_product_id Product or variation id.
 	 * @return Product_Link|null Null for a missing row and for a parent row (a parent is never a card).
+	 * @throws Persistence_Exception When the database refused the read (since 2.1.31).
 	 */
 	public function by_product( int $account_id, int $wc_product_id ): ?Product_Link {
 		$record = $this->find( $account_id, $wc_product_id );
@@ -512,6 +515,7 @@ final class Wpdb_Link_Store implements Link_Store {
 	 * @param int    $account_id Account id.
 	 * @param string $sku        Seller article.
 	 * @return Product_Link|null
+	 * @throws Persistence_Exception When the database refused the read (since 2.1.31).
 	 */
 	public function by_seller_sku( int $account_id, string $sku ): ?Product_Link {
 		$record = $this->find_by_offer_id( $account_id, $sku );
@@ -527,6 +531,7 @@ final class Wpdb_Link_Store implements Link_Store {
 	 * @param string     $key        Identifier name.
 	 * @param int|string $value      Identifier value.
 	 * @return Product_Link|null
+	 * @throws Persistence_Exception When the database refused the read (since 2.1.31).
 	 */
 	public function by_remote_id( int $account_id, string $key, $value ): ?Product_Link {
 		$value = (string) $value;
@@ -538,6 +543,8 @@ final class Wpdb_Link_Store implements Link_Store {
 		$link_id = $this->db->get_var(
 			$this->db->prepare( 'SELECT ids.link_id FROM %i AS ids INNER JOIN %i AS links ON links.link_id = ids.link_id WHERE ids.account_id = %d AND ids.id_name = %s AND ids.id_value = %s ORDER BY ids.link_id ASC LIMIT 1', $this->ids_table, $this->table, $account_id, $key, $value ) // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Prepared here.
 		);
+
+		$this->require_lookup_read();
 
 		if ( null === $link_id ) {
 			return null;
@@ -555,7 +562,7 @@ final class Wpdb_Link_Store implements Link_Store {
 	 *
 	 * @param Product_Link $link Link to save; a null link id inserts.
 	 * @return int Saved link id.
-	 * @throws \RuntimeException When the database refuses the write.
+	 * @throws \RuntimeException When the database refuses a read of the row (since 2.1.31) or the write.
 	 */
 	public function save( Product_Link $link ): int {
 		$existing = null === $link->link_id() ? $this->find( $link->account_id(), $link->wc_product_id() ) : null;
@@ -1537,14 +1544,29 @@ final class Wpdb_Link_Store implements Link_Store {
 			return 1 === (int) $changed ? 'done' : 'gone';
 		}
 
-		// The statement failed: ask the table why, because a database error must never read as «the link is gone».
-		$row = $this->get( $link_id );
+		return $this->refused_rename_outcome( $link_id, $previous, $confirmed );
+	}
 
-		if ( null === $row || $row->offer_id() !== $previous ) {
-			return 'gone';
+	/**
+	 * Asks the table why the statement of a rename failed, because a database error must never read as «the link is gone».
+	 *
+	 * @param int    $link_id   Link id.
+	 * @param string $previous  The article the row carried when the request left.
+	 * @param string $confirmed The article the marketplace now knows the card by.
+	 * @return string `gone`, `taken` or `error`, as {@see self::finish_offer_id_rename()} answers; `error` too when the table cannot be read.
+	 */
+	private function refused_rename_outcome( int $link_id, string $previous, string $confirmed ): string {
+		try {
+			$row = $this->get( $link_id );
+
+			if ( null === $row || $row->offer_id() !== $previous ) {
+				return 'gone';
+			}
+
+			$holder = $this->find_by_offer_id( $row->account_id(), $confirmed );
+		} catch ( Persistence_Exception $e ) {
+			return 'error';
 		}
-
-		$holder = $this->find_by_offer_id( $row->account_id(), $confirmed );
 
 		return null !== $holder && $holder->link_id() !== $link_id ? 'taken' : 'error';
 	}
@@ -1626,6 +1648,7 @@ final class Wpdb_Link_Store implements Link_Store {
 	 * @param int    $account_id Account id.
 	 * @param string $offer_id   Article.
 	 * @return Link_Record|null
+	 * @throws Persistence_Exception When the database refused a read (since 2.1.31).
 	 */
 	public function owner_of_article( int $account_id, string $offer_id ): ?Link_Record {
 		$carrier = $this->find_by_offer_id( $account_id, $offer_id );
@@ -1740,6 +1763,7 @@ final class Wpdb_Link_Store implements Link_Store {
 	 *
 	 * @param int $link_id Link id.
 	 * @return Link_Record|null
+	 * @throws Persistence_Exception When the database refused the read (since 2.1.31).
 	 */
 	public function get( int $link_id ): ?Link_Record {
 		return $this->one( $this->db->prepare( 'SELECT * FROM %i WHERE link_id = %d', $this->table, $link_id ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Prepared here.
@@ -1960,12 +1984,36 @@ final class Wpdb_Link_Store implements Link_Store {
 	 * Reads one row.
 	 *
 	 * @param string $sql Prepared statement.
-	 * @return Link_Record|null
+	 * @return Link_Record|null Null when there is no such row.
+	 * @throws Persistence_Exception When the database refused to read the row or its identifiers.
 	 */
 	private function one( string $sql ): ?Link_Record {
 		$row = $this->db->get_row( $sql, 'ARRAY_A' ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.DirectDatabaseQuery -- Prepared by the caller.
 
-		return is_array( $row ) ? $this->with_ids( [ $row ] )[0] : null;
+		$this->require_lookup_read();
+
+		if ( ! is_array( $row ) ) {
+			return null;
+		}
+
+		$record = $this->with_ids( [ $row ] )[0];
+
+		$this->require_lookup_read();
+
+		return $record;
+	}
+
+	/**
+	 * Stops when the last read of a link lookup failed. A failed read answers with nothing, as a missing link does; only the
+	 * error tells them apart, and «no link» would finish a marketplace order that took no stock (#2088).
+	 *
+	 * @return void
+	 * @throws Persistence_Exception When the read failed.
+	 */
+	private function require_lookup_read(): void {
+		if ( '' !== (string) $this->db->last_error ) {
+			throw Persistence_Exception::read( 'a product link', (string) $this->db->last_error ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
+		}
 	}
 
 	/**

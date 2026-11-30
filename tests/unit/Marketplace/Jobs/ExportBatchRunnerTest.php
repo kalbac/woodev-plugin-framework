@@ -9,6 +9,7 @@ namespace Woodev\Tests\Unit\Marketplace\Jobs;
 
 use Brain\Monkey\Actions;
 use Woodev\Framework\Marketplace\Data\Link_Record;
+use Woodev\Framework\Marketplace\Data\Persistence_Exception;
 use Woodev\Framework\Marketplace\Jobs\Account_Pause;
 use Woodev\Framework\Marketplace\Jobs\Backoff;
 use Woodev\Framework\Marketplace\Jobs\Export_Batch_Runner;
@@ -328,6 +329,23 @@ final class ExportBatchRunnerTest extends Export_Test_Case {
 		$this->assertRetry( $link, 1, Backoff::seconds_after( 1 ) );
 		$this->assertStringContainsString( 'boom', implode( "\n", $this->log ) );
 		$this->assertSame( 1, (int) $this->db->get_var( 'SELECT COUNT(*) FROM wp_woodev_fake_api_errors' ), 'one line in the error ring' );
+	}
+
+	/**
+	 * A last attempt the database stopped fails the card with a sentence that does not quote the database.
+	 *
+	 * @return void
+	 */
+	public function test_a_database_failure_fails_the_card_without_the_database_text(): void {
+		$link                   = $this->queued( 'NB-1' );
+		$this->gateway->answers = [ Persistence_Exception::read( 'a product link', 'MySQL server has gone away' ) ];
+
+		$this->run_batch( [ $link ], Export_Batch_Runner::MAX_ATTEMPTS - 1 );
+
+		$text = (string) $this->links()->last_error( (int) $link->link_id() )['text'];
+		$this->assertStringContainsString( 'Сайт не смог сохранить или прочитать данные.', $text );
+		$this->assertStringNotContainsString( 'MySQL', $text );
+		$this->assertStringContainsString( 'MySQL server has gone away', implode( "\n", $this->log ) );
 	}
 
 	/**

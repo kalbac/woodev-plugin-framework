@@ -144,7 +144,7 @@ final class Card_Linker {
 	 * @param Claim_Fence|null    $fence         The account claim of the run, or null at request time.
 	 * @param bool                $send_price    Whether the first send may include the price. False for a product the importer just made from the card: its price came from the card, so sending it back would be a no-op at best.
 	 * @return string One of the class constants; {@see self::CLAIM_LOST} tells the job to stop.
-	 * @throws \Woodev\Framework\Marketplace\Data\Persistence_Exception When the database refuses the insert.
+	 * @throws \Woodev\Framework\Marketplace\Data\Persistence_Exception When the database refuses the insert or a read of a link.
 	 */
 	public function link( int $account_id, int $wc_product_id, int $wc_parent_id, array $card, ?Claim_Fence $fence = null, bool $send_price = true ): string {
 		$offer_id   = (string) ( $card['offer_id'] ?? '' );

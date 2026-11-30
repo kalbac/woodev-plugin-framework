@@ -23,6 +23,7 @@ interface Link_Store {
 	 * @param int $account_id    Account id.
 	 * @param int $wc_product_id Product or variation id.
 	 * @return Product_Link|null
+	 * @throws \RuntimeException When the read failed: null means «no link», never «not read» (since 2.1.31).
 	 */
 	public function by_product( int $account_id, int $wc_product_id ): ?Product_Link;
 
@@ -34,6 +35,7 @@ interface Link_Store {
 	 * @param int    $account_id Account id.
 	 * @param string $sku        Seller article.
 	 * @return Product_Link|null
+	 * @throws \RuntimeException When the read failed (since 2.1.31).
 	 */
 	public function by_seller_sku( int $account_id, string $sku ): ?Product_Link;
 
@@ -46,6 +48,7 @@ interface Link_Store {
 	 * @param string     $key        Identifier name (`sku`, `chrtID`, ...).
 	 * @param int|string $value      Identifier value.
 	 * @return Product_Link|null
+	 * @throws \RuntimeException When the read failed (since 2.1.31).
 	 */
 	public function by_remote_id( int $account_id, string $key, $value ): ?Product_Link;
 
