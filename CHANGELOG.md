@@ -1,6 +1,24 @@
 # Changelog
 
 All notable changes to Woodev Plugin Framework are documented here.
+## [2.1.30] — 2026-11-30
+### Bug Fixes
+- **marketplace**: Batch a grouped order's poll so «New order» lists every line (#2081) (#2085)
+
+- **marketplace**: Keep a shipment refusal out of 5xx (#2077) (#2087)
+
+- **api**: Scrub form-encoded body and Basic-auth secrets from the refusal log (#2069) (#2083)
+
+- **marketplace**: Account a grouped order by its members in registry-only stock accounting (#2084)
+
+
+### Documentation
+- **avito**: Read-only API measurement of one owner profile (#2080)
+
+- **avito**: The Avito 1.0 plugin design spec (#1986) (#2086)
+
+
+
 ## [2.1.29] — 2026-11-28
 ### Bug Fixes
 - **marketplace**: Show why a cancel-reason list failed, and name a replaced answer (#2065) (#2066)
