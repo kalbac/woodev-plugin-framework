@@ -16,6 +16,7 @@ use Woodev\Framework\Marketplace\Catalog\Source_Resolver;
 use Woodev\Framework\Marketplace\Data\Claim_Fence;
 use Woodev\Framework\Marketplace\Data\Link_Record;
 use Woodev\Framework\Marketplace\Data\Link_Report_Store;
+use Woodev\Framework\Marketplace\Data\Persistence_Exception;
 use Woodev\Framework\Marketplace\Flows\Card_Attributes;
 use Woodev\Framework\Marketplace\Flows\Card_Import;
 use Woodev\Framework\Marketplace\Flows\Card_Linker;
@@ -523,6 +524,33 @@ final class GroupImportTest extends Export_Test_Case {
 			$this->assertSame( 'RED', $this->links()->find( $this->account_id, 900 )->offer_id(), 'the link was not moved without the claim' );
 			$this->assertTrue( $this->shape()[0]['pending'], 'and the conversion is still open' );
 		}
+
+		$this->assertSame( Card_Import::CREATED, $this->import( $this->card( 'BLACK', 'чёрный', 2 ) ) );
+		$this->assertSame( $whole, $this->shape() );
+	}
+
+	public function test_a_conversion_whose_links_cannot_be_read_stays_open_for_the_next_run(): void {
+		$this->import( $this->card( 'RED', 'красный', 2 ) );
+		$this->import( $this->card( 'BLACK', 'чёрный', 2 ) );
+
+		$whole = $this->shape();
+
+		$this->empty_shop();
+		$this->import( $this->card( 'RED', 'красный', 1 ) );
+
+		$this->db->fail_read = static function ( string $query ): bool {
+			return false !== strpos( $query, 'OR wc_parent_id =' );
+		};
+
+		try {
+			$this->import( $this->card( 'BLACK', 'чёрный', 2 ) );
+			$this->fail( 'Unread links must not read as «nothing to move» (#2111).' );
+		} catch ( Persistence_Exception $e ) {
+			$this->assertSame( 'RED', $this->links()->find( $this->account_id, 900 )->offer_id(), 'the link stays where it was' );
+			$this->assertTrue( $this->shape()[0]['pending'], 'and the conversion is still open' );
+		}
+
+		$this->db->fail_read = null;
 
 		$this->assertSame( Card_Import::CREATED, $this->import( $this->card( 'BLACK', 'чёрный', 2 ) ) );
 		$this->assertSame( $whole, $this->shape() );
