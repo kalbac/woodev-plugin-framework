@@ -73,7 +73,8 @@ interface Order_Meta_Contract {
 	 *
 	 * @param Order_DTO  $order Whole order.
 	 * @param Order_Line $line  Line.
-	 * @return \WC_Product|null Null for a product the shop has not linked.
+	 * @return \WC_Product|null Null for a product the shop has not linked — never for a link that could not be read.
+	 * @throws \RuntimeException When a link cannot be read (since 2.1.31): let it through, the order refresh is tried again.
 	 */
 	public function product_for( Order_DTO $order, Order_Line $line ): ?\WC_Product;
 

@@ -246,7 +246,8 @@ final class Stock_Intents {
 	 * @param int      $account_id Account id.
 	 * @param string[] $offer_ids  Seller article keys of the cancelled units.
 	 * @return void
-	 * @throws \RuntimeException When the database refuses a write.
+	 * @throws \RuntimeException When the database refuses the lookup of an article (since 2.1.31) or a write: the caller
+	 *                           must not count the units as announced.
 	 */
 	public function on_units_cancelled( int $account_id, array $offer_ids ): void {
 		foreach ( $offer_ids as $offer_id ) {

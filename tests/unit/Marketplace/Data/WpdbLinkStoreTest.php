@@ -135,6 +135,107 @@ final class WpdbLinkStoreTest extends TestCase {
 	}
 
 	/**
+	 * A lookup the database refuses throws: «no link» is never the answer to a read that failed.
+	 *
+	 * @dataProvider refused_lookups
+	 *
+	 * @param string   $read   Start of the statement that is refused.
+	 * @param \Closure $lookup `function ( Wpdb_Link_Store $store ): mixed`.
+	 * @return void
+	 */
+	public function test_a_refused_read_of_a_lookup_throws( string $read, \Closure $lookup ): void {
+		$this->insert_linked_offer();
+		$this->db->fail_read = static function ( string $query ) use ( $read ): bool {
+			return 0 === strpos( $query, $read );
+		};
+
+		$this->expectException( Persistence_Exception::class );
+		$this->expectExceptionMessage( 'Could not read a product link: MySQL server has gone away' );
+
+		$lookup( $this->store );
+	}
+
+	/**
+	 * Every single-link lookup against every read it makes.
+	 *
+	 * @return array<string,array{0:string,1:\Closure}>
+	 */
+	public static function refused_lookups(): array {
+		$lookups = [
+			'find'             => static function ( Wpdb_Link_Store $store ) {
+				return $store->find( 7, 101 );
+			},
+			'find_by_offer_id' => static function ( Wpdb_Link_Store $store ) {
+				return $store->find_by_offer_id( 7, 'SKU-1' );
+			},
+			'get'              => static function ( Wpdb_Link_Store $store ) {
+				return $store->get( 1 );
+			},
+			'by_product'       => static function ( Wpdb_Link_Store $store ) {
+				return $store->by_product( 7, 101 );
+			},
+			'by_seller_sku'    => static function ( Wpdb_Link_Store $store ) {
+				return $store->by_seller_sku( 7, 'SKU-1' );
+			},
+			'by_remote_id'     => static function ( Wpdb_Link_Store $store ) {
+				return $store->by_remote_id( 7, 'sku', 777 );
+			},
+			'owner_of_article' => static function ( Wpdb_Link_Store $store ) {
+				return $store->owner_of_article( 7, 'NOBODY' );
+			},
+		];
+		$cases   = [
+			'by_remote_id, the identifier' => [ 'SELECT ids.link_id', $lookups['by_remote_id'] ],
+		];
+
+		foreach ( $lookups as $name => $lookup ) {
+			$cases[ $name . ', the row' ] = [ 'SELECT * FROM', $lookup ];
+
+			if ( 'owner_of_article' !== $name ) {
+				$cases[ $name . ', the identifiers' ] = [ 'SELECT link_id, id_name', $lookup ];
+			}
+		}
+
+		return $cases;
+	}
+
+	/**
+	 * The read error of an earlier statement does not stick to a lookup that succeeds and finds nothing.
+	 *
+	 * @return void
+	 */
+	public function test_a_missing_link_is_null_after_a_refused_read(): void {
+		$this->db->last_error = 'MySQL server has gone away';
+
+		$this->assertNull( $this->store->find( 7, 999 ) );
+		$this->assertNull( $this->store->by_remote_id( 7, 'sku', 999 ) );
+	}
+
+	/**
+	 * A rename whose statement and diagnosis are both refused answers `error`, never `gone`.
+	 *
+	 * @return void
+	 */
+	public function test_a_rename_that_cannot_be_diagnosed_is_an_error(): void {
+		$this->insert_linked_offer();
+		$this->db->fail_query = static function ( string $query ): bool {
+			return 0 === strpos( $query, 'UPDATE' );
+		};
+		$this->db->fail_reads = true;
+
+		$this->assertSame( 'error', $this->store->finish_offer_id_rename( 1, 'SKU-1', 'SKU-2' ) );
+	}
+
+	/**
+	 * Inserts link 1: account 7, product 101, article `SKU-1`, identifier `sku` 777.
+	 *
+	 * @return void
+	 */
+	private function insert_linked_offer(): void {
+		$this->assertTrue( $this->store->insert_if_absent( Link_Record::offer( 7, 101, 0, 'SKU-1', [ 'remote_ids' => [ 'sku' => 777 ] ] ) ) );
+	}
+
+	/**
 	 * Insert-only: a row that exists is never replaced, whatever the new value says.
 	 *
 	 * @return void

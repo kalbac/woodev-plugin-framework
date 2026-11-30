@@ -25,6 +25,7 @@ use Woodev\Framework\Marketplace\Flows\Link_Detacher;
 use Woodev\Framework\Marketplace\Jobs\License_Gate;
 use Woodev\Framework\Marketplace\Jobs\Link_Scheduler;
 use Woodev\Tests\Unit\Marketplace\Admin\Support\Json_Answer;
+use Woodev\Tests\Unit\Marketplace\Data\Support\Sqlite_Tables;
 use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace\Fake_Article_Policy;
 use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace\Fake_Settings_Extension;
 use Woodev\Tests\Unit\Marketplace\Support\Sync_Test_Case;
@@ -331,6 +332,75 @@ final class ProductTabAjaxTest extends Sync_Test_Case {
 		$this->assertSame( 0, $pick->invoke( $tab, [] ) );
 	}
 
+	public function test_a_detach_whose_links_cannot_be_read_does_not_say_there_is_no_link(): void {
+		$id = $this->tab_product( 'ART-30', 5030 );
+		$this->request_button( 'detach', $id, 'ok:woodev_fake_product_save_detach' );
+		$this->refuse_link_reads();
+
+		$answer = $this->press();
+
+		$this->assertSame( 500, $answer->status );
+		$this->assertSame( 'Не удалось снять связь. Повторите чуть позже.', $answer->data['message'] );
+	}
+
+	public function test_an_action_that_is_done_answers_without_a_badge_when_the_row_cannot_be_read(): void {
+		$id = $this->tab_product( 'ART-31', 5031 );
+		$this->request_button( 'link', $id, 'ok:woodev_fake_product_save_link' );
+		Functions\when( 'wc_get_product_term_ids' )->justReturn( [] ); // The product has no category.
+		$this->refuse_link_reads();
+
+		$answer = $this->press();
+
+		$this->assertTrue( $answer->success );
+		$this->assertNull( $answer->data['badge'] );
+	}
+
+	public function test_a_tab_whose_links_cannot_be_read_says_so_and_prints_no_fields(): void {
+		$id = $this->tab_product( 'ART-32', 5032 );
+
+		$GLOBALS['product_object'] = $this->products[ $id ];
+		Functions\stubEscapeFunctions();
+		$this->refuse_link_reads();
+
+		ob_start();
+
+		try {
+			$this->tab_reading_links()->render_panel();
+		} finally {
+			$html = (string) ob_get_clean();
+			unset( $GLOBALS['product_object'] );
+		}
+
+		$this->assertStringContainsString( 'id="woodev_fake_product_data"', $html );
+		$this->assertStringContainsString( 'Не удалось прочитать связь товара с «Fake»', $html );
+		$this->assertStringNotContainsString( '<input', $html );
+		$this->assertStringNotContainsString( '<select', $html );
+	}
+
+	public function test_a_variation_whose_link_cannot_be_read_says_so_and_prints_no_fields_or_header(): void {
+		$id            = $this->tab_product( 'ART-33', 5033, true, 7000 );
+		$variation     = \Mockery::mock( 'WP_Post' );
+		$variation->ID = $id;
+		$tab           = $this->tab_reading_links();
+		Functions\stubEscapeFunctions();
+		$this->refuse_link_reads();
+
+		ob_start();
+
+		try {
+			$tab->render_variation_header( $variation );
+			$header = (string) ob_get_contents();
+			$tab->render_variation( 0, [], $variation );
+		} finally {
+			$html = (string) ob_get_clean();
+		}
+
+		$this->assertSame( '', $header );
+		$this->assertStringContainsString( 'Не удалось прочитать связь товара с «Fake»', $html );
+		$this->assertStringNotContainsString( '<input', $html );
+		$this->assertStringNotContainsString( '<select', $html );
+	}
+
 	/**
 	 * Runs the AJAX handler and returns the answer.
 	 *
@@ -388,11 +458,12 @@ final class ProductTabAjaxTest extends Sync_Test_Case {
 	/**
 	 * Builds the tab over the real stores, with the collaborators the refused requests never reach left bare.
 	 *
-	 * @param string[] $withheld  Operations the marketplace cannot serve.
-	 * @param bool     $extended  Whether the adapter added fields to the tab.
+	 * @param string[]          $withheld Operations the marketplace cannot serve.
+	 * @param bool              $extended Whether the adapter added fields to the tab.
+	 * @param Panel_Reader|null $reader   Read side; a bare one when null.
 	 * @return Product_Tab
 	 */
-	private function tab( array $withheld = [], bool $extended = false ): Product_Tab {
+	private function tab( array $withheld = [], bool $extended = false, ?Panel_Reader $reader = null ): Product_Tab {
 		$names  = new Screen_Names( 'fake', 'Fake' );
 		$pinned = new Pinned_Offer_Id( 'fake', new Fake_Article_Policy() );
 		$gate   = new License_Gate(
@@ -405,7 +476,7 @@ final class ProductTabAjaxTest extends Sync_Test_Case {
 			Admin_Guard::for_store( $this->accounts(), 'fake' ),
 			$this->accounts(),
 			$this->links(),
-			$this->bare( Panel_Reader::class ),
+			$reader ?? $this->bare( Panel_Reader::class ),
 			new Panel_View( $names ),
 			$this->bare( Link_Settings_Writer::class ),
 			new Link_Form_Input( $pinned ),
@@ -424,6 +495,35 @@ final class ProductTabAjaxTest extends Sync_Test_Case {
 			$withheld,
 			$extended ? new Product_Extension( new Fake_Settings_Extension(), $names ) : null
 		);
+	}
+
+	/**
+	 * Makes the database refuse every read of the links table from now on.
+	 *
+	 * @return void
+	 */
+	private function refuse_link_reads(): void {
+		$this->db->fail_read = static function ( string $query ): bool {
+			return 0 === strpos( $query, 'SELECT * FROM "' . Sqlite_Tables::table( 'links' ) . '"' );
+		};
+	}
+
+	/**
+	 * Builds a tab whose reader holds the links, which is as far as a refused read lets it get.
+	 *
+	 * @return Product_Tab
+	 */
+	private function tab_reading_links(): Product_Tab {
+		$reader = $this->bare( Panel_Reader::class );
+		$links  = new \ReflectionProperty( Panel_Reader::class, 'links' );
+
+		if ( PHP_VERSION_ID < 80100 ) {
+			$links->setAccessible( true ); // Needed before PHP 8.1, deprecated after it.
+		}
+
+		$links->setValue( $reader, $this->links() );
+
+		return $this->tab( [], false, $reader );
 	}
 
 	/**

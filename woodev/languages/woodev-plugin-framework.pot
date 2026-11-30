@@ -3441,6 +3441,12 @@ msgid "Нет подключённых аккаунтов %s."
 msgstr ""
 
 #. translators: %s: marketplace name.
+#: marketplace/admin/product/class-panel-view.php:201
+#, php-format
+msgid "Не удалось прочитать связь товара с «%s». Обновите страницу чуть позже."
+msgstr ""
+
+#. translators: %s: marketplace name.
 #: marketplace/admin/product/class-panel-view.php:80
 msgid "Добавить аккаунт"
 msgstr ""
