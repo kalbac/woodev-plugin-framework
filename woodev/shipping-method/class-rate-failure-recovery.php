@@ -26,8 +26,9 @@ if ( ! class_exists( __NAMESPACE__ . '\Rate_Failure_Recovery' ) ) :
 	 * than once, and invalidating at once would call a carrier that is down again each time and could answer
 	 * differently halfway through. A «failure mark» in the package hash (the shape of
 	 * {@see Checkout\Checkout_Handler::add_location_provenance_to_packages()}) would do exactly that, and the
-	 * mark would be session state itself. The failed list never reaches the stored session, so a concurrent
-	 * request has nothing stale to write back. Classic and block checkout share this path.
+	 * mark would be session state itself. The list is removed before the session save of `shutdown`, so the
+	 * request does not leave it stored for a concurrent one to write back (a submit that passes validation
+	 * saves the session earlier; the `shutdown` save then removes it). Classic and block checkout share this path.
 	 *
 	 * THE BUYER IS TOLD WHEN THEIR CHOICE IS THE ONE LOST. By then WooCommerce has moved the choice to another
 	 * rate, so an order submitted in that request would be refused for a misleading reason, or placed with a
