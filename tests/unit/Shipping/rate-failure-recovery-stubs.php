@@ -12,6 +12,32 @@ namespace {
 		class WC_Shipping_Method {}
 	}
 
+	if ( ! class_exists( 'WC_Cart', false ) ) {
+		class WC_Cart {
+
+			/** @var bool */
+			public bool $empty = false;
+
+			/** @var int how many times the totals were calculated */
+			public int $calculations = 0;
+
+			/** @var callable|null what a calculation does to the session */
+			public $on_calculate = null;
+
+			public function is_empty(): bool {
+				return $this->empty;
+			}
+
+			public function calculate_totals(): void {
+				++$this->calculations;
+
+				if ( null !== $this->on_calculate ) {
+					( $this->on_calculate )();
+				}
+			}
+		}
+	}
+
 	/**
 	 * The bootstrap's `WP_REST_Request` stand-in has no method or route accessor.
 	 */

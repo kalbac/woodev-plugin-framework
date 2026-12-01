@@ -14435,6 +14435,18 @@ msgstr ""
 msgid "заказ ещё не закрыт, нужен код покупателя."
 msgstr ""
 
-#: shipping-method/class-rate-failure-recovery.php:403
+#: shipping-method/class-rate-failure-recovery.php:926
 msgid "The cost of the chosen delivery method could not be recalculated. Please check the delivery and payment methods and place the order again."
 msgstr "Не удалось пересчитать стоимость выбранного способа доставки. Проверьте способы доставки и оплаты и оформите заказ ещё раз."
+
+#: shipping-method/class-rate-failure-recovery.php:930
+msgid "Your chosen delivery method is available again and has been selected. Please check the order and place it again."
+msgstr "Выбранный вами способ доставки снова доступен и отмечен в заказе. Проверьте заказ и оформите его ещё раз."
+
+#: shipping-method/class-rate-failure-recovery.php:934
+msgid "Your chosen delivery method is still unavailable, and there is no other one to choose. Please try again later, or remove all items from the cart and add them again."
+msgstr "Выбранный вами способ доставки всё ещё недоступен, а выбрать другой сейчас не из чего. Попробуйте позже или удалите все товары из корзины и добавьте их снова."
+
+#: shipping-method/class-rate-failure-recovery.php:937
+msgid "Your chosen delivery method is still unavailable. To order with another delivery method, please choose it and place the order again."
+msgstr "Выбранный вами способ доставки всё ещё недоступен. Чтобы оформить заказ с другим способом доставки, выберите его и оформите заказ ещё раз."
