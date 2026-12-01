@@ -141,8 +141,9 @@ final class Card_Linker {
 	}
 
 	/**
-	 * Names who records a first send later when the database refuses to read the link just written. Without a taker
-	 * {@see self::link()} throws that refusal, and the send stays unrecorded: the product counts as linked from then on.
+	 * Names who records a first send later when the database refuses to read the link just written or (since 2.1.32) to store
+	 * the send. Without a taker {@see self::link()} throws that refusal, and the send stays unrecorded: the product counts as
+	 * linked from then on.
 	 *
 	 * @since 2.1.31
 	 *
@@ -356,8 +357,8 @@ final class Card_Linker {
 
 	/**
 	 * Records the first send of a link that was just written with its switches on, the way the product tab does when the switches are
-	 * turned on there: the stock intent, and the price intent unless the caller keeps the price back. A card that is not created yet
-	 * gets nothing (its creation seeds the stock and the price). Each recorder decides for itself whether the account sends at all.
+	 * turned on there. A card that is not created yet gets nothing (its creation seeds the stock and the price). A database that
+	 * refuses the read or the write hands the send to the retry: the link is made.
 	 *
 	 * @param string              $outcome    Outcome of the write.
 	 * @param int                 $account_id Account id.
@@ -366,6 +367,7 @@ final class Card_Linker {
 	 * @param array<string,int>   $sync       What {@see self::switches()} returned.
 	 * @param bool                $send_price Whether the price may be sent too.
 	 * @return string The same outcome.
+	 * @throws Persistence_Exception When the database refused and nobody takes the retry.
 	 */
 	private function first_send( string $outcome, int $account_id, int $product_id, array $card, array $sync, bool $send_price ): string {
 		if ( self::LINKED !== $outcome || [] === $sync || empty( $card['is_created'] ) ) {
@@ -373,19 +375,33 @@ final class Card_Linker {
 		}
 
 		try {
-			$link = $this->links->find( $account_id, $product_id );
+			$this->record_first_send( $account_id, $product_id, $send_price );
 		} catch ( Persistence_Exception $e ) {
 			if ( null === $this->retry_first_send ) {
 				throw $e;
 			}
 
 			call_user_func( $this->retry_first_send, $account_id, $product_id, $send_price, $e );
-
-			return $outcome;
 		}
 
+		return $outcome;
+	}
+
+	/**
+	 * Records the stock intent of a fresh link, and the price intent unless the caller keeps the price back. Each recorder decides
+	 * for itself whether the account sends at all.
+	 *
+	 * @param int  $account_id Account id.
+	 * @param int  $product_id Product or variation id.
+	 * @param bool $send_price Whether the price may be sent too.
+	 * @return void
+	 * @throws Persistence_Exception When the database refuses the read of the link or a write.
+	 */
+	private function record_first_send( int $account_id, int $product_id, bool $send_price ): void {
+		$link = $this->links->find( $account_id, $product_id );
+
 		if ( null === $link ) {
-			return $outcome;
+			return;
 		}
 
 		if ( null !== $this->first_stock ) {
@@ -395,8 +411,6 @@ final class Card_Linker {
 		if ( $send_price && null !== $this->first_price ) {
 			call_user_func( $this->first_price, $account_id, $link );
 		}
-
-		return $outcome;
 	}
 
 	/**

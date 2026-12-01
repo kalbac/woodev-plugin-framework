@@ -7,6 +7,7 @@
 
 namespace Woodev\Framework\Marketplace\Orders;
 
+use Woodev\Framework\Marketplace\Data\Persistence_Exception;
 use Woodev\Framework\Marketplace\Ledger\Account_Rows;
 defined( 'ABSPATH' ) || exit;
 
@@ -110,7 +111,7 @@ final class Order_Registry {
 
 		// A failed read answers with no rows too; only the error tells them apart.
 		if ( '' !== (string) $this->db->last_error ) {
-			throw new \RuntimeException( 'The postings could not be read: ' . $this->db->last_error ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
+			throw new Persistence_Exception( 'The postings could not be read: ' . $this->db->last_error ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
 		}
 
 		$batch = [];
@@ -145,7 +146,7 @@ final class Order_Registry {
 		);
 
 		if ( false === $deleted ) {
-			throw new \RuntimeException( 'The postings could not be deleted: ' . $this->db->last_error ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
+			throw new Persistence_Exception( 'The postings could not be deleted: ' . $this->db->last_error ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
 		}
 
 		return (int) $deleted;
@@ -173,7 +174,7 @@ final class Order_Registry {
 		);
 
 		if ( false === $changed ) {
-			throw new \RuntimeException( 'The order registry row could not be reserved: ' . $this->db->last_error ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
+			throw new Persistence_Exception( 'The order registry row could not be reserved: ' . $this->db->last_error ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
 		}
 	}
 
@@ -236,7 +237,7 @@ final class Order_Registry {
 
 		// A failed read answers with no row too; only the error tells them apart.
 		if ( '' !== (string) $this->db->last_error ) {
-			throw new \RuntimeException( 'The order registry row could not be read: ' . $this->db->last_error ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
+			throw new Persistence_Exception( 'The order registry row could not be read: ' . $this->db->last_error ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
 		}
 
 		if ( ! is_array( $row ) ) {

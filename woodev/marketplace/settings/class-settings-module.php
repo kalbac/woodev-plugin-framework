@@ -89,7 +89,9 @@ final class Settings_Module {
 				new Notification_Account_Reader( $wpdb, $schema->table_name( 'accounts', $wpdb->prefix ), Effective_Settings::for_adapter( $adapter->id() ) ),
 				new Last_Notification_Reader( $wpdb, $schema->table_name( 'events', $wpdb->prefix ) ),
 				License_Gate::for_plugin( $plugin ),
-				$plugin_id
+				$plugin_id,
+				null,
+				[ $plugin, 'log_error' ]
 			);
 			$section_providers[] = $notifications;
 			$tabs[]              = new Settings_Tab( 'notifications', __( 'Уведомления', 'woodev-plugin-framework' ), [ $notifications, 'sections' ], true );

@@ -62,8 +62,8 @@ final class Sqlite_Wpdb extends \wpdb {
 	public $fail_read;
 
 	/**
-	 * Asked before every `query()`: `function ( string $query ): bool`; a statement it answers true for is not run and fails as on a
-	 * dropped connection, so a test can lose one particular write.
+	 * Asked before every `query()`, `insert()` and `update()`: `function ( string $query ): bool`; a statement it answers true for is not run and
+	 * fails as on a dropped connection, so a test can lose one particular write.
 	 *
 	 * @var callable|null
 	 */
@@ -181,9 +181,7 @@ final class Sqlite_Wpdb extends \wpdb {
 		$this->statements[] = (string) $query;
 		$this->last_error   = '';
 
-		if ( null !== $this->fail_query && call_user_func( $this->fail_query, (string) $query ) ) {
-			$this->last_error = 'MySQL server has gone away';
-
+		if ( $this->refuses( (string) $query ) ) {
 			return false;
 		}
 
@@ -385,6 +383,12 @@ final class Sqlite_Wpdb extends \wpdb {
 		$sql     = 'INSERT INTO "' . $table . '" ("' . implode( '","', $columns ) . '") VALUES (' . implode( ',', array_fill( 0, count( $columns ), '?' ) ) . ')';
 
 		$this->statements[] = $sql;
+		$this->last_error   = '';
+
+		if ( $this->refuses( $sql ) ) {
+			return false;
+		}
+
 		try {
 			$this->bound( $sql, array_values( $data ) );
 		} catch ( \PDOException $e ) {
@@ -450,8 +454,29 @@ final class Sqlite_Wpdb extends \wpdb {
 
 		$sql                = 'UPDATE "' . $table . '" SET ' . implode( ', ', $assign ) . ' WHERE ' . implode( ' AND ', $conditions );
 		$this->statements[] = $sql;
+		$this->last_error   = '';
+
+		if ( $this->refuses( $sql ) ) {
+			return false;
+		}
 
 		return $this->bound( $sql, array_merge( array_values( $data ), array_values( $where ) ) );
+	}
+
+	/**
+	 * Fails a write `$fail_query` answers true for, setting the error the way a dropped connection does.
+	 *
+	 * @param string $sql Statement.
+	 * @return bool
+	 */
+	private function refuses( string $sql ): bool {
+		if ( null === $this->fail_query || ! call_user_func( $this->fail_query, $sql ) ) {
+			return false;
+		}
+
+		$this->last_error = 'MySQL server has gone away';
+
+		return true;
 	}
 
 	/**

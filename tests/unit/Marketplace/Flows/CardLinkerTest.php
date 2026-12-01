@@ -665,6 +665,33 @@ final class CardLinkerTest extends Sync_Test_Case {
 	}
 
 	/**
+	 * The same holds when the row is read and the send cannot be stored: the link is made, so it is reported as made (#2113).
+	 *
+	 * @return void
+	 */
+	public function test_a_first_send_the_database_refuses_to_store_is_recorded_by_the_retry(): void {
+		$stock   = $this->hook_stock();
+		$linker  = Card_Linker::syncing( $this->links(), Effective_Settings::for_adapter( Sqlite_Tables::MARKETPLACE_ID ), [ $this->accounts(), 'get' ], $stock, null );
+		$retry   = new Retry_Stock_Runner( $this->names(), $stock, [ $this, 'log_line' ] );
+		$product = $this->product( 12 );
+
+		$linker->retry_first_send_with( [ $retry, 'defer_first_send' ] );
+		$this->db->fail_query = static function ( string $query ): bool {
+			return false !== strpos( $query, 'pending_payload' ) && 0 === strpos( $query, 'INSERT INTO' );
+		};
+
+		$this->assertSame( Card_Linker::LINKED, $linker->link( $this->account_id, $product, 0, $this->card() ) );
+		$this->assertCount( 1, $this->scheduler->of( 'woodev_fake_seller_retry_stock' ) );
+		$this->assertStringContainsString( 'MySQL server has gone away', implode( "\n", $this->log ) );
+		$this->assertNull( $this->stock_row( $product ) );
+
+		$this->db->fail_query = null;
+		$retry->run( $product, 0 );
+
+		$this->assertSame( [ 'stock' => 12 ], $this->stock_row( $product )['pending_payload'] );
+	}
+
+	/**
 	 * A first send that keeps the price back queues no price recompute.
 	 *
 	 * @return void

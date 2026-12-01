@@ -7,6 +7,8 @@
 
 namespace Woodev\Framework\Marketplace\Sync;
 
+use Woodev\Framework\Marketplace\Data\Persistence_Exception;
+
 defined( 'ABSPATH' ) || exit;
 
 /**
@@ -23,6 +25,13 @@ defined( 'ABSPATH' ) || exit;
  * @since 2.1.0
  */
 class Stock_Transaction {
+	/**
+	 * Works running inside a transaction of this class right now.
+	 *
+	 * @var int
+	 */
+	private static $running = 0;
+
 	/**
 	 * Database.
 	 *
@@ -54,8 +63,10 @@ class Stock_Transaction {
 	 */
 	public function run( callable $work, array $touched = [] ) {
 		if ( ! $this->begin() ) {
-			throw new \RuntimeException( 'The stock transaction could not begin: ' . $this->db->last_error ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
+			throw new Persistence_Exception( 'The stock transaction could not begin: ' . $this->db->last_error ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
 		}
+
+		++self::$running;
 
 		try {
 			$result = call_user_func( $work );
@@ -64,15 +75,29 @@ class Stock_Transaction {
 			self::forget( $touched );
 
 			throw $e;
+		} finally {
+			--self::$running;
 		}
 
 		if ( ! $this->commit() ) {
 			self::forget( $touched );
 
-			throw new \RuntimeException( 'The stock transaction could not be committed: ' . $this->db->last_error ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
+			throw new Persistence_Exception( 'The stock transaction could not be committed: ' . $this->db->last_error ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
 		}
 
 		return $result;
+	}
+
+	/**
+	 * Tells whether the caller runs inside such a transaction. A refused write there must reach {@see self::run()}: the server may
+	 * have rolled the whole transaction back with it, and work that went on would be committed without what came before.
+	 *
+	 * @since 2.1.32
+	 *
+	 * @return bool
+	 */
+	public static function is_running(): bool {
+		return self::$running > 0;
 	}
 
 	/**

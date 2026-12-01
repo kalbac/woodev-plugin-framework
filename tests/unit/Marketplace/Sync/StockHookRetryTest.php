@@ -1,12 +1,13 @@
 <?php
 /**
- * A refused read of a product's links in the stock hooks (#2111).
+ * A refused read or write in the stock hooks (#2111, #2113).
  *
  * @package Woodev\Tests\Unit\Marketplace
  */
 
 namespace Woodev\Tests\Unit\Marketplace\Sync;
 
+use Woodev\Framework\Marketplace\Data\Persistence_Exception;
 use Woodev\Framework\Marketplace\Jobs\Retry_Stock_Runner;
 use Woodev\Framework\Marketplace\Orders\Order_DTO;
 use Woodev\Framework\Marketplace\Orders\Order_Line;
@@ -17,7 +18,8 @@ use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace\Scripted_Stock_Pusher
 use Woodev\Tests\Unit\Marketplace\Support\Sync_Test_Case;
 
 /**
- * A hook whose links cannot be read records nothing, throws nothing into the request it runs in, and is tried again by a job.
+ * A hook whose links cannot be read, or whose number cannot be stored, throws nothing into the request it runs in and is tried
+ * again by a job. Inside a stock transaction a refused write is thrown on to the job that opened it.
  *
  * @covers \Woodev\Framework\Marketplace\Sync\Stock_Intents
  * @covers \Woodev\Framework\Marketplace\Jobs\Retry_Stock_Runner
@@ -104,6 +106,93 @@ final class StockHookRetryTest extends Sync_Test_Case {
 		$sent = $this->market->sent( Scripted_Stock_Pusher::PUSH );
 
 		$this->assertSame( [ 'a' => 7 ], end( $sent ), 'the marketplace ends up with the restored number' );
+	}
+
+	/**
+	 * A stock change the database would not store stays inside the hook and reaches the marketplace through the job.
+	 *
+	 * @return void
+	 */
+	public function test_a_stock_change_the_database_refuses_to_store_is_recorded_by_the_retry(): void {
+		$product = $this->stock_product( 'a', 1001, 7 );
+		$this->set_stock( $product, 7 );
+		$this->flush();
+
+		$this->refuse_the_next_write( '"pending_payload" = ?' );
+		$this->set_stock( $product, 3 );
+		$this->flush();
+
+		$this->assertNull( $this->db->fail_query, 'the run reached the write the test loses' );
+		$this->assertSame( [ [ 'a' => 7 ] ], $this->market->sent( Scripted_Stock_Pusher::PUSH ), 'nothing was recorded yet' );
+		$this->assertSame( [ [ $product, 0 ] ], $this->waiting_retries() );
+		$this->assertStringContainsString( 'MySQL server has gone away', (string) end( $this->log ) );
+
+		$this->run_the_retry();
+		$this->flush();
+
+		$this->assertSame( [ [ 'a' => 7 ], [ 'a' => 3 ] ], $this->market->sent( Scripted_Stock_Pusher::PUSH ) );
+	}
+
+	/**
+	 * Inside the accounting of an order the same refusal rolls the stock write back: the server may have dropped the whole
+	 * transaction, so the order is taken again as a whole.
+	 *
+	 * @return void
+	 */
+	public function test_a_write_refused_inside_the_stock_accounting_rolls_the_line_back(): void {
+		$product    = $this->stock_product( 'a', 1001, 7 );
+		$accounting = $this->accounting();
+		$this->set_stock( $product, 7 );
+		$this->flush();
+
+		$this->refuse_the_next_write( '"pending_payload" = ?' );
+		$accounting->on_order( $this->member( Status_Map::AWAITING_SHIPMENT ), $this->account_now() );
+
+		$this->assertNull( $this->db->fail_query, 'the run reached the write the test loses' );
+		$this->assertSame( 7, $this->wc_stock( $product ), 'the stock write went with the refused intent' );
+		$this->assertCount( 1, $this->retries );
+		$this->assertSame( [], $this->waiting_retries(), 'the order is repeated, not the hook' );
+
+		$accounting->on_order( $this->member( Status_Map::AWAITING_SHIPMENT ), $this->account_now() );
+
+		$this->assertSame( 6, $this->wc_stock( $product ), 'taken once' );
+	}
+
+	/**
+	 * A cancellation whose resend cannot be stored fails with a typed refusal, so no screen prints the database's text, and the
+	 * number goes out when the order is repeated.
+	 *
+	 * @return void
+	 */
+	public function test_a_refused_cancellation_resend_keeps_the_database_text_off_screens_and_is_repeated(): void {
+		$product    = $this->stock_product( 'a', 1001, 7 );
+		$accounting = $this->accounting( null, null, [ $this->stock, 'on_units_cancelled' ] );
+		$this->set_stock( $product, 7 );
+		$this->flush();
+
+		$this->refuse_the_next_write( 'SET sent_payload = NULL' );
+
+		try {
+			$this->stock->on_units_cancelled( $this->account_id, [ 'a' ] );
+			$this->fail( 'the caller must not count the units as announced' );
+		} catch ( \RuntimeException $e ) {
+			$this->assertStringContainsString( 'MySQL server has gone away', $e->getMessage(), 'the log gets the text' );
+			$this->assertStringNotContainsString( 'MySQL', Persistence_Exception::reason_for_merchant( $e ) );
+		}
+
+		$accounting->on_order( $this->member( Status_Map::AWAITING_SHIPMENT ), $this->account_now() );
+		$this->flush();
+		$this->refuse_the_next_write( 'SET sent_payload = NULL' );
+		$accounting->on_order( $this->member( Status_Map::CANCELLED ), $this->account_now() );
+
+		$this->assertCount( 1, $this->retries );
+
+		$accounting->on_order( $this->member( Status_Map::CANCELLED ), $this->account_now() );
+		$this->flush();
+
+		$sent = $this->market->sent( Scripted_Stock_Pusher::PUSH );
+
+		$this->assertSame( [ 'a' => 7 ], end( $sent ) );
 	}
 
 	/**
@@ -312,6 +401,24 @@ final class StockHookRetryTest extends Sync_Test_Case {
 			}
 
 			$this->db->fail_read = null;
+
+			return true;
+		};
+	}
+
+	/**
+	 * Makes the database refuse the next statement that holds a fragment, once.
+	 *
+	 * @param string $fragment Part of the statement.
+	 * @return void
+	 */
+	private function refuse_the_next_write( string $fragment ): void {
+		$this->db->fail_query = function ( string $query ) use ( $fragment ): bool {
+			if ( false === strpos( $query, $fragment ) ) {
+				return false;
+			}
+
+			$this->db->fail_query = null;
 
 			return true;
 		};

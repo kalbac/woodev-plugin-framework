@@ -568,10 +568,11 @@ final class NotificationsAndAdvancedSectionsTest extends TestCase {
 	/**
 	 * A notifications section over a push-capable fake marketplace with the given protocol.
 	 *
-	 * @param Fake_Push_Protocol $protocol Protocol.
+	 * @param Fake_Push_Protocol $protocol  Protocol.
+	 * @param callable|null      $log_error Error log.
 	 * @return Notifications_Section
 	 */
-	private function push_section( Fake_Push_Protocol $protocol ): Notifications_Section {
+	private function push_section( Fake_Push_Protocol $protocol, ?callable $log_error = null ): Notifications_Section {
 		$adapter = new Fake_Marketplace_Adapter(
 			null,
 			[
@@ -592,8 +593,38 @@ final class NotificationsAndAdvancedSectionsTest extends TestCase {
 					return true;
 				}
 			),
-			'fake_mp'
+			'fake_mp',
+			null,
+			$log_error
 		);
+	}
+
+	public function test_a_tool_that_cannot_read_the_account_logs_the_database_text_and_does_not_show_it(): void {
+		$store = new Wpdb_Account_Store(
+			$this->db,
+			$this->schema->table_name( 'accounts', Sqlite_Tables::PREFIX ),
+			new Secret_Cipher( 'salt' ),
+			Sqlite_Tables::MARKETPLACE_ID,
+			new Credential_Fields( 'cabinet_id', [ 'api_token' ] )
+		);
+		$store->save( new Account( 0, Sqlite_Tables::MARKETPLACE_ID, 'Основной', true, [ 'cabinet_id' => '4180680', 'api_token' => 't1' ] ) );
+
+		$log   = [];
+		$notif = $this->push_section(
+			new Fake_Push_Protocol(),
+			static function ( string $line ) use ( &$log ): void {
+				$log[] = $line;
+			}
+		);
+		$tool  = $notif->sections()[1]->get_actions()[0];
+
+		$this->db->fail_reads = true;
+		$result               = call_user_func( $tool->get_callback(), [] );
+
+		$this->assertFalse( $result->is_success() );
+		$this->assertStringContainsString( 'Сайт не смог сохранить или прочитать данные', $result->get_message() );
+		$this->assertStringNotContainsString( 'MySQL server has gone away', $result->get_message() );
+		$this->assertStringContainsString( 'MySQL server has gone away', implode( "\n", $log ) );
 	}
 
 	public function test_option_backed_settings_use_the_base_class_type_conversion(): void {

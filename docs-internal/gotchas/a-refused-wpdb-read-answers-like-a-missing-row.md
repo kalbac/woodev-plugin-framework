@@ -46,6 +46,13 @@ by the Ozon Seller buy button on the shop's product page without a catch: it kee
 **Catching is not enough where nothing repeats the work.** A WooCommerce stock hook that only logs the refusal loses the
 change until the next one: queue a job that records the present state (`Retry_Stock_Runner`).
 
+**A refused write in a hook is different from a refused read.** A hook that fires inside a stock transaction
+(`wc_update_product_stock()` in the accounting) must not swallow it: a deadlock rolls the whole transaction back, the
+statements after it run in autocommit and `COMMIT` succeeds. Rethrow while `Stock_Transaction::is_running()` (#2113).
+
+**Read `last_error` before the next statement.** A "did another writer insert it?" read after a failed insert clears it,
+and the exception then logs no reason.
+
 ## Related
 
 - [get-option-turns-a-failed-select-into-the-default-and-caches-it](get-option-turns-a-failed-select-into-the-default-and-caches-it.md)

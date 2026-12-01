@@ -893,7 +893,7 @@ final class Wpdb_Link_Store implements Link_Store {
 		$changed = $this->db->query( $this->db->prepare( 'UPDATE %i SET ' . implode( ', ', $set ) . ' WHERE link_id = %d' . $fence_sql, array_merge( $values, $fence_args ) ) ); // phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.DirectDatabaseQuery -- Only fixed fragments and placeholders are concatenated.
 
 		if ( false === $changed ) {
-			throw new \RuntimeException( 'A link write was refused by the database: ' . $this->db->last_error ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
+			throw new Persistence_Exception( 'A link write was refused by the database: ' . $this->db->last_error ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
 		}
 
 		if ( 1 === $changed ) {
@@ -1379,7 +1379,7 @@ final class Wpdb_Link_Store implements Link_Store {
 					);
 
 					if ( false === $deleted ) {
-						throw new \RuntimeException( 'The links of a deleted product could not be removed: ' . $this->db->last_error ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
+						throw new Persistence_Exception( 'The links of a deleted product could not be removed: ' . $this->db->last_error ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
 					}
 				}
 			}
@@ -1411,7 +1411,7 @@ final class Wpdb_Link_Store implements Link_Store {
 		); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.DirectDatabaseQuery -- Prepared above; own table.
 
 		if ( false === $changed ) {
-			throw new \RuntimeException( 'A link could not be moved to another product: ' . $this->db->last_error ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
+			throw new Persistence_Exception( 'A link could not be moved to another product: ' . $this->db->last_error ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
 		}
 
 		return 1 === $changed;
@@ -1761,7 +1761,7 @@ final class Wpdb_Link_Store implements Link_Store {
 		$changed = $this->db->query( $sql ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.DirectDatabaseQuery -- Prepared by the caller.
 
 		if ( false === $changed ) {
-			throw new \RuntimeException( $failure . ' ' . $this->db->last_error ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
+			throw new Persistence_Exception( $failure . ' ' . $this->db->last_error ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
 		}
 
 		return (int) $changed;

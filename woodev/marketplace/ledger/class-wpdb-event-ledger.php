@@ -7,6 +7,8 @@
 
 namespace Woodev\Framework\Marketplace\Ledger;
 
+use Woodev\Framework\Marketplace\Data\Persistence_Exception;
+
 defined( 'ABSPATH' ) || exit;
 
 /**
@@ -144,7 +146,7 @@ class Wpdb_Event_Ledger implements Event_Ledger {
 		);
 
 		if ( false === $result || '' !== (string) $this->db->last_error ) {
-			throw new \RuntimeException( 'The event could not be stored: ' . self::clip( (string) $this->db->last_error ) ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- A log message, not output.
+			throw new Persistence_Exception( 'The event could not be stored: ' . self::clip( (string) $this->db->last_error ) ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- A log message, not output.
 		}
 
 		return 0 === $result ? null : (int) $this->db->insert_id;

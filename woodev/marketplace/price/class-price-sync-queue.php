@@ -7,6 +7,7 @@
 
 namespace Woodev\Framework\Marketplace\Price;
 
+use Woodev\Framework\Marketplace\Data\Persistence_Exception;
 use Woodev\Framework\Marketplace\Diagnostics\Sync_Reason;
 use Woodev\Framework\Marketplace\Governor\Sync_Cadence;
 
@@ -197,7 +198,7 @@ final class Price_Sync_Queue {
 
 		// A failed read is not «nothing is queued»: the pull would report success and leave the old send due to undo it.
 		if ( ! is_array( $rows ) || '' !== (string) $this->db->last_error ) {
-			throw new \RuntimeException( 'The price queue could not be read: ' . $this->db->last_error ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
+			throw new Persistence_Exception( 'The price queue could not be read: ' . $this->db->last_error ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
 		}
 
 		$row     = [] !== $rows ? $rows[0] : null;
@@ -430,7 +431,7 @@ final class Price_Sync_Queue {
 		);
 
 		if ( ! is_array( $rows ) || '' !== (string) $this->db->last_error ) {
-			throw new \RuntimeException( 'The prices of a price task could not be read: ' . $this->db->last_error ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
+			throw new Persistence_Exception( 'The prices of a price task could not be read: ' . $this->db->last_error ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
 		}
 
 		$waiting = [];
@@ -549,7 +550,7 @@ final class Price_Sync_Queue {
 
 		// A failed read is not «the group has no other prices»: the due price alone would be sent over a card that differs.
 		if ( ! is_array( $rows ) || '' !== (string) $this->db->last_error ) {
-			throw new \RuntimeException( 'The prices of a price group could not be read: ' . $this->db->last_error ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
+			throw new Persistence_Exception( 'The prices of a price group could not be read: ' . $this->db->last_error ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
 		}
 
 		$now    = $this->now();
@@ -733,7 +734,7 @@ final class Price_Sync_Queue {
 		$changed = $this->db->query( $this->db->prepare( $sql, $args ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- Own tables, placeholders only.
 
 		if ( false === $changed ) {
-			throw new \RuntimeException( 'The price queue write failed: ' . $this->db->last_error ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
+			throw new Persistence_Exception( 'The price queue write failed: ' . $this->db->last_error ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
 		}
 
 		return (int) $changed;
