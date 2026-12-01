@@ -45,9 +45,28 @@ if ( controlBox.height ) {
 `.select2-selection`, not `.select2-container`: the selection carries the border the customer reads
 as "the field", and is 4px taller than its own container.
 
-**The same misalignment affects `location-typeahead.js`'s own search spinner**, which this does not
-touch — nobody has reported it, and widening the change to a second widget on a hunch is how a small
-fix becomes a regression.
+`location-typeahead.js`'s own search spinner no longer needs this: since #2116 a wrapper that holds a
+suggestion listbox is a block box (below), exactly the size of the input. Select2 fields hold no
+listbox, so their wrappers stay inline and the JS above is still required for them.
+
+## The worse half: Firefox gives a zero-width box (#2116, 01.12.2026)
+
+When a theme makes the input block-level (`input { display: block }`), the inline wrapper splits into
+fragments. An absolutely-positioned child's containing block is then browser-dependent: Chrome
+stretches it across the field, **Firefox takes a zero-width fragment**, so `left: 0; right: 0` yields
+a listbox 2px wide (its borders) and the suggestions are invisible. With the DEFAULT inline-block
+input both browsers also put `top: 100%` at the bottom of the line box, so the open list covered the
+lower 12–14px of the field.
+
+```css
+/* ❌ position alone does not make an inline span a usable containing block */
+.woocommerce-input-wrapper { position: relative; }
+
+/* ✅ block box, only where a listbox hangs, zero specificity so a theme's own display wins */
+:where( .woocommerce-input-wrapper:has( > .woodev-location-listbox ) ) { display: block; }
+```
+
+A Chrome-only rig pass cannot see this: check a positioned popup in Firefox as well.
 
 ## Related
 

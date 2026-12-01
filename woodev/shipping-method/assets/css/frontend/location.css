@@ -108,6 +108,27 @@
 	position: relative !important;
 }
 
+/*
+ * THE WRAPPER MUST BE A BLOCK BOX WHEN THE LISTBOX HANGS FROM IT (issue #2116, @since 2.1.31).
+ *
+ * WooCommerce never sets `display` on its wrapper, so it is an ordinary inline `<span>`. A theme
+ * that makes the input block-level (`input { display: block }`, a common reset) then splits that
+ * inline box into fragments, and browsers disagree about which fragment is the containing block of
+ * an absolutely-positioned child: Firefox picks a ZERO-WIDTH one, so `left: 0; right: 0` above and
+ * below produce a listbox only as wide as its own borders — the suggestions are invisible.
+ * Chrome happens to stretch it across the field. A block box has one unambiguous containing block
+ * in both, whatever `display` the input has.
+ *
+ * Only wrappers that really hold a listbox are touched, so no other checkout field changes. The
+ * whole selector sits inside `:where()` (zero specificity) on purpose: this replaces nothing but
+ * the browser's own `span` default, and any `display` a theme states for the wrapper still wins.
+ * Not extended to the bare `:has()` parent above: forcing `display: block` onto an arbitrary
+ * parent (a table cell, a flex row) would break layouts that need no help.
+ */
+:where( .woocommerce-input-wrapper:has( > .woodev-location-listbox ) ) {
+	display: block;
+}
+
 /* -------------------------------------------------------------------------
  * STYLE ISOLATION — same `:where()` specificity contract `pickup.css`/`woodev-modal.css` already
  * document in full (see either file's own "STYLE ISOLATION" block for the complete rationale); the
