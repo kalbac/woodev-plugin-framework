@@ -678,6 +678,113 @@ namespace Woodev\Tests\Unit\Shipping {
 			$this->assertSame( [ $kept ? self::PICKUP : self::COURIER ], $this->session->get( 'chosen_shipping_methods' ) );
 		}
 
+		/** A hold on key 1, for the goods `item-b`, as a failed parcel leaves it. */
+		private function hold_for_the_goods_of_key_one(): void {
+			$this->session->data['woodev_shipping_lost_choices'] = [
+				1 => [
+					'rate'  => self::PICKUP,
+					'shown' => self::COURIER,
+					'lines' => [ 'item-b' ],
+				],
+			];
+		}
+
+		/** @param string[] $lines the cart item keys of one package. */
+		private function parcel( array $lines, array $rates ): array {
+			return [
+				'contents' => array_fill_keys( $lines, [ 'quantity' => 1 ] ),
+				'rates'    => $rates,
+			];
+		}
+
+		public function test_a_hold_follows_its_goods_when_another_parcel_is_removed(): void {
+			$this->hold_for_the_goods_of_key_one();
+			// the first parcel (`item-a`) is gone: the second one is package 0 now, and only the courier is on offer
+			$this->packages                                 = [ $this->parcel( [ 'item-b' ], [ self::COURIER => 1 ] ) ];
+			$this->session->data['chosen_shipping_methods'] = [ self::COURIER ];
+			$errors = new \WP_Error();
+
+			Rate_Failure_Recovery::validate_classic_checkout( [ 'shipping_method' => [ self::COURIER ] ], $errors );
+
+			$this->assertSame( [ Rate_Failure_Recovery::ERROR_CODE ], $errors->get_error_codes() );
+			$this->assertSame( [ 0 ], array_keys( $this->held() ) );
+			$this->assertSame( self::PICKUP, $this->held()[0]['rate'] );
+		}
+
+		public function test_a_hold_that_moved_is_restored_where_its_goods_are_now(): void {
+			$this->hold_for_the_goods_of_key_one();
+			$this->packages                                 = [
+				$this->parcel(
+					[ 'item-b' ],
+					[
+						self::COURIER => 1,
+						self::PICKUP  => 1,
+					]
+				),
+			];
+			$this->session->data['chosen_shipping_methods'] = [ self::COURIER ];
+
+			$this->assertTrue( $this->validate_posting( self::COURIER )->has_errors() );
+			$this->assertSame( [ self::PICKUP ], $this->session->get( 'chosen_shipping_methods' ) );
+		}
+
+		public function test_a_hold_follows_goods_that_were_split_into_several_parcels(): void {
+			$this->hold_for_the_goods_of_key_one();
+			$this->session->data['woodev_shipping_lost_choices'][1]['lines'] = [ 'item-b', 'item-c' ];
+			$this->packages                                                  = [
+				$this->parcel( [ 'item-b' ], [ self::COURIER => 1 ] ),
+				$this->parcel( [ 'item-c' ], [ self::COURIER => 1 ] ),
+			];
+			$this->session->data['chosen_shipping_methods']                  = [ self::COURIER, self::COURIER ];
+
+			$this->assertTrue( $this->validate_posting( self::COURIER )->has_errors() );
+			$this->assertSame( [ 0, 1 ], array_keys( $this->held() ) );
+		}
+
+		public function test_a_hold_stays_while_nothing_is_calculated(): void {
+			$this->hold_for_the_goods_of_key_one();
+			$this->packages = [];
+
+			$this->validate_posting( self::COURIER );
+
+			$this->assertSame( [ 1 ], array_keys( $this->held() ) );
+		}
+
+		/** A classic submit posting `$posted` for package 0 against the packages and selection set up. */
+		private function validate_posting( string $posted ): \WP_Error {
+			$errors = new \WP_Error();
+
+			Rate_Failure_Recovery::validate_classic_checkout( [ 'shipping_method' => [ $posted ] ], $errors );
+
+			return $errors;
+		}
+
+		public function test_a_block_selection_is_judged_against_what_stood_selected_before_it(): void {
+			$this->refuse_the_pickup();
+			$this->assertSame( self::COURIER, $this->held()[0]['shown'] );
+
+			// a free-shipping coupon moved the selection on after the refusal; the buyer selects the courier again
+			$this->session->data['chosen_shipping_methods'] = [ 'free_shipping:4' ];
+			Rate_Failure_Recovery::note_store_api_order( null, [], new \Woodev_Rate_Failure_Request( 'POST', '/wc/store/v1/cart/select-shipping-rate' ) );
+			$this->session->data['chosen_shipping_methods']   = [ self::COURIER ];
+			$this->session->data['previous_shipping_methods'] = [ [ self::COURIER, 'free_shipping:4' ] ];
+
+			Rate_Failure_Recovery::note_block_choice( '0', self::COURIER );
+
+			$this->assertNull( $this->held() );
+		}
+
+		public function test_selecting_what_already_stood_selected_is_no_block_pick(): void {
+			$this->refuse_the_pickup();
+			$this->session->data['chosen_shipping_methods'] = [ self::COURIER ];
+			Rate_Failure_Recovery::note_store_api_order( null, [], new \Woodev_Rate_Failure_Request( 'POST', '/wc/store/v1/cart/select-shipping-rate' ) );
+			$this->session->data['previous_shipping_methods'] = [ [ self::COURIER, 'free_shipping:4' ] ];
+
+			Rate_Failure_Recovery::note_block_choice( '0', self::COURIER );
+
+			$this->assertNotNull( $this->held() );
+		}
+
 		public function test_a_restored_block_order_answers_with_totals_calculated_for_it(): void {
 			$this->request( 'POST' );
 			$this->lose_the_pickup();

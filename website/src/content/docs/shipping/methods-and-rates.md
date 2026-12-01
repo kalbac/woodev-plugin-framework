@@ -98,7 +98,7 @@ Since 2.1.33 repeating the order never places another delivery. The framework re
 - If the carrier offers it again, an order for another delivery is refused and the lost one is selected back. The classic checkout reloads the page to show it.
 - While it is not offered, every order is refused, however often it is repeated.
 - The order goes through once the customer picks a delivery themselves: on the order form, on the cart page, or on the block checkout or cart.
-- The memory ends when the cart is emptied or its last item is removed, and it does not apply to a package that holds none of the goods it was lost for.
+- The memory ends when the cart is emptied or its last item is removed. It is tied to the goods it was lost for: it follows them if removing another parcel renumbers the packages, and it does not apply to goods that were never part of it.
 
 A pick is a choice between rates. WooCommerce renders a single remaining rate as a hidden input, so there is nothing to pick and its value counts for nothing. A customer left with one rate has two ways on: wait until the lost delivery is offered again, or remove all items from the cart and add them again. The refusal tells them so. A change that brings a second rate (another address, for example) lets them pick again. Custom code that changes `chosen_shipping_methods` through a request of its own is not seen as a pick.
 

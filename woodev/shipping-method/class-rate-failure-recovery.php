@@ -45,7 +45,8 @@ if ( ! class_exists( __NAMESPACE__ . '\Rate_Failure_Recovery' ) ) :
 	 *   back (the classic page is reloaded, so it shows the selection; the block answer carries it in the cart);
 	 * - it is still not offered — every submit is refused, however often it is repeated.
 	 * The hold ends when the buyer picks a delivery themselves (order form, cart page, block checkout or cart),
-	 * when the cart is emptied or its last item removed, and for a package key that now carries other goods.
+	 * when the cart is emptied or its last item removed, and once none of the goods it was lost for is in the
+	 * cart. It follows those goods when removing a parcel re-keys the packages.
 	 *
 	 * ONLY A CHOICE BETWEEN RATES IS A PICK. A form posts its selection with every refresh, and WooCommerce renders
 	 * a lone rate as a hidden input, so a posted value counts when other rates were listed beside it and it is
@@ -116,6 +117,12 @@ if ( ! class_exists( __NAMESPACE__ . '\Rate_Failure_Recovery' ) ) :
 		 * @var bool whether this request is a block checkout order (`POST /wc/store/…/checkout`) not yet refused
 		 */
 		private static bool $block_order = false;
+
+		/**
+		 * @var array<int|string, mixed>|null the selected deliveries when a Store API rate selection began; `null`
+		 *                                    outside one
+		 */
+		private static ?array $selection_before = null;
 
 		/**
 		 * Wires the hooks; calling it again changes nothing.
@@ -305,6 +312,12 @@ if ( ! class_exists( __NAMESPACE__ . '\Rate_Failure_Recovery' ) ) :
 				self::$block_order = 'POST' === strtoupper( (string) $request->get_method() );
 			}
 
+			// WooCommerce stores the buyer's selection before it announces it: note what stood before.
+			if ( $request instanceof \WP_REST_Request && preg_match( '#^/wc/store(/v\d+)?/cart/select-shipping-rate/?$#', (string) $request->get_route() ) ) {
+				$session                = self::session();
+				self::$selection_before = null === $session ? null : (array) $session->get( 'chosen_shipping_methods' );
+			}
+
 			return $response;
 		}
 
@@ -415,10 +428,14 @@ if ( ! class_exists( __NAMESPACE__ . '\Rate_Failure_Recovery' ) ) :
 
 			foreach ( $held as $key => $choice ) {
 
+				// What stood selected before the request — a coupon may have moved it since the buyer was refused;
+				// the last refusal's snapshot is only the answer when the route did not tell us.
+				$before = null === self::$selection_before ? $choice['shown'] : ( self::$selection_before[ $key ] ?? null );
+
 				// WooCommerce ignores a rate it did not list: only a selection that took effect counts.
 				if ( ( null === $package_id || (string) $package_id === (string) $key )
 					&& ( $chosen[ $key ] ?? null ) === $rate_id
-					&& $rate_id !== $choice['shown']
+					&& $rate_id !== $before
 					&& self::is_one_of_several( $rate_id, $listed[ $key ] ?? [] )
 				) {
 					unset( $held[ $key ] );
@@ -492,7 +509,8 @@ if ( ! class_exists( __NAMESPACE__ . '\Rate_Failure_Recovery' ) ) :
 			self::$failed_rate_ids = [];
 			self::$failed_lists    = [];
 			self::$lost_choices    = [];
-			self::$block_order     = false;
+			self::$block_order       = false;
+			self::$selection_before = null;
 		}
 
 		/**
@@ -608,10 +626,10 @@ if ( ! class_exists( __NAMESPACE__ . '\Rate_Failure_Recovery' ) ) :
 
 			$packages = (array) WC()->shipping()->get_packages();
 			$held     = self::held_choices();
-			$own      = self::without_other_parcels( $held, $packages );
+			$moved    = self::following_the_goods( $held, $packages );
 
-			if ( $own !== $held ) {
-				$held = $own;
+			if ( $moved !== $held ) {
+				$held = $moved;
 				self::hold_choices( $held );
 			}
 
@@ -684,25 +702,57 @@ if ( ! class_exists( __NAMESPACE__ . '\Rate_Failure_Recovery' ) ) :
 		}
 
 		/**
-		 * Drops the choices whose package key now carries another parcel: one holding none of the goods the choice
-		 * was lost for. Keys are positions, reused by the next cart and by a split that lost a parcel. The goods,
-		 * not WooCommerce's rate-cache hash, which changes as soon as a pickup choice is lost.
+		 * Moves each choice to the package its goods are in now. Package keys are positions: removing a parcel
+		 * re-keys the others, and the next cart reuses them. A choice follows the goods it was lost for, to every
+		 * package that holds any of them (one, normally; several if the goods have been split since), and is dropped
+		 * when none is left. The goods, not WooCommerce's rate-cache hash, which changes as soon as a pickup choice
+		 * is lost.
 		 *
 		 * @param array<int|string, array{rate: string, shown: string, lines: string[]}> $held     the held choices.
 		 * @param array<int|string, mixed>                                               $packages the calculated packages.
 		 * @return array<int|string, array{rate: string, shown: string, lines: string[]}>
 		 */
-		private static function without_other_parcels( array $held, array $packages ): array {
+		private static function following_the_goods( array $held, array $packages ): array {
+
+			// Nothing calculated yet (the block cart validation of WooCommerce below 11.3): nothing to compare.
+			if ( [] === $packages ) {
+				return $held;
+			}
+
+			$followed = [];
 
 			foreach ( $held as $key => $choice ) {
 
-				// A package with no contents to compare keeps the choice.
-				if ( isset( $packages[ $key ] ) && [] !== $choice['lines'] && [] === array_intersect( $choice['lines'], self::package_lines( $packages[ $key ] ) ) ) {
-					unset( $held[ $key ] );
+				// No goods recorded: keep the choice where it is.
+				if ( [] === $choice['lines'] ) {
+					$followed[ $key ] = $choice;
+
+					continue;
+				}
+
+				$homes = [];
+
+				foreach ( $packages as $package_key => $package ) {
+					if ( [] !== array_intersect( $choice['lines'], self::package_lines( $package ) ) ) {
+						$homes[] = $package_key;
+					}
+				}
+
+				foreach ( $homes as $home ) {
+
+					if ( isset( $followed[ $home ] ) ) {
+						// two choices met in one package: the first stays, and both parcels' goods are its own
+						$followed[ $home ]['lines'] = array_values( array_unique( array_merge( $followed[ $home ]['lines'], $choice['lines'] ) ) );
+
+						continue;
+					}
+
+					// what the buyer sees in a package it was not held for is not known
+					$followed[ $home ] = $home === $key ? $choice : array_merge( $choice, [ 'shown' => '' ] );
 				}
 			}
 
-			return $held;
+			return $followed;
 		}
 
 		/**

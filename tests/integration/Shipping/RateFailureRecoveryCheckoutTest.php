@@ -599,13 +599,14 @@ namespace Woodev\Tests\Integration\Shipping {
 		 * The classic «place order», through the whole of `WC_Checkout::process_checkout()`. An order that gets
 		 * through is stopped before its payment, and is in {@see self::$placed}.
 		 *
-		 * @param array<string, string> $fields further posted fields.
+		 * @param string|string[]       $shipping_method the delivery posted for the package, or for each of them.
+		 * @param array<string, string> $fields          further posted fields.
 		 * @return array<string, mixed> the AJAX answer of a refused order; empty for a placed one.
 		 */
-		private function place_classic_order( string $shipping_method, string $payment_method = 'bacs', array $fields = [] ): array {
+		private function place_classic_order( $shipping_method, string $payment_method = 'bacs', array $fields = [] ): array {
 			$_POST = [
 				'woocommerce-process-checkout-nonce' => wp_create_nonce( 'woocommerce-process_checkout' ),
-				'shipping_method'                    => [ $shipping_method ],
+				'shipping_method'                    => (array) $shipping_method,
 				'payment_method'                     => $payment_method,
 			];
 
@@ -1225,6 +1226,118 @@ namespace Woodev\Tests\Integration\Shipping {
 				WC()->session->set( 'woodev_test_provider_pickup_selection', null );
 				Location_Provider_Registry::instance()->reset_for_tests();
 			}
+		}
+
+		/** A second product, shipped as a parcel of its own, and both parcels choosing the carrier's pickup. */
+		private function two_parcels_choosing_pickup(): void {
+			$second = new \WC_Product_Simple();
+			$second->set_name( 'Second parcel' );
+			$second->set_regular_price( '200' );
+			$second->save();
+			WC()->cart->add_to_cart( $second->get_id() );
+			$this->two_parcels = true;
+
+			$this->calculate();
+			WC()->session->set( 'chosen_shipping_methods', [ $this->pickup_rate, $this->pickup_rate ] );
+			$this->calculate();
+			$this->assertSame( [ $this->pickup_rate, $this->pickup_rate ], array_values( WC()->session->get( 'chosen_shipping_methods' ) ) );
+		}
+
+		/** @return int[] the package keys the held choices are kept under. */
+		private function held_keys(): array {
+			return array_keys( (array) WC()->session->get( 'woodev_shipping_lost_choices' ) );
+		}
+
+		/**
+		 * The second parcel loses its pickup and the first one's goods leave the cart: the second parcel is package
+		 * 0 now, with the carrier still down.
+		 */
+		private function lose_the_second_parcel_then_remove_the_first(): void {
+			$this->drop_the_fixtures_checkout_rules();
+			$this->two_parcels_choosing_pickup();
+			$lines = array_keys( WC()->cart->get_cart() );
+
+			\Woodev_Switchable_Carrier_Method::$down_for = 'second';
+			$this->take_the_carrier_down();
+			$this->assertSame( [ 1 ], $this->refusal_keys_of_the_first_submit() );
+			$this->next_request();
+
+			// the splitter now names the remaining goods the first parcel, so the carrier is down for all
+			\Woodev_Switchable_Carrier_Method::$down_for = null;
+			WC()->cart->remove_cart_item( $lines[0] );
+			$this->calculate();
+			$this->next_request();
+
+			$this->assertSame( 1, count( WC()->cart->get_cart() ) );
+			$this->assertSame( $this->flat_rate, $this->selected() );
+		}
+
+		/** @var string the checkout under test, `classic` or `block` */
+		private string $first_submit = 'classic';
+
+		/** @return int[] */
+		private function refusal_keys_of_the_first_submit(): array {
+
+			if ( 'classic' === $this->first_submit ) {
+				$this->assert_refused_by_the_framework_alone( $this->place_classic_order( [ $this->pickup_rate, $this->pickup_rate ] ) );
+			} else {
+				$this->assert_refused_with_the_cart( $this->place_block_order( 'bacs' ) );
+			}
+
+			return $this->held_keys();
+		}
+
+		public function test_a_classic_hold_follows_its_goods_when_the_other_parcel_is_removed(): void {
+
+			$this->lose_the_second_parcel_then_remove_the_first();
+
+			// the pickup is still unavailable and the courier is what the form shows: nothing was picked
+			$answer = $this->place_classic_order( $this->flat_rate );
+
+			$this->assert_refused_by_the_framework_alone( $answer );
+			$this->assertSame( [ 0 ], $this->held_keys(), 'the hold moved with its goods' );
+		}
+
+		public function test_a_block_hold_follows_its_goods_when_the_other_parcel_is_removed(): void {
+
+			$this->first_submit = 'block';
+			$this->lose_the_second_parcel_then_remove_the_first();
+
+			$this->assert_refused_with_the_cart( $this->place_block_order( 'bacs' ) );
+			$this->assertNull( $this->placed, 'no order is placed' );
+			$this->assertSame( [ 0 ], $this->held_keys(), 'the hold moved with its goods' );
+		}
+
+		public function test_a_rate_selected_after_a_coupon_moved_the_selection_is_a_pick_on_the_block_checkout(): void {
+
+			$free = 'free_shipping:' . $this->zone->add_shipping_method( 'free_shipping' );
+			update_option(
+				'woocommerce_free_shipping_' . explode( ':', $free )[1] . '_settings',
+				[
+					'title'    => 'Free',
+					'requires' => 'coupon',
+				]
+			);
+			$coupon = new \WC_Coupon();
+			$coupon->set_code( 'freeship' );
+			$coupon->set_discount_type( 'fixed_cart' );
+			$coupon->set_amount( 0 );
+			$coupon->set_free_shipping( true );
+			$coupon->save();
+
+			$this->lose_the_pickup_on_a_block_submit();
+			$this->assertSame( $this->flat_rate, $this->selected() );
+
+			// the coupon brings free shipping in, and WooCommerce selects it for the buyer
+			$this->assertTrue( WC()->cart->apply_coupon( 'freeship' ) );
+			$this->calculate();
+			$this->assertSame( $free, $this->selected() );
+			$this->next_request();
+
+			// the buyer chooses the rate the refusal had left them on
+			$this->select_block_rate( $this->flat_rate );
+
+			$this->assert_placed_with( $this->flat_rate, $this->place_block_order( 'bacs' ) );
 		}
 	}
 }
