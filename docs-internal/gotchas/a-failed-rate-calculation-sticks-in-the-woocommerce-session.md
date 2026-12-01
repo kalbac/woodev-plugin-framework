@@ -66,6 +66,22 @@ cannot pick it: the way on is the lost rate returning or an emptied cart, and th
 still ask a failing carrier more than once: losing a pickup choice changes the package. A carrier failure turned into
 `null` fires no action and is not covered.
 
+## Scope — one package
+
+The hold keeps the delivery from being replaced on a repeat order **for a cart of one package**. No Woodev carrier
+splits a cart, so that is every Woodev shop. A third-party package splitter (WooCommerce's Advanced Shipping Packages,
+Multiple Shipping Packages) is not covered, and three gaps are known and left open — card
+[#2129](https://github.com/kalbac/woodev-plugin-framework/issues/2129):
+
+1. Recovery compares the lost choice with the packages it was made for, so a package created by a split after the
+   loss goes through with its substitute once the original one recovers.
+2. A pick on one package ends the hold for all of them, so another package that lost its delivery goes through with
+   its substitute.
+3. On the classic checkout, picking the recovered rate again is ignored after a package changed its key (another
+   parcel removed), so the buyer must pick a third rate first.
+
+The fix, if it is needed, keeps the one record and acknowledges only the package the buyer picked for.
+
 ## Related
 
 - [woocommerce-caches-rates-per-package-hash-so-a-rate-gate-must-change-the-package](woocommerce-caches-rates-per-package-hash-so-a-rate-gate-must-change-the-package.md) — the same session cache, a gate instead of a failure

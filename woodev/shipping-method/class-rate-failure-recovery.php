@@ -50,6 +50,13 @@ if ( ! class_exists( __NAMESPACE__ . '\Rate_Failure_Recovery' ) ) :
 	 * the lost deliveries are chosen again, when the cart is emptied or its last item removed, and once none of its
 	 * lines is in the cart. There is no package identity in it: a pick on any package ends it.
 	 *
+	 * SCOPE: THE GUARANTEE HOLDS FOR A CART OF ONE PACKAGE. No Woodev carrier splits a cart, so that is every
+	 * Woodev shop; a third-party package splitter is not covered. Three gaps are known and left open
+	 * (https://github.com/kalbac/woodev-plugin-framework/issues/2129): recovery looks at the packages the lost
+	 * choice was made for, not at a package that appeared since, so such a package can go through with its
+	 * substitute; a pick on one package ends the hold for all of them; and on the classic checkout a pick of the
+	 * recovered rate is ignored after a package changed its key.
+	 *
 	 * ONLY A CHOICE BETWEEN RATES IS A PICK. A form posts its selection with every refresh, and WooCommerce renders
 	 * a lone rate as a hidden input, so a posted value counts when other rates were listed beside it and it is
 	 * not what the buyer already had in front of them. A buyer left with a single rate cannot pick it: they wait
