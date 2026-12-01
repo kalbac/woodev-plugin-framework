@@ -7,6 +7,7 @@
 
 namespace Woodev\Framework\Marketplace\Stock;
 
+use Woodev\Framework\Marketplace\Data\Persistence_Exception;
 use Woodev\Framework\Marketplace\Governor\Sync_Cadence;
 
 defined( 'ABSPATH' ) || exit;
@@ -235,7 +236,7 @@ final class Sync_State_Queue {
 		);
 
 		if ( false === $changed ) {
-			throw new \RuntimeException( 'The pair could not be armed again: ' . $this->db->last_error ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
+			throw new Persistence_Exception( 'The pair could not be armed again: ' . $this->db->last_error ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
 		}
 	}
 
@@ -375,7 +376,7 @@ final class Sync_State_Queue {
 		$deleted = $this->db->query( $sql ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared -- Prepared above.
 
 		if ( false === $deleted ) {
-			throw new \RuntimeException( 'The sync_state rows of a link could not be retired: ' . $this->db->last_error ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
+			throw new Persistence_Exception( 'The sync_state rows of a link could not be retired: ' . $this->db->last_error ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
 		}
 
 		return (int) $deleted;
@@ -427,7 +428,7 @@ final class Sync_State_Queue {
 		$inserted = $this->db->query( $sql ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared -- Prepared above.
 
 		if ( false === $inserted ) {
-			throw new \RuntimeException( 'A sync_state write was refused by the database: ' . $this->db->last_error ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
+			throw new Persistence_Exception( 'A sync_state write was refused by the database: ' . $this->db->last_error ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
 		}
 
 		// A row another writer made in between is updated instead.
@@ -583,7 +584,7 @@ final class Sync_State_Queue {
 		$changed = $this->db->query( $sql . $extra ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared -- Prepared above.
 
 		if ( false === $changed ) {
-			throw new \RuntimeException( 'A sync_state write was refused by the database: ' . $this->db->last_error ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
+			throw new Persistence_Exception( 'A sync_state write was refused by the database: ' . $this->db->last_error ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
 		}
 
 		if ( 1 === $changed ) {

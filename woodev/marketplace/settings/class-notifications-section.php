@@ -12,7 +12,9 @@ use Woodev\Framework\Marketplace\Admin\Diagnostics\Report_Redactor;
 use Woodev\Framework\Marketplace\Admin\Shared\Notification_State_Text;
 use Woodev\Framework\Marketplace\Capabilities\Capability;
 use Woodev\Framework\Marketplace\Capabilities\Marketplace_Adapter;
+use Woodev\Framework\Marketplace\Data\Persistence_Exception;
 use Woodev\Framework\Marketplace\Data\Uninstaller;
+use Woodev\Framework\Marketplace\Intake\Account_Read_Exception;
 use Woodev\Framework\Marketplace\Intake\Event_Names;
 use Woodev\Framework\Marketplace\Intake\Last_Notification_Reader;
 use Woodev\Framework\Marketplace\Intake\Notification_Account;
@@ -99,6 +101,13 @@ final class Notifications_Section implements Settings_Section_Provider {
 	private $clock;
 
 	/**
+	 * Writes a line to the error log (`function ( string $line ): void`).
+	 *
+	 * @var callable|null
+	 */
+	private $log_error;
+
+	/**
 	 * Creates the notifications section provider.
 	 *
 	 * @since 2.1.2
@@ -109,6 +118,7 @@ final class Notifications_Section implements Settings_Section_Provider {
 	 * @param License_Gate                $license            Licence gate.
 	 * @param string                      $plugin_id          Plugin id (scopes action button ids).
 	 * @param callable|null               $clock              `function (): int`, defaults to `time`.
+	 * @param callable|null               $log_error          `function ( string $line ): void`; since 2.1.32.
 	 */
 	public function __construct(
 		Marketplace_Adapter $adapter,
@@ -116,8 +126,10 @@ final class Notifications_Section implements Settings_Section_Provider {
 		Last_Notification_Reader $last_notifications,
 		License_Gate $license,
 		string $plugin_id = '',
-		?callable $clock = null
+		?callable $clock = null,
+		?callable $log_error = null
 	) {
+		$this->log_error          = $log_error;
 		$this->adapter            = $adapter;
 		$this->accounts           = $accounts;
 		$this->last_notifications = $last_notifications;
@@ -538,7 +550,8 @@ final class Notifications_Section implements Settings_Section_Provider {
 	}
 
 	/**
-	 * Executes a remote push action under the licence gate, refreshes stored registration state and redacts errors.
+	 * Executes a remote push action under the licence gate, refreshes stored registration state and redacts errors. A failure of
+	 * the shop's own database is logged and answered with a general sentence.
 	 *
 	 * @param int      $account_id Account id.
 	 * @param callable $operation  `function ( Push_Admin $admin, Notification_Account $account, string $url ): Tool_Result`.
@@ -549,6 +562,22 @@ final class Notifications_Section implements Settings_Section_Provider {
 			return Tool_Result::failure( __( 'Лицензия не действует — продлите её на странице лицензии Woodev.', 'woodev-plugin-framework' ) );
 		}
 
+		try {
+			return $this->run_against_marketplace( $account_id, $operation );
+		} catch ( Persistence_Exception | Account_Read_Exception $e ) {
+			return $this->database_failure( $account_id, $e );
+		}
+	}
+
+	/**
+	 * Runs the push action of one account and refreshes what the shop stores about its URL.
+	 *
+	 * @param int      $account_id Account id.
+	 * @param callable $operation  See {@see self::run_action()}.
+	 * @return Tool_Result
+	 * @throws Persistence_Exception|Account_Read_Exception When the shop's database refuses.
+	 */
+	private function run_against_marketplace( int $account_id, callable $operation ): Tool_Result {
 		$account = $this->accounts->find( $account_id );
 		if ( null === $account ) {
 			return Tool_Result::failure( __( 'Аккаунт не найден.', 'woodev-plugin-framework' ) );
@@ -566,6 +595,8 @@ final class Notifications_Section implements Settings_Section_Provider {
 			( new Registration_Refresher( $this->accounts, $this->adapter->id() ) )->refresh( $admin, $account );
 
 			return $result;
+		} catch ( Persistence_Exception | Account_Read_Exception $e ) {
+			throw $e;
 		} catch ( \Throwable $e ) {
 			$safe = Report_Redactor::redact_text(
 				$e->getMessage(),
@@ -575,5 +606,20 @@ final class Notifications_Section implements Settings_Section_Provider {
 
 			return Tool_Result::failure( '' !== $safe ? $safe : __( 'Не удалось выполнить запрос к маркетплейсу.', 'woodev-plugin-framework' ) );
 		}
+	}
+
+	/**
+	 * Logs a refusal of the shop's database and answers without its text.
+	 *
+	 * @param int        $account_id Account id.
+	 * @param \Throwable $failure    What was refused.
+	 * @return Tool_Result
+	 */
+	private function database_failure( int $account_id, \Throwable $failure ): Tool_Result {
+		if ( null !== $this->log_error ) {
+			call_user_func( $this->log_error, 'notifications: account ' . $account_id . ': ' . $failure->getMessage() );
+		}
+
+		return Tool_Result::failure( Persistence_Exception::reason_for_merchant( $failure ) );
 	}
 }

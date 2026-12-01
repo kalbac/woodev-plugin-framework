@@ -344,6 +344,34 @@ final class PollTaskRunnerTest extends Export_Test_Case {
 	}
 
 	/**
+	 * The last attempt that cannot read the task's items gives up with a general sentence on the card: the database's text is for
+	 * the log (#2113).
+	 *
+	 * @return void
+	 */
+	public function test_giving_up_on_unread_task_items_keeps_the_database_text_off_the_card(): void {
+		$link                = $this->sent( 'NB-1' );
+		$this->db->fail_read = function ( string $query ): bool {
+			if ( false === strpos( $query, 'WHERE task_id = ' ) || false === strpos( $query, 'ORDER BY link_id ASC' ) ) {
+				return false;
+			}
+
+			$this->db->fail_read = null;
+
+			return true;
+		};
+
+		$this->poll( Poll_Task_Runner::MAX_ATTEMPTS - 1 );
+
+		$card = $this->links()->last_error( (int) $link->link_id() )['text'];
+
+		$this->assertNull( $this->db->fail_read, 'the run reached the read the test loses' );
+		$this->assertStringContainsString( 'Сайт не смог сохранить или прочитать данные', $card );
+		$this->assertStringNotContainsString( 'MySQL server has gone away', $card );
+		$this->assertStringContainsString( 'MySQL server has gone away', implode( "\n", $this->log ) );
+	}
+
+	/**
 	 * An exception nobody classified is retried the same way and reported.
 	 *
 	 * @return void

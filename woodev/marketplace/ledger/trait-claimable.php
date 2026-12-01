@@ -7,6 +7,8 @@
 
 namespace Woodev\Framework\Marketplace\Ledger;
 
+use Woodev\Framework\Marketplace\Data\Persistence_Exception;
+
 defined( 'ABSPATH' ) || exit;
 
 /**
@@ -184,7 +186,7 @@ trait Claimable {
 		);
 
 		if ( false === $changed ) {
-			throw new \RuntimeException( 'A claimed write was refused by the database: ' . $db->last_error ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
+			throw new Persistence_Exception( 'A claimed write was refused by the database: ' . $db->last_error ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
 		}
 
 		return 1 === $changed || $this->holds( $table, $key, $token );

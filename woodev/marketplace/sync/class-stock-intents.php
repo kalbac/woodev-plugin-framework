@@ -77,7 +77,7 @@ final class Stock_Intents {
 	private $policy;
 
 	/**
-	 * Takes a hook whose links could not be read: `function ( int $product_id, bool $removal, \Throwable $failure ): void`.
+	 * Takes a hook the database refused: `function ( int $product_id, bool $removal, \Throwable $failure ): void`.
 	 *
 	 * @var callable|null
 	 */
@@ -118,8 +118,9 @@ final class Stock_Intents {
 	}
 
 	/**
-	 * Names who tries a hook again when the database refuses to read the product's links. A hook never throws that refusal: it
-	 * runs inside a checkout or a product save. Without a taker the hook records nothing.
+	 * Names who tries a hook again when the database refuses to read the product's links, or (since 2.1.32) to store what the
+	 * hook records. A hook never throws that refusal outside a stock transaction: it runs inside a checkout or a product save.
+	 * Without a taker the hook records nothing.
 	 *
 	 * @since 2.1.31
 	 *
@@ -137,17 +138,23 @@ final class Stock_Intents {
 	 *
 	 * @param mixed $product The product whose stock changed.
 	 * @return void
+	 * @throws Persistence_Exception Inside a stock transaction, when the database refuses a write.
 	 */
 	public function on_stock_change( $product ): void {
 		if ( ! $product instanceof \WC_Product || 'trash' === get_post_status( $product->get_id() ) ) {
 			return;
 		}
 
-		foreach ( $this->offers_or_retry( $product->get_id(), false ) as $link ) {
-			if ( $this->fed_by( $link, $product ) ) {
-				$this->record_stock( $link );
-			}
-		}
+		$this->record_or_retry(
+			$this->offers_or_retry( $product->get_id(), false ),
+			function ( Link_Record $link ) use ( $product ): void {
+				if ( $this->fed_by( $link, $product ) ) {
+					$this->record_stock( $link );
+				}
+			},
+			$product->get_id(),
+			false
+		);
 	}
 
 	/**
@@ -157,15 +164,14 @@ final class Stock_Intents {
 	 *
 	 * @param mixed $post_id Post id.
 	 * @return void
+	 * @throws Persistence_Exception Inside a stock transaction, when the database refuses a write.
 	 */
 	public function on_removed( $post_id ): void {
 		if ( ! self::is_product( (int) $post_id ) ) {
 			return;
 		}
 
-		foreach ( $this->offers_or_retry( (int) $post_id, true ) as $link ) {
-			$this->record_archive( $link );
-		}
+		$this->record_or_retry( $this->offers_or_retry( (int) $post_id, true ), [ $this, 'record_archive' ], (int) $post_id, true );
 	}
 
 	/**
@@ -203,6 +209,7 @@ final class Stock_Intents {
 	 *
 	 * @param mixed $post_id Post id.
 	 * @return void
+	 * @throws Persistence_Exception Inside a stock transaction, when the database refuses a write.
 	 */
 	public function on_restored( $post_id ): void {
 		$product = self::is_product( (int) $post_id ) ? wc_get_product( (int) $post_id ) : null;
@@ -211,9 +218,7 @@ final class Stock_Intents {
 			return;
 		}
 
-		foreach ( $this->offers_or_retry( $product->get_id(), false ) as $link ) {
-			$this->record_stock( $link );
-		}
+		$this->record_or_retry( $this->offers_or_retry( $product->get_id(), false ), [ $this, 'record_stock' ], $product->get_id(), false );
 	}
 
 	/**
@@ -361,6 +366,31 @@ final class Stock_Intents {
 	}
 
 	/**
+	 * Records each link of a hook. A refused write never leaves the hook, which is inside a checkout or a product save: the
+	 * product goes to the retry. Inside a stock transaction it is thrown on, so that the job behind it rolls back and repeats.
+	 *
+	 * @param Link_Record[] $links      Links of the product.
+	 * @param callable      $record     `function ( Link_Record $link ): void`.
+	 * @param int           $product_id Product or variation id.
+	 * @param bool          $removal    Whether the hook is the product's removal.
+	 * @return void
+	 * @throws Persistence_Exception Inside a stock transaction.
+	 */
+	private function record_or_retry( array $links, callable $record, int $product_id, bool $removal ): void {
+		try {
+			foreach ( $links as $link ) {
+				$record( $link );
+			}
+		} catch ( Persistence_Exception $e ) {
+			if ( Stock_Transaction::is_running() ) {
+				throw $e;
+			}
+
+			$this->hand_to_retry( $product_id, $removal, $e );
+		}
+	}
+
+	/**
 	 * Lists the links of a product for a hook. A refused read hands the hook to the retry and gives the hook nothing to do.
 	 *
 	 * @param int  $product_id Product or variation id.
@@ -371,11 +401,23 @@ final class Stock_Intents {
 		try {
 			return $this->links->offers_of_product_or_fail( $product_id );
 		} catch ( Persistence_Exception $e ) {
-			if ( null !== $this->retry_unread ) {
-				call_user_func( $this->retry_unread, $product_id, $removal, $e );
-			}
+			$this->hand_to_retry( $product_id, $removal, $e );
 
 			return [];
+		}
+	}
+
+	/**
+	 * Gives a hook the database refused to whoever tries it again.
+	 *
+	 * @param int                   $product_id Product or variation id.
+	 * @param bool                  $removal    Whether the hook is the product's removal.
+	 * @param Persistence_Exception $failure    What was refused.
+	 * @return void
+	 */
+	private function hand_to_retry( int $product_id, bool $removal, Persistence_Exception $failure ): void {
+		if ( null !== $this->retry_unread ) {
+			call_user_func( $this->retry_unread, $product_id, $removal, $failure );
 		}
 	}
 

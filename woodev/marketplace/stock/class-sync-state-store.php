@@ -7,6 +7,7 @@
 
 namespace Woodev\Framework\Marketplace\Stock;
 
+use Woodev\Framework\Marketplace\Data\Persistence_Exception;
 use Woodev\Framework\Marketplace\Ledger\Account_Rows;
 defined( 'ABSPATH' ) || exit;
 
@@ -149,13 +150,15 @@ final class Sync_State_Store {
 			);
 
 		if ( false === $done ) {
+			$error = (string) $this->db->last_error; // The read below clears it.
+
 			// Two writers inserting the first row at once: the loser's INSERT fails on the primary key. That is a lost write, not a
 			// database fault, when the row is there now.
 			if ( null === $row && null !== $this->pending( $key ) ) {
 				return false;
 			}
 
-			throw new \RuntimeException( 'The sync intent could not be stored: ' . $this->db->last_error ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
+			throw new Persistence_Exception( 'The sync intent could not be stored: ' . $error ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
 		}
 
 		// The update is keyed on the revision this call read (spec 3.5): zero rows means another writer stored a newer revision in
@@ -201,7 +204,7 @@ final class Sync_State_Store {
 		);
 
 		if ( false === $changed ) {
-			throw new \RuntimeException( 'The pair could not be made due again: ' . $this->db->last_error ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
+			throw new Persistence_Exception( 'The pair could not be made due again: ' . $this->db->last_error ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
 		}
 	}
 
@@ -261,7 +264,7 @@ final class Sync_State_Store {
 		);
 
 		if ( false === $inserted || false === $updated ) {
-			throw new \RuntimeException( 'The moved sync intent could not be stored: ' . $this->db->last_error ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
+			throw new Persistence_Exception( 'The moved sync intent could not be stored: ' . $this->db->last_error ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
 		}
 	}
 

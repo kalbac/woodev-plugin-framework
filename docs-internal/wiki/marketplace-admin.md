@@ -1681,6 +1681,14 @@ fresh link whose row `Card_Linker` could not read. A read that only feeds anothe
 was account 0, which passed the reservation check and stored identifiers nobody could find. The
 article-rename job comes back instead of failing the waiting changes, until its last attempt.
 
+**Every store failure that quotes the database is a `Persistence_Exception` (#2113, 2.1.32)**: the ledgers, claimed
+writes, the order registry, the price queue, `sync_state`, the stock transaction, the analytics read and the link writes,
+so `reason_for_merchant()` covers all of them (it treats `Account_Read_Exception` the same way). The class extends
+`RuntimeException`, so released plugins' catches hold. A `Stock_Intents` hook also sends a refused **write** to
+`Retry_Stock_Runner`, and `Card_Linker` does so for a first send — except inside `Stock_Transaction::run()`
+(`is_running()`), where the write is thrown on: a deadlock rolls the whole transaction back, and work that went on would
+commit without what came before.
+
 ## Orders the seller delivers (#2007)
 
 Card WF9 of the Wildberries design (`2.1.29`). An order the shop ships itself (DBS) is an ordinary WooCommerce order with a

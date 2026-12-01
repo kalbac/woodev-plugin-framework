@@ -7,6 +7,8 @@
 
 namespace Woodev\Framework\Marketplace\Data;
 
+use Woodev\Framework\Marketplace\Intake\Account_Read_Exception;
+
 defined( 'ABSPATH' ) || exit;
 
 /**
@@ -57,8 +59,9 @@ final class Persistence_Exception extends \RuntimeException {
 	}
 
 	/**
-	 * What a merchant screen says about a failure: the failure's own text, except for this one. Its text carries the database's
-	 * diagnostics, which belong in the log; whoever shows this sentence logs the failure itself.
+	 * What a merchant screen says about a failure: the failure's own text, except for a database one (this class, and since
+	 * 2.1.32 a refused account read). Its text carries the database's diagnostics, which belong in the log; whoever shows this
+	 * sentence logs the failure itself.
 	 *
 	 * @since 2.1.31
 	 *
@@ -66,7 +69,7 @@ final class Persistence_Exception extends \RuntimeException {
 	 * @return string
 	 */
 	public static function reason_for_merchant( \Throwable $failure ): string {
-		return $failure instanceof self
+		return $failure instanceof self || $failure instanceof Account_Read_Exception
 			? __( 'Сайт не смог сохранить или прочитать данные. Повторите чуть позже.', 'woodev-plugin-framework' )
 			: $failure->getMessage();
 	}

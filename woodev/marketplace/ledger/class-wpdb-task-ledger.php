@@ -113,7 +113,7 @@ final class Wpdb_Task_Ledger implements Task_Ledger {
 		);
 
 		if ( false === $inserted ) {
-			throw new \RuntimeException( 'The task row could not be stored: ' . $this->db->last_error ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
+			throw new Persistence_Exception( 'The task row could not be stored: ' . $this->db->last_error ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
 		}
 
 		$task_id = (int) $this->db->insert_id;
@@ -142,7 +142,7 @@ final class Wpdb_Task_Ledger implements Task_Ledger {
 			];
 
 			if ( false === $this->db->insert( $this->items, $row ) ) {
-				throw new \RuntimeException( 'The task item could not be stored: ' . $this->db->last_error ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
+				throw new Persistence_Exception( 'The task item could not be stored: ' . $this->db->last_error ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
 			}
 		}
 
@@ -222,7 +222,7 @@ final class Wpdb_Task_Ledger implements Task_Ledger {
 		$columns['result'] = (string) json_encode( $result ); // phpcs:ignore WordPress.WP.AlternativeFunctions.json_encode_json_encode -- The marketplace layer calls no WordPress function.
 
 		if ( false === $this->db->update( $this->tasks, $columns, [ 'task_id' => $task_id ] ) ) {
-			throw new \RuntimeException( 'The task result could not be stored: ' . $this->db->last_error ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
+			throw new Persistence_Exception( 'The task result could not be stored: ' . $this->db->last_error ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
 		}
 	}
 
@@ -380,7 +380,7 @@ final class Wpdb_Task_Ledger implements Task_Ledger {
 			$result['sent_links'] = array_values( array_diff( $sent, [ $link_id ] ) );
 
 			if ( false === $this->db->update( $this->tasks, [ 'result' => (string) json_encode( $result ) ], [ 'task_id' => (int) $row['task_id'] ] ) ) { // phpcs:ignore WordPress.WP.AlternativeFunctions.json_encode_json_encode -- The marketplace layer calls no WordPress function.
-				throw new \RuntimeException( 'The send history of a link could not be ended: ' . $this->db->last_error ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
+				throw new Persistence_Exception( 'The send history of a link could not be ended: ' . $this->db->last_error ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
 			}
 		}
 	}
@@ -540,7 +540,7 @@ final class Wpdb_Task_Ledger implements Task_Ledger {
 
 		// A failed read is not «the task has no items»: a task read that way would be closed as finished.
 		if ( ! is_array( $rows ) || '' !== (string) $this->db->last_error ) {
-			throw new \RuntimeException( 'The items of a task could not be read: ' . $this->db->last_error ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
+			throw new Persistence_Exception( 'The items of a task could not be read: ' . $this->db->last_error ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
 		}
 
 		$items = [];
