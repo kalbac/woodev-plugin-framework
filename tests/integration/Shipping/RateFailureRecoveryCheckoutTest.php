@@ -15,6 +15,9 @@
 
 namespace Woodev\Tests\Integration\Shipping {
 
+	use Woodev\Framework\Shipping\Location\Location_Provider_Registry;
+	use Woodev\Framework\Shipping\Location\Location_Record;
+	use Woodev\Framework\Shipping\Pickup\Pickup_Selection_Service;
 	use Woodev\Framework\Shipping\Rate_Failure_Recovery;
 	use Woodev\Tests\Integration\TestCase;
 
@@ -495,15 +498,20 @@ namespace Woodev\Tests\Integration\Shipping {
 			$this->assertSame( [ $this->pickup_rate, $this->flat_rate ], array_values( WC()->session->get( 'chosen_shipping_methods' ) ) );
 		}
 
-		/** Cash on delivery for the carrier's pickup only, chosen with it. */
-		private function choose_pickup_paying_on_delivery(): void {
-			// the fixture plugin's own required field, locality and pickup point rules are not under test, and an
-			// order must be able to go through. The hook table is restored after the test.
+		/**
+		 * The fixture plugin's own required field, locality and pickup point rules are not what most of these tests
+		 * are about, and their orders must go through without a point. The hook table is restored after the test;
+		 * {@see self::test_a_confirmed_pickup_point_survives_the_recovery_with_the_checkout_rules_on()} keeps them.
+		 */
+		private function drop_the_fixtures_checkout_rules(): void {
 			remove_all_actions( 'woocommerce_checkout_process' );
 			remove_all_actions( 'woocommerce_store_api_checkout_update_order_from_request' );
 			remove_all_actions( 'woocommerce_store_api_checkout_order_processed' );
 			remove_all_actions( 'woocommerce_checkout_validate_order_before_payment' );
+		}
 
+		/** Cash on delivery for the carrier's pickup only, chosen with it. */
+		private function choose_pickup_paying_on_delivery(): void {
 			update_option(
 				'woocommerce_cod_settings',
 				[
@@ -585,9 +593,10 @@ namespace Woodev\Tests\Integration\Shipping {
 		 * The classic «place order», through the whole of `WC_Checkout::process_checkout()`. An order that gets
 		 * through is stopped before its payment, and is in {@see self::$placed}.
 		 *
+		 * @param array<string, string> $fields further posted fields.
 		 * @return array<string, mixed> the AJAX answer of a refused order; empty for a placed one.
 		 */
-		private function place_classic_order( string $shipping_method, string $payment_method = 'bacs' ): array {
+		private function place_classic_order( string $shipping_method, string $payment_method = 'bacs', array $fields = [] ): array {
 			$_POST = [
 				'woocommerce-process-checkout-nonce' => wp_create_nonce( 'woocommerce-process_checkout' ),
 				'shipping_method'                    => [ $shipping_method ],
@@ -599,6 +608,7 @@ namespace Woodev\Tests\Integration\Shipping {
 			}
 
 			$_POST['billing_email'] = 'buyer@example.org';
+			$_POST                 += $fields;
 			$_REQUEST               = $_POST;
 			$this->placed           = null;
 
@@ -675,6 +685,7 @@ namespace Woodev\Tests\Integration\Shipping {
 
 		/** The stand's sequence up to the second click: refused, the carrier recovers, the form refreshes. */
 		private function lose_the_pickup_on_a_classic_submit(): void {
+			$this->drop_the_fixtures_checkout_rules();
 			$this->choose_pickup_paying_on_delivery();
 			$this->take_the_carrier_down();
 
@@ -816,6 +827,7 @@ namespace Woodev\Tests\Integration\Shipping {
 
 		/** The stand's sequence on the block checkout up to the second click. */
 		private function lose_the_pickup_on_a_block_submit(): void {
+			$this->drop_the_fixtures_checkout_rules();
 			$this->choose_pickup_paying_on_delivery();
 			$this->take_the_carrier_down();
 
@@ -827,6 +839,15 @@ namespace Woodev\Tests\Integration\Shipping {
 
 		public function test_an_unchanged_second_block_submit_does_not_place_the_other_delivery(): void {
 
+			// a price of its own, so that totals left over from the other delivery show
+			update_option(
+				'woocommerce_flat_rate_' . explode( ':', $this->flat_rate )[1] . '_settings',
+				[
+					'title'      => 'Flat',
+					'cost'       => '10',
+					'tax_status' => 'none',
+				]
+			);
 			$this->lose_the_pickup_on_a_block_submit();
 			\Woodev_Switchable_Carrier_Method::$down = false;
 
@@ -836,6 +857,7 @@ namespace Woodev\Tests\Integration\Shipping {
 			$this->assertNull( $this->placed, 'no order is placed' );
 			$this->assert_refused_with_the_cart( $answer );
 			$this->assertSame( [ $this->pickup_rate ], $this->selected_in_the_answer( $answer ), 'the cart answers with pickup selected' );
+			$this->assert_the_answered_totals_include_the_selected_delivery( $answer );
 			$this->next_request();
 
 			$this->assert_placed_with( $this->pickup_rate, $this->place_block_order( 'cod' ) );
@@ -885,6 +907,189 @@ namespace Woodev\Tests\Integration\Shipping {
 			$this->next_request();
 
 			$this->assert_placed_with( $this->flat_rate, $this->place_block_order( 'bacs' ) );
+		}
+
+		/** @param array{0: int, 1: array<string, mixed>} $answer a refused block order. */
+		private function assert_the_answered_totals_include_the_selected_delivery( array $answer ): void {
+			$cart   = ( (array) json_decode( (string) wp_json_encode( $answer[1] ), true ) )['data']['cart'];
+			$totals = $cart['totals'];
+			$price  = null;
+
+			foreach ( $cart['shipping_rates'][0]['shipping_rates'] as $rate ) {
+				if ( $rate['selected'] ) {
+					$price = (int) $rate['price'];
+				}
+			}
+
+			$this->assertNotSame( 1000, $price, 'the two deliveries cost differently' );
+			$this->assertSame( $price, (int) $totals['total_shipping'] );
+			$this->assertSame( (int) $totals['total_items'] + $price + (int) $totals['total_tax'], (int) $totals['total_price'] );
+		}
+
+		/** The classic cart page's delivery radios: WooCommerce's AJAX action, with every hook on it. */
+		private function select_on_the_cart_page( string $rate_id ): void {
+			$_POST    = [
+				'security'        => wp_create_nonce( 'update-shipping-method' ),
+				'shipping_method' => [ $rate_id ],
+			];
+			$_REQUEST = $_POST;
+
+			$this->ajax(
+				static function (): void {
+					do_action( 'wc_ajax_update_shipping_method' );
+				}
+			);
+
+			$this->assertSame( $rate_id, $this->selected() );
+			$this->next_request();
+		}
+
+		public function test_a_delivery_picked_on_the_cart_page_is_the_one_ordered(): void {
+
+			$other = 'flat_rate:' . $this->zone->add_shipping_method( 'flat_rate' );
+
+			$this->lose_the_pickup_on_a_classic_submit();
+			\Woodev_Switchable_Carrier_Method::$down = false;
+			$this->refresh_classic( $this->pickup_rate );
+			$this->next_request();
+
+			$this->select_on_the_cart_page( $other );
+
+			$this->assert_placed_with( $other, $this->place_classic_order( $other ) );
+		}
+
+		/** @return array<string, array{0: bool}> */
+		public function carts_that_are_another_purchase(): array {
+			return [
+				'the last item removed, then the same product added' => [ true ],
+				'the goods replaced by another product'              => [ false ],
+			];
+		}
+
+		/**
+		 * @dataProvider carts_that_are_another_purchase
+		 *
+		 * @param bool $emptied whether the old goods leave before the new ones arrive.
+		 */
+		public function test_a_lost_delivery_does_not_follow_the_buyer_into_another_purchase( bool $emptied ): void {
+
+			$this->lose_the_pickup_on_a_classic_submit();
+			\Woodev_Switchable_Carrier_Method::$down = false;
+			$old = array_keys( WC()->cart->get_cart() );
+
+			if ( $emptied ) {
+				WC()->cart->remove_cart_item( $old[0] );
+				WC()->cart->add_to_cart( $this->product->get_id() );
+			} else {
+				$next = new \WC_Product_Simple();
+				$next->set_name( 'Another purchase' );
+				$next->set_regular_price( '300' );
+				$next->save();
+				WC()->cart->add_to_cart( $next->get_id() );
+				WC()->cart->remove_cart_item( $old[0] );
+			}
+
+			$this->calculate();
+			$this->next_request();
+			$this->refresh_classic( $this->flat_rate );
+			$this->next_request();
+
+			$this->assert_placed_with( $this->flat_rate, $this->place_classic_order( $this->flat_rate ) );
+		}
+
+		public function test_a_confirmed_pickup_point_survives_the_recovery_with_the_checkout_rules_on(): void {
+
+			// the buyer's town, picked from the suggestions: what a confirmed point is remembered under
+			update_option( 'woocommerce_default_country', 'RU' );
+			delete_option( 'woodev_location_token' );
+			Location_Provider_Registry::instance()->reset_for_tests();
+			Location_Provider_Registry::instance()->declare_needed();
+			Location_Provider_Registry::instance()->collect();
+
+			$handler = woodev_test_shipping_method_plugin()->get_pickup_handler();
+			$source  = new \ReflectionProperty( $handler, 'source' );
+			if ( PHP_VERSION_ID < 80100 ) {
+				$source->setAccessible( true );
+			}
+			$original = $source->getValue( $handler );
+			$points   = new \Woodev_Test_Bulk_Point_Source();
+			$source->setValue( $handler, $points );
+
+			try {
+				foreach ( [ 'billing', 'shipping' ] as $type ) {
+					WC()->customer->{"set_{$type}_state"}( 'Москва' );
+					WC()->customer->{"set_{$type}_city"}( 'Москва' );
+				}
+
+				$this->assertTrue(
+					woodev_test_shipping_method_plugin()->get_location_service()->set_customer_record(
+						Location_Record::from_array(
+							[
+								'key'         => 'dadata:fias-1',
+								'provider_id' => 'dadata',
+								'level'       => 'settlement',
+								'country'     => 'RU',
+								'settlement'  => [
+									'name' => 'Москва',
+									'type' => 'г',
+								],
+								'label'       => 'г Москва',
+							]
+						)
+					)
+				);
+
+				$this->choose_pickup_paying_on_delivery();
+
+				$verdict = Pickup_Selection_Service::confirm(
+					$points->fetch_details( 'FIX-BULK-1' ),
+					[
+						'field_id'       => 'carrier_pickup_point',
+						'method_id'      => \Woodev_Test_Shipping_Method::METHOD_ID,
+						'payment_method' => 'cod',
+						'cart_weight'    => 0,
+					]
+				);
+				$this->assertTrue( $verdict['allowed'] );
+				$this->assertSame( 'FIX-BULK-1', $handler->selected_point_for_method( \Woodev_Test_Shipping_Method::METHOD_ID ) );
+				$this->calculate();
+
+				// the form keeps posting the point's hidden field whatever delivery is selected
+				$form = [
+					'billing_address_2'    => 'Москва',
+					'carrier_pickup_point' => 'FIX-BULK-1',
+				];
+
+				$this->take_the_carrier_down();
+				$this->assert_refused_by_the_framework_alone( $this->place_classic_order( $this->pickup_rate, 'cod', $form ) );
+				$this->end_the_request();
+
+				\Woodev_Switchable_Carrier_Method::$down = false;
+				$this->refresh_classic( $this->pickup_rate );
+				$this->next_request();
+
+				$answer = $this->place_classic_order( $this->selected(), 'bacs', $form );
+				$this->assert_refused_by_the_framework_alone( $answer );
+				$this->assertTrue( $answer['reload'] );
+				$this->next_request();
+
+				// the reloaded page
+				$this->refresh_classic( $this->pickup_rate, 'cod' );
+				$this->next_request();
+				$this->assertSame( 'FIX-BULK-1', $handler->selected_point_for_method( \Woodev_Test_Shipping_Method::METHOD_ID ), 'the point is kept' );
+
+				$this->assert_placed_with( $this->pickup_rate, $this->place_classic_order( $this->pickup_rate, 'cod', $form ) );
+
+				$order = wc_get_order( $this->placed->get_id() );
+
+				$this->assertSame( 'cod', $order->get_payment_method() );
+				$this->assertStringContainsString( 'FIX-BULK-1', (string) wp_json_encode( $order->get_meta( '_woodev_test_shipping_pickup_point' ) ) );
+			} finally {
+				$source->setValue( $handler, $original );
+				WC()->session->set( 'woodev_customer_location', null );
+				WC()->session->set( 'woodev_test_provider_pickup_selection', null );
+				Location_Provider_Registry::instance()->reset_for_tests();
+			}
 		}
 	}
 }

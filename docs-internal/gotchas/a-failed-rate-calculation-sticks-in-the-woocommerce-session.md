@@ -33,18 +33,24 @@ delivery.
 - Only restoring the chosen rate: core drops a choice that is not offered, so nothing protects the order while the
   carrier stays down. And a refresh after a classic refusal posts the old radio back: it restores nothing on
   WC ≥ 11.2.2 (unlisted) and overwrites a server-side restore when it posts the substitute.
+- Ending the hold on `woocommerce_cart_emptied` alone: `WC_Cart::remove_cart_item()` empties a cart without it, and
+  package keys are reused. The classic cart page selects through `wc_ajax_update_shipping_method`, which neither the
+  order review nor the Store API hook sees.
+- Selecting a rate server-side and answering with the Store API cart: `get_cart_for_response()` reuses totals already
+  calculated, so the 409 shows the new selection with the old amounts. Recalculate first.
 
 ## ✅ Correct
 
 `Rate_Failure_Recovery`: remember the failed package, learn its key and the choice it takes away on
 `woocommerce_shipping_packages`, and `set( $key, null )` on `shutdown` before priority 20. Refuse a block order on
-`woocommerce_store_api_cart_errors` (checkout `POST` only), with `woocommerce_store_api_checkout_update_order_meta` for
-a calculation that fails after that validation. Remove the `payment` error in the classic hook (run it at
+`woocommerce_store_api_cart_errors` (checkout `POST` only), with `woocommerce_store_api_checkout_update_order_meta`
+for a calculation that fails after that validation. Remove the `payment` error in the classic hook (run it at
 `PHP_INT_MIN`, while that code holds core's entry only). Hold the lost choice in the session until the buyer picks a
-delivery or the cart is emptied: refuse a submit of another one, select the lost rate back when it is offered
-(`reload_checkout`, not `refresh_totals`), and accept a repeat only after saying it is still unavailable — a buyer
-shown a single rate has no radio to click. One request can still ask a failing carrier more than once: losing a
-pickup choice changes the package. A carrier failure turned into `null` fires no action and is not covered.
+delivery (checkout, cart page, Store API) or the cart is emptied, and tie it to the package's cart item keys: refuse a
+submit of another one, select the lost rate back when it is offered (`reload_checkout`, not `refresh_totals`), and
+accept a repeat only after saying it is still unavailable — a buyer shown a single rate has no radio to click. One
+request can still ask a failing carrier more than once: losing a pickup choice changes the package. A carrier failure
+turned into `null` fires no action and is not covered.
 
 ## Related
 

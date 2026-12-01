@@ -60,6 +60,8 @@ namespace Woodev\Tests\Unit\Shipping {
 
 		private Rate_Failure_Session $session;
 
+		private \WC_Cart $cart;
+
 		/** @var array<int|string, array<string, mixed>> what `WC()->shipping()->get_packages()` answers. */
 		private array $packages = [];
 
@@ -84,13 +86,17 @@ namespace Woodev\Tests\Unit\Shipping {
 				}
 			};
 
-			$woocommerce = new class( $this->session, $shipping ) {
+			$this->cart = new \WC_Cart();
+
+			$woocommerce = new class( $this->session, $shipping, $this->cart ) {
 				public $session;
+				public $cart;
 				private $shipping;
 
-				public function __construct( $session, $shipping ) {
+				public function __construct( $session, $shipping, $cart ) {
 					$this->session  = $session;
 					$this->shipping = $shipping;
+					$this->cart     = $cart;
 				}
 
 				public function shipping() {
@@ -179,6 +185,8 @@ namespace Woodev\Tests\Unit\Shipping {
 			Actions\expectAdded( 'woocommerce_checkout_update_order_review' )->once();
 			Actions\expectAdded( 'woocommerce_store_api_cart_select_shipping_rate' )->once();
 			Actions\expectAdded( 'woocommerce_cart_emptied' )->once();
+			Actions\expectAdded( 'wc_ajax_update_shipping_method' )->once()->with( [ Rate_Failure_Recovery::class, 'note_cart_choice' ], 5 );
+			Actions\expectAdded( 'woocommerce_cart_item_removed' )->once();
 			Filters\expectAdded( 'rest_request_before_callbacks' )->once();
 			Actions\expectAdded( 'woocommerce_store_api_cart_errors' )->once();
 			Actions\expectAdded( 'woocommerce_store_api_checkout_update_order_meta' )->once();
@@ -516,6 +524,114 @@ namespace Woodev\Tests\Unit\Shipping {
 			Rate_Failure_Recovery::forget_held_choices();
 
 			$this->assertNull( $this->held() );
+		}
+
+		/** @return array<string, array{0: bool, 1: bool}> */
+		public function cart_page_requests(): array {
+			return [
+				'WooCommerce will accept it' => [ true, true ],
+				'a nonce it will reject'     => [ false, false ],
+			];
+		}
+
+		/**
+		 * @dataProvider cart_page_requests
+		 *
+		 * @param bool $nonce whether the nonce holds.
+		 * @param bool $ends  whether the hold ends.
+		 */
+		public function test_a_pick_on_the_classic_cart_page_ends_the_hold( bool $nonce, bool $ends ): void {
+			$this->refuse_the_pickup();
+			$this->session->data['previous_shipping_methods'] = [ [ self::COURIER, 'flat_rate:3' ] ];
+			$_POST['shipping_method']                         = [ 'flat_rate:3' ];
+			Functions\expect( 'check_ajax_referer' )->once()->with( 'update-shipping-method', 'security', false )->andReturn( $nonce ? 1 : false );
+
+			Rate_Failure_Recovery::note_cart_choice();
+
+			$this->assertSame( $ends, null === $this->held() );
+		}
+
+		public function test_removing_the_last_item_ends_the_hold(): void {
+			$this->refuse_the_pickup();
+
+			Rate_Failure_Recovery::note_removed_item( 'item-b', $this->cart );
+			$this->assertNotNull( $this->held(), 'the cart still has goods' );
+
+			$this->cart->empty = true;
+			Rate_Failure_Recovery::note_removed_item( 'item-a', $this->cart );
+
+			$this->assertNull( $this->held() );
+		}
+
+		/** @return array<string, array{0: string[], 1: bool}> */
+		public function goods_under_the_held_key(): array {
+			return [
+				'the same goods'            => [ [ 'item-a' ], true ],
+				'one more beside them'      => [ [ 'item-a', 'item-b' ], true ],
+				'other goods only: dropped' => [ [ 'item-b' ], false ],
+			];
+		}
+
+		/**
+		 * @dataProvider goods_under_the_held_key
+		 *
+		 * @param string[] $lines the cart item keys the package now has.
+		 * @param bool     $kept  whether the hold still applies.
+		 */
+		public function test_a_hold_applies_only_to_the_parcel_it_was_lost_for( array $lines, bool $kept ): void {
+			$this->refuse_the_pickup();
+			$offered = [
+				self::COURIER => 1,
+				self::PICKUP  => 1,
+			];
+			$this->packages                                 = [
+				[
+					'contents' => array_fill_keys( $lines, [ 'quantity' => 1 ] ),
+					'rates'    => $offered,
+				],
+			];
+			$this->session->data['chosen_shipping_methods'] = [ self::COURIER ];
+			$errors = new \WP_Error();
+
+			Rate_Failure_Recovery::validate_classic_checkout( [ 'shipping_method' => [ self::COURIER ] ], $errors );
+
+			$this->assertSame( $kept, $errors->has_errors() );
+			$this->assertSame( $kept, null !== $this->held() );
+			$this->assertSame( [ $kept ? self::PICKUP : self::COURIER ], $this->session->get( 'chosen_shipping_methods' ) );
+		}
+
+		public function test_a_restored_block_order_answers_with_totals_calculated_for_it(): void {
+			$this->request( 'POST' );
+			$this->lose_the_pickup();
+			Rate_Failure_Recovery::add_store_api_cart_error( new \WP_Error() );
+			$this->assertSame( 0, $this->cart->calculations, 'nothing was restored: the totals stand' );
+			$offered = [
+				self::COURIER => 1,
+				self::PICKUP  => 1,
+			];
+
+			$this->assertSame( Rate_Failure_Recovery::ERROR_CODE, $this->place_block_order( self::COURIER, $offered ) );
+			$this->assertSame( 1, $this->cart->calculations );
+			$this->assertSame( self::PICKUP, $this->held()[0]['shown'] );
+		}
+
+		public function test_the_shown_delivery_is_the_one_the_recalculation_leaves(): void {
+			$this->request( 'POST' );
+			$this->lose_the_pickup();
+			Rate_Failure_Recovery::add_store_api_cart_error( new \WP_Error() );
+			$this->cart->on_calculate = function (): void {
+				$this->session->data['chosen_shipping_methods'] = [ self::COURIER ];
+			};
+
+			$this->place_block_order(
+				self::COURIER,
+				[
+					self::COURIER => 1,
+					self::PICKUP  => 1,
+				]
+			);
+
+			$this->assertSame( self::COURIER, $this->held()[0]['shown'] );
 		}
 
 		/** A new block order request; returns the code the cart validation refuses it with, `''` when it passes. */

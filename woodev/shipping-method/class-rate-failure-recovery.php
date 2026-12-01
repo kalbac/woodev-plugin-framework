@@ -45,7 +45,8 @@ if ( ! class_exists( __NAMESPACE__ . '\Rate_Failure_Recovery' ) ) :
 	 *   back (the classic page is reloaded, so it shows the selection; the block answer carries it in the cart);
 	 * - it is still not offered — a submit is refused once more, saying so; repeating it then is accepted, since
 	 *   a buyer shown a single rate has no other way to take it.
-	 * The hold ends when the buyer picks a delivery themselves, or the cart is emptied.
+	 * The hold ends when the buyer picks a delivery themselves (order form, cart page, block checkout or cart),
+	 * when the cart is emptied or its last item removed, and for a package key that now carries other goods.
 	 *
 	 * Restoring the choice alone would not do: WooCommerce drops a chosen rate that is not offered, and a
 	 * choice restored in a request that renders no form would differ from the screen.
@@ -69,7 +70,8 @@ if ( ! class_exists( __NAMESPACE__ . '\Rate_Failure_Recovery' ) ) :
 
 		/**
 		 * The session key of the held choices: package key => `rate` (the buyer's lost rate id), `told` (whether
-		 * they were told it is still unavailable), `shown` (the rate selected when they were last refused).
+		 * they were told it is still unavailable), `shown` (the rate selected when they were last refused), `lines`
+		 * (the cart item keys of the package it was lost for).
 		 */
 		private const HELD_SESSION_KEY = 'woodev_shipping_lost_choices';
 
@@ -124,8 +126,12 @@ if ( ! class_exists( __NAMESPACE__ . '\Rate_Failure_Recovery' ) ) :
 			add_filter( 'rest_request_before_callbacks', [ self::class, 'note_store_api_order' ], 10, 3 );
 			// A delivery the buyer picks themselves ends the hold; so does an emptied cart (a placed order).
 			add_action( 'woocommerce_checkout_update_order_review', [ self::class, 'note_classic_choice' ] );
+			// ahead of WooCommerce's own handler, which stores the pick and ends the request
+			add_action( 'wc_ajax_update_shipping_method', [ self::class, 'note_cart_choice' ], 5 );
 			add_action( 'woocommerce_store_api_cart_select_shipping_rate', [ self::class, 'note_block_choice' ], 10, 2 );
 			add_action( 'woocommerce_cart_emptied', [ self::class, 'forget_held_choices' ] );
+			// removing the last item empties the cart without that action
+			add_action( 'woocommerce_cart_item_removed', [ self::class, 'note_removed_item' ], 10, 2 );
 			// Both run before WooCommerce resolves the payment method, which would refuse first, with a payment
 			// error, when the lost delivery was the only one that method is limited to.
 			add_action( 'woocommerce_store_api_cart_errors', [ self::class, 'add_store_api_cart_error' ] );
@@ -380,6 +386,23 @@ if ( ! class_exists( __NAMESPACE__ . '\Rate_Failure_Recovery' ) ) :
 		}
 
 		/**
+		 * The same for a delivery changed on the classic cart page.
+		 *
+		 * @internal Hooked on `wc_ajax_update_shipping_method`; not for direct calls.
+		 *
+		 * @since 2.1.33
+		 *
+		 * @return void
+		 */
+		public static function note_cart_choice(): void {
+
+			// WooCommerce's own handler verifies this nonce after this hook; a request it will reject changes nothing.
+			if ( check_ajax_referer( 'update-shipping-method', 'security', false ) ) {
+				self::note_classic_choice();
+			}
+		}
+
+		/**
 		 * Ends the hold of a package the buyer selected a rate for on the block checkout or cart.
 		 *
 		 * @internal Hooked on `woocommerce_store_api_cart_select_shipping_rate`; not for direct calls.
@@ -426,6 +449,24 @@ if ( ! class_exists( __NAMESPACE__ . '\Rate_Failure_Recovery' ) ) :
 		}
 
 		/**
+		 * Ends every hold when the removed item was the cart's last one: what comes next is another purchase.
+		 *
+		 * @internal Hooked on `woocommerce_cart_item_removed`; not for direct calls.
+		 *
+		 * @since 2.1.33
+		 *
+		 * @param mixed $cart_item_key the removed item (unused).
+		 * @param mixed $cart          the cart it was removed from.
+		 * @return void
+		 */
+		public static function note_removed_item( $cart_item_key, $cart ): void {
+
+			if ( $cart instanceof \WC_Cart && $cart->is_empty() ) {
+				self::forget_held_choices();
+			}
+		}
+
+		/**
 		 * Forgets the per-request state. Tests only.
 		 *
 		 * @internal
@@ -463,7 +504,30 @@ if ( ! class_exists( __NAMESPACE__ . '\Rate_Failure_Recovery' ) ) :
 
 			self::$block_order = false;
 
+			if ( in_array( self::REASON_RESTORED, $reasons, true ) ) {
+				self::recalculate_the_answered_cart();
+			}
+
 			return self::message( $reasons );
+		}
+
+		/**
+		 * The 409 answers with the cart as already calculated — for the other delivery. Calculates it for the
+		 * restored one and records the selection that results.
+		 *
+		 * @return void
+		 */
+		private static function recalculate_the_answered_cart(): void {
+
+			$session = self::session();
+
+			if ( null === $session ) {
+				return;
+			}
+
+			WC()->cart->calculate_totals();
+
+			self::hold_choices( self::with_the_shown_selection( self::held_choices(), (array) $session->get( 'chosen_shipping_methods' ) ) );
 		}
 
 		/**
@@ -482,10 +546,17 @@ if ( ! class_exists( __NAMESPACE__ . '\Rate_Failure_Recovery' ) ) :
 				return [];
 			}
 
-			$held     = self::held_choices();
-			$chosen   = (array) $session->get( 'chosen_shipping_methods' );
 			$packages = (array) WC()->shipping()->get_packages();
-			$reasons  = [];
+			$held     = self::held_choices();
+			$own      = self::without_other_parcels( $held, $packages );
+
+			if ( $own !== $held ) {
+				$held = $own;
+				self::hold_choices( $held );
+			}
+
+			$chosen  = (array) $session->get( 'chosen_shipping_methods' );
+			$reasons = [];
 
 			foreach ( $choices as $key => $rate_id ) {
 
@@ -494,6 +565,7 @@ if ( ! class_exists( __NAMESPACE__ . '\Rate_Failure_Recovery' ) ) :
 						'rate'  => $rate_id,
 						'told'  => false,
 						'shown' => '',
+						'lines' => self::package_lines( $packages[ $key ] ?? [] ),
 					];
 					$reasons[ $key ] = self::REASON_FAILED;
 				}
@@ -532,19 +604,63 @@ if ( ! class_exists( __NAMESPACE__ . '\Rate_Failure_Recovery' ) ) :
 				$session->set( 'chosen_shipping_methods', $chosen );
 			}
 
-			foreach ( array_keys( $held ) as $key ) {
-				$held[ $key ]['shown'] = (string) ( $chosen[ $key ] ?? '' );
-			}
-
-			self::hold_choices( $held );
+			self::hold_choices( self::with_the_shown_selection( $held, $chosen ) );
 
 			return $reasons;
 		}
 
 		/**
+		 * Records what the buyer is left looking at: the delivery selected for each held package.
+		 *
+		 * @param array<int|string, array{rate: string, told: bool, shown: string, lines: string[]}> $held   the held choices.
+		 * @param array<int|string, mixed>                                                           $chosen the selected deliveries.
+		 * @return array<int|string, array{rate: string, told: bool, shown: string, lines: string[]}>
+		 */
+		private static function with_the_shown_selection( array $held, array $chosen ): array {
+
+			foreach ( array_keys( $held ) as $key ) {
+				$held[ $key ]['shown'] = (string) ( $chosen[ $key ] ?? '' );
+			}
+
+			return $held;
+		}
+
+		/**
+		 * Drops the choices whose package key now carries another parcel: one holding none of the goods the choice
+		 * was lost for. Keys are positions, reused by the next cart and by a split that lost a parcel. The goods,
+		 * not WooCommerce's rate-cache hash, which changes as soon as a pickup choice is lost.
+		 *
+		 * @param array<int|string, array{rate: string, told: bool, shown: string, lines: string[]}> $held     the held choices.
+		 * @param array<int|string, mixed>                                                           $packages the calculated packages.
+		 * @return array<int|string, array{rate: string, told: bool, shown: string, lines: string[]}>
+		 */
+		private static function without_other_parcels( array $held, array $packages ): array {
+
+			foreach ( $held as $key => $choice ) {
+
+				// A package with no contents to compare keeps the choice.
+				if ( isset( $packages[ $key ] ) && [] !== $choice['lines'] && [] === array_intersect( $choice['lines'], self::package_lines( $packages[ $key ] ) ) ) {
+					unset( $held[ $key ] );
+				}
+			}
+
+			return $held;
+		}
+
+		/**
+		 * The cart item keys of a package.
+		 *
+		 * @param mixed $package a shipping package.
+		 * @return string[]
+		 */
+		private static function package_lines( $package ): array {
+			return is_array( $package ) ? array_map( 'strval', array_keys( (array) ( $package['contents'] ?? [] ) ) ) : [];
+		}
+
+		/**
 		 * The held choices of this customer.
 		 *
-		 * @return array<int|string, array{rate: string, told: bool, shown: string}>
+		 * @return array<int|string, array{rate: string, told: bool, shown: string, lines: string[]}>
 		 */
 		private static function held_choices(): array {
 
@@ -557,7 +673,7 @@ if ( ! class_exists( __NAMESPACE__ . '\Rate_Failure_Recovery' ) ) :
 		/**
 		 * Saves the held choices; none removes the session key.
 		 *
-		 * @param array<int|string, array{rate: string, told: bool, shown: string}> $held the held choices.
+		 * @param array<int|string, array{rate: string, told: bool, shown: string, lines: string[]}> $held the held choices.
 		 * @return void
 		 */
 		private static function hold_choices( array $held ): void {

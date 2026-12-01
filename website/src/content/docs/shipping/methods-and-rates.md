@@ -97,7 +97,8 @@ Since 2.1.33 repeating the order does not silently place another delivery. The f
 
 - If the carrier offers it again, an order for another delivery is refused and the lost one is selected back. The classic checkout reloads the page to show it.
 - If it is still not offered, the order is refused once more with a message that says so. Placing it again after that is accepted.
-- A delivery the customer then picks themselves is accepted, and so is any order after the cart has been emptied.
+- A delivery the customer then picks themselves is accepted: on the order form, on the cart page, or on the block checkout or cart.
+- The memory ends when the cart is emptied or its last item is removed, and it does not apply to a package that holds none of the goods it was lost for.
 
 This covers a thrown exception only. A `null` answer is a normal «not served» and is cached by WooCommerce like any other result.
 
