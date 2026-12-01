@@ -1,6 +1,14 @@
 # Changelog
 
 All notable changes to Woodev Plugin Framework are documented here.
+## [2.1.32] — 2026-12-01
+### Bug Fixes
+- **marketplace**: Database failures of the stores keep their text off merchant screens (#2120)
+
+- **shipping**: A failed rate calculation no longer sticks in the WooCommerce session (#2122)
+
+
+
 ## [2.1.31] — 2026-12-01
 ### Bug Fixes
 - **marketplace**: A refused link store read throws instead of answering «no link» (#2112)
