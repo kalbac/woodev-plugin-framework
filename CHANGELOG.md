@@ -1,6 +1,12 @@
 # Changelog
 
 All notable changes to Woodev Plugin Framework are documented here.
+## [2.1.33] — 2026-12-01
+### Bug Fixes
+- **shipping**: A refused delivery is not replaced on a repeat order (#2127)
+
+
+
 ## [2.1.32] — 2026-12-01
 ### Bug Fixes
 - **marketplace**: Database failures of the stores keep their text off merchant screens (#2120)
