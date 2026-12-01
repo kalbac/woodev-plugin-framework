@@ -87,6 +87,14 @@ add_action(
 );
 ```
 
+### After a failure
+
+WooCommerce keeps a package's rates in the customer's session until the package changes. Since 2.1.32 the framework does not let a failed calculation stay there: at the end of the request it removes the stored rates of that package, so the next calculation asks the carrier again. Within the failing request the rates stay as they are.
+
+If the delivery the customer had chosen is the one that failed while they were placing the order, the order is not placed. The customer is asked to check the delivery and payment methods, and the order form is refreshed, on both the classic and the block checkout.
+
+This covers a thrown exception only. A `null` answer is a normal «not served» and is cached by WooCommerce like any other result.
+
 `calculate_shipping()` is `final`, so you cannot override it. It runs the hooks, the availability checks, the optional rate cache, and calls `rate_package()`. Implement `rate_package()` instead.
 
 ### One total, not a sum of parcels

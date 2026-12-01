@@ -216,6 +216,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Plugin' ) ) :
 			// the licence gate (#1270): the method's calculate_shipping() and the shipment handler both ask it
 			require_once $path . '/class-license-gate.php';
 			require_once $path . '/class-order-amount.php';
+			require_once $path . '/class-rate-failure-recovery.php';
 			// additional carrier services (#1145): the method's declaration seam builds them
 			require_once $path . '/class-carrier-service.php';
 			require_once $path . '/class-instance-field-conditions.php';
@@ -499,6 +500,9 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Plugin' ) ) :
 
 			// the order amount after the coupon discounts rides on the package, so a moved discount is a new package hash (#1722)
 			Order_Amount::register();
+
+			// a failed carrier call must not leave its shortened rate list in the session (#2121)
+			Rate_Failure_Recovery::register();
 
 			// register shipping methods with WooCommerce
 			add_filter( 'woocommerce_shipping_methods', [ $this, 'register_shipping_methods' ] );

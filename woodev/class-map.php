@@ -724,6 +724,7 @@ return [
 	'Woodev\\Framework\\Shipping\\Pickup\\Selection_Result' => 'woodev/shipping-method/pickup/class-selection-result.php',
 	'Woodev\\Framework\\Shipping\\Pickup\\Selection_Scope' => 'woodev/shipping-method/pickup/interface-selection-scope.php',
 	'Woodev\\Framework\\Shipping\\Pickup\\Store_Api_Pickup' => 'woodev/shipping-method/pickup/class-store-api-pickup.php',
+	'Woodev\\Framework\\Shipping\\Rate_Failure_Recovery' => 'woodev/shipping-method/class-rate-failure-recovery.php',
 	'Woodev\\Framework\\Shipping\\Rest_Api\\Analytics_Controller' => 'woodev/shipping-method/rest-api/class-analytics-controller.php',
 	'Woodev\\Framework\\Shipping\\Rest_Api\\Document_Controller' => 'woodev/shipping-method/rest-api/class-document-controller.php',
 	'Woodev\\Framework\\Shipping\\Rest_Api\\Field_Source_Controller' => 'woodev/shipping-method/rest-api/class-field-source-controller.php',

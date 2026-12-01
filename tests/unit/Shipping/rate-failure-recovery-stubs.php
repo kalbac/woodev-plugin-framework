@@ -1,0 +1,63 @@
+<?php
+/**
+ * WooCommerce stand-ins for {@see \Woodev\Tests\Unit\Shipping\RateFailureRecoveryTest}. Required only from its
+ * separate processes: classes declared in the shared PHPUnit process cannot be undeclared.
+ *
+ * @package Woodev\Tests\Unit
+ */
+
+namespace {
+
+	if ( ! class_exists( 'WC_Shipping_Method', false ) ) {
+		class WC_Shipping_Method {}
+	}
+
+	/**
+	 * The bootstrap's `WP_REST_Request` stand-in has no method accessor.
+	 */
+	class Woodev_Rate_Failure_Request extends WP_REST_Request {
+
+		/** @var string */
+		private string $verb;
+
+		public function __construct( string $verb ) {
+			parent::__construct();
+			$this->verb = $verb;
+		}
+
+		public function get_method(): string {
+			return $this->verb;
+		}
+	}
+
+	class Woodev_Rate_Failure_Method extends WC_Shipping_Method {
+
+		/** @var string */
+		private string $rate_id;
+
+		public function __construct( string $rate_id ) {
+			$this->rate_id = $rate_id;
+		}
+
+		public function get_rate_id(): string {
+			return $this->rate_id;
+		}
+	}
+}
+
+namespace Automattic\WooCommerce\StoreApi\Exceptions {
+
+	if ( ! class_exists( RouteException::class, false ) ) {
+		class RouteException extends \Exception {
+
+			/** @var string */
+			public $error_code;
+
+			public function __construct( $error_code, $message, $http_status_code = 400 ) {
+				$this->error_code = $error_code;
+
+				parent::__construct( $message, $http_status_code );
+			}
+		}
+	}
+}
