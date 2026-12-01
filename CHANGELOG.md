@@ -1,6 +1,20 @@
 # Changelog
 
 All notable changes to Woodev Plugin Framework are documented here.
+## [2.1.31] — 2026-12-01
+### Bug Fixes
+- **marketplace**: A refused link store read throws instead of answering «no link» (#2112)
+
+- **marketplace**: A refused list or yes/no read of the link store throws instead of reading as empty (#2114)
+
+- **location**: Show the suggestion listbox in Firefox with a block-level input (#2117)
+
+
+### Build
+- **deps**: Bump taiki-e/install-action from 2.90.6 to 2.90.11 (#2115)
+
+
+
 ## [2.1.30] — 2026-11-30
 ### Bug Fixes
 - **marketplace**: Batch a grouped order's poll so «New order» lists every line (#2081) (#2085)
