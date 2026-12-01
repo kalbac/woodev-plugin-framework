@@ -53,6 +53,9 @@ if ( 'integration' === $test_suite ) {
 			/** @var string[] Every message, in the order it was added (see add()). */
 			public $messages = array();
 
+			/** @var string[] The code of each message, same order. */
+			public $codes = array();
+
 			/**
 			 * @param string               $code    Error code.
 			 * @param string               $message Error message.
@@ -65,6 +68,7 @@ if ( 'integration' === $test_suite ) {
 
 				if ( '' !== $message ) {
 					$this->messages[] = $message;
+					$this->codes[]    = $code;
 				}
 			}
 
@@ -84,6 +88,31 @@ if ( 'integration' === $test_suite ) {
 				}
 
 				$this->messages[] = $message;
+				$this->codes[]    = $code;
+			}
+
+			/**
+			 * @param string $code Error code.
+			 *
+			 * @return void
+			 */
+			public function remove( $code ) {
+				foreach ( array_keys( $this->codes, $code, true ) as $index ) {
+					unset( $this->codes[ $index ], $this->messages[ $index ] );
+				}
+
+				$this->codes    = array_values( $this->codes );
+				$this->messages = array_values( $this->messages );
+
+				if ( $this->code === $code ) {
+					$this->code    = $this->codes[0] ?? '';
+					$this->message = $this->messages[0] ?? '';
+				}
+			}
+
+			/** @return string[] */
+			public function get_error_codes() {
+				return array_values( array_unique( $this->codes ) );
 			}
 
 			/** @return string[] */

@@ -53,6 +53,9 @@ namespace Woodev\Tests\Integration\Shipping {
 		/** @var array<string, bool> the carrier method ids as the test found them. */
 		private array $carrier_ids = [];
 
+		/** @var \WC_Order|null the order the last submit reached WooCommerce's «order processed» with. */
+		private ?\WC_Order $placed = null;
+
 		protected function setUp(): void {
 			parent::setUp();
 
@@ -64,6 +67,7 @@ namespace Woodev\Tests\Integration\Shipping {
 			$this->two_parcels                           = false;
 			$this->package_name                          = null;
 			Rate_Failure_Recovery::reset();
+			$this->placed = null;
 
 			$this->methods_filter = static function ( $methods ) {
 				$methods[ \Woodev_Test_Shipping_Method::METHOD_ID ] = \Woodev_Switchable_Carrier_Method::class;
@@ -131,6 +135,7 @@ namespace Woodev\Tests\Integration\Shipping {
 			$this->product->save();
 
 			WC()->cart->empty_cart();
+			WC()->cart->cart_context = 'shortcode';
 			WC()->cart->add_to_cart( $this->product->get_id() );
 
 			foreach ( [ 'billing', 'shipping' ] as $type ) {
@@ -164,6 +169,12 @@ namespace Woodev\Tests\Integration\Shipping {
 			delete_option( 'woocommerce_bacs_settings' );
 			WC()->payment_gateways()->init();
 			WC()->session->set( 'refresh_totals', null );
+			WC()->session->set( 'reload_checkout', null );
+			WC()->session->set( 'order_awaiting_payment', null );
+			WC()->session->set( 'store_api_draft_order', null );
+			wc_clear_notices();
+			$_POST    = [];
+			$_REQUEST = [];
 			$this->zone->delete( true );
 			Rate_Failure_Recovery::reset();
 			\WC_Cache_Helper::get_transient_version( 'shipping', true );
@@ -482,6 +493,398 @@ namespace Woodev\Tests\Integration\Shipping {
 
 			$this->assert_refused_with_the_cart( $this->submit_block() );
 			$this->assertSame( [ $this->pickup_rate, $this->flat_rate ], array_values( WC()->session->get( 'chosen_shipping_methods' ) ) );
+		}
+
+		/** Cash on delivery for the carrier's pickup only, chosen with it. */
+		private function choose_pickup_paying_on_delivery(): void {
+			// the fixture plugin's own required field, locality and pickup point rules are not under test, and an
+			// order must be able to go through. The hook table is restored after the test.
+			remove_all_actions( 'woocommerce_checkout_process' );
+			remove_all_actions( 'woocommerce_store_api_checkout_update_order_from_request' );
+			remove_all_actions( 'woocommerce_store_api_checkout_order_processed' );
+			remove_all_actions( 'woocommerce_checkout_validate_order_before_payment' );
+
+			update_option(
+				'woocommerce_cod_settings',
+				[
+					'enabled'            => 'yes',
+					'enable_for_methods' => [ $this->pickup_rate ],
+				]
+			);
+			WC()->payment_gateways()->init();
+
+			$this->choose_pickup();
+			WC()->session->set( 'chosen_payment_method', 'cod' );
+			$this->assertArrayHasKey( 'cod', WC()->payment_gateways()->get_available_payment_gateways(), 'cash on delivery is offered with pickup' );
+		}
+
+		/** The delivery selected for the cart's first package — what a refreshed order form shows. */
+		private function selected(): string {
+			return (string) ( WC()->session->get( 'chosen_shipping_methods' )[0] ?? '' );
+		}
+
+		/**
+		 * Runs one of WooCommerce's AJAX checkout handlers and returns the JSON it answers with.
+		 *
+		 * @param callable $handler `process_checkout` or `update_order_review`.
+		 * @return array<string, mixed>
+		 */
+		private function ajax( callable $handler ): array {
+			$die   = static function () {
+				return static function (): void {
+					throw new \Error( 'woodev ajax answer' );
+				};
+			};
+			$level = ob_get_level();
+
+			add_filter( 'wp_doing_ajax', '__return_true' );
+			add_filter( 'wp_die_ajax_handler', $die );
+			ob_start();
+
+			try {
+				$handler();
+				$this->fail( 'the handler did not answer' );
+			} catch ( \Error $e ) {
+				if ( 'woodev ajax answer' !== $e->getMessage() ) {
+					throw $e;
+				}
+
+				return (array) json_decode( (string) ob_get_contents(), true );
+			} finally {
+				while ( ob_get_level() > $level ) {
+					ob_end_clean();
+				}
+
+				remove_filter( 'wp_doing_ajax', '__return_true' );
+				remove_filter( 'wp_die_ajax_handler', $die );
+			}
+
+			return [];
+		}
+
+		/** The classic order form's refresh (`update_order_review`), posting the delivery it currently shows. */
+		private function refresh_classic( string $shipping_method, string $payment_method = 'bacs' ): void {
+			$_POST = [
+				'security'         => wp_create_nonce( 'update-order-review' ),
+				'shipping_method'  => [ $shipping_method ],
+				'payment_method'   => $payment_method,
+				'country'          => 'RU',
+				'state'            => 'Омская область',
+				'postcode'         => '644000',
+				'city'             => 'Омск',
+				'address'          => 'ул. Ленина, 1',
+				'has_full_address' => '1',
+			];
+
+			$_REQUEST = $_POST;
+
+			$this->ajax( [ \WC_AJAX::class, 'update_order_review' ] );
+		}
+
+		/**
+		 * The classic «place order», through the whole of `WC_Checkout::process_checkout()`. An order that gets
+		 * through is stopped before its payment, and is in {@see self::$placed}.
+		 *
+		 * @return array<string, mixed> the AJAX answer of a refused order; empty for a placed one.
+		 */
+		private function place_classic_order( string $shipping_method, string $payment_method = 'bacs' ): array {
+			$_POST = [
+				'woocommerce-process-checkout-nonce' => wp_create_nonce( 'woocommerce-process_checkout' ),
+				'shipping_method'                    => [ $shipping_method ],
+				'payment_method'                     => $payment_method,
+			];
+
+			foreach ( [ 'first_name', 'last_name', 'phone', 'address_1', 'city', 'postcode', 'state', 'country' ] as $field ) {
+				$_POST[ "billing_$field" ] = (string) WC()->customer->{"get_billing_$field"}();
+			}
+
+			$_POST['billing_email'] = 'buyer@example.org';
+			$_REQUEST               = $_POST;
+			$this->placed           = null;
+
+			wc_clear_notices();
+
+			return $this->until_an_order_is_processed(
+				'woocommerce_checkout_order_processed',
+				function (): array {
+					return $this->ajax( [ WC()->checkout(), 'process_checkout' ] );
+				}
+			);
+		}
+
+		/**
+		 * Runs a submit, stopping an order that gets through at `$hook` — before its payment and e-mails.
+		 *
+		 * @param string   $hook   WooCommerce's «order processed» action of this checkout.
+		 * @param callable $submit the submit.
+		 * @return array<mixed> the submit's answer; empty when an order was processed.
+		 */
+		private function until_an_order_is_processed( string $hook, callable $submit ): array {
+			$stop = function ( $first, $second = null, $third = null ): void {
+				$order        = $first instanceof \WC_Order ? $first : $third;
+				$this->placed = $order;
+
+				throw new \Error( 'woodev order processed' );
+			};
+			add_action( $hook, $stop, PHP_INT_MAX, 3 );
+
+			try {
+				return $submit();
+			} catch ( \Error $e ) {
+				if ( 'woodev order processed' !== $e->getMessage() ) {
+					throw $e;
+				}
+
+				return [];
+			} finally {
+				remove_action( $hook, $stop, PHP_INT_MAX );
+			}
+		}
+
+		/** @param array<string, mixed> $answer a refused classic order. */
+		private function assert_refused_by_the_framework_alone( array $answer ): void {
+			$this->assertNull( $this->placed, 'no order is placed' );
+			$this->assertSame( 'failure', $answer['result'] ?? null );
+
+			// a reload keeps the notices for the new page; otherwise they are printed into the answer
+			$said = $answer['reload'] ? array_column( wc_get_notices( 'error' ), 'notice' ) : [ (string) $answer['messages'] ];
+			$text = trim( (string) preg_replace( '/\s+/', ' ', wp_strip_all_tags( implode( ' ', $said ) ) ) );
+
+			// one sentence, the framework's: whatever else WooCommerce says would be part of the text
+			$this->assertMatchesRegularExpression( '/^(The cost of the chosen delivery method|Your chosen delivery method is)[^.]*\.[^.]*\.$/', $text );
+		}
+
+		private function assert_placed_with( string $rate_id, array $answer ): void {
+			$this->assertInstanceOf( \WC_Order::class, $this->placed, (string) wp_json_encode( $answer ) );
+
+			$shipping = array_values( $this->placed->get_shipping_methods() );
+
+			$this->assertSame( $rate_id, $shipping[0]->get_method_id() . ':' . $shipping[0]->get_instance_id() );
+		}
+
+		/** Ends a request that may or may not have met a failing carrier. */
+		private function next_request(): void {
+			if ( false === has_action( 'shutdown', [ Rate_Failure_Recovery::class, 'forget_failed_rate_lists' ] ) ) {
+				Rate_Failure_Recovery::reset();
+
+				return;
+			}
+
+			$this->end_the_request();
+		}
+
+		/** The stand's sequence up to the second click: refused, the carrier recovers, the form refreshes. */
+		private function lose_the_pickup_on_a_classic_submit(): void {
+			$this->choose_pickup_paying_on_delivery();
+			$this->take_the_carrier_down();
+
+			$answer = $this->place_classic_order( $this->pickup_rate, 'cod' );
+
+			// card #2126, item 1: the framework's sentence instead of «Invalid payment method», not after it
+			$this->assert_refused_by_the_framework_alone( $answer );
+			$this->assertTrue( $answer['refresh'] );
+			$this->assertSame( $this->flat_rate, $this->selected() );
+
+			$this->next_request();
+		}
+
+		public function test_an_unchanged_second_classic_submit_does_not_place_the_other_delivery(): void {
+
+			$this->lose_the_pickup_on_a_classic_submit();
+			\Woodev_Switchable_Carrier_Method::$down = false;
+			// the refresh the refusal asks for, from the form as it was: WooCommerce keeps the courier selected
+			$this->refresh_classic( $this->pickup_rate );
+			$this->next_request();
+
+			if ( version_compare( WC()->version, '11.2.2', '<' ) ) {
+				// this WooCommerce takes the posted rate back without asking whether it was listed
+				$this->assertSame( $this->pickup_rate, $this->selected() );
+				$this->assert_placed_with( $this->pickup_rate, $this->place_classic_order( $this->selected(), 'cod' ) );
+
+				return;
+			}
+
+			$this->assertSame( $this->flat_rate, $this->selected() );
+			$answer = $this->place_classic_order( $this->selected() );
+
+			$this->assert_refused_by_the_framework_alone( $answer );
+			$this->assertTrue( $answer['reload'], 'the page is reloaded to show the restored choice' );
+			$this->assertSame( $this->pickup_rate, $this->selected() );
+			$this->next_request();
+
+			// the reloaded page refreshes itself, then the buyer repeats the order
+			$this->refresh_classic( $this->pickup_rate, 'cod' );
+			$this->next_request();
+
+			$this->assert_placed_with( $this->pickup_rate, $this->place_classic_order( $this->pickup_rate, 'cod' ) );
+		}
+
+		public function test_a_carrier_recovering_after_the_form_refresh_still_does_not_lose_the_pickup(): void {
+
+			$this->lose_the_pickup_on_a_classic_submit();
+			$this->refresh_classic( $this->pickup_rate );
+			$this->next_request();
+			\Woodev_Switchable_Carrier_Method::$down = false;
+
+			$answer = $this->place_classic_order( $this->flat_rate );
+
+			$this->assert_refused_by_the_framework_alone( $answer );
+			$this->assertTrue( $answer['reload'] );
+			$this->assertSame( $this->pickup_rate, $this->selected() );
+		}
+
+		public function test_reselecting_pickup_before_the_second_classic_submit_places_it(): void {
+
+			$this->lose_the_pickup_on_a_classic_submit();
+			\Woodev_Switchable_Carrier_Method::$down = false;
+			$this->refresh_classic( $this->pickup_rate );
+			$this->next_request();
+
+			// the buyer picks pickup again
+			$this->refresh_classic( $this->pickup_rate, 'cod' );
+			$this->assertSame( $this->pickup_rate, $this->selected() );
+			$this->next_request();
+
+			$this->assert_placed_with( $this->pickup_rate, $this->place_classic_order( $this->pickup_rate, 'cod' ) );
+		}
+
+		public function test_a_delivery_the_buyer_then_picks_themselves_is_placed(): void {
+
+			$this->lose_the_pickup_on_a_classic_submit();
+			\Woodev_Switchable_Carrier_Method::$down = false;
+			$this->refresh_classic( $this->pickup_rate );
+			$this->next_request();
+			$this->assert_refused_by_the_framework_alone( $this->place_classic_order( $this->flat_rate ) );
+			$this->next_request();
+
+			// the reloaded page shows pickup; the buyer clicks the courier
+			$this->refresh_classic( $this->pickup_rate, 'cod' );
+			$this->next_request();
+			$this->refresh_classic( $this->flat_rate );
+			$this->next_request();
+
+			$this->assert_placed_with( $this->flat_rate, $this->place_classic_order( $this->flat_rate ) );
+		}
+
+		public function test_while_the_carrier_stays_down_the_second_submit_is_refused_and_the_third_accepted(): void {
+
+			$this->lose_the_pickup_on_a_classic_submit();
+			$this->refresh_classic( $this->pickup_rate );
+			$this->next_request();
+
+			$answer = $this->place_classic_order( $this->flat_rate );
+
+			$this->assert_refused_by_the_framework_alone( $answer );
+			$this->assertTrue( $answer['refresh'] );
+			$this->assertSame( $this->flat_rate, $this->selected() );
+			$this->next_request();
+			$this->refresh_classic( $this->flat_rate );
+			$this->next_request();
+
+			$this->assert_placed_with( $this->flat_rate, $this->place_classic_order( $this->flat_rate ) );
+		}
+
+		/** @param array{0: int, 1: array<string, mixed>} $answer a refused block order. */
+		private function selected_in_the_answer( array $answer ): array {
+			$body     = (array) json_decode( (string) wp_json_encode( $answer[1] ), true );
+			$selected = [];
+
+			foreach ( $body['data']['cart']['shipping_rates'][0]['shipping_rates'] ?? [] as $rate ) {
+				if ( $rate['selected'] ) {
+					$selected[] = $rate['rate_id'];
+				}
+			}
+
+			return $selected;
+		}
+
+		/**
+		 * The block «place order» that may get through: stopped before its payment, as the classic one is.
+		 *
+		 * @return array{0: int, 1: array<string, mixed>}|array{} a refusal; empty when the order was processed.
+		 */
+		private function place_block_order( string $payment_method ): array {
+			$this->placed = null;
+
+			return $this->until_an_order_is_processed(
+				'woocommerce_store_api_checkout_order_processed',
+				function () use ( $payment_method ): array {
+					return $this->submit_block( $payment_method );
+				}
+			);
+		}
+
+		/** The stand's sequence on the block checkout up to the second click. */
+		private function lose_the_pickup_on_a_block_submit(): void {
+			$this->choose_pickup_paying_on_delivery();
+			$this->take_the_carrier_down();
+
+			$this->assert_refused_with_the_cart( $this->place_block_order( 'cod' ) );
+			$this->assertSame( $this->flat_rate, $this->selected() );
+
+			$this->next_request();
+		}
+
+		public function test_an_unchanged_second_block_submit_does_not_place_the_other_delivery(): void {
+
+			$this->lose_the_pickup_on_a_block_submit();
+			\Woodev_Switchable_Carrier_Method::$down = false;
+
+			// the form shows the courier, so cash on delivery is gone from it
+			$answer = $this->place_block_order( 'bacs' );
+
+			$this->assertNull( $this->placed, 'no order is placed' );
+			$this->assert_refused_with_the_cart( $answer );
+			$this->assertSame( [ $this->pickup_rate ], $this->selected_in_the_answer( $answer ), 'the cart answers with pickup selected' );
+			$this->next_request();
+
+			$this->assert_placed_with( $this->pickup_rate, $this->place_block_order( 'cod' ) );
+		}
+
+		/** The block checkout's rate selection, a request of its own. */
+		private function select_block_rate( string $rate_id ): void {
+			add_filter( 'woocommerce_store_api_disable_nonce_check', '__return_true' );
+
+			$request = new \WP_REST_Request( 'POST', '/wc/store/v1/cart/select-shipping-rate' );
+			$request->set_param( 'package_id', 0 );
+			$request->set_param( 'rate_id', $rate_id );
+
+			$this->assertSame( 200, rest_do_request( $request )->get_status() );
+			$this->assertSame( $rate_id, $this->selected() );
+			$this->next_request();
+		}
+
+		public function test_reselecting_pickup_before_the_second_block_submit_places_it(): void {
+
+			$this->lose_the_pickup_on_a_block_submit();
+			\Woodev_Switchable_Carrier_Method::$down = false;
+			$this->calculate();
+
+			$this->select_block_rate( $this->pickup_rate );
+
+			$this->assert_placed_with( $this->pickup_rate, $this->place_block_order( 'cod' ) );
+		}
+
+		public function test_a_rate_the_buyer_then_selects_on_the_block_checkout_is_placed(): void {
+
+			$this->lose_the_pickup_on_a_block_submit();
+			\Woodev_Switchable_Carrier_Method::$down = false;
+			$this->assert_refused_with_the_cart( $this->place_block_order( 'bacs' ) );
+			$this->next_request();
+
+			$this->select_block_rate( $this->flat_rate );
+
+			$this->assert_placed_with( $this->flat_rate, $this->place_block_order( 'bacs' ) );
+		}
+
+		public function test_while_the_carrier_stays_down_the_second_block_submit_is_refused_and_the_third_accepted(): void {
+
+			$this->lose_the_pickup_on_a_block_submit();
+
+			$this->assert_refused_with_the_cart( $this->place_block_order( 'bacs' ) );
+			$this->next_request();
+
+			$this->assert_placed_with( $this->flat_rate, $this->place_block_order( 'bacs' ) );
 		}
 	}
 }

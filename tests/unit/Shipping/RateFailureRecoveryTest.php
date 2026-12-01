@@ -100,6 +100,10 @@ namespace Woodev\Tests\Unit\Shipping {
 
 			Functions\when( 'WC' )->justReturn( $woocommerce );
 			Functions\when( 'wp_json_encode' )->alias( 'json_encode' );
+			Functions\when( 'wp_unslash' )->returnArg();
+			Functions\when( 'wc_clean' )->returnArg();
+
+			$_POST = [];
 
 			Rate_Failure_Recovery::reset();
 		}
@@ -171,7 +175,10 @@ namespace Woodev\Tests\Unit\Shipping {
 		public function test_it_listens_to_the_failure_action_the_packages_and_both_checkouts(): void {
 			Actions\expectAdded( 'woodev_shipping_method_rate_calculation_failed' )->once();
 			Filters\expectAdded( 'woocommerce_shipping_packages' )->once()->with( [ Rate_Failure_Recovery::class, 'mark_failed_package_lists' ], PHP_INT_MIN );
-			Actions\expectAdded( 'woocommerce_after_checkout_validation' )->once();
+			Actions\expectAdded( 'woocommerce_after_checkout_validation' )->once()->with( [ Rate_Failure_Recovery::class, 'validate_classic_checkout' ], PHP_INT_MIN, 2 );
+			Actions\expectAdded( 'woocommerce_checkout_update_order_review' )->once();
+			Actions\expectAdded( 'woocommerce_store_api_cart_select_shipping_rate' )->once();
+			Actions\expectAdded( 'woocommerce_cart_emptied' )->once();
 			Filters\expectAdded( 'rest_request_before_callbacks' )->once();
 			Actions\expectAdded( 'woocommerce_store_api_cart_errors' )->once();
 			Actions\expectAdded( 'woocommerce_store_api_checkout_update_order_meta' )->once();
@@ -342,6 +349,224 @@ namespace Woodev\Tests\Unit\Shipping {
 			Rate_Failure_Recovery::validate_classic_checkout( [ 'shipping_method' => [ self::PICKUP ] ], $errors );
 
 			$this->assertSame( [], $errors->get_error_messages() );
+		}
+
+		/** The held choices the session carries. */
+		private function held(): ?array {
+			return $this->session->get( 'woodev_shipping_lost_choices' );
+		}
+
+		/** A classic submit of `$posted`; WooCommerce has already selected `$chosen` and listed `$rates`. */
+		private function submit( string $posted, string $chosen, array $rates ): \WP_Error {
+			$this->packages                                 = [ $this->package( 'Омск', $rates ) ];
+			$this->session->data['chosen_shipping_methods'] = [ $chosen ];
+			unset( $this->session->data['refresh_totals'], $this->session->data['reload_checkout'] );
+			$errors = new \WP_Error();
+
+			Rate_Failure_Recovery::validate_classic_checkout( [ 'shipping_method' => [ $posted ] ], $errors );
+
+			return $errors;
+		}
+
+		/** The submit that meets the failure, and the end of its request. */
+		private function refuse_the_pickup(): void {
+			$this->lose_the_pickup();
+			$this->assertTrue( $this->submit( self::PICKUP, self::COURIER, [ self::COURIER => 1 ] )->has_errors() );
+			Rate_Failure_Recovery::reset();
+		}
+
+		public function test_the_refusal_replaces_woocommerces_payment_error(): void {
+			$this->lose_the_pickup();
+			$errors = new \WP_Error( 'payment', 'Invalid payment method.' );
+			$errors->add( 'terms', 'Terms.' );
+
+			Rate_Failure_Recovery::validate_classic_checkout( [ 'shipping_method' => [ self::PICKUP ] ], $errors );
+
+			$this->assertSame( [ 'terms', Rate_Failure_Recovery::ERROR_CODE ], $errors->get_error_codes() );
+		}
+
+		public function test_a_submit_that_is_not_refused_keeps_woocommerces_payment_error(): void {
+			$errors = new \WP_Error( 'payment', 'Invalid payment method.' );
+
+			Rate_Failure_Recovery::validate_classic_checkout( [ 'shipping_method' => [ self::PICKUP ] ], $errors );
+
+			$this->assertSame( [ 'payment' ], $errors->get_error_codes() );
+		}
+
+		public function test_repeating_the_order_after_the_rate_came_back_is_refused_and_selects_it_again(): void {
+			$this->refuse_the_pickup();
+			$offered = [
+				self::COURIER => 1,
+				self::PICKUP  => 1,
+			];
+
+			$errors = $this->submit( self::COURIER, self::COURIER, $offered );
+
+			$this->assertSame( [ Rate_Failure_Recovery::ERROR_CODE ], $errors->get_error_codes() );
+			$this->assertSame( [ self::PICKUP ], $this->session->get( 'chosen_shipping_methods' ) );
+			$this->assertTrue( $this->session->get( 'reload_checkout' ), 'the page must show the restored choice' );
+			$this->assertNull( $this->session->get( 'refresh_totals' ), 'a refresh would post the old selection back' );
+
+			$this->assertFalse( $this->submit( self::PICKUP, self::PICKUP, $offered )->has_errors() );
+		}
+
+		public function test_the_held_delivery_is_refused_while_the_buyer_does_not_pick_another(): void {
+			$this->refuse_the_pickup();
+			$offered = [
+				self::COURIER => 1,
+				self::PICKUP  => 1,
+			];
+
+			$this->assertTrue( $this->submit( self::COURIER, self::COURIER, $offered )->has_errors() );
+			$this->assertTrue( $this->submit( self::COURIER, self::COURIER, $offered )->has_errors() );
+		}
+
+		public function test_a_delivery_still_unavailable_is_refused_once_more_then_the_repeat_is_accepted(): void {
+			$this->refuse_the_pickup();
+			$only_courier = [ self::COURIER => 1 ];
+
+			$errors = $this->submit( self::COURIER, self::COURIER, $only_courier );
+
+			$this->assertSame( [ Rate_Failure_Recovery::ERROR_CODE ], $errors->get_error_codes() );
+			$this->assertTrue( $this->session->get( 'refresh_totals' ) );
+			$this->assertFalse( $this->submit( self::COURIER, self::COURIER, $only_courier )->has_errors() );
+			$this->assertFalse( $this->submit( self::COURIER, self::COURIER, $only_courier )->has_errors(), 'a declined payment does not start over' );
+		}
+
+		public function test_a_form_still_showing_the_lost_rate_is_never_accepted_as_the_other_one(): void {
+			$this->refuse_the_pickup();
+			$only_courier = [ self::COURIER => 1 ];
+
+			$this->assertTrue( $this->submit( self::PICKUP, self::COURIER, $only_courier )->has_errors() );
+			$this->assertTrue( $this->submit( self::PICKUP, self::COURIER, $only_courier )->has_errors() );
+		}
+
+		public function test_the_rate_coming_back_after_an_accepted_repeat_is_selected_again(): void {
+			$this->refuse_the_pickup();
+			$this->submit( self::COURIER, self::COURIER, [ self::COURIER => 1 ] );
+
+			$errors = $this->submit(
+				self::COURIER,
+				self::COURIER,
+				[
+					self::COURIER => 1,
+					self::PICKUP  => 1,
+				]
+			);
+
+			$this->assertTrue( $errors->has_errors() );
+			$this->assertSame( [ self::PICKUP ], $this->session->get( 'chosen_shipping_methods' ) );
+		}
+
+		/** @return array<string, array{0: string, 1: bool}> */
+		public function posted_to_the_order_review(): array {
+			return [
+				'another listed rate: the buyer picked it'     => [ 'flat_rate:3', true ],
+				'the selected one: nobody changed the form'    => [ self::COURIER, false ],
+				'the lost one: the form was not refreshed yet' => [ self::PICKUP, false ],
+				'a rate WooCommerce did not list'              => [ 'flat_rate:9', false ],
+			];
+		}
+
+		/**
+		 * @dataProvider posted_to_the_order_review
+		 *
+		 * @param string $posted the rate the order review posts.
+		 * @param bool   $ends   whether the hold ends.
+		 */
+		public function test_a_pick_on_the_classic_form_ends_the_hold( string $posted, bool $ends ): void {
+			$this->refuse_the_pickup();
+			$this->session->data['previous_shipping_methods'] = [ [ self::COURIER, self::PICKUP, 'flat_rate:3' ] ];
+			$_POST['shipping_method']                         = [ $posted ];
+
+			Rate_Failure_Recovery::note_classic_choice();
+
+			$this->assertSame( $ends, null === $this->held() );
+		}
+
+		/** @return array<string, array{0: string|null, 1: string, 2: bool}> */
+		public function selections_on_the_block_checkout(): array {
+			return [
+				'the package'              => [ '0', self::COURIER, true ],
+				'every package'            => [ null, self::COURIER, true ],
+				'another package'          => [ '1', self::COURIER, false ],
+				'a rate that did not take' => [ '0', 'flat_rate:9', false ],
+			];
+		}
+
+		/**
+		 * @dataProvider selections_on_the_block_checkout
+		 *
+		 * @param string|null $package_id the package selected for.
+		 * @param string      $rate_id    the requested rate.
+		 * @param bool        $ends       whether the hold ends.
+		 */
+		public function test_a_pick_on_the_block_checkout_ends_the_hold( ?string $package_id, string $rate_id, bool $ends ): void {
+			$this->refuse_the_pickup();
+
+			Rate_Failure_Recovery::note_block_choice( $package_id, $rate_id );
+
+			$this->assertSame( $ends, null === $this->held() );
+		}
+
+		public function test_an_emptied_cart_ends_the_hold(): void {
+			$this->refuse_the_pickup();
+			$this->assertNotNull( $this->held() );
+
+			Rate_Failure_Recovery::forget_held_choices();
+
+			$this->assertNull( $this->held() );
+		}
+
+		/** A new block order request; returns the code the cart validation refuses it with, `''` when it passes. */
+		private function place_block_order( string $chosen, array $rates ): string {
+			Rate_Failure_Recovery::reset();
+			$this->packages                                 = [ $this->package( 'Омск', $rates ) ];
+			$this->session->data['chosen_shipping_methods'] = [ $chosen ];
+			$this->request( 'POST' );
+			$errors = new \WP_Error();
+
+			Rate_Failure_Recovery::add_store_api_cart_error( $errors );
+
+			return (string) $errors->get_error_code();
+		}
+
+		public function test_repeating_a_block_order_never_places_the_other_delivery_while_the_lost_one_is_offered(): void {
+			$this->request( 'POST' );
+			$this->lose_the_pickup();
+			Rate_Failure_Recovery::add_store_api_cart_error( new \WP_Error() );
+			$offered = [
+				self::COURIER => 1,
+				self::PICKUP  => 1,
+			];
+
+			$this->assertSame( Rate_Failure_Recovery::ERROR_CODE, $this->place_block_order( self::COURIER, $offered ) );
+			$this->assertSame( [ self::PICKUP ], $this->session->get( 'chosen_shipping_methods' ) );
+			$this->assertSame( '', $this->place_block_order( self::PICKUP, $offered ) );
+		}
+
+		public function test_a_block_order_of_a_rate_the_screen_does_not_show_yet_is_refused(): void {
+			$this->request( 'POST' );
+			$this->lose_the_pickup();
+			Rate_Failure_Recovery::add_store_api_cart_error( new \WP_Error() );
+			$offered = [
+				self::COURIER => 1,
+				self::PICKUP  => 1,
+			];
+
+			// WooCommerce selected the returned rate itself: the screen still shows the courier.
+			$this->assertSame( Rate_Failure_Recovery::ERROR_CODE, $this->place_block_order( self::PICKUP, $offered ) );
+			$this->assertSame( '', $this->place_block_order( self::PICKUP, $offered ) );
+		}
+
+		public function test_a_block_order_of_a_delivery_still_unavailable_is_refused_once_more(): void {
+			$this->request( 'POST' );
+			$this->lose_the_pickup();
+			Rate_Failure_Recovery::add_store_api_cart_error( new \WP_Error() );
+			$only_courier = [ self::COURIER => 1 ];
+
+			$this->assertSame( Rate_Failure_Recovery::ERROR_CODE, $this->place_block_order( self::COURIER, $only_courier ) );
+			$this->assertSame( '', $this->place_block_order( self::COURIER, $only_courier ) );
 		}
 
 		private function request( string $verb, string $route = '/wc/store/v1/checkout' ): void {

@@ -14410,6 +14410,14 @@ msgstr ""
 msgid "заказ ещё не закрыт, нужен код покупателя."
 msgstr ""
 
-#: shipping-method/class-rate-failure-recovery.php:403
+#: shipping-method/class-rate-failure-recovery.php:655
 msgid "The cost of the chosen delivery method could not be recalculated. Please check the delivery and payment methods and place the order again."
+msgstr ""
+
+#: shipping-method/class-rate-failure-recovery.php:659
+msgid "Your chosen delivery method is available again and has been selected. Please check the order and place it again."
+msgstr ""
+
+#: shipping-method/class-rate-failure-recovery.php:662
+msgid "Your chosen delivery method is still unavailable. To order with another delivery method, please check it and place the order again."
 msgstr ""

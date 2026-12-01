@@ -27,13 +27,23 @@ delivery.
   loss.
 - Refusing the block order on `woocommerce_store_api_checkout_update_order_from_request`: WooCommerce resolves the
   payment method first and answers its own 400 when the lost delivery was the only one that method is limited to.
+- Refusing the lost delivery only once: WooCommerce keeps the substitute selected, so the next unchanged click
+  places it (#2126). On the classic checkout the refusal also follows core's «Invalid payment method», added in
+  `validate_checkout()` before `woocommerce_after_checkout_validation`.
+- Only restoring the chosen rate: core drops a choice that is not offered, so nothing protects the order while the
+  carrier stays down. And a refresh after a classic refusal posts the old radio back: it restores nothing on
+  WC ≥ 11.2.2 (unlisted) and overwrites a server-side restore when it posts the substitute.
 
 ## ✅ Correct
 
 `Rate_Failure_Recovery`: remember the failed package, learn its key and the choice it takes away on
 `woocommerce_shipping_packages`, and `set( $key, null )` on `shutdown` before priority 20. Refuse a block order on
 `woocommerce_store_api_cart_errors` (checkout `POST` only), with `woocommerce_store_api_checkout_update_order_meta` for
-a calculation that fails after that validation. One request can still ask a failing carrier more than once: losing a
+a calculation that fails after that validation. Remove the `payment` error in the classic hook (run it at
+`PHP_INT_MIN`, while that code holds core's entry only). Hold the lost choice in the session until the buyer picks a
+delivery or the cart is emptied: refuse a submit of another one, select the lost rate back when it is offered
+(`reload_checkout`, not `refresh_totals`), and accept a repeat only after saying it is still unavailable — a buyer
+shown a single rate has no radio to click. One request can still ask a failing carrier more than once: losing a
 pickup choice changes the package. A carrier failure turned into `null` fires no action and is not covered.
 
 ## Related

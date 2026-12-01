@@ -91,7 +91,13 @@ add_action(
 
 WooCommerce keeps a package's rates in the customer's session until the package changes. Since 2.1.32 the framework does not let a failed calculation stay there: at the end of the request it removes the stored rates of that package, so the next calculation asks the carrier again. Nothing is removed before that, but WooCommerce can still recalculate within the failing request when the package changes, for example when the choice moves off a pickup method. Do not count on one carrier call per request.
 
-If the delivery the customer had chosen is the one that failed while they were placing the order, the order is not placed. The customer is asked to check the delivery and payment methods, and the order form is refreshed, on both the classic and the block checkout.
+If the delivery the customer had chosen is the one that failed while they were placing the order, the order is not placed. The customer is asked to check the delivery and payment methods, and the order form is refreshed, on both the classic and the block checkout. On the classic checkout this message replaces WooCommerce's «Invalid payment method», which a payment method limited to that delivery would raise (since 2.1.33).
+
+Since 2.1.33 repeating the order does not silently place another delivery. The framework remembers the lost choice in the customer's session:
+
+- If the carrier offers it again, an order for another delivery is refused and the lost one is selected back. The classic checkout reloads the page to show it.
+- If it is still not offered, the order is refused once more with a message that says so. Placing it again after that is accepted.
+- A delivery the customer then picks themselves is accepted, and so is any order after the cart has been emptied.
 
 This covers a thrown exception only. A `null` answer is a normal «not served» and is cached by WooCommerce like any other result.
 

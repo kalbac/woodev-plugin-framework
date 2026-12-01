@@ -34,9 +34,21 @@ if ( ! class_exists( __NAMESPACE__ . '\Rate_Failure_Recovery' ) ) :
 	 *
 	 * THE BUYER IS TOLD WHEN THEIR CHOICE IS THE ONE LOST. By then WooCommerce has moved the choice to another
 	 * rate, so an order submitted in that request would be refused for a misleading reason, or placed with a
-	 * delivery the buyer did not choose. The submit is refused with an explanation instead, and the order form
-	 * is refreshed: `refresh_totals` on the classic checkout, a 409 answer carrying the cart on the block one.
-	 * Failures and choices are kept per package key: two packages may choose the same rate.
+	 * delivery the buyer did not choose. The submit is refused with an explanation instead — in place of
+	 * WooCommerce's «Invalid payment method», which a method limited to the lost delivery would raise — and the
+	 * order form is refreshed: `refresh_totals` on the classic checkout, a 409 answer carrying the cart on the
+	 * block one. Failures and choices are kept per package key: two packages may choose the same rate.
+	 *
+	 * THE LOST CHOICE IS HELD, SO REPEATING THE ORDER DOES NOT PLACE THE OTHER DELIVERY (#2126). The choice is
+	 * kept in the session, and while it is held:
+	 * - the lost rate is offered again — a submit that does not carry it is refused, and the rate is selected
+	 *   back (the classic page is reloaded, so it shows the selection; the block answer carries it in the cart);
+	 * - it is still not offered — a submit is refused once more, saying so; repeating it then is accepted, since
+	 *   a buyer shown a single rate has no other way to take it.
+	 * The hold ends when the buyer picks a delivery themselves, or the cart is emptied.
+	 *
+	 * Restoring the choice alone would not do: WooCommerce drops a chosen rate that is not offered, and a
+	 * choice restored in a request that renders no form would differ from the screen.
 	 *
 	 * Static and fleet-wide: every shipping plugin calls {@see self::register()}, WordPress keeps one copy of a
 	 * static callback, and the per-request state is shared.
@@ -54,6 +66,21 @@ if ( ! class_exists( __NAMESPACE__ . '\Rate_Failure_Recovery' ) ) :
 		 * The error code of a refused checkout, classic and Store API alike.
 		 */
 		public const ERROR_CODE = 'woodev_shipping_rate_recalculation_failed';
+
+		/**
+		 * The session key of the held choices: package key => `rate` (the buyer's lost rate id), `told` (whether
+		 * they were told it is still unavailable), `shown` (the rate selected when they were last refused).
+		 */
+		private const HELD_SESSION_KEY = 'woodev_shipping_lost_choices';
+
+		/** A refusal reason: the submitted delivery failed in this very request. */
+		private const REASON_FAILED = 'failed';
+
+		/** A refusal reason: the held delivery is offered again and has been selected back. */
+		private const REASON_RESTORED = 'restored';
+
+		/** A refusal reason: the held delivery is still not offered. */
+		private const REASON_UNAVAILABLE = 'unavailable';
 
 		/**
 		 * @var array<string, array<string, bool>> package fingerprint => rate ids (`method_id:instance_id`) of
@@ -92,8 +119,13 @@ if ( ! class_exists( __NAMESPACE__ . '\Rate_Failure_Recovery' ) ) :
 			add_action( 'woodev_shipping_method_rate_calculation_failed', [ self::class, 'remember_failure' ], 10, 3 );
 			// First in line: another filter may merge or re-key the packages, and the session keys are these.
 			add_filter( 'woocommerce_shipping_packages', [ self::class, 'mark_failed_package_lists' ], PHP_INT_MIN );
-			add_action( 'woocommerce_after_checkout_validation', [ self::class, 'validate_classic_checkout' ], 10, 2 );
+			// First in line: the only «payment» error there yet is WooCommerce's own, which the refusal replaces.
+			add_action( 'woocommerce_after_checkout_validation', [ self::class, 'validate_classic_checkout' ], PHP_INT_MIN, 2 );
 			add_filter( 'rest_request_before_callbacks', [ self::class, 'note_store_api_order' ], 10, 3 );
+			// A delivery the buyer picks themselves ends the hold; so does an emptied cart (a placed order).
+			add_action( 'woocommerce_checkout_update_order_review', [ self::class, 'note_classic_choice' ] );
+			add_action( 'woocommerce_store_api_cart_select_shipping_rate', [ self::class, 'note_block_choice' ], 10, 2 );
+			add_action( 'woocommerce_cart_emptied', [ self::class, 'forget_held_choices' ] );
 			// Both run before WooCommerce resolves the payment method, which would refuse first, with a payment
 			// error, when the lost delivery was the only one that method is limited to.
 			add_action( 'woocommerce_store_api_cart_errors', [ self::class, 'add_store_api_cart_error' ] );
@@ -206,7 +238,8 @@ if ( ! class_exists( __NAMESPACE__ . '\Rate_Failure_Recovery' ) ) :
 		}
 
 		/**
-		 * Refuses a classic checkout whose posted delivery could not be recalculated, and refreshes the form.
+		 * Refuses a classic checkout whose delivery could not be recalculated, or was lost that way and is not the
+		 * one being ordered ({@see self::refusal_reasons()}), and has the order form brought up to date.
 		 *
 		 * @internal Hooked on `woocommerce_after_checkout_validation`; not for direct calls.
 		 *
@@ -220,25 +253,23 @@ if ( ! class_exists( __NAMESPACE__ . '\Rate_Failure_Recovery' ) ) :
 
 			$session = self::session();
 
-			if ( [] === self::$failed_rate_ids || null === $session || ! $errors instanceof \WP_Error || ! is_array( $data ) ) {
+			if ( null === $session || ! $errors instanceof \WP_Error || ! is_array( $data ) ) {
 				return;
 			}
 
-			foreach ( (array) ( $data['shipping_method'] ?? [] ) as $key => $posted ) {
+			$posted  = (array) ( $data['shipping_method'] ?? [] );
+			$reasons = self::refusal_reasons( $posted, $posted );
 
-				if ( ! is_string( $posted ) || ! self::is_rate_of_any( $posted, self::$failed_rate_ids[ $key ] ?? [] ) ) {
-					continue;
-				}
-
-				if ( self::is_still_chosen( $key, $posted ) ) {
-					continue;
-				}
-
-				$errors->add( self::ERROR_CODE, self::message() );
-				$session->set( 'refresh_totals', true );
-
+			if ( [] === $reasons ) {
 				return;
 			}
+
+			// WooCommerce's «Invalid payment method» follows from the lost delivery: say what happened instead.
+			$errors->remove( 'payment' );
+			$errors->add( self::ERROR_CODE, self::message( $reasons ) );
+
+			// A restored choice reloads the page: a refresh would post the old selection back over it.
+			$session->set( in_array( self::REASON_RESTORED, $reasons, true ) ? 'reload_checkout' : 'refresh_totals', true );
 		}
 
 		/**
@@ -275,8 +306,14 @@ if ( ! class_exists( __NAMESPACE__ . '\Rate_Failure_Recovery' ) ) :
 		 */
 		public static function add_store_api_cart_error( $errors ): void {
 
-			if ( $errors instanceof \WP_Error && self::take_block_refusal() ) {
-				$errors->add( self::ERROR_CODE, self::message() );
+			if ( ! $errors instanceof \WP_Error ) {
+				return;
+			}
+
+			$message = self::take_block_refusal();
+
+			if ( null !== $message ) {
+				$errors->add( self::ERROR_CODE, $message );
 			}
 		}
 
@@ -295,9 +332,97 @@ if ( ! class_exists( __NAMESPACE__ . '\Rate_Failure_Recovery' ) ) :
 
 			$exception = '\\Automattic\\WooCommerce\\StoreApi\\Exceptions\\RouteException';
 
-			if ( class_exists( $exception ) && self::take_block_refusal() ) {
-				throw new $exception( self::ERROR_CODE, esc_html( self::message() ), 409 );
+			if ( ! class_exists( $exception ) ) {
+				return;
 			}
+
+			$message = self::take_block_refusal();
+
+			if ( null !== $message ) {
+				throw new $exception( self::ERROR_CODE, esc_html( $message ), 409 );
+			}
+		}
+
+		/**
+		 * Ends the hold of a package whose delivery the buyer changed on the classic order form: they posted a
+		 * listed rate that is neither the held one (a form not refreshed since the failure) nor the selected one.
+		 *
+		 * @internal Hooked on `woocommerce_checkout_update_order_review`; not for direct calls.
+		 *
+		 * @since 2.1.33
+		 *
+		 * @return void
+		 */
+		public static function note_classic_choice(): void {
+
+			$held    = self::held_choices();
+			$session = self::session();
+
+			if ( [] === $held || null === $session ) {
+				return;
+			}
+
+			// phpcs:ignore WordPress.Security.NonceVerification.Missing -- WooCommerce verified the nonce before this action.
+			$posted = isset( $_POST['shipping_method'] ) ? (array) wc_clean( wp_unslash( $_POST['shipping_method'] ) ) : [];
+			$chosen = (array) $session->get( 'chosen_shipping_methods' );
+			$listed = (array) $session->get( 'previous_shipping_methods' );
+
+			foreach ( $held as $key => $choice ) {
+
+				$pick = $posted[ $key ] ?? null;
+
+				if ( $pick !== $choice['rate'] && $pick !== ( $chosen[ $key ] ?? null ) && in_array( $pick, (array) ( $listed[ $key ] ?? [] ), true ) ) {
+					unset( $held[ $key ] );
+				}
+			}
+
+			self::hold_choices( $held );
+		}
+
+		/**
+		 * Ends the hold of a package the buyer selected a rate for on the block checkout or cart.
+		 *
+		 * @internal Hooked on `woocommerce_store_api_cart_select_shipping_rate`; not for direct calls.
+		 *
+		 * @since 2.1.33
+		 *
+		 * @param mixed $package_id the package selected for; `null` for every package.
+		 * @param mixed $rate_id    the selected rate id.
+		 * @return void
+		 */
+		public static function note_block_choice( $package_id, $rate_id ): void {
+
+			$held    = self::held_choices();
+			$session = self::session();
+
+			if ( [] === $held || null === $session ) {
+				return;
+			}
+
+			$chosen = (array) $session->get( 'chosen_shipping_methods' );
+
+			foreach ( array_keys( $held ) as $key ) {
+
+				// WooCommerce ignores a rate it did not list: only a selection that took effect counts.
+				if ( ( null === $package_id || (string) $package_id === (string) $key ) && ( $chosen[ $key ] ?? null ) === $rate_id ) {
+					unset( $held[ $key ] );
+				}
+			}
+
+			self::hold_choices( $held );
+		}
+
+		/**
+		 * Ends every hold.
+		 *
+		 * @internal Hooked on `woocommerce_cart_emptied`; not for direct calls.
+		 *
+		 * @since 2.1.33
+		 *
+		 * @return void
+		 */
+		public static function forget_held_choices(): void {
+			self::hold_choices( [] );
 		}
 
 		/**
@@ -318,29 +443,130 @@ if ( ! class_exists( __NAMESPACE__ . '\Rate_Failure_Recovery' ) ) :
 		}
 
 		/**
-		 * Whether this block checkout order must be refused. Answers yes once: the 409 response builds the cart,
-		 * which runs the cart validation again, and the sentence must not be said twice.
+		 * The sentence this block checkout order is refused with, or `null` to let it pass. Answers once: the 409
+		 * response builds the cart, which runs the cart validation again, and the sentence must not be said twice.
 		 *
-		 * @return bool
+		 * @return string|null
 		 */
-		private static function take_block_refusal(): bool {
+		private static function take_block_refusal(): ?string {
 
 			if ( ! self::$block_order ) {
-				return false;
+				return null;
 			}
 
-			foreach ( self::$lost_choices as $key => $rate_id ) {
+			// The block order posts no delivery: what the buyer sees is what the last refusal's cart showed.
+			$reasons = self::refusal_reasons( self::$lost_choices, null );
 
-				if ( self::is_still_chosen( $key, $rate_id ) ) {
+			if ( [] === $reasons ) {
+				return null;
+			}
+
+			self::$block_order = false;
+
+			return self::message( $reasons );
+		}
+
+		/**
+		 * Why a submitted order must be refused, per package; empty to let it pass. Holds the choices lost in this
+		 * request, selects a held rate that is offered again, and saves what the buyer is left looking at.
+		 *
+		 * @param array<int|string, mixed>      $choices the deliveries submitted (classic) or lost (block), per package key.
+		 * @param array<int|string, mixed>|null $posted  the deliveries the order form posted; `null` on the block checkout.
+		 * @return string[] `REASON_*` values keyed by package key.
+		 */
+		private static function refusal_reasons( array $choices, ?array $posted ): array {
+
+			$session = self::session();
+
+			if ( null === $session ) {
+				return [];
+			}
+
+			$held     = self::held_choices();
+			$chosen   = (array) $session->get( 'chosen_shipping_methods' );
+			$packages = (array) WC()->shipping()->get_packages();
+			$reasons  = [];
+
+			foreach ( $choices as $key => $rate_id ) {
+
+				if ( is_string( $rate_id ) && self::is_rate_of_any( $rate_id, self::$failed_rate_ids[ $key ] ?? [] ) && ! self::is_still_chosen( $key, $rate_id ) ) {
+					$held[ $key ]    = [
+						'rate'  => $rate_id,
+						'told'  => false,
+						'shown' => '',
+					];
+					$reasons[ $key ] = self::REASON_FAILED;
+				}
+			}
+
+			foreach ( $held as $key => $choice ) {
+
+				if ( isset( $reasons[ $key ] ) || ! isset( $packages[ $key ] ) ) {
 					continue;
 				}
 
-				self::$block_order = false;
+				$current = $chosen[ $key ] ?? null;
+				$seen    = null === $posted ? $choice['shown'] : ( $posted[ $key ] ?? null );
 
-				return true;
+				if ( isset( $packages[ $key ]['rates'][ $choice['rate'] ] ) ) {
+
+					if ( $seen === $choice['rate'] && $current === $choice['rate'] ) {
+						continue;
+					}
+
+					$chosen[ $key ]       = $choice['rate'];
+					$held[ $key ]['told'] = false;
+					$reasons[ $key ]      = self::REASON_RESTORED;
+
+				} elseif ( ! $choice['told'] || $seen !== $current ) {
+					$held[ $key ]['told'] = true;
+					$reasons[ $key ]      = self::REASON_UNAVAILABLE;
+				}
 			}
 
-			return false;
+			if ( [] === $reasons ) {
+				return [];
+			}
+
+			if ( in_array( self::REASON_RESTORED, $reasons, true ) ) {
+				$session->set( 'chosen_shipping_methods', $chosen );
+			}
+
+			foreach ( array_keys( $held ) as $key ) {
+				$held[ $key ]['shown'] = (string) ( $chosen[ $key ] ?? '' );
+			}
+
+			self::hold_choices( $held );
+
+			return $reasons;
+		}
+
+		/**
+		 * The held choices of this customer.
+		 *
+		 * @return array<int|string, array{rate: string, told: bool, shown: string}>
+		 */
+		private static function held_choices(): array {
+
+			$session = self::session();
+			$held    = null === $session ? null : $session->get( self::HELD_SESSION_KEY );
+
+			return is_array( $held ) ? $held : [];
+		}
+
+		/**
+		 * Saves the held choices; none removes the session key.
+		 *
+		 * @param array<int|string, array{rate: string, told: bool, shown: string}> $held the held choices.
+		 * @return void
+		 */
+		private static function hold_choices( array $held ): void {
+
+			$session = self::session();
+
+			if ( null !== $session ) {
+				$session->set( self::HELD_SESSION_KEY, [] === $held ? null : $held );
+			}
 		}
 
 		/**
@@ -420,10 +646,20 @@ if ( ! class_exists( __NAMESPACE__ . '\Rate_Failure_Recovery' ) ) :
 		/**
 		 * What the buyer reads when the submit is refused.
 		 *
+		 * @param string[] $reasons `REASON_*` values; the first of failed, restored, unavailable present speaks.
 		 * @return string
 		 */
-		private static function message(): string {
-			return __( 'The cost of the chosen delivery method could not be recalculated. Please check the delivery and payment methods and place the order again.', 'woodev-plugin-framework' );
+		private static function message( array $reasons ): string {
+
+			if ( in_array( self::REASON_FAILED, $reasons, true ) ) {
+				return __( 'The cost of the chosen delivery method could not be recalculated. Please check the delivery and payment methods and place the order again.', 'woodev-plugin-framework' );
+			}
+
+			if ( in_array( self::REASON_RESTORED, $reasons, true ) ) {
+				return __( 'Your chosen delivery method is available again and has been selected. Please check the order and place it again.', 'woodev-plugin-framework' );
+			}
+
+			return __( 'Your chosen delivery method is still unavailable. To order with another delivery method, please check it and place the order again.', 'woodev-plugin-framework' );
 		}
 
 		/**
