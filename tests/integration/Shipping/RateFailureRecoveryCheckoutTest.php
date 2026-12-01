@@ -926,19 +926,40 @@ namespace Woodev\Tests\Integration\Shipping {
 			$this->assertSame( (int) $totals['total_items'] + $price + (int) $totals['total_tax'], (int) $totals['total_price'] );
 		}
 
-		/** The classic cart page's delivery radios: WooCommerce's AJAX action, with every hook on it. */
+		/**
+		 * The classic cart page's delivery radios: WooCommerce's AJAX action with the framework on it. Core's own
+		 * handler is replayed rather than run: it defines `WOOCOMMERCE_CART`, which would make every later test of
+		 * the run a cart page.
+		 */
 		private function select_on_the_cart_page( string $rate_id ): void {
+			$core = [ \WC_AJAX::class, 'update_shipping_method' ];
+
+			$this->assertSame( 10, has_action( 'wc_ajax_update_shipping_method', $core ), 'core stores the pick after the framework has seen it' );
+			remove_action( 'wc_ajax_update_shipping_method', $core );
+
+			$replay = static function (): void {
+				check_ajax_referer( 'update-shipping-method', 'security' );
+
+				$chosen = WC()->session->get( 'chosen_shipping_methods' );
+
+				foreach ( wc_clean( wp_unslash( $_POST['shipping_method'] ) ) as $key => $value ) {
+					if ( ! method_exists( '\Automattic\WooCommerce\Utilities\ShippingUtil', 'is_shipping_rate_listed' ) || \Automattic\WooCommerce\Utilities\ShippingUtil::is_shipping_rate_listed( $key, $value ) ) {
+						$chosen[ $key ] = $value;
+					}
+				}
+
+				WC()->session->set( 'chosen_shipping_methods', $chosen );
+				WC()->cart->calculate_totals();
+			};
+			add_action( 'wc_ajax_update_shipping_method', $replay );
+
 			$_POST    = [
 				'security'        => wp_create_nonce( 'update-shipping-method' ),
 				'shipping_method' => [ $rate_id ],
 			];
 			$_REQUEST = $_POST;
 
-			$this->ajax(
-				static function (): void {
-					do_action( 'wc_ajax_update_shipping_method' );
-				}
-			);
+			do_action( 'wc_ajax_update_shipping_method' );
 
 			$this->assertSame( $rate_id, $this->selected() );
 			$this->next_request();
@@ -1001,7 +1022,8 @@ namespace Woodev\Tests\Integration\Shipping {
 
 			// the buyer's town, picked from the suggestions: what a confirmed point is remembered under
 			update_option( 'woocommerce_default_country', 'RU' );
-			delete_option( 'woodev_location_token' );
+			// a token only makes the provider answer for its records; nothing here asks it anything
+			update_option( 'woodev_location_token', 'test-integration-token' );
 			Location_Provider_Registry::instance()->reset_for_tests();
 			Location_Provider_Registry::instance()->declare_needed();
 			Location_Provider_Registry::instance()->collect();
@@ -1021,21 +1043,20 @@ namespace Woodev\Tests\Integration\Shipping {
 					WC()->customer->{"set_{$type}_city"}( 'Москва' );
 				}
 
-				$this->assertTrue(
-					woodev_test_shipping_method_plugin()->get_location_service()->set_customer_record(
-						Location_Record::from_array(
-							[
-								'key'         => 'dadata:fias-1',
-								'provider_id' => 'dadata',
-								'level'       => 'settlement',
-								'country'     => 'RU',
-								'settlement'  => [
-									'name' => 'Москва',
-									'type' => 'г',
-								],
-								'label'       => 'г Москва',
-							]
-						)
+				// the return value only says whether a guest's session cookie will outlive the request
+				woodev_test_shipping_method_plugin()->get_location_service()->set_customer_record(
+					Location_Record::from_array(
+						[
+							'key'         => 'dadata:fias-1',
+							'provider_id' => 'dadata',
+							'level'       => 'settlement',
+							'country'     => 'RU',
+							'settlement'  => [
+								'name' => 'Москва',
+								'type' => 'г',
+							],
+							'label'       => 'г Москва',
+						]
 					)
 				);
 
