@@ -23,14 +23,14 @@ if ( ! class_exists( __NAMESPACE__ . '\Rate_Failure_Recovery' ) ) :
 	 * THE LIST IS FORGOTTEN, AT THE END OF THE REQUEST. The stored list of every package a carrier failed on is
 	 * removed on `shutdown`, before WooCommerce saves the session (priority 20), so the next calculation asks
 	 * the carrier again. Nothing is invalidated before that: a submit calculates shipping more than once, and
-	 * an unchanged package keeps its list. WooCommerce still recalculates within the request when the package
-	 * itself changes — a choice moved off a pickup rate drops the point from the package — and asks again; a
-	 * list that calculation stored healthy is not forgotten. A «failure mark» in the package hash (the shape of
-	 * {@see Checkout\Checkout_Handler::add_location_provenance_to_packages()}) would force such a call on every
-	 * calculation, and the mark would be session state itself. The list is removed before the session save of
-	 * `shutdown`, so the request does not leave it stored for a concurrent one to write back (a submit that
-	 * passes validation saves the session earlier; the `shutdown` save then removes it). Classic and block
-	 * checkout share this path.
+	 * an unchanged package keeps its list. WooCommerce still recalculates within the request when its package
+	 * hash changes — a choice moved off a pickup rate drops the point from the package — and asks again; a list
+	 * that calculation stored healthy, under another hash, is not forgotten. A «failure mark» in the package
+	 * hash (the shape of {@see Checkout\Checkout_Handler::add_location_provenance_to_packages()}) would force
+	 * such a call on every calculation, and the mark would be session state itself. The list is removed before
+	 * the session save of `shutdown`, so the request does not leave it stored for a concurrent one to write back
+	 * (a submit that passes validation saves the session earlier; the `shutdown` save then removes it). Classic
+	 * and block checkout share this path.
 	 *
 	 * THE BUYER IS TOLD WHEN THEIR CHOICE IS THE ONE LOST. By then WooCommerce has moved the choice to another
 	 * rate, so an order submitted in that request would be refused for a misleading reason, or placed with a
@@ -57,7 +57,7 @@ if ( ! class_exists( __NAMESPACE__ . '\Rate_Failure_Recovery' ) ) :
 
 		/**
 		 * @var array<string, array<string, bool>> package fingerprint => rate ids (`method_id:instance_id`) of
-		 *                                         the methods that failed on it in this request
+		 *                                         the methods that failed on it in the calculation under way
 		 */
 		private static array $failed_packages = [];
 
@@ -67,9 +67,9 @@ if ( ! class_exists( __NAMESPACE__ . '\Rate_Failure_Recovery' ) ) :
 		private static array $failed_rate_ids = [];
 
 		/**
-		 * @var array<string, bool> session keys of the rate lists to forget
+		 * @var array<string, string> session key => WooCommerce's `package_hash` of the failed list stored there
 		 */
-		private static array $stale_keys = [];
+		private static array $failed_lists = [];
 
 		/**
 		 * @var array<int|string, string> package key => the buyer's choice there when its method failed
@@ -126,8 +126,12 @@ if ( ! class_exists( __NAMESPACE__ . '\Rate_Failure_Recovery' ) ) :
 		}
 
 		/**
-		 * Learns the package keys of the failures — WooCommerce gives a shipping method none — and the choices
-		 * they take away. It runs before WooCommerce moves a choice off a rate that is gone.
+		 * Learns the package keys of the calculation's failures — WooCommerce gives a shipping method none — with
+		 * the lists they left and the choices they take away. It runs once the packages are calculated and stored,
+		 * before WooCommerce moves a choice off a rate that is gone.
+		 *
+		 * A failed list is remembered by the `package_hash` WooCommerce stored it under, its own cache key: what
+		 * that hash ignores differs between WooCommerce releases and is filterable.
 		 *
 		 * @internal Hooked on `woocommerce_shipping_packages`; not for direct calls.
 		 *
@@ -148,20 +152,19 @@ if ( ! class_exists( __NAMESPACE__ . '\Rate_Failure_Recovery' ) ) :
 
 			foreach ( $packages as $key => $package ) {
 
-				if ( ! is_array( $package ) ) {
-					continue;
-				}
+				$failed = is_array( $package ) ? self::$failed_packages[ self::fingerprint( $package ) ] ?? [] : [];
 
-				$failed = self::$failed_packages[ self::fingerprint( $package ) ] ?? [];
-
-				// The list stored under this key is now another calculation's, one nothing failed in.
 				if ( [] === $failed ) {
-					unset( self::$stale_keys[ 'shipping_for_package_' . $key ] );
 					continue;
 				}
 
-				self::$stale_keys[ 'shipping_for_package_' . $key ] = true;
-				self::$failed_rate_ids[ $key ]                      = $failed + ( self::$failed_rate_ids[ $key ] ?? [] );
+				$hash = self::stored_hash( 'shipping_for_package_' . $key );
+
+				if ( null !== $hash ) {
+					self::$failed_lists[ 'shipping_for_package_' . $key ] = $hash;
+				}
+
+				self::$failed_rate_ids[ $key ] = $failed + ( self::$failed_rate_ids[ $key ] ?? [] );
 
 				$choice = $chosen[ $key ] ?? null;
 
@@ -171,11 +174,15 @@ if ( ! class_exists( __NAMESPACE__ . '\Rate_Failure_Recovery' ) ) :
 				}
 			}
 
+			// These failures belonged to this calculation: a later one that fails records its own.
+			self::$failed_packages = [];
+
 			return $packages;
 		}
 
 		/**
 		 * Removes the stored rate lists of the failed packages, so the next calculation asks the carrier again.
+		 * A slot another calculation has since stored under a different hash holds another list and is kept.
 		 *
 		 * @internal Hooked on `shutdown`; not for direct calls.
 		 *
@@ -191,8 +198,10 @@ if ( ! class_exists( __NAMESPACE__ . '\Rate_Failure_Recovery' ) ) :
 				return;
 			}
 
-			foreach ( array_keys( self::$stale_keys ) as $key ) {
-				$session->set( $key, null );
+			foreach ( self::$failed_lists as $key => $hash ) {
+				if ( self::stored_hash( $key ) === $hash ) {
+					$session->set( $key, null );
+				}
 			}
 		}
 
@@ -303,7 +312,7 @@ if ( ! class_exists( __NAMESPACE__ . '\Rate_Failure_Recovery' ) ) :
 		public static function reset(): void {
 			self::$failed_packages = [];
 			self::$failed_rate_ids = [];
-			self::$stale_keys      = [];
+			self::$failed_lists    = [];
 			self::$lost_choices    = [];
 			self::$block_order     = false;
 		}
@@ -358,9 +367,23 @@ if ( ! class_exists( __NAMESPACE__ . '\Rate_Failure_Recovery' ) ) :
 		}
 
 		/**
-		 * What identifies a package between the method's call and the finished list: everything the method was
-		 * given but the rates, which fill up as the methods answer. Product objects are left out, as
-		 * WooCommerce's own package hash leaves them out.
+		 * The `package_hash` WooCommerce stored the slot's rate list under, or `null` when it holds none.
+		 *
+		 * @param string $key session key, `shipping_for_package_N`.
+		 * @return string|null
+		 */
+		private static function stored_hash( string $key ): ?string {
+
+			$session = self::session();
+			$stored  = null === $session ? null : $session->get( $key );
+
+			return is_array( $stored ) && is_string( $stored['package_hash'] ?? null ) ? $stored['package_hash'] : null;
+		}
+
+		/**
+		 * Finds, within one calculation, the finished package a method was given: it is the same array but for the
+		 * rates, which fill up as the methods answer. Only a way to its package key — what the stored list is, is
+		 * told by WooCommerce's own hash ({@see self::stored_hash()}).
 		 *
 		 * @param array<string, mixed> $package a shipping package.
 		 * @return string

@@ -121,25 +121,38 @@ namespace Woodev\Tests\Unit\Shipping {
 			Rate_Failure_Recovery::remember_failure( new \RuntimeException(), $package, new \Woodev_Rate_Failure_Method( $rate_id ) );
 		}
 
+		/** WooCommerce's rate cache key: the package without its rates and the fields it ignores, as WC 11 does. */
+		private function wc_hash( array $package ): string {
+			unset( $package['rates'], $package['package_name'] );
+
+			foreach ( $package['contents'] as $item_key => $item ) {
+				unset( $package['contents'][ $item_key ]['data'] );
+			}
+
+			return md5( serialize( $package ) );
+		}
+
 		/**
-		 * One WooCommerce calculation pass: the finished packages go through the filter, then the session ends up
-		 * with `$chosen_after` — what WooCommerce leaves once it has moved the choices off the rates that are gone.
+		 * One WooCommerce calculation pass: each list is stored under its package's hash, the finished packages go
+		 * through the filter, then the session ends up with `$chosen_after` — what WooCommerce leaves once it has
+		 * moved the choices off the rates that are gone.
 		 *
 		 * @param array<int, array<string, mixed>> $packages     the calculated packages.
 		 * @param array<int, string>|null          $chosen_after the choices after the pass; `null` keeps them.
 		 */
 		private function calculated( array $packages, ?array $chosen_after = null ): void {
+			foreach ( $packages as $key => $package ) {
+				$this->session->data[ "shipping_for_package_$key" ] = [
+					'package_hash' => $this->wc_hash( $package ),
+					'rates'        => $package['rates'],
+				];
+			}
+
 			$this->assertSame( $packages, Rate_Failure_Recovery::mark_failed_package_lists( $packages ) );
 			$this->packages = $packages;
 
 			if ( null !== $chosen_after ) {
 				$this->session->data['chosen_shipping_methods'] = $chosen_after;
-			}
-		}
-
-		private function stored_lists( int $count ): void {
-			for ( $key = 0; $key < $count; $key++ ) {
-				$this->session->data[ "shipping_for_package_$key" ] = [ 'rates' => [] ];
 			}
 		}
 
@@ -173,7 +186,6 @@ namespace Woodev\Tests\Unit\Shipping {
 		}
 
 		public function test_only_the_failed_packages_list_is_forgotten(): void {
-			$this->stored_lists( 2 );
 			$this->carrier_fails( $this->package( 'Омск' ) );
 
 			// other methods answered after the failure: the finished package carries their rates.
@@ -184,7 +196,6 @@ namespace Woodev\Tests\Unit\Shipping {
 		}
 
 		public function test_a_healthy_half_of_a_split_cart_line_keeps_its_list(): void {
-			$this->stored_lists( 2 );
 			$this->carrier_fails( $this->package( 'Омск', [], 2 ) );
 			$this->calculated( [ $this->package( 'Омск', [], 1 ), $this->package( 'Омск', [], 2 ) ] );
 
@@ -192,7 +203,6 @@ namespace Woodev\Tests\Unit\Shipping {
 		}
 
 		public function test_a_later_successful_calculation_of_the_same_request_keeps_its_list(): void {
-			$this->stored_lists( 1 );
 			$with_point = $this->package() + [ 'woodev_pickup' => 'point-1' ];
 
 			$this->carrier_fails( $with_point );
@@ -201,6 +211,42 @@ namespace Woodev\Tests\Unit\Shipping {
 			$this->calculated( [ $this->package() ] );
 
 			$this->assertSame( [ 'shipping_for_package_0' ], $this->lists_after_shutdown() );
+		}
+
+		/** @return array<string, array{0: array<string, string>}> */
+		public function changes_woocommerce_does_not_hash(): array {
+			return [
+				'nothing changed'             => [ [] ],
+				'only metadata WC ignores'    => [ [ 'package_name' => 'Parcel 2' ] ],
+			];
+		}
+
+		/**
+		 * WooCommerce serves the failed list again from its cache: it is still the failed one.
+		 *
+		 * @dataProvider changes_woocommerce_does_not_hash
+		 *
+		 * @param array<string, string> $change what differs at the second calculation.
+		 */
+		public function test_a_failed_list_served_again_from_the_cache_is_still_forgotten( array $change ): void {
+			$first = $this->package( 'Омск', [ self::COURIER => 1 ] ) + [ 'package_name' => 'Parcel 1' ];
+
+			$this->carrier_fails( $first );
+			$this->calculated( [ $first ] );
+			$this->calculated( [ $change + $first ] );
+
+			$this->assertSame( [], $this->lists_after_shutdown() );
+		}
+
+		public function test_a_later_calculation_that_fails_too_is_the_one_forgotten(): void {
+			$with_point = $this->package() + [ 'woodev_pickup' => 'point-1' ];
+
+			$this->carrier_fails( $with_point );
+			$this->calculated( [ $with_point ] );
+			$this->carrier_fails( $this->package() );
+			$this->calculated( [ $this->package() ] );
+
+			$this->assertSame( [], $this->lists_after_shutdown() );
 		}
 
 		/**
@@ -213,7 +259,7 @@ namespace Woodev\Tests\Unit\Shipping {
 
 			$calculate = function () use ( &$calls, &$down ): array {
 				$package = $this->package();
-				$hash    = md5( serialize( $package ) );
+				$hash    = $this->wc_hash( $package );
 				$stored  = $this->session->get( 'shipping_for_package_0' );
 
 				if ( ! is_array( $stored ) || $stored['package_hash'] !== $hash ) {

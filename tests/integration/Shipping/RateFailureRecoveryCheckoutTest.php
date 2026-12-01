@@ -44,6 +44,9 @@ namespace Woodev\Tests\Integration\Shipping {
 		/** @var int a part of every package: moving it is a deterministic cache miss. */
 		private int $generation = 0;
 
+		/** @var string|null the package name, a field WooCommerce 11+ leaves out of its rate cache hash. */
+		private ?string $package_name = null;
+
 		/** @var bool whether the cart ships as two parcels, one per line. */
 		private bool $two_parcels = false;
 
@@ -59,6 +62,7 @@ namespace Woodev\Tests\Integration\Shipping {
 			\Woodev_Switchable_Carrier_Method::$calls    = 0;
 			\Woodev_Switchable_Carrier_Method::$down_for = null;
 			$this->two_parcels                           = false;
+			$this->package_name                          = null;
 			Rate_Failure_Recovery::reset();
 
 			$this->methods_filter = static function ( $methods ) {
@@ -97,6 +101,8 @@ namespace Woodev\Tests\Integration\Shipping {
 				return $packages;
 			};
 			add_filter( 'woocommerce_cart_shipping_packages', $this->packages_filter );
+			// WooCommerce names the packages after that filter
+			add_filter( 'woocommerce_shipping_package_name', [ $this, 'filter_package_name' ] );
 
 			if ( null === WC()->cart ) {
 				wc_load_cart();
@@ -142,6 +148,7 @@ namespace Woodev\Tests\Integration\Shipping {
 		protected function tearDown(): void {
 			remove_filter( 'woocommerce_shipping_methods', $this->methods_filter, 99 );
 			remove_filter( 'woocommerce_cart_shipping_packages', $this->packages_filter );
+			remove_filter( 'woocommerce_shipping_package_name', [ $this, 'filter_package_name' ] );
 			$this->carrier_ids_property()->setValue( null, $this->carrier_ids );
 			remove_all_filters( 'woocommerce_store_api_disable_nonce_check' );
 			remove_action( 'shutdown', [ Rate_Failure_Recovery::class, 'forget_failed_rate_lists' ], Rate_Failure_Recovery::SHUTDOWN_PRIORITY );
@@ -163,6 +170,16 @@ namespace Woodev\Tests\Integration\Shipping {
 			WC()->shipping()->reset_shipping();
 
 			parent::tearDown();
+		}
+
+		/**
+		 * @internal Hooked on `woocommerce_shipping_package_name`.
+		 *
+		 * @param mixed $name WooCommerce's name.
+		 * @return mixed
+		 */
+		public function filter_package_name( $name ) {
+			return $this->package_name ?? $name;
 		}
 
 		private function carrier_ids_property(): \ReflectionProperty {
@@ -282,6 +299,33 @@ namespace Woodev\Tests\Integration\Shipping {
 
 			$this->assertContains( $this->pickup_rate, $this->calculate() );
 			$this->assertSame( $calls_while_failing + 1, \Woodev_Switchable_Carrier_Method::$calls );
+		}
+
+		public function test_a_change_woocommerce_does_not_hash_leaves_the_failed_list_to_be_forgotten(): void {
+
+			if ( version_compare( WC()->version, '11.0.0', '<' ) ) {
+				$this->markTestSkipped( 'This WooCommerce hashes the whole package: no field can change under the same cache key.' );
+			}
+
+			$this->package_name = 'Parcel 1';
+			$this->choose_pickup();
+			$this->take_the_carrier_down();
+			$this->calculate();
+			// once more: the choice has moved off pickup, and the package settles
+			$this->calculate();
+
+			$calls              = \Woodev_Switchable_Carrier_Method::$calls;
+			$this->package_name = 'Parcel 2';
+
+			$this->assertSame( [ $this->flat_rate ], $this->calculate() );
+			$this->assertSame( 'Parcel 2', WC()->shipping()->get_packages()[0]['package_name'], 'the metadata did change' );
+			$this->assertSame( $calls, \Woodev_Switchable_Carrier_Method::$calls, 'WooCommerce served the failed list from its cache' );
+
+			$this->end_the_request();
+			\Woodev_Switchable_Carrier_Method::$down = false;
+
+			$this->assertContains( $this->pickup_rate, $this->calculate() );
+			$this->assertSame( $calls + 1, \Woodev_Switchable_Carrier_Method::$calls );
 		}
 
 		public function test_a_failing_classic_submit_is_explained_and_the_retry_accepts_the_posted_pickup_rate(): void {

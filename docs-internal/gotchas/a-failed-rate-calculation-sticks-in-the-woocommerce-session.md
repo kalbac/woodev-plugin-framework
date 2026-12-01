@@ -20,6 +20,9 @@ delivery.
   again within the same request and the list can differ halfway through.
 - Finding the keys with `WC()->session->get_session_data()`: it re-reads STORAGE, so a list first calculated in this
   request is not there.
+- Cancelling the eviction because a later calculation's package looks different: WooCommerce 11+ leaves fields
+  (`package_name`, `total`, …, filterable) out of the rate cache hash and serves the same failed list. Compare the
+  stored `package_hash` instead.
 - Keeping the lost choice as a set of rate ids: two packages may choose the same rate, and the surviving one hides the
   loss.
 - Refusing the block order on `woocommerce_store_api_checkout_update_order_from_request`: WooCommerce resolves the
