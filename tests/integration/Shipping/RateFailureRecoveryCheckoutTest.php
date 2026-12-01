@@ -44,6 +44,9 @@ namespace Woodev\Tests\Integration\Shipping {
 		/** @var int a part of every package: moving it is a deterministic cache miss. */
 		private int $generation = 0;
 
+		/** @var bool whether the cart ships as two parcels, one per line. */
+		private bool $two_parcels = false;
+
 		/** @var array<string, bool> the carrier method ids as the test found them. */
 		private array $carrier_ids = [];
 
@@ -53,7 +56,9 @@ namespace Woodev\Tests\Integration\Shipping {
 			require_once dirname( __DIR__, 2 ) . '/_fixtures/switchable-carrier-method.php';
 
 			\Woodev_Switchable_Carrier_Method::$down  = false;
-			\Woodev_Switchable_Carrier_Method::$calls = 0;
+			\Woodev_Switchable_Carrier_Method::$calls    = 0;
+			\Woodev_Switchable_Carrier_Method::$down_for = null;
+			$this->two_parcels                           = false;
 			Rate_Failure_Recovery::reset();
 
 			$this->methods_filter = static function ( $methods ) {
@@ -74,6 +79,17 @@ namespace Woodev\Tests\Integration\Shipping {
 
 			$this->generation      = 0;
 			$this->packages_filter = function ( $packages ) {
+				if ( $this->two_parcels && 1 === count( $packages ) ) {
+					$whole    = reset( $packages );
+					$packages = [];
+
+					foreach ( array_keys( $whole['contents'] ) as $index => $line ) {
+						$packages[ $index ]                       = $whole;
+						$packages[ $index ]['contents']           = [ $line => $whole['contents'][ $line ] ];
+						$packages[ $index ]['woodev_test_parcel'] = 0 === $index ? 'first' : 'second';
+					}
+				}
+
 				foreach ( array_keys( $packages ) as $key ) {
 					$packages[ $key ]['woodev_test_generation'] = $this->generation;
 				}
@@ -135,6 +151,11 @@ namespace Woodev\Tests\Integration\Shipping {
 			WC()->session->set( 'previous_shipping_methods', null );
 			WC()->session->set( 'shipping_method_counts', null );
 			WC()->session->set( 'shipping_for_package_0', null );
+			WC()->session->set( 'shipping_for_package_1', null );
+			WC()->session->set( 'chosen_payment_method', null );
+			delete_option( 'woocommerce_cod_settings' );
+			delete_option( 'woocommerce_bacs_settings' );
+			WC()->payment_gateways()->init();
 			WC()->session->set( 'refresh_totals', null );
 			$this->zone->delete( true );
 			Rate_Failure_Recovery::reset();
@@ -286,16 +307,19 @@ namespace Woodev\Tests\Integration\Shipping {
 			$this->assertSame( [ $this->pickup_rate ], array_values( WC()->session->get( 'chosen_shipping_methods' ) ) );
 		}
 
-		public function test_a_failing_block_submit_answers_409_with_the_cart_and_the_next_request_brings_the_rate_back(): void {
+		/**
+		 * The block checkout's «place order», with the address the cart already holds.
+		 *
+		 * @param string $payment_method gateway id.
+		 * @return array{0: int, 1: array<string, mixed>} status and body.
+		 */
+		private function submit_block( string $payment_method = 'bacs' ): array {
 
 			if ( ! class_exists( '\Automattic\WooCommerce\StoreApi\Exceptions\RouteException' ) ) {
 				$this->markTestSkipped( 'This WooCommerce has no Store API.' );
 			}
 
 			add_filter( 'woocommerce_store_api_disable_nonce_check', '__return_true' );
-
-			$this->choose_pickup();
-			$this->take_the_carrier_down();
 
 			$address = [
 				'first_name' => 'Иван',
@@ -314,22 +338,106 @@ namespace Woodev\Tests\Integration\Shipping {
 					[
 						'billing_address'  => $address + [ 'email' => 'buyer@example.org' ],
 						'shipping_address' => $address,
-						'payment_method'   => 'bacs',
+						'payment_method'   => $payment_method,
 					]
 				)
 			);
 
 			$response = rest_do_request( $request );
-			$body     = rest_get_server()->response_to_data( $response, false );
 
-			$this->assertSame( 409, $response->get_status(), (string) wp_json_encode( $body ) );
-			$this->assertSame( Rate_Failure_Recovery::ERROR_CODE, $body['code'] );
-			$this->assertArrayHasKey( 'cart', $body['data'] );
+			return [ $response->get_status(), (array) rest_get_server()->response_to_data( $response, false ) ];
+		}
+
+		/**
+		 * @param array{0: int, 1: array<string, mixed>} $answer what {@see self::submit_block()} got.
+		 */
+		private function assert_refused_with_the_cart( array $answer ): void {
+			[ $status, $body ] = $answer;
+			$seen              = (string) wp_json_encode( [ $body['code'] ?? null, $body['message'] ?? null ] );
+
+			$this->assertSame( 409, $status, $seen );
+			$this->assertSame( Rate_Failure_Recovery::ERROR_CODE, $body['code'], $seen );
+			$this->assertArrayHasKey( 'cart', $body['data'], $seen );
+		}
+
+		public function test_a_failing_block_submit_answers_409_with_the_cart_and_the_next_request_brings_the_rate_back(): void {
+
+			$this->choose_pickup();
+			$this->take_the_carrier_down();
+
+			$this->assert_refused_with_the_cart( $this->submit_block() );
 
 			$this->end_the_request();
 			\Woodev_Switchable_Carrier_Method::$down = false;
 
 			$this->assertContains( $this->pickup_rate, $this->calculate() );
+		}
+
+		public function test_a_block_submit_paying_on_delivery_for_the_lost_pickup_only_is_not_answered_as_a_payment_error(): void {
+
+			update_option(
+				'woocommerce_cod_settings',
+				[
+					'enabled'            => 'yes',
+					'enable_for_methods' => [ $this->pickup_rate ],
+				]
+			);
+			WC()->payment_gateways()->init();
+
+			$this->choose_pickup();
+			WC()->session->set( 'chosen_payment_method', 'cod' );
+			$this->assertArrayHasKey( 'cod', WC()->payment_gateways()->get_available_payment_gateways(), 'cash on delivery is offered with pickup' );
+			$this->take_the_carrier_down();
+
+			$this->assert_refused_with_the_cart( $this->submit_block( 'cod' ) );
+		}
+
+		public function test_a_rate_that_fails_after_the_cart_validation_is_refused_before_the_payment_method(): void {
+
+			update_option(
+				'woocommerce_cod_settings',
+				[
+					'enabled'            => 'yes',
+					'enable_for_methods' => [ $this->pickup_rate ],
+				]
+			);
+			WC()->payment_gateways()->init();
+
+			$this->choose_pickup();
+			WC()->session->set( 'chosen_payment_method', 'cod' );
+
+			// the miss comes only once the cart has been validated: the draft order's calculation meets it
+			$late = function (): void {
+				$this->take_the_carrier_down();
+			};
+			add_action( 'woocommerce_store_api_cart_errors', $late, PHP_INT_MAX );
+
+			try {
+				$this->assert_refused_with_the_cart( $this->submit_block( 'cod' ) );
+			} finally {
+				remove_action( 'woocommerce_store_api_cart_errors', $late, PHP_INT_MAX );
+			}
+		}
+
+		public function test_a_block_submit_is_refused_when_one_of_two_parcels_loses_the_delivery_both_chose(): void {
+
+			$second = new \WC_Product_Simple();
+			$second->set_name( 'Second parcel' );
+			$second->set_regular_price( '200' );
+			$second->save();
+			WC()->cart->add_to_cart( $second->get_id() );
+			$this->two_parcels = true;
+
+			$this->calculate();
+			WC()->session->set( 'chosen_shipping_methods', [ $this->pickup_rate, $this->pickup_rate ] );
+			$this->calculate();
+			$this->assertSame( [ $this->pickup_rate, $this->pickup_rate ], array_values( WC()->session->get( 'chosen_shipping_methods' ) ) );
+
+			\Woodev_Switchable_Carrier_Method::$down_for = 'second';
+			$this->take_the_carrier_down();
+
+			$this->assert_refused_with_the_cart( $this->submit_block() );
+			$this->assertSame( [ $this->pickup_rate, $this->flat_rate ], array_values( WC()->session->get( 'chosen_shipping_methods' ) ) );
 		}
 	}
 }

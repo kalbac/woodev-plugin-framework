@@ -13,20 +13,28 @@ namespace {
 	}
 
 	/**
-	 * The bootstrap's `WP_REST_Request` stand-in has no method accessor.
+	 * The bootstrap's `WP_REST_Request` stand-in has no method or route accessor.
 	 */
 	class Woodev_Rate_Failure_Request extends WP_REST_Request {
 
 		/** @var string */
 		private string $verb;
 
-		public function __construct( string $verb ) {
+		/** @var string */
+		private string $route;
+
+		public function __construct( string $verb, string $route ) {
 			parent::__construct();
-			$this->verb = $verb;
+			$this->verb  = $verb;
+			$this->route = $route;
 		}
 
 		public function get_method(): string {
 			return $this->verb;
+		}
+
+		public function get_route(): string {
+			return $this->route;
 		}
 	}
 

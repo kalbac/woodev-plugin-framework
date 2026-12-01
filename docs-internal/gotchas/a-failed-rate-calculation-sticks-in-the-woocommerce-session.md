@@ -20,12 +20,18 @@ delivery.
   again within the same request and the list can differ halfway through.
 - Finding the keys with `WC()->session->get_session_data()`: it re-reads STORAGE, so a list first calculated in this
   request is not there.
+- Keeping the lost choice as a set of rate ids: two packages may choose the same rate, and the surviving one hides the
+  loss.
+- Refusing the block order on `woocommerce_store_api_checkout_update_order_from_request`: WooCommerce resolves the
+  payment method first and answers its own 400 when the lost delivery was the only one that method is limited to.
 
 ## ✅ Correct
 
-`Rate_Failure_Recovery`: remember the failed package, learn its key on `woocommerce_shipping_packages`, and
-`set( $key, null )` on `shutdown` before priority 20. A carrier failure turned into `null` fires no action and is not
-covered.
+`Rate_Failure_Recovery`: remember the failed package, learn its key and the choice it takes away on
+`woocommerce_shipping_packages`, and `set( $key, null )` on `shutdown` before priority 20. Refuse a block order on
+`woocommerce_store_api_cart_errors` (checkout `POST` only), with `woocommerce_store_api_checkout_update_order_meta` for
+a calculation that fails after that validation. One request can still ask a failing carrier more than once: losing a
+pickup choice changes the package. A carrier failure turned into `null` fires no action and is not covered.
 
 ## Related
 

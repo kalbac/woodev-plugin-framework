@@ -19,6 +19,9 @@ final class Woodev_Switchable_Carrier_Method extends Woodev_Test_Shipping_Method
 	/** @var bool whether the carrier fails */
 	public static bool $down = false;
 
+	/** @var string|null the only parcel (`woodev_test_parcel`) it fails for; `null` for every package */
+	public static ?string $down_for = null;
+
 	/** @var int how many times the carrier was asked */
 	public static int $calls = 0;
 
@@ -32,7 +35,7 @@ final class Woodev_Switchable_Carrier_Method extends Woodev_Test_Shipping_Method
 	protected function rate_package( array $package, ?\Woodev_Packer_Result $packed ): ?Shipping_Rate {
 		++self::$calls;
 
-		if ( self::$down ) {
+		if ( self::$down && ( null === self::$down_for || ( $package['woodev_test_parcel'] ?? null ) === self::$down_for ) ) {
 			throw new \Woodev_API_Exception( 'cURL error 28: Operation timed out' );
 		}
 

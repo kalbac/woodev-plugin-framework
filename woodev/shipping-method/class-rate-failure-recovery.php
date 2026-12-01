@@ -22,18 +22,21 @@ if ( ! class_exists( __NAMESPACE__ . '\Rate_Failure_Recovery' ) ) :
 	 *
 	 * THE LIST IS FORGOTTEN, AT THE END OF THE REQUEST. The stored list of every package a carrier failed on is
 	 * removed on `shutdown`, before WooCommerce saves the session (priority 20), so the next calculation asks
-	 * the carrier again. Within the failing request the list stays as it is: a submit calculates shipping more
-	 * than once, and invalidating at once would call a carrier that is down again each time and could answer
-	 * differently halfway through. A «failure mark» in the package hash (the shape of
-	 * {@see Checkout\Checkout_Handler::add_location_provenance_to_packages()}) would do exactly that, and the
-	 * mark would be session state itself. The list is removed before the session save of `shutdown`, so the
-	 * request does not leave it stored for a concurrent one to write back (a submit that passes validation
-	 * saves the session earlier; the `shutdown` save then removes it). Classic and block checkout share this path.
+	 * the carrier again. Nothing is invalidated before that: a submit calculates shipping more than once, and
+	 * an unchanged package keeps its list. WooCommerce still recalculates within the request when the package
+	 * itself changes — a choice moved off a pickup rate drops the point from the package — and asks again; a
+	 * list that calculation stored healthy is not forgotten. A «failure mark» in the package hash (the shape of
+	 * {@see Checkout\Checkout_Handler::add_location_provenance_to_packages()}) would force such a call on every
+	 * calculation, and the mark would be session state itself. The list is removed before the session save of
+	 * `shutdown`, so the request does not leave it stored for a concurrent one to write back (a submit that
+	 * passes validation saves the session earlier; the `shutdown` save then removes it). Classic and block
+	 * checkout share this path.
 	 *
 	 * THE BUYER IS TOLD WHEN THEIR CHOICE IS THE ONE LOST. By then WooCommerce has moved the choice to another
 	 * rate, so an order submitted in that request would be refused for a misleading reason, or placed with a
 	 * delivery the buyer did not choose. The submit is refused with an explanation instead, and the order form
 	 * is refreshed: `refresh_totals` on the classic checkout, a 409 answer carrying the cart on the block one.
+	 * Failures and choices are kept per package key: two packages may choose the same rate.
 	 *
 	 * Static and fleet-wide: every shipping plugin calls {@see self::register()}, WordPress keeps one copy of a
 	 * static callback, and the per-request state is shared.
@@ -53,9 +56,15 @@ if ( ! class_exists( __NAMESPACE__ . '\Rate_Failure_Recovery' ) ) :
 		public const ERROR_CODE = 'woodev_shipping_rate_recalculation_failed';
 
 		/**
-		 * @var array<string, bool> fingerprints of the packages a carrier failed on in this request
+		 * @var array<string, array<string, bool>> package fingerprint => rate ids (`method_id:instance_id`) of
+		 *                                         the methods that failed on it in this request
 		 */
 		private static array $failed_packages = [];
+
+		/**
+		 * @var array<int|string, array<string, bool>> package key => rate ids of the methods that failed on it
+		 */
+		private static array $failed_rate_ids = [];
 
 		/**
 		 * @var array<string, bool> session keys of the rate lists to forget
@@ -63,14 +72,14 @@ if ( ! class_exists( __NAMESPACE__ . '\Rate_Failure_Recovery' ) ) :
 		private static array $stale_keys = [];
 
 		/**
-		 * @var array<string, bool> rate ids (`method_id:instance_id`) of the methods that failed
-		 */
-		private static array $failed_rate_ids = [];
-
-		/**
-		 * @var array<string, bool> rate ids that were the buyer's choice when their method failed
+		 * @var array<int|string, string> package key => the buyer's choice there when its method failed
 		 */
 		private static array $lost_choices = [];
+
+		/**
+		 * @var bool whether this request is a block checkout order (`POST /wc/store/…/checkout`) not yet refused
+		 */
+		private static bool $block_order = false;
 
 		/**
 		 * Wires the hooks; calling it again changes nothing.
@@ -84,11 +93,16 @@ if ( ! class_exists( __NAMESPACE__ . '\Rate_Failure_Recovery' ) ) :
 			// First in line: another filter may merge or re-key the packages, and the session keys are these.
 			add_filter( 'woocommerce_shipping_packages', [ self::class, 'mark_failed_package_lists' ], PHP_INT_MIN );
 			add_action( 'woocommerce_after_checkout_validation', [ self::class, 'validate_classic_checkout' ], 10, 2 );
-			add_action( 'woocommerce_store_api_checkout_update_order_from_request', [ self::class, 'refuse_store_api_order' ], 10, 2 );
+			add_filter( 'rest_request_before_callbacks', [ self::class, 'note_store_api_order' ], 10, 3 );
+			// Both run before WooCommerce resolves the payment method, which would refuse first, with a payment
+			// error, when the lost delivery was the only one that method is limited to.
+			add_action( 'woocommerce_store_api_cart_errors', [ self::class, 'add_store_api_cart_error' ] );
+			// The calculation that failed may come after the cart validation (WooCommerce below 11.3 validates first).
+			add_action( 'woocommerce_store_api_checkout_update_order_meta', [ self::class, 'refuse_store_api_order' ] );
 		}
 
 		/**
-		 * Records a failed calculation: which package, which method, and whether it was the buyer's choice.
+		 * Records a failed calculation: which package, which method.
 		 *
 		 * @internal Hooked on `woodev_shipping_method_rate_calculation_failed`; not for direct calls.
 		 *
@@ -101,31 +115,19 @@ if ( ! class_exists( __NAMESPACE__ . '\Rate_Failure_Recovery' ) ) :
 		 */
 		public static function remember_failure( $exception, $package, $method ): void {
 
-			$session = self::session();
-
 			// The admin order wizard rates without a customer session: there is no list to forget.
-			if ( null === $session || ! is_array( $package ) || ! $method instanceof \WC_Shipping_Method ) {
+			if ( null === self::session() || ! is_array( $package ) || ! $method instanceof \WC_Shipping_Method ) {
 				return;
 			}
 
-			self::$failed_packages[ self::fingerprint( $package ) ] = true;
-
-			$rate_id = (string) $method->get_rate_id();
-
-			self::$failed_rate_ids[ $rate_id ] = true;
-
-			// Read now: WooCommerce moves the choice to another rate only after the package is calculated.
-			foreach ( (array) $session->get( 'chosen_shipping_methods' ) as $chosen ) {
-				if ( is_string( $chosen ) && self::is_rate_of( $chosen, $rate_id ) ) {
-					self::$lost_choices[ $chosen ] = true;
-				}
-			}
+			self::$failed_packages[ self::fingerprint( $package ) ][ (string) $method->get_rate_id() ] = true;
 
 			add_action( 'shutdown', [ self::class, 'forget_failed_rate_lists' ], self::SHUTDOWN_PRIORITY );
 		}
 
 		/**
-		 * Names the session keys of the failed packages: WooCommerce gives a shipping method no package key.
+		 * Learns the package keys of the failures — WooCommerce gives a shipping method none — and the choices
+		 * they take away. It runs before WooCommerce moves a choice off a rate that is gone.
 		 *
 		 * @internal Hooked on `woocommerce_shipping_packages`; not for direct calls.
 		 *
@@ -136,13 +138,36 @@ if ( ! class_exists( __NAMESPACE__ . '\Rate_Failure_Recovery' ) ) :
 		 */
 		public static function mark_failed_package_lists( $packages ) {
 
-			if ( [] === self::$failed_packages || ! is_array( $packages ) ) {
+			$session = self::session();
+
+			if ( [] === self::$failed_packages || null === $session || ! is_array( $packages ) ) {
 				return $packages;
 			}
 
+			$chosen = (array) $session->get( 'chosen_shipping_methods' );
+
 			foreach ( $packages as $key => $package ) {
-				if ( is_array( $package ) && isset( self::$failed_packages[ self::fingerprint( $package ) ] ) ) {
-					self::$stale_keys[ 'shipping_for_package_' . $key ] = true;
+
+				if ( ! is_array( $package ) ) {
+					continue;
+				}
+
+				$failed = self::$failed_packages[ self::fingerprint( $package ) ] ?? [];
+
+				// The list stored under this key is now another calculation's, one nothing failed in.
+				if ( [] === $failed ) {
+					unset( self::$stale_keys[ 'shipping_for_package_' . $key ] );
+					continue;
+				}
+
+				self::$stale_keys[ 'shipping_for_package_' . $key ] = true;
+				self::$failed_rate_ids[ $key ]                      = $failed + ( self::$failed_rate_ids[ $key ] ?? [] );
+
+				$choice = $chosen[ $key ] ?? null;
+
+				// The first one stands: a later calculation sees the choice WooCommerce has already moved.
+				if ( ! isset( self::$lost_choices[ $key ] ) && is_string( $choice ) && self::is_rate_of_any( $choice, $failed ) ) {
+					self::$lost_choices[ $key ] = $choice;
 				}
 			}
 
@@ -190,17 +215,13 @@ if ( ! class_exists( __NAMESPACE__ . '\Rate_Failure_Recovery' ) ) :
 				return;
 			}
 
-			$chosen   = (array) $session->get( 'chosen_shipping_methods' );
-			$packages = (array) WC()->shipping()->get_packages();
-
 			foreach ( (array) ( $data['shipping_method'] ?? [] ) as $key => $posted ) {
 
-				if ( ! is_string( $posted ) || ! self::has_failed( $posted ) ) {
+				if ( ! is_string( $posted ) || ! self::is_rate_of_any( $posted, self::$failed_rate_ids[ $key ] ?? [] ) ) {
 					continue;
 				}
 
-				// A later calculation of the same request may have brought the rate back and kept the choice.
-				if ( ( $chosen[ $key ] ?? null ) === $posted && isset( $packages[ $key ]['rates'][ $posted ] ) ) {
+				if ( self::is_still_chosen( $key, $posted ) ) {
 					continue;
 				}
 
@@ -212,36 +233,62 @@ if ( ! class_exists( __NAMESPACE__ . '\Rate_Failure_Recovery' ) ) :
 		}
 
 		/**
-		 * Refuses a block checkout order whose chosen delivery could not be recalculated.
+		 * Notes that this request places a block checkout order; a draft save (`PUT`) and the cart do not.
 		 *
-		 * Answers 409, the status the Store API returns the current cart with, so the form shows the rates that
-		 * are really on offer. A draft save (`PUT`) fires the same hook and is left alone.
-		 *
-		 * @internal Hooked on `woocommerce_store_api_checkout_update_order_from_request`; not for direct calls.
+		 * @internal Hooked on `rest_request_before_callbacks`; not for direct calls.
 		 *
 		 * @since 2.1.32
 		 *
-		 * @param mixed $order   the draft order (unused).
-		 * @param mixed $request the Store API request.
+		 * @param mixed $response the response so far, passed through.
+		 * @param mixed $handler  the route handler (unused).
+		 * @param mixed $request  the REST request.
+		 * @return mixed the response, untouched.
+		 */
+		public static function note_store_api_order( $response, $handler, $request ) {
+
+			if ( $request instanceof \WP_REST_Request && preg_match( '#^/wc/store(/v\d+)?/checkout/?$#', (string) $request->get_route() ) ) {
+				self::$block_order = 'POST' === strtoupper( (string) $request->get_method() );
+			}
+
+			return $response;
+		}
+
+		/**
+		 * Refuses a block checkout order at the cart validation, with the error WooCommerce answers 409 and the
+		 * current cart for.
+		 *
+		 * @internal Hooked on `woocommerce_store_api_cart_errors`; not for direct calls.
+		 *
+		 * @since 2.1.32
+		 *
+		 * @param mixed $errors the cart errors.
+		 * @return void
+		 */
+		public static function add_store_api_cart_error( $errors ): void {
+
+			if ( $errors instanceof \WP_Error && self::take_block_refusal() ) {
+				$errors->add( self::ERROR_CODE, self::message() );
+			}
+		}
+
+		/**
+		 * Refuses a block checkout order whose delivery was lost after the cart validation had passed.
+		 *
+		 * @internal Hooked on `woocommerce_store_api_checkout_update_order_meta`; not for direct calls.
+		 *
+		 * @since 2.1.32
+		 *
 		 * @return void
 		 *
 		 * @throws \Exception the Store API's `RouteException` when the buyer's delivery was lost.
 		 */
-		public static function refuse_store_api_order( $order, $request ): void {
+		public static function refuse_store_api_order(): void {
 
-			$session   = self::session();
 			$exception = '\\Automattic\\WooCommerce\\StoreApi\\Exceptions\\RouteException';
 
-			if ( [] === self::$lost_choices || null === $session || ! $request instanceof \WP_REST_Request
-				|| 'POST' !== strtoupper( (string) $request->get_method() ) || ! class_exists( $exception ) ) {
-				return;
+			if ( class_exists( $exception ) && self::take_block_refusal() ) {
+				throw new $exception( self::ERROR_CODE, esc_html( self::message() ), 409 );
 			}
-
-			if ( [] === array_diff( array_keys( self::$lost_choices ), (array) $session->get( 'chosen_shipping_methods' ) ) ) {
-				return;
-			}
-
-			throw new $exception( self::ERROR_CODE, esc_html( self::message() ), 409 );
 		}
 
 		/**
@@ -255,43 +302,91 @@ if ( ! class_exists( __NAMESPACE__ . '\Rate_Failure_Recovery' ) ) :
 		 */
 		public static function reset(): void {
 			self::$failed_packages = [];
-			self::$stale_keys      = [];
 			self::$failed_rate_ids = [];
+			self::$stale_keys      = [];
 			self::$lost_choices    = [];
+			self::$block_order     = false;
 		}
 
 		/**
-		 * What identifies a package between the method's call and the finished list: its items and destination.
-		 * The rest differs on the way (`rates` fills up as the methods answer).
+		 * Whether this block checkout order must be refused. Answers yes once: the 409 response builds the cart,
+		 * which runs the cart validation again, and the sentence must not be said twice.
+		 *
+		 * @return bool
+		 */
+		private static function take_block_refusal(): bool {
+
+			if ( ! self::$block_order ) {
+				return false;
+			}
+
+			foreach ( self::$lost_choices as $key => $rate_id ) {
+
+				if ( self::is_still_chosen( $key, $rate_id ) ) {
+					continue;
+				}
+
+				self::$block_order = false;
+
+				return true;
+			}
+
+			return false;
+		}
+
+		/**
+		 * Whether the package at `$key` still has `$rate_id` chosen and on offer: a later calculation of the
+		 * same request may have brought the rate back before WooCommerce moved the choice.
+		 *
+		 * @param int|string $key     package key.
+		 * @param string     $rate_id a rate id.
+		 * @return bool
+		 */
+		private static function is_still_chosen( $key, string $rate_id ): bool {
+
+			$session = self::session();
+			$chosen  = null === $session ? [] : (array) $session->get( 'chosen_shipping_methods' );
+
+			if ( ( $chosen[ $key ] ?? null ) !== $rate_id ) {
+				return false;
+			}
+
+			$packages = (array) WC()->shipping()->get_packages();
+
+			// A key the last calculation did not cover has no list to contradict the choice.
+			return ! isset( $packages[ $key ] ) || isset( $packages[ $key ]['rates'][ $rate_id ] );
+		}
+
+		/**
+		 * What identifies a package between the method's call and the finished list: everything the method was
+		 * given but the rates, which fill up as the methods answer. Product objects are left out, as
+		 * WooCommerce's own package hash leaves them out.
 		 *
 		 * @param array<string, mixed> $package a shipping package.
 		 * @return string
 		 */
 		private static function fingerprint( array $package ): string {
-			return md5( (string) wp_json_encode( [ array_keys( (array) ( $package['contents'] ?? [] ) ), $package['destination'] ?? [] ] ) );
+
+			unset( $package['rates'] );
+
+			foreach ( (array) ( $package['contents'] ?? [] ) as $item_key => $item ) {
+				unset( $package['contents'][ $item_key ]['data'] );
+			}
+
+			return md5( (string) wp_json_encode( $package ) );
 		}
 
 		/**
-		 * Whether `$rate_id` is the method's own rate or one of its suffixed rates.
+		 * Whether `$rate_id` is the own rate, or a suffixed one, of any of the methods.
 		 *
-		 * @param string $rate_id        a rate id.
-		 * @param string $method_rate_id the method's `method_id:instance_id`.
+		 * @param string              $rate_id         a rate id.
+		 * @param array<string, bool> $method_rate_ids keyed by the methods' `method_id:instance_id`.
 		 * @return bool
 		 */
-		private static function is_rate_of( string $rate_id, string $method_rate_id ): bool {
-			return $rate_id === $method_rate_id || 0 === strpos( $rate_id, $method_rate_id . ':' );
-		}
+		private static function is_rate_of_any( string $rate_id, array $method_rate_ids ): bool {
 
-		/**
-		 * Whether `$rate_id` belongs to a method that failed in this request.
-		 *
-		 * @param string $rate_id a rate id.
-		 * @return bool
-		 */
-		private static function has_failed( string $rate_id ): bool {
-
-			foreach ( array_keys( self::$failed_rate_ids ) as $method_rate_id ) {
-				if ( self::is_rate_of( $rate_id, (string) $method_rate_id ) ) {
+			foreach ( array_keys( $method_rate_ids ) as $method_rate_id ) {
+				if ( $rate_id === (string) $method_rate_id || 0 === strpos( $rate_id, $method_rate_id . ':' ) ) {
 					return true;
 				}
 			}
@@ -305,7 +400,7 @@ if ( ! class_exists( __NAMESPACE__ . '\Rate_Failure_Recovery' ) ) :
 		 * @return string
 		 */
 		private static function message(): string {
-			return __( 'Не удалось пересчитать стоимость выбранного способа доставки. Проверьте способы доставки и оплаты и оформите заказ ещё раз.', 'woodev-plugin-framework' );
+			return __( 'The cost of the chosen delivery method could not be recalculated. Please check the delivery and payment methods and place the order again.', 'woodev-plugin-framework' );
 		}
 
 		/**

@@ -104,9 +104,14 @@ namespace Woodev\Tests\Unit\Shipping {
 			Rate_Failure_Recovery::reset();
 		}
 
-		private function package( string $city = 'Омск', array $rates = [] ): array {
+		private function package( string $city = 'Омск', array $rates = [], int $quantity = 1 ): array {
 			return [
-				'contents'    => [ 'item-a' => [] ],
+				'contents'    => [
+					'item-a' => [
+						'quantity' => $quantity,
+						'data'     => new \stdClass(),
+					],
+				],
 				'destination' => [ 'city' => $city ],
 				'rates'       => $rates,
 			];
@@ -116,11 +121,47 @@ namespace Woodev\Tests\Unit\Shipping {
 			Rate_Failure_Recovery::remember_failure( new \RuntimeException(), $package, new \Woodev_Rate_Failure_Method( $rate_id ) );
 		}
 
+		/**
+		 * One WooCommerce calculation pass: the finished packages go through the filter, then the session ends up
+		 * with `$chosen_after` — what WooCommerce leaves once it has moved the choices off the rates that are gone.
+		 *
+		 * @param array<int, array<string, mixed>> $packages     the calculated packages.
+		 * @param array<int, string>|null          $chosen_after the choices after the pass; `null` keeps them.
+		 */
+		private function calculated( array $packages, ?array $chosen_after = null ): void {
+			$this->assertSame( $packages, Rate_Failure_Recovery::mark_failed_package_lists( $packages ) );
+			$this->packages = $packages;
+
+			if ( null !== $chosen_after ) {
+				$this->session->data['chosen_shipping_methods'] = $chosen_after;
+			}
+		}
+
+		private function stored_lists( int $count ): void {
+			for ( $key = 0; $key < $count; $key++ ) {
+				$this->session->data[ "shipping_for_package_$key" ] = [ 'rates' => [] ];
+			}
+		}
+
+		/** @return string[] the session keys of the stored lists left after `shutdown`. */
+		private function lists_after_shutdown(): array {
+			Rate_Failure_Recovery::forget_failed_rate_lists();
+
+			return array_values(
+				array_filter(
+					array_keys( $this->session->data ),
+					static fn( string $key ): bool => 0 === strpos( $key, 'shipping_for_package_' )
+				)
+			);
+		}
+
 		public function test_it_listens_to_the_failure_action_the_packages_and_both_checkouts(): void {
 			Actions\expectAdded( 'woodev_shipping_method_rate_calculation_failed' )->once();
 			Filters\expectAdded( 'woocommerce_shipping_packages' )->once()->with( [ Rate_Failure_Recovery::class, 'mark_failed_package_lists' ], PHP_INT_MIN );
 			Actions\expectAdded( 'woocommerce_after_checkout_validation' )->once();
-			Actions\expectAdded( 'woocommerce_store_api_checkout_update_order_from_request' )->once();
+			Filters\expectAdded( 'rest_request_before_callbacks' )->once();
+			Actions\expectAdded( 'woocommerce_store_api_cart_errors' )->once();
+			Actions\expectAdded( 'woocommerce_store_api_checkout_update_order_meta' )->once();
 
 			Rate_Failure_Recovery::register();
 		}
@@ -132,24 +173,34 @@ namespace Woodev\Tests\Unit\Shipping {
 		}
 
 		public function test_only_the_failed_packages_list_is_forgotten(): void {
-			$this->session->data = [
-				'shipping_for_package_0' => [ 'rates' => [] ],
-				'shipping_for_package_1' => [ 'rates' => [] ],
-			];
-
+			$this->stored_lists( 2 );
 			$this->carrier_fails( $this->package( 'Омск' ) );
+
 			// other methods answered after the failure: the finished package carries their rates.
-			$packages = [
-				0 => $this->package( 'Омск', [ self::COURIER => 'rate' ] ),
-				1 => $this->package( 'Томск' ),
-			];
+			$this->calculated( [ $this->package( 'Омск', [ self::COURIER => 'rate' ] ), $this->package( 'Томск' ) ] );
 
-			$this->assertSame( $packages, Rate_Failure_Recovery::mark_failed_package_lists( $packages ) );
-			$this->assertArrayHasKey( 'shipping_for_package_0', $this->session->data, 'the list stays for the rest of the request' );
+			$this->assertCount( 2, $this->session->data, 'the lists stay for the rest of the request' );
+			$this->assertSame( [ 'shipping_for_package_1' ], $this->lists_after_shutdown() );
+		}
 
-			Rate_Failure_Recovery::forget_failed_rate_lists();
+		public function test_a_healthy_half_of_a_split_cart_line_keeps_its_list(): void {
+			$this->stored_lists( 2 );
+			$this->carrier_fails( $this->package( 'Омск', [], 2 ) );
+			$this->calculated( [ $this->package( 'Омск', [], 1 ), $this->package( 'Омск', [], 2 ) ] );
 
-			$this->assertSame( [ 'shipping_for_package_1' ], array_keys( $this->session->data ) );
+			$this->assertSame( [ 'shipping_for_package_0' ], $this->lists_after_shutdown() );
+		}
+
+		public function test_a_later_successful_calculation_of_the_same_request_keeps_its_list(): void {
+			$this->stored_lists( 1 );
+			$with_point = $this->package() + [ 'woodev_pickup' => 'point-1' ];
+
+			$this->carrier_fails( $with_point );
+			$this->calculated( [ $with_point ] );
+			// the choice moved off pickup, the package changed, and the carrier answered this time.
+			$this->calculated( [ $this->package() ] );
+
+			$this->assertSame( [ 'shipping_for_package_0' ], $this->lists_after_shutdown() );
 		}
 
 		/**
@@ -182,7 +233,7 @@ namespace Woodev\Tests\Unit\Shipping {
 					$this->session->set( 'shipping_for_package_0', $stored );
 				}
 
-				Rate_Failure_Recovery::mark_failed_package_lists( [ $this->package( 'Омск', $stored['rates'] ) ] );
+				$this->calculated( [ $this->package( 'Омск', $stored['rates'] ) ] );
 
 				return array_keys( $stored['rates'] );
 			};
@@ -230,10 +281,8 @@ namespace Woodev\Tests\Unit\Shipping {
 		 */
 		public function test_a_classic_submit_of_a_lost_delivery_is_refused_and_refreshes_the_form( string $posted, string $chosen, array $rates, bool $refused ): void {
 			$this->carrier_fails( $this->package() );
-
-			$this->session->data['chosen_shipping_methods'] = [ $chosen ];
-			$this->packages                                 = [ $this->package( 'Омск', $rates ) ];
-			$errors                                         = new \WP_Error();
+			$this->calculated( [ $this->package( 'Омск', $rates ) ], [ $chosen ] );
+			$errors = new \WP_Error();
 
 			Rate_Failure_Recovery::validate_classic_checkout( [ 'shipping_method' => [ $posted ] ], $errors );
 
@@ -249,14 +298,47 @@ namespace Woodev\Tests\Unit\Shipping {
 			$this->assertSame( [], $errors->get_error_messages() );
 		}
 
-		public function test_a_block_order_of_a_lost_delivery_is_refused_with_the_cart_status(): void {
+		private function request( string $verb, string $route = '/wc/store/v1/checkout' ): void {
+			$response = Rate_Failure_Recovery::note_store_api_order( 'untouched', [], new \Woodev_Rate_Failure_Request( $verb, $route ) );
+
+			$this->assertSame( 'untouched', $response );
+		}
+
+		/** The pickup of package 0 is chosen, its carrier fails, and WooCommerce moves the choice to the courier. */
+		private function lose_the_pickup(): void {
 			$this->session->data['chosen_shipping_methods'] = [ self::PICKUP ];
 			$this->carrier_fails( $this->package() );
-			$this->session->data['chosen_shipping_methods'] = [ self::COURIER ]; // WooCommerce moved the choice.
+			$this->calculated( [ $this->package( 'Омск', [ self::COURIER => 1 ] ) ], [ self::COURIER ] );
+		}
+
+		public function test_a_block_order_of_a_lost_delivery_is_refused_once_at_the_cart_validation(): void {
+			$this->request( 'POST' );
+			$this->lose_the_pickup();
+			$errors = new \WP_Error();
+
+			Rate_Failure_Recovery::add_store_api_cart_error( $errors );
+
+			$this->assertSame( Rate_Failure_Recovery::ERROR_CODE, $errors->get_error_code() );
+
+			// the 409 answer builds the cart, which validates it again.
+			$again = new \WP_Error();
+			Rate_Failure_Recovery::add_store_api_cart_error( $again );
+			Rate_Failure_Recovery::refuse_store_api_order();
+
+			$this->assertSame( [], $again->get_error_messages() );
+		}
+
+		public function test_a_delivery_lost_after_the_cart_validation_is_refused_with_the_cart_status(): void {
+			$this->request( 'POST', '/wc/store/checkout' );
+			$errors = new \WP_Error();
+			Rate_Failure_Recovery::add_store_api_cart_error( $errors );
+			$this->lose_the_pickup();
 			Functions\when( 'esc_html' )->returnArg();
 
+			$this->assertSame( [], $errors->get_error_messages() );
+
 			try {
-				Rate_Failure_Recovery::refuse_store_api_order( null, new \Woodev_Rate_Failure_Request( 'POST' ) );
+				Rate_Failure_Recovery::refuse_store_api_order();
 				$this->fail( 'the order must be refused' );
 			} catch ( \Automattic\WooCommerce\StoreApi\Exceptions\RouteException $e ) {
 				$this->assertSame( Rate_Failure_Recovery::ERROR_CODE, $e->error_code );
@@ -264,30 +346,79 @@ namespace Woodev\Tests\Unit\Shipping {
 			}
 		}
 
-		/** @return array<string, array{0: string, 1: string, 2: string}> */
-		public function quiet_block_requests(): array {
+		public function test_one_of_two_packages_with_the_same_choice_losing_it_is_refused(): void {
+			$this->request( 'POST' );
+			$this->session->data['chosen_shipping_methods'] = [ self::PICKUP, self::PICKUP ];
+			$this->carrier_fails( $this->package( 'Томск' ) );
+			$this->calculated(
+				[
+					$this->package( 'Омск', [ self::PICKUP => 1 ] ),
+					$this->package( 'Томск', [ self::COURIER => 1 ] ),
+				],
+				[ self::PICKUP, self::COURIER ]
+			);
+			$errors = new \WP_Error();
+
+			Rate_Failure_Recovery::add_store_api_cart_error( $errors );
+
+			$this->assertSame( Rate_Failure_Recovery::ERROR_CODE, $errors->get_error_code() );
+		}
+
+		public function test_a_failure_in_a_package_that_chose_something_else_passes_the_block_order(): void {
+			$this->request( 'POST' );
+			$this->session->data['chosen_shipping_methods'] = [ self::PICKUP, self::COURIER ];
+			$this->carrier_fails( $this->package( 'Томск' ) );
+			$this->calculated(
+				[
+					$this->package( 'Омск', [ self::PICKUP => 1 ] ),
+					$this->package( 'Томск', [ self::COURIER => 1 ] ),
+				]
+			);
+			$errors = new \WP_Error();
+
+			Rate_Failure_Recovery::add_store_api_cart_error( $errors );
+
+			$this->assertSame( [], $errors->get_error_messages() );
+		}
+
+		/** @return array<string, array{0: string, 1: string}> */
+		public function requests_that_place_no_order(): array {
 			return [
-				'a draft save'                      => [ 'PUT', self::PICKUP, self::COURIER ],
-				'the choice survived'               => [ 'POST', self::PICKUP, self::PICKUP ],
-				'the failed rate was not chosen' => [ 'POST', self::COURIER, self::COURIER ],
+				'a draft save'          => [ 'PUT', '/wc/store/v1/checkout' ],
+				'the draft read'        => [ 'GET', '/wc/store/v1/checkout' ],
+				'a cart update'         => [ 'POST', '/wc/store/v1/cart/update-customer' ],
+				'paying an old order'   => [ 'POST', '/wc/store/v1/checkout/15' ],
 			];
 		}
 
 		/**
-		 * @dataProvider quiet_block_requests
+		 * @dataProvider requests_that_place_no_order
 		 *
-		 * @param string $verb   request method.
-		 * @param string $before the choice when the method failed.
-		 * @param string $after  the choice at order time.
+		 * @param string $verb  request method.
+		 * @param string $route request route.
 		 */
-		public function test_a_block_request_that_lost_nothing_passes( string $verb, string $before, string $after ): void {
-			$this->session->data['chosen_shipping_methods'] = [ $before ];
+		public function test_a_request_that_places_no_order_is_left_alone( string $verb, string $route ): void {
+			$this->request( $verb, $route );
+			$this->lose_the_pickup();
+			$errors = new \WP_Error();
+
+			Rate_Failure_Recovery::add_store_api_cart_error( $errors );
+			Rate_Failure_Recovery::refuse_store_api_order();
+
+			$this->assertSame( [], $errors->get_error_messages() );
+		}
+
+		public function test_a_block_order_whose_delivery_came_back_chosen_passes(): void {
+			$this->request( 'POST' );
+			$this->session->data['chosen_shipping_methods'] = [ self::PICKUP ];
 			$this->carrier_fails( $this->package() );
-			$this->session->data['chosen_shipping_methods'] = [ $after ];
+			$this->calculated( [ $this->package( 'Омск', [ self::PICKUP => 1 ] ) ] );
+			$errors = new \WP_Error();
 
-			Rate_Failure_Recovery::refuse_store_api_order( null, new \Woodev_Rate_Failure_Request( $verb ) );
+			Rate_Failure_Recovery::add_store_api_cart_error( $errors );
+			Rate_Failure_Recovery::refuse_store_api_order();
 
-			$this->addToAssertionCount( 1 );
+			$this->assertSame( [], $errors->get_error_messages() );
 		}
 	}
 }
