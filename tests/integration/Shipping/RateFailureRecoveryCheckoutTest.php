@@ -576,11 +576,11 @@ namespace Woodev\Tests\Integration\Shipping {
 				'security'         => wp_create_nonce( 'update-order-review' ),
 				'shipping_method'  => [ $shipping_method ],
 				'payment_method'   => $payment_method,
-				'country'          => 'RU',
-				'state'            => 'Омская область',
-				'postcode'         => '644000',
-				'city'             => 'Омск',
-				'address'          => 'ул. Ленина, 1',
+				'country'          => WC()->customer->get_billing_country(),
+				'state'            => WC()->customer->get_billing_state(),
+				'postcode'         => WC()->customer->get_billing_postcode(),
+				'city'             => WC()->customer->get_billing_city(),
+				'address'          => WC()->customer->get_billing_address_1(),
 				'has_full_address' => '1',
 			];
 
@@ -1089,14 +1089,19 @@ namespace Woodev\Tests\Integration\Shipping {
 				$this->refresh_classic( $this->pickup_rate );
 				$this->next_request();
 
-				$answer = $this->place_classic_order( $this->selected(), 'bacs', $form );
-				$this->assert_refused_by_the_framework_alone( $answer );
-				$this->assertTrue( $answer['reload'] );
-				$this->next_request();
+				// below 11.2.2 the refresh itself takes the posted pickup back
+				if ( version_compare( WC()->version, '11.2.2', '>=' ) ) {
+					$answer = $this->place_classic_order( $this->selected(), 'bacs', $form );
+					$this->assert_refused_by_the_framework_alone( $answer );
+					$this->assertTrue( $answer['reload'] );
+					$this->next_request();
 
-				// the reloaded page
-				$this->refresh_classic( $this->pickup_rate, 'cod' );
-				$this->next_request();
+					// the reloaded page
+					$this->refresh_classic( $this->pickup_rate, 'cod' );
+					$this->next_request();
+				}
+
+				$this->assertSame( $this->pickup_rate, $this->selected() );
 				$this->assertSame( 'FIX-BULK-1', $handler->selected_point_for_method( \Woodev_Test_Shipping_Method::METHOD_ID ), 'the point is kept' );
 
 				$this->assert_placed_with( $this->pickup_rate, $this->place_classic_order( $this->pickup_rate, 'cod', $form ) );
@@ -1104,7 +1109,7 @@ namespace Woodev\Tests\Integration\Shipping {
 				$order = wc_get_order( $this->placed->get_id() );
 
 				$this->assertSame( 'cod', $order->get_payment_method() );
-				$this->assertStringContainsString( 'FIX-BULK-1', (string) wp_json_encode( $order->get_meta( '_woodev_test_shipping_pickup_point' ) ) );
+				$this->assertSame( 'FIX-BULK-1', $order->get_meta( 'carrier_pickup_point' ), 'the point is on the order' );
 			} finally {
 				$source->setValue( $handler, $original );
 				WC()->session->set( 'woodev_customer_location', null );
