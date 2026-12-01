@@ -38,6 +38,15 @@ namespace Woodev\Tests\Integration\Shipping {
 		/** @var \Closure */
 		private \Closure $methods_filter;
 
+		/** @var \Closure */
+		private \Closure $packages_filter;
+
+		/** @var int a part of every package: moving it is a deterministic cache miss. */
+		private int $generation = 0;
+
+		/** @var array<string, bool> the carrier method ids as the test found them. */
+		private array $carrier_ids = [];
+
 		protected function setUp(): void {
 			parent::setUp();
 
@@ -53,6 +62,25 @@ namespace Woodev\Tests\Integration\Shipping {
 				return $methods;
 			};
 			add_filter( 'woocommerce_shipping_methods', $this->methods_filter, 99 );
+
+			// This fixture loads its method class after its plugin was built, so the framework's «keep the chosen
+			// carrier rate» filter never learned it. Declare it as a shipped carrier's is: below WooCommerce
+			// 11.2.2 that filter is what keeps the posted rate on the retry.
+			$this->carrier_ids = $this->carrier_ids_property()->getValue();
+			$this->carrier_ids_property()->setValue(
+				null,
+				$this->carrier_ids + [ \Woodev_Test_Shipping_Method::METHOD_ID => true ]
+			);
+
+			$this->generation      = 0;
+			$this->packages_filter = function ( $packages ) {
+				foreach ( array_keys( $packages ) as $key ) {
+					$packages[ $key ]['woodev_test_generation'] = $this->generation;
+				}
+
+				return $packages;
+			};
+			add_filter( 'woocommerce_cart_shipping_packages', $this->packages_filter );
 
 			if ( null === WC()->cart ) {
 				wc_load_cart();
@@ -97,6 +125,8 @@ namespace Woodev\Tests\Integration\Shipping {
 
 		protected function tearDown(): void {
 			remove_filter( 'woocommerce_shipping_methods', $this->methods_filter, 99 );
+			remove_filter( 'woocommerce_cart_shipping_packages', $this->packages_filter );
+			$this->carrier_ids_property()->setValue( null, $this->carrier_ids );
 			remove_all_filters( 'woocommerce_store_api_disable_nonce_check' );
 			remove_action( 'shutdown', [ Rate_Failure_Recovery::class, 'forget_failed_rate_lists' ], Rate_Failure_Recovery::SHUTDOWN_PRIORITY );
 
@@ -112,6 +142,15 @@ namespace Woodev\Tests\Integration\Shipping {
 			WC()->shipping()->reset_shipping();
 
 			parent::tearDown();
+		}
+
+		private function carrier_ids_property(): \ReflectionProperty {
+			$property = new \ReflectionProperty( \Woodev\Framework\Shipping\Shipping_Plugin::class, 'carrier_method_ids' );
+			if ( PHP_VERSION_ID < 80100 ) {
+				$property->setAccessible( true );
+			}
+
+			return $property;
 		}
 
 		/** What `shutdown` does before WooCommerce saves the session; the next call is a new request. */
@@ -141,10 +180,13 @@ namespace Woodev\Tests\Integration\Shipping {
 			$this->calculate();
 		}
 
-		/** A cache miss at the next calculation, with the carrier not answering. */
+		/**
+		 * A cache miss at the next calculation, with the carrier not answering. Not a shipping cache version
+		 * bump: older WooCommerce versions it by the second, so a bump within one test can change nothing.
+		 */
 		private function take_the_carrier_down(): void {
 			\Woodev_Switchable_Carrier_Method::$down = true;
-			\WC_Cache_Helper::get_transient_version( 'shipping', true );
+			++$this->generation;
 		}
 
 		/**
