@@ -36,8 +36,10 @@ delivery.
 - Ending the hold on `woocommerce_cart_emptied` alone: `WC_Cart::remove_cart_item()` empties a cart without it, and
   package keys are reused. The classic cart page selects through `wc_ajax_update_shipping_method`, which neither the
   order review nor the Store API hook sees.
-- Tying the hold to a package KEY: removing another parcel renumbers the packages, so the hold sat on an absent key
-  and the substitute went through. Follow the cart item keys the choice was lost for, to every package holding them.
+- Tracking the hold per package: keys are positions, so removing a parcel renumbers them and a split copies them. Three
+  rounds of migrating per-package holds each opened a new hole (a copy that recreates a released hold, a pick that
+  misses an unmigrated one). One hold for the whole cart — what was chosen, what the buyer was left with, the cart
+  lines — has nothing to migrate.
 - Judging a Store API selection against the snapshot of the last refusal: a free-shipping coupon moves the selection
   afterwards, and picking the old rate back looked unchanged. Note `chosen_shipping_methods` when the request begins
   (`rest_request_before_callbacks`); WooCommerce stores the pick before it announces it.

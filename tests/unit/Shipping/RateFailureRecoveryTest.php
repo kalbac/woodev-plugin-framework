@@ -60,7 +60,8 @@ namespace Woodev\Tests\Unit\Shipping {
 
 		private Rate_Failure_Session $session;
 
-		private \WC_Cart $cart;
+		/** @var \WC_Cart */
+		private $cart;
 
 		/** @var array<int|string, array<string, mixed>> what `WC()->shipping()->get_packages()` answers. */
 		private array $packages = [];
@@ -360,7 +361,7 @@ namespace Woodev\Tests\Unit\Shipping {
 			$this->assertSame( [], $errors->get_error_messages() );
 		}
 
-		/** The held choices the session carries. */
+		/** The cart's hold the session carries. */
 		private function held(): ?array {
 			return $this->session->get( 'woodev_shipping_lost_choices' );
 		}
@@ -494,7 +495,7 @@ namespace Woodev\Tests\Unit\Shipping {
 			$this->calculated( [ $this->package( 'Омск', [ 'flat_rate:3' => 1 ] ) ], [ 'flat_rate:3' ] );
 
 			$this->assertTrue( $this->submit( self::COURIER, 'flat_rate:3', [ 'flat_rate:3' => 1 ] )->has_errors() );
-			$this->assertSame( self::PICKUP, $this->held()[0]['rate'] );
+			$this->assertSame( self::PICKUP, $this->held()['intended'][0] );
 		}
 
 		/** @return array<string, array{0: string, 1: string[], 2: bool}> */
@@ -532,7 +533,7 @@ namespace Woodev\Tests\Unit\Shipping {
 			$this->refuse_the_pickup();
 			$this->session->data['chosen_shipping_methods'] = [ 'flat_rate:3' ];
 			Rate_Failure_Recovery::note_rendered_choices();
-			$this->assertSame( 'flat_rate:3', $this->held()[0]['shown'] );
+			$this->assertSame( 'flat_rate:3', $this->held()['shown'][0] );
 
 			// the selection moved on without the form being rendered again
 			$this->session->data['chosen_shipping_methods']   = [ self::COURIER ];
@@ -641,52 +642,36 @@ namespace Woodev\Tests\Unit\Shipping {
 			$this->assertNull( $this->held() );
 		}
 
-		/** @return array<string, array{0: string[], 1: bool}> */
-		public function goods_under_the_held_key(): array {
+		/** @return array<string, array{0: string[], 1: bool, 2: bool}> */
+		public function goods_in_the_cart_now(): array {
 			return [
-				'the same goods'            => [ [ 'item-a' ], true ],
-				'one more beside them'      => [ [ 'item-a', 'item-b' ], true ],
-				'other goods only: dropped' => [ [ 'item-b' ], false ],
+				'the same goods'                   => [ [ 'item-a' ], true, true ],
+				'one more beside them: not as was' => [ [ 'item-a', 'item-b' ], true, false ],
+				'other goods only: dropped'        => [ [ 'item-b' ], false, false ],
 			];
 		}
 
 		/**
-		 * @dataProvider goods_under_the_held_key
+		 * @dataProvider goods_in_the_cart_now
 		 *
-		 * @param string[] $lines the cart item keys the package now has.
-		 * @param bool     $kept  whether the hold still applies.
+		 * @param string[] $lines    the cart item keys in the cart now.
+		 * @param bool     $kept     whether the hold still applies.
+		 * @param bool     $restored whether the lost rate is selected back.
 		 */
-		public function test_a_hold_applies_only_to_the_parcel_it_was_lost_for( array $lines, bool $kept ): void {
+		public function test_a_hold_lasts_while_some_of_its_goods_are_in_the_cart( array $lines, bool $kept, bool $restored ): void {
 			$this->refuse_the_pickup();
 			$offered = [
 				self::COURIER => 1,
 				self::PICKUP  => 1,
 			];
-			$this->packages                                 = [
-				[
-					'contents' => array_fill_keys( $lines, [ 'quantity' => 1 ] ),
-					'rates'    => $offered,
-				],
-			];
+			$this->packages                                 = [ $this->parcel( $lines, $offered ) ];
 			$this->session->data['chosen_shipping_methods'] = [ self::COURIER ];
-			$errors = new \WP_Error();
 
-			Rate_Failure_Recovery::validate_classic_checkout( [ 'shipping_method' => [ self::COURIER ] ], $errors );
+			$errors = $this->validate_posting( self::COURIER );
 
 			$this->assertSame( $kept, $errors->has_errors() );
 			$this->assertSame( $kept, null !== $this->held() );
-			$this->assertSame( [ $kept ? self::PICKUP : self::COURIER ], $this->session->get( 'chosen_shipping_methods' ) );
-		}
-
-		/** A hold on key 1, for the goods `item-b`, as a failed parcel leaves it. */
-		private function hold_for_the_goods_of_key_one(): void {
-			$this->session->data['woodev_shipping_lost_choices'] = [
-				1 => [
-					'rate'  => self::PICKUP,
-					'shown' => self::COURIER,
-					'lines' => [ 'item-b' ],
-				],
-			];
+			$this->assertSame( [ $restored ? self::PICKUP : self::COURIER ], $this->session->get( 'chosen_shipping_methods' ) );
 		}
 
 		/** @param string[] $lines the cart item keys of one package. */
@@ -697,22 +682,55 @@ namespace Woodev\Tests\Unit\Shipping {
 			];
 		}
 
-		public function test_a_hold_follows_its_goods_when_another_parcel_is_removed(): void {
-			$this->hold_for_the_goods_of_key_one();
-			// the first parcel (`item-a`) is gone: the second one is package 0 now, and only the courier is on offer
-			$this->packages                                 = [ $this->parcel( [ 'item-b' ], [ self::COURIER => 1 ] ) ];
-			$this->session->data['chosen_shipping_methods'] = [ self::COURIER ];
-			$errors = new \WP_Error();
-
-			Rate_Failure_Recovery::validate_classic_checkout( [ 'shipping_method' => [ self::COURIER ] ], $errors );
-
-			$this->assertSame( [ Rate_Failure_Recovery::ERROR_CODE ], $errors->get_error_codes() );
-			$this->assertSame( [ 0 ], array_keys( $this->held() ) );
-			$this->assertSame( self::PICKUP, $this->held()[0]['rate'] );
+		/** Two parcels chose the pickup; the second lost it, and the buyer was left with the courier there. */
+		private function hold_for_two_parcels(): void {
+			$this->session->data['woodev_shipping_lost_choices'] = [
+				'intended' => [ self::PICKUP, self::PICKUP ],
+				'snapshot' => [ self::PICKUP, self::COURIER ],
+				'shown'    => [ self::PICKUP, self::COURIER ],
+				'lines'    => [ 'item-a', 'item-b' ],
+			];
 		}
 
-		public function test_a_hold_that_moved_is_restored_where_its_goods_are_now(): void {
-			$this->hold_for_the_goods_of_key_one();
+		/** A classic submit posting `$posted`, one delivery per package. */
+		private function validate_posting( ...$posted ): \WP_Error {
+			$errors = new \WP_Error();
+
+			Rate_Failure_Recovery::validate_classic_checkout( [ 'shipping_method' => $posted ], $errors );
+
+			return $errors;
+		}
+
+		public function test_the_hold_survives_a_removed_parcel_and_refuses_the_substitute(): void {
+			$this->hold_for_two_parcels();
+			// the first parcel is gone: the second one is package 0 now, with only the courier on offer
+			$this->packages                                 = [ $this->parcel( [ 'item-b' ], [ self::COURIER => 1 ] ) ];
+			$this->session->data['chosen_shipping_methods'] = [ self::COURIER ];
+
+			$errors = $this->validate_posting( self::COURIER );
+
+			$this->assertSame( [ Rate_Failure_Recovery::ERROR_CODE ], $errors->get_error_codes() );
+			$this->assertStringContainsString( 'there is no other one to choose', $errors->get_error_message() );
+			$this->assertNotNull( $this->held() );
+		}
+
+		public function test_a_pick_after_a_removed_parcel_ends_the_hold_before_the_next_submit(): void {
+			$this->hold_for_two_parcels();
+			$this->packages                                   = [ $this->parcel( [ 'item-b' ], [ self::COURIER => 1 ] ) ];
+			$this->session->data['chosen_shipping_methods']   = [ self::COURIER ];
+			$this->session->data['previous_shipping_methods'] = [ [ self::COURIER, 'flat_rate:3' ] ];
+			$_POST['shipping_method']                         = [ 'flat_rate:3' ];
+
+			Rate_Failure_Recovery::note_classic_choice();
+			$this->assertNull( $this->held() );
+
+			$this->session->data['chosen_shipping_methods'] = [ 'flat_rate:3' ];
+			$this->assertFalse( $this->validate_posting( 'flat_rate:3' )->has_errors() );
+		}
+
+		public function test_a_changed_cart_is_not_restored_by_position(): void {
+			$this->hold_for_two_parcels();
+			// the first parcel is gone and the carrier is back: package 0 is not the one the pickup was chosen for
 			$this->packages                                 = [
 				$this->parcel(
 					[ 'item-b' ],
@@ -724,44 +742,68 @@ namespace Woodev\Tests\Unit\Shipping {
 			];
 			$this->session->data['chosen_shipping_methods'] = [ self::COURIER ];
 
-			$this->assertTrue( $this->validate_posting( self::COURIER )->has_errors() );
-			$this->assertSame( [ self::PICKUP ], $this->session->get( 'chosen_shipping_methods' ) );
+			$errors = $this->validate_posting( self::COURIER );
+
+			$this->assertTrue( $errors->has_errors() );
+			$this->assertStringContainsString( 'choose it and place the order again', $errors->get_error_message() );
+			$this->assertSame( [ self::COURIER ], $this->session->get( 'chosen_shipping_methods' ) );
 		}
 
-		public function test_a_hold_follows_goods_that_were_split_into_several_parcels(): void {
-			$this->hold_for_the_goods_of_key_one();
-			$this->session->data['woodev_shipping_lost_choices'][1]['lines'] = [ 'item-b', 'item-c' ];
-			$this->packages                                                  = [
+		public function test_goods_split_into_more_parcels_stay_refused_until_one_pick_ends_the_hold_for_good(): void {
+			$this->hold_for_two_parcels();
+			$this->session->data['woodev_shipping_lost_choices']['lines'] = [ 'item-a', 'item-b', 'item-c' ];
+			$this->packages                                                = [
+				$this->parcel( [ 'item-a' ], [ self::COURIER => 1 ] ),
 				$this->parcel( [ 'item-b' ], [ self::COURIER => 1 ] ),
 				$this->parcel( [ 'item-c' ], [ self::COURIER => 1 ] ),
 			];
-			$this->session->data['chosen_shipping_methods']                  = [ self::COURIER, self::COURIER ];
+			$this->session->data['chosen_shipping_methods']                = [ self::COURIER, self::COURIER, self::COURIER ];
 
-			$this->assertTrue( $this->validate_posting( self::COURIER )->has_errors() );
-			$this->assertSame( [ 0, 1 ], array_keys( $this->held() ) );
+			$this->assertTrue( $this->validate_posting( self::COURIER, self::COURIER, self::COURIER )->has_errors() );
+
+			$this->session->data['previous_shipping_methods'] = [ [ self::COURIER, 'flat_rate:3' ] ];
+			$_POST['shipping_method']                         = [ 'flat_rate:3' ];
+			Rate_Failure_Recovery::note_classic_choice();
+
+			// nothing brings it back: not the next submit, not a second one
+			foreach ( [ 'next', 'second', 'third' ] as $submit ) {
+				$this->assertFalse( $this->validate_posting( 'flat_rate:3', self::COURIER, self::COURIER )->has_errors(), $submit );
+				$this->assertNull( $this->held(), $submit );
+			}
+		}
+
+		public function test_every_lost_rate_coming_back_in_every_parcel_is_selected_once_and_accepted(): void {
+			$this->hold_for_two_parcels();
+			$offered        = [
+				self::COURIER => 1,
+				self::PICKUP  => 1,
+			];
+			$this->packages = [
+				$this->parcel( [ 'item-a' ], $offered ),
+				$this->parcel( [ 'item-b' ], $offered ),
+			];
+			$this->session->data['chosen_shipping_methods'] = [ self::PICKUP, self::COURIER ];
+
+			$this->assertTrue( $this->validate_posting( self::PICKUP, self::COURIER )->has_errors() );
+			$this->assertSame( [ self::PICKUP, self::PICKUP ], $this->session->get( 'chosen_shipping_methods' ) );
+
+			foreach ( [ 'next', 'second' ] as $submit ) {
+				$this->assertFalse( $this->validate_posting( self::PICKUP, self::PICKUP )->has_errors(), $submit );
+				$this->assertNull( $this->held(), $submit );
+			}
 		}
 
 		public function test_a_hold_stays_while_nothing_is_calculated(): void {
-			$this->hold_for_the_goods_of_key_one();
+			$this->hold_for_two_parcels();
 			$this->packages = [];
 
-			$this->validate_posting( self::COURIER );
-
-			$this->assertSame( [ 1 ], array_keys( $this->held() ) );
-		}
-
-		/** A classic submit posting `$posted` for package 0 against the packages and selection set up. */
-		private function validate_posting( string $posted ): \WP_Error {
-			$errors = new \WP_Error();
-
-			Rate_Failure_Recovery::validate_classic_checkout( [ 'shipping_method' => [ $posted ] ], $errors );
-
-			return $errors;
+			$this->assertFalse( $this->validate_posting( self::COURIER, self::COURIER )->has_errors() );
+			$this->assertNotNull( $this->held() );
 		}
 
 		public function test_a_block_selection_is_judged_against_what_stood_selected_before_it(): void {
 			$this->refuse_the_pickup();
-			$this->assertSame( self::COURIER, $this->held()[0]['shown'] );
+			$this->assertSame( self::COURIER, $this->held()['shown'][0] );
 
 			// a free-shipping coupon moved the selection on after the refusal; the buyer selects the courier again
 			$this->session->data['chosen_shipping_methods'] = [ 'free_shipping:4' ];
@@ -797,7 +839,7 @@ namespace Woodev\Tests\Unit\Shipping {
 
 			$this->assertSame( Rate_Failure_Recovery::ERROR_CODE, $this->place_block_order( self::COURIER, $offered ) );
 			$this->assertSame( 1, $this->cart->calculations );
-			$this->assertSame( self::PICKUP, $this->held()[0]['shown'] );
+			$this->assertSame( self::PICKUP, $this->held()['shown'][0] );
 		}
 
 		public function test_the_shown_delivery_is_the_one_the_recalculation_leaves(): void {
@@ -816,7 +858,7 @@ namespace Woodev\Tests\Unit\Shipping {
 				]
 			);
 
-			$this->assertSame( self::COURIER, $this->held()[0]['shown'] );
+			$this->assertSame( self::COURIER, $this->held()['shown'][0] );
 		}
 
 		/** A new block order request; returns the code the cart validation refuses it with, `''` when it passes. */

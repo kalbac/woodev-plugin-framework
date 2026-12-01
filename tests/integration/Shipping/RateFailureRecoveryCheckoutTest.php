@@ -573,12 +573,13 @@ namespace Woodev\Tests\Integration\Shipping {
 		/**
 		 * The classic order form's refresh (`update_order_review`), posting the delivery it currently shows.
 		 *
+		 * @param string|string[] $shipping_method the delivery posted for the package, or for each of them.
 		 * @return string the order table the form is redrawn with.
 		 */
-		private function refresh_classic( string $shipping_method, string $payment_method = 'bacs' ): string {
+		private function refresh_classic( $shipping_method, string $payment_method = 'bacs' ): string {
 			$_POST = [
 				'security'         => wp_create_nonce( 'update-order-review' ),
-				'shipping_method'  => [ $shipping_method ],
+				'shipping_method'  => (array) $shipping_method,
 				'payment_method'   => $payment_method,
 				'country'          => WC()->customer->get_billing_country(),
 				'state'            => WC()->customer->get_billing_state(),
@@ -1243,9 +1244,9 @@ namespace Woodev\Tests\Integration\Shipping {
 			$this->assertSame( [ $this->pickup_rate, $this->pickup_rate ], array_values( WC()->session->get( 'chosen_shipping_methods' ) ) );
 		}
 
-		/** @return int[] the package keys the held choices are kept under. */
-		private function held_keys(): array {
-			return array_keys( (array) WC()->session->get( 'woodev_shipping_lost_choices' ) );
+		/** Whether the cart's hold is set. */
+		private function is_held(): bool {
+			return null !== WC()->session->get( 'woodev_shipping_lost_choices' );
 		}
 
 		/**
@@ -1259,7 +1260,8 @@ namespace Woodev\Tests\Integration\Shipping {
 
 			\Woodev_Switchable_Carrier_Method::$down_for = 'second';
 			$this->take_the_carrier_down();
-			$this->assertSame( [ 1 ], $this->refusal_keys_of_the_first_submit() );
+			$this->refuse_the_first_submit();
+			$this->assertTrue( $this->is_held() );
 			$this->next_request();
 
 			// the splitter now names the remaining goods the first parcel, so the carrier is down for all
@@ -1275,16 +1277,13 @@ namespace Woodev\Tests\Integration\Shipping {
 		/** @var string the checkout under test, `classic` or `block` */
 		private string $first_submit = 'classic';
 
-		/** @return int[] */
-		private function refusal_keys_of_the_first_submit(): array {
+		private function refuse_the_first_submit(): void {
 
 			if ( 'classic' === $this->first_submit ) {
 				$this->assert_refused_by_the_framework_alone( $this->place_classic_order( [ $this->pickup_rate, $this->pickup_rate ] ) );
 			} else {
 				$this->assert_refused_with_the_cart( $this->place_block_order( 'bacs' ) );
 			}
-
-			return $this->held_keys();
 		}
 
 		public function test_a_classic_hold_follows_its_goods_when_the_other_parcel_is_removed(): void {
@@ -1295,7 +1294,19 @@ namespace Woodev\Tests\Integration\Shipping {
 			$answer = $this->place_classic_order( $this->flat_rate );
 
 			$this->assert_refused_by_the_framework_alone( $answer );
-			$this->assertSame( [ 0 ], $this->held_keys(), 'the hold moved with its goods' );
+			$this->assertTrue( $this->is_held() );
+		}
+
+		public function test_a_classic_pick_after_the_other_parcel_is_removed_is_the_one_ordered(): void {
+
+			$other = 'flat_rate:' . $this->zone->add_shipping_method( 'flat_rate' );
+			$this->lose_the_second_parcel_then_remove_the_first();
+
+			// the buyer clicks the other radio before pressing the button again
+			$this->refresh_classic( $other );
+			$this->next_request();
+
+			$this->assert_placed_with( $other, $this->place_classic_order( $other ) );
 		}
 
 		public function test_a_block_hold_follows_its_goods_when_the_other_parcel_is_removed(): void {
@@ -1305,7 +1316,52 @@ namespace Woodev\Tests\Integration\Shipping {
 
 			$this->assert_refused_with_the_cart( $this->place_block_order( 'bacs' ) );
 			$this->assertNull( $this->placed, 'no order is placed' );
-			$this->assertSame( [ 0 ], $this->held_keys(), 'the hold moved with its goods' );
+			$this->assertTrue( $this->is_held() );
+		}
+
+		public function test_a_block_pick_after_the_other_parcel_is_removed_is_the_one_ordered(): void {
+
+			$other = 'flat_rate:' . $this->zone->add_shipping_method( 'flat_rate' );
+			$this->first_submit = 'block';
+			$this->lose_the_second_parcel_then_remove_the_first();
+
+			$this->select_block_rate( $other );
+
+			$this->assert_placed_with( $other, $this->place_block_order( 'bacs' ) );
+		}
+
+		public function test_goods_split_into_two_parcels_after_the_loss_stay_refused_until_a_pick_ends_the_hold(): void {
+
+			$other = 'flat_rate:' . $this->zone->add_shipping_method( 'flat_rate' );
+			$this->drop_the_fixtures_checkout_rules();
+			$second = new \WC_Product_Simple();
+			$second->set_name( 'Second parcel' );
+			$second->set_regular_price( '200' );
+			$second->save();
+			WC()->cart->add_to_cart( $second->get_id() );
+
+			// one parcel at first: it loses the pickup
+			$this->choose_pickup();
+			$this->take_the_carrier_down();
+			$this->assert_refused_by_the_framework_alone( $this->place_classic_order( $this->pickup_rate ) );
+			$this->next_request();
+
+			// the shipment is split in two, and nothing was picked
+			$this->two_parcels = true;
+			$this->calculate();
+			$this->next_request();
+			$this->assertCount( 2, WC()->shipping()->get_packages() );
+
+			$this->assert_refused_by_the_framework_alone( $this->place_classic_order( [ $this->flat_rate, $this->flat_rate ] ) );
+			$this->next_request();
+			$this->assert_refused_by_the_framework_alone( $this->place_classic_order( [ $this->flat_rate, $this->flat_rate ] ) );
+			$this->next_request();
+
+			// a pick on one parcel ends it, and nothing brings it back for the other
+			$this->refresh_classic( [ $other, $this->flat_rate ] );
+			$this->next_request();
+
+			$this->assert_placed_with( $other, $this->place_classic_order( [ $other, $this->flat_rate ] ) );
 		}
 
 		public function test_a_rate_selected_after_a_coupon_moved_the_selection_is_a_pick_on_the_block_checkout(): void {
