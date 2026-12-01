@@ -93,12 +93,14 @@ WooCommerce keeps a package's rates in the customer's session until the package 
 
 If the delivery the customer had chosen is the one that failed while they were placing the order, the order is not placed. The customer is asked to check the delivery and payment methods, and the order form is refreshed, on both the classic and the block checkout. On the classic checkout this message replaces WooCommerce's «Invalid payment method», which a payment method limited to that delivery would raise (since 2.1.33).
 
-Since 2.1.33 repeating the order does not silently place another delivery. The framework remembers the lost choice in the customer's session:
+Since 2.1.33 repeating the order never places another delivery. The framework remembers the lost choice in the customer's session:
 
 - If the carrier offers it again, an order for another delivery is refused and the lost one is selected back. The classic checkout reloads the page to show it.
-- If it is still not offered, the order is refused once more with a message that says so. Placing it again after that is accepted.
-- A delivery the customer then picks themselves is accepted: on the order form, on the cart page, or on the block checkout or cart.
+- While it is not offered, every order is refused, however often it is repeated.
+- The order goes through once the customer picks a delivery themselves: on the order form, on the cart page, or on the block checkout or cart.
 - The memory ends when the cart is emptied or its last item is removed, and it does not apply to a package that holds none of the goods it was lost for.
+
+A pick is a choice between rates. WooCommerce renders a single remaining rate as a hidden input, so there is nothing to pick and its value counts for nothing. A customer left with one rate has two ways on: wait until the lost delivery is offered again, or remove all items from the cart and add them again. The refusal tells them so. A change that brings a second rate (another address, for example) lets them pick again. Custom code that changes `chosen_shipping_methods` through a request of its own is not seen as a pick.
 
 This covers a thrown exception only. A `null` answer is a normal «not served» and is cached by WooCommerce like any other result.
 

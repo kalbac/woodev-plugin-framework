@@ -570,8 +570,12 @@ namespace Woodev\Tests\Integration\Shipping {
 			return [];
 		}
 
-		/** The classic order form's refresh (`update_order_review`), posting the delivery it currently shows. */
-		private function refresh_classic( string $shipping_method, string $payment_method = 'bacs' ): void {
+		/**
+		 * The classic order form's refresh (`update_order_review`), posting the delivery it currently shows.
+		 *
+		 * @return string the order table the form is redrawn with.
+		 */
+		private function refresh_classic( string $shipping_method, string $payment_method = 'bacs' ): string {
 			$_POST = [
 				'security'         => wp_create_nonce( 'update-order-review' ),
 				'shipping_method'  => [ $shipping_method ],
@@ -586,7 +590,9 @@ namespace Woodev\Tests\Integration\Shipping {
 
 			$_REQUEST = $_POST;
 
-			$this->ajax( [ \WC_AJAX::class, 'update_order_review' ] );
+			$answer = $this->ajax( [ \WC_AJAX::class, 'update_order_review' ] );
+
+			return (string) ( $answer['fragments']['.woocommerce-checkout-review-order-table'] ?? '' );
 		}
 
 		/**
@@ -777,22 +783,90 @@ namespace Woodev\Tests\Integration\Shipping {
 			$this->assert_placed_with( $this->flat_rate, $this->place_classic_order( $this->flat_rate ) );
 		}
 
-		public function test_while_the_carrier_stays_down_the_second_submit_is_refused_and_the_third_accepted(): void {
+		public function test_while_the_carrier_stays_down_every_unchanged_classic_repeat_is_refused(): void {
 
 			$this->lose_the_pickup_on_a_classic_submit();
 			$this->refresh_classic( $this->pickup_rate );
 			$this->next_request();
 
-			$answer = $this->place_classic_order( $this->flat_rate );
+			foreach ( [ 'second', 'third', 'fourth' ] as $submit ) {
+				$answer = $this->place_classic_order( $this->flat_rate );
 
+				$this->assert_refused_by_the_framework_alone( $answer );
+				$this->assertTrue( $answer['refresh'], $submit );
+				$this->assertSame( $this->flat_rate, $this->selected(), $submit );
+				$this->next_request();
+				$this->refresh_classic( $this->flat_rate );
+				$this->next_request();
+			}
+		}
+
+		public function test_another_delivery_picked_while_the_carrier_stays_down_is_the_one_ordered(): void {
+
+			$other = 'flat_rate:' . $this->zone->add_shipping_method( 'flat_rate' );
+
+			$this->lose_the_pickup_on_a_classic_submit();
+			$this->refresh_classic( $this->pickup_rate );
+			$this->next_request();
+			$answer = $this->place_classic_order( $this->flat_rate );
 			$this->assert_refused_by_the_framework_alone( $answer );
-			$this->assertTrue( $answer['refresh'] );
-			$this->assertSame( $this->flat_rate, $this->selected() );
+			$this->assertStringContainsString( 'choose it and place the order again', (string) $answer['messages'] );
 			$this->next_request();
 			$this->refresh_classic( $this->flat_rate );
 			$this->next_request();
 
+			// the buyer clicks the other radio
+			$this->refresh_classic( $other );
+			$this->next_request();
+
+			$this->assert_placed_with( $other, $this->place_classic_order( $other ) );
+		}
+
+		/**
+		 * A lone rate is a hidden input: the form posts it with every change, and none of those is a pick. The way
+		 * on is another cart — or the lost delivery coming back.
+		 */
+		public function test_a_lone_remaining_delivery_is_never_taken_as_a_pick_on_the_classic_form(): void {
+
+			$this->lose_the_pickup_on_a_classic_submit();
+			$table = $this->refresh_classic( $this->pickup_rate );
+			$this->next_request();
+			$this->assertStringContainsString( 'type="hidden" name="shipping_method[0]"', $table, 'nothing for the buyer to click' );
+
+			// the buyer edits the address and the payment method: the form posts the hidden delivery each time
+			WC()->customer->set_billing_address_1( 'ул. Мира, 7' );
+			WC()->customer->set_shipping_address_1( 'ул. Мира, 7' );
+			$this->refresh_classic( $this->flat_rate, '' );
+			$this->next_request();
+			$this->refresh_classic( $this->flat_rate );
+			$this->next_request();
+
+			foreach ( [ 'second', 'third' ] as $submit ) {
+				$answer = $this->place_classic_order( $this->flat_rate );
+
+				$this->assert_refused_by_the_framework_alone( $answer );
+				$this->assertStringContainsString( 'remove all items from the cart and add them again', (string) $answer['messages'], $submit );
+				$this->next_request();
+			}
+
+			$this->empty_the_cart_and_fill_it_again();
+			$this->refresh_classic( $this->flat_rate );
+			$this->next_request();
+
 			$this->assert_placed_with( $this->flat_rate, $this->place_classic_order( $this->flat_rate ) );
+		}
+
+		/** The buyer removes every item, one by one as the cart page does, and adds the goods again. */
+		private function empty_the_cart_and_fill_it_again(): void {
+
+			foreach ( array_keys( WC()->cart->get_cart() ) as $line ) {
+				WC()->cart->remove_cart_item( $line );
+			}
+
+			$this->next_request();
+			WC()->cart->add_to_cart( $this->product->get_id() );
+			$this->calculate();
+			$this->next_request();
 		}
 
 		/** @param array{0: int, 1: array<string, mixed>} $answer a refused block order. */
@@ -899,12 +973,47 @@ namespace Woodev\Tests\Integration\Shipping {
 			$this->assert_placed_with( $this->flat_rate, $this->place_block_order( 'bacs' ) );
 		}
 
-		public function test_while_the_carrier_stays_down_the_second_block_submit_is_refused_and_the_third_accepted(): void {
+		public function test_while_the_carrier_stays_down_every_unchanged_block_repeat_is_refused(): void {
 
 			$this->lose_the_pickup_on_a_block_submit();
 
+			foreach ( [ 'second', 'third', 'fourth' ] as $submit ) {
+				$answer = $this->place_block_order( 'bacs' );
+
+				$this->assertNull( $this->placed, $submit );
+				$this->assert_refused_with_the_cart( $answer );
+				$this->next_request();
+			}
+		}
+
+		public function test_another_rate_selected_while_the_carrier_stays_down_is_the_one_ordered_on_the_block_checkout(): void {
+
+			$other = 'flat_rate:' . $this->zone->add_shipping_method( 'flat_rate' );
+
+			$this->lose_the_pickup_on_a_block_submit();
 			$this->assert_refused_with_the_cart( $this->place_block_order( 'bacs' ) );
 			$this->next_request();
+
+			$this->select_block_rate( $other );
+
+			$this->assert_placed_with( $other, $this->place_block_order( 'bacs' ) );
+		}
+
+		public function test_selecting_the_lone_remaining_rate_again_is_no_pick_on_the_block_checkout(): void {
+
+			$this->lose_the_pickup_on_a_block_submit();
+			$this->select_block_rate( $this->flat_rate );
+
+			foreach ( [ 'second', 'third' ] as $submit ) {
+				$answer = $this->place_block_order( 'bacs' );
+
+				$this->assertNull( $this->placed, $submit );
+				$this->assert_refused_with_the_cart( $answer );
+				$this->assertStringContainsString( 'remove all items from the cart and add them again', (string) $answer[1]['message'], $submit );
+				$this->next_request();
+			}
+
+			$this->empty_the_cart_and_fill_it_again();
 
 			$this->assert_placed_with( $this->flat_rate, $this->place_block_order( 'bacs' ) );
 		}

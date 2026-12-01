@@ -187,6 +187,7 @@ namespace Woodev\Tests\Unit\Shipping {
 			Actions\expectAdded( 'woocommerce_cart_emptied' )->once();
 			Actions\expectAdded( 'wc_ajax_update_shipping_method' )->once()->with( [ Rate_Failure_Recovery::class, 'note_cart_choice' ], 5 );
 			Actions\expectAdded( 'woocommerce_cart_item_removed' )->once();
+			Actions\expectAdded( 'woocommerce_review_order_after_shipping' )->once()->with( [ Rate_Failure_Recovery::class, 'note_rendered_choices' ] );
 			Filters\expectAdded( 'rest_request_before_callbacks' )->once();
 			Actions\expectAdded( 'woocommerce_store_api_cart_errors' )->once();
 			Actions\expectAdded( 'woocommerce_store_api_checkout_update_order_meta' )->once();
@@ -429,16 +430,38 @@ namespace Woodev\Tests\Unit\Shipping {
 			$this->assertTrue( $this->submit( self::COURIER, self::COURIER, $offered )->has_errors() );
 		}
 
-		public function test_a_delivery_still_unavailable_is_refused_once_more_then_the_repeat_is_accepted(): void {
+		/** @return array<string, array{0: array<string, int>, 1: string}> */
+		public function offers_without_the_lost_rate(): array {
+			return [
+				'two others to choose from' => [
+					[
+						self::COURIER => 1,
+						'flat_rate:3' => 1,
+					],
+					'choose it and place the order again',
+				],
+				'a single one'              => [ [ self::COURIER => 1 ], 'there is no other one to choose' ],
+				'none at all'               => [ [], 'there is no other one to choose' ],
+			];
+		}
+
+		/**
+		 * @dataProvider offers_without_the_lost_rate
+		 *
+		 * @param array<string, int> $offered the rates on offer.
+		 * @param string             $says    what the refusal tells the buyer to do.
+		 */
+		public function test_every_repeat_of_a_delivery_still_unavailable_is_refused( array $offered, string $says ): void {
 			$this->refuse_the_pickup();
-			$only_courier = [ self::COURIER => 1 ];
 
-			$errors = $this->submit( self::COURIER, self::COURIER, $only_courier );
+			foreach ( [ 'second', 'third', 'tenth' ] as $submit ) {
+				$errors = $this->submit( self::COURIER, self::COURIER, $offered );
 
-			$this->assertSame( [ Rate_Failure_Recovery::ERROR_CODE ], $errors->get_error_codes() );
-			$this->assertTrue( $this->session->get( 'refresh_totals' ) );
-			$this->assertFalse( $this->submit( self::COURIER, self::COURIER, $only_courier )->has_errors() );
-			$this->assertFalse( $this->submit( self::COURIER, self::COURIER, $only_courier )->has_errors(), 'a declined payment does not start over' );
+				$this->assertSame( [ Rate_Failure_Recovery::ERROR_CODE ], $errors->get_error_codes(), $submit );
+				$this->assertStringContainsString( $says, $errors->get_error_message(), $submit );
+				$this->assertTrue( $this->session->get( 'refresh_totals' ), $submit );
+				Rate_Failure_Recovery::reset();
+			}
 		}
 
 		public function test_a_form_still_showing_the_lost_rate_is_never_accepted_as_the_other_one(): void {
@@ -449,42 +472,55 @@ namespace Woodev\Tests\Unit\Shipping {
 			$this->assertTrue( $this->submit( self::PICKUP, self::COURIER, $only_courier )->has_errors() );
 		}
 
-		public function test_the_rate_coming_back_after_an_accepted_repeat_is_selected_again(): void {
+		public function test_the_rate_coming_back_after_refusals_is_selected_again_and_accepted(): void {
 			$this->refuse_the_pickup();
 			$this->submit( self::COURIER, self::COURIER, [ self::COURIER => 1 ] );
+			$offered = [
+				self::COURIER => 1,
+				self::PICKUP  => 1,
+			];
 
-			$errors = $this->submit(
-				self::COURIER,
-				self::COURIER,
-				[
-					self::COURIER => 1,
-					self::PICKUP  => 1,
-				]
-			);
+			$errors = $this->submit( self::COURIER, self::COURIER, $offered );
 
 			$this->assertTrue( $errors->has_errors() );
 			$this->assertSame( [ self::PICKUP ], $this->session->get( 'chosen_shipping_methods' ) );
+			$this->assertFalse( $this->submit( self::PICKUP, self::PICKUP, $offered )->has_errors() );
 		}
 
-		/** @return array<string, array{0: string, 1: bool}> */
+		public function test_the_substitute_failing_too_does_not_become_the_held_choice(): void {
+			$this->refuse_the_pickup();
+			$this->session->data['chosen_shipping_methods'] = [ self::COURIER ];
+			$this->carrier_fails( $this->package(), self::COURIER );
+			$this->calculated( [ $this->package( 'Омск', [ 'flat_rate:3' => 1 ] ) ], [ 'flat_rate:3' ] );
+
+			$this->assertTrue( $this->submit( self::COURIER, 'flat_rate:3', [ 'flat_rate:3' => 1 ] )->has_errors() );
+			$this->assertSame( self::PICKUP, $this->held()[0]['rate'] );
+		}
+
+		/** @return array<string, array{0: string, 1: string[], 2: bool}> */
 		public function posted_to_the_order_review(): array {
+			$several = [ self::COURIER, self::PICKUP, 'flat_rate:3' ];
+
 			return [
-				'another listed rate: the buyer picked it'     => [ 'flat_rate:3', true ],
-				'the selected one: nobody changed the form'    => [ self::COURIER, false ],
-				'the lost one: the form was not refreshed yet' => [ self::PICKUP, false ],
-				'a rate WooCommerce did not list'              => [ 'flat_rate:9', false ],
+				'another listed rate: the buyer picked it'     => [ 'flat_rate:3', $several, true ],
+				'the selected one: nobody changed the form'    => [ self::COURIER, $several, false ],
+				'the lost one: the form was not refreshed yet' => [ self::PICKUP, $several, false ],
+				'a rate WooCommerce did not list'              => [ 'flat_rate:9', $several, false ],
+				'a lone rate: a hidden input, nothing chosen'  => [ 'flat_rate:3', [ 'flat_rate:3' ], false ],
+				'a numeric rate id, listed as an integer'      => [ '7', [ self::COURIER, 7 ], true ],
 			];
 		}
 
 		/**
 		 * @dataProvider posted_to_the_order_review
 		 *
-		 * @param string $posted the rate the order review posts.
-		 * @param bool   $ends   whether the hold ends.
+		 * @param string   $posted the rate the order review posts.
+		 * @param string[] $listed the rates last listed for the package.
+		 * @param bool     $ends   whether the hold ends.
 		 */
-		public function test_a_pick_on_the_classic_form_ends_the_hold( string $posted, bool $ends ): void {
+		public function test_a_pick_on_the_classic_form_ends_the_hold( string $posted, array $listed, bool $ends ): void {
 			$this->refuse_the_pickup();
-			$this->session->data['previous_shipping_methods'] = [ [ self::COURIER, self::PICKUP, 'flat_rate:3' ] ];
+			$this->session->data['previous_shipping_methods'] = [ $listed ];
 			$_POST['shipping_method']                         = [ $posted ];
 
 			Rate_Failure_Recovery::note_classic_choice();
@@ -492,13 +528,39 @@ namespace Woodev\Tests\Unit\Shipping {
 			$this->assertSame( $ends, null === $this->held() );
 		}
 
-		/** @return array<string, array{0: string|null, 1: string, 2: bool}> */
+		public function test_what_the_order_form_already_showed_is_no_pick(): void {
+			$this->refuse_the_pickup();
+			$this->session->data['chosen_shipping_methods'] = [ 'flat_rate:3' ];
+			Rate_Failure_Recovery::note_rendered_choices();
+			$this->assertSame( 'flat_rate:3', $this->held()[0]['shown'] );
+
+			// the selection moved on without the form being rendered again
+			$this->session->data['chosen_shipping_methods']   = [ self::COURIER ];
+			$this->session->data['previous_shipping_methods'] = [ [ self::COURIER, 'flat_rate:3' ] ];
+			$_POST['shipping_method']                         = [ 'flat_rate:3' ];
+
+			Rate_Failure_Recovery::note_classic_choice();
+
+			$this->assertNotNull( $this->held() );
+		}
+
+		public function test_rendering_the_order_form_without_a_hold_records_nothing(): void {
+			Rate_Failure_Recovery::note_rendered_choices();
+
+			$this->assertNull( $this->held() );
+		}
+
+		/** @return array<string, array{0: string|null, 1: string, 2: string[], 3: bool}> */
 		public function selections_on_the_block_checkout(): array {
+			$several = [ self::COURIER, 'flat_rate:3' ];
+
 			return [
-				'the package'              => [ '0', self::COURIER, true ],
-				'every package'            => [ null, self::COURIER, true ],
-				'another package'          => [ '1', self::COURIER, false ],
-				'a rate that did not take' => [ '0', 'flat_rate:9', false ],
+				'another rate for the package'    => [ '0', 'flat_rate:3', $several, true ],
+				'another rate for every package'  => [ null, 'flat_rate:3', $several, true ],
+				'another package'                 => [ '1', 'flat_rate:3', $several, false ],
+				'a rate that did not take'        => [ '0', 'flat_rate:9', $several, false ],
+				'the one already shown'           => [ '0', self::COURIER, $several, false ],
+				'a lone rate: nothing to choose'  => [ '0', 'flat_rate:3', [ 'flat_rate:3' ], false ],
 			];
 		}
 
@@ -507,10 +569,14 @@ namespace Woodev\Tests\Unit\Shipping {
 		 *
 		 * @param string|null $package_id the package selected for.
 		 * @param string      $rate_id    the requested rate.
+		 * @param string[]    $listed     the rates last listed for the package.
 		 * @param bool        $ends       whether the hold ends.
 		 */
-		public function test_a_pick_on_the_block_checkout_ends_the_hold( ?string $package_id, string $rate_id, bool $ends ): void {
+		public function test_a_pick_on_the_block_checkout_ends_the_hold( ?string $package_id, string $rate_id, array $listed, bool $ends ): void {
 			$this->refuse_the_pickup();
+			// WooCommerce stores a listed selection before the action; one it ignores leaves the choice as it was
+			$this->session->data['chosen_shipping_methods']   = [ in_array( $rate_id, $listed, true ) ? $rate_id : self::COURIER ];
+			$this->session->data['previous_shipping_methods'] = [ $listed ];
 
 			Rate_Failure_Recovery::note_block_choice( $package_id, $rate_id );
 
@@ -532,6 +598,18 @@ namespace Woodev\Tests\Unit\Shipping {
 				'WooCommerce will accept it' => [ true, true ],
 				'a nonce it will reject'     => [ false, false ],
 			];
+		}
+
+		public function test_the_cart_page_does_not_mind_what_the_order_form_showed(): void {
+			$this->refuse_the_pickup();
+			$this->session->data['chosen_shipping_methods']   = [ 'flat_rate:3' ];
+			$this->session->data['previous_shipping_methods'] = [ [ self::COURIER, 'flat_rate:3' ] ];
+			$_POST['shipping_method']                         = [ self::COURIER ];
+			Functions\when( 'check_ajax_referer' )->justReturn( 1 );
+
+			Rate_Failure_Recovery::note_cart_choice();
+
+			$this->assertNull( $this->held() );
 		}
 
 		/**
@@ -675,14 +753,15 @@ namespace Woodev\Tests\Unit\Shipping {
 			$this->assertSame( '', $this->place_block_order( self::PICKUP, $offered ) );
 		}
 
-		public function test_a_block_order_of_a_delivery_still_unavailable_is_refused_once_more(): void {
+		public function test_every_repeat_of_a_block_order_whose_delivery_is_still_unavailable_is_refused(): void {
 			$this->request( 'POST' );
 			$this->lose_the_pickup();
 			Rate_Failure_Recovery::add_store_api_cart_error( new \WP_Error() );
 			$only_courier = [ self::COURIER => 1 ];
 
-			$this->assertSame( Rate_Failure_Recovery::ERROR_CODE, $this->place_block_order( self::COURIER, $only_courier ) );
-			$this->assertSame( '', $this->place_block_order( self::COURIER, $only_courier ) );
+			foreach ( [ 'second', 'third', 'tenth' ] as $submit ) {
+				$this->assertSame( Rate_Failure_Recovery::ERROR_CODE, $this->place_block_order( self::COURIER, $only_courier ), $submit );
+			}
 		}
 
 		private function request( string $verb, string $route = '/wc/store/v1/checkout' ): void {

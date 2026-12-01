@@ -36,6 +36,12 @@ delivery.
 - Ending the hold on `woocommerce_cart_emptied` alone: `WC_Cart::remove_cart_item()` empties a cart without it, and
   package keys are reused. The classic cart page selects through `wc_ajax_update_shipping_method`, which neither the
   order review nor the Store API hook sees.
+- Accepting a repeat after a warning («second refusal, third click passes»): the owner rejected it (#2126) — two
+  notices are not a choice.
+- Taking any posted rate for a pick: every refresh posts the selection, and a lone rate is a hidden input. A pick
+  needs two listed rates and a value the buyer did not already have in front of them.
+- Replacing the held choice when the substitute fails too: the buyer never picked the substitute, and its return
+  would then select it.
 - Selecting a rate server-side and answering with the Store API cart: `get_cart_for_response()` reuses totals already
   calculated, so the 409 shows the new selection with the old amounts. Recalculate first.
 
@@ -48,9 +54,9 @@ for a calculation that fails after that validation. Remove the `payment` error i
 `PHP_INT_MIN`, while that code holds core's entry only). Hold the lost choice in the session until the buyer picks a
 delivery (checkout, cart page, Store API) or the cart is emptied, and tie it to the package's cart item keys: refuse a
 submit of another one, select the lost rate back when it is offered (`reload_checkout`, not `refresh_totals`), and
-accept a repeat only after saying it is still unavailable — a buyer shown a single rate has no radio to click. One
-request can still ask a failing carrier more than once: losing a pickup choice changes the package. A carrier failure
-turned into `null` fires no action and is not covered.
+while it is not offered refuse every repeat. A buyer left with one rate cannot pick it: the way on is the lost rate
+returning or an emptied cart, and the refusal says so. One request can still ask a failing carrier more than once:
+losing a pickup choice changes the package. A carrier failure turned into `null` fires no action and is not covered.
 
 ## Related
 
