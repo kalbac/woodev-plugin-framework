@@ -14434,3 +14434,7 @@ msgstr ""
 #: marketplace/flows/class-carrier-bridge.php:640
 msgid "заказ ещё не закрыт, нужен код покупателя."
 msgstr ""
+
+#: shipping-method/class-rate-failure-recovery.php:403
+msgid "The cost of the chosen delivery method could not be recalculated. Please check the delivery and payment methods and place the order again."
+msgstr "Не удалось пересчитать стоимость выбранного способа доставки. Проверьте способы доставки и оплаты и оформите заказ ещё раз."

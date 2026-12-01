@@ -1,0 +1,41 @@
+# gotcha: A failed rate calculation sticks in the WooCommerce session
+
+**Namespace:** `[woocommerce/shipping]`
+**Discovered:** 01.12.2026, support ticket 17273 reproduced on a stand (#2121)
+
+## What happens
+
+A carrier request throws during a recalculation, the framework adds no rate, and WooCommerce stores that shortened
+list in `shipping_for_package_{n}` under an unchanged package hash. The carrier is never asked again. From WooCommerce
+11.2.2 the buyer's posted rate is also refused as unlisted (`ShippingUtil::is_shipping_rate_listed()`), the choice
+moves to another rate, and a payment method limited to the lost one disappears: «Invalid payment method» on every
+retry, after the carrier has recovered too. With an unrestricted payment method the order is placed with the OTHER
+delivery.
+
+## ❌ Wrong
+
+- Clearing the session key inside the failure action: WooCommerce writes the list AFTER the methods have answered, so
+  it comes straight back.
+- A «failure mark» in the package hash: a submit calculates shipping more than once, so a carrier that is down is asked
+  again within the same request and the list can differ halfway through.
+- Finding the keys with `WC()->session->get_session_data()`: it re-reads STORAGE, so a list first calculated in this
+  request is not there.
+- Cancelling the eviction because a later calculation's package looks different: WooCommerce 11+ leaves fields
+  (`package_name`, `total`, …, filterable) out of the rate cache hash and serves the same failed list. Compare the
+  stored `package_hash` instead.
+- Keeping the lost choice as a set of rate ids: two packages may choose the same rate, and the surviving one hides the
+  loss.
+- Refusing the block order on `woocommerce_store_api_checkout_update_order_from_request`: WooCommerce resolves the
+  payment method first and answers its own 400 when the lost delivery was the only one that method is limited to.
+
+## ✅ Correct
+
+`Rate_Failure_Recovery`: remember the failed package, learn its key and the choice it takes away on
+`woocommerce_shipping_packages`, and `set( $key, null )` on `shutdown` before priority 20. Refuse a block order on
+`woocommerce_store_api_cart_errors` (checkout `POST` only), with `woocommerce_store_api_checkout_update_order_meta` for
+a calculation that fails after that validation. One request can still ask a failing carrier more than once: losing a
+pickup choice changes the package. A carrier failure turned into `null` fires no action and is not covered.
+
+## Related
+
+- [woocommerce-caches-rates-per-package-hash-so-a-rate-gate-must-change-the-package](woocommerce-caches-rates-per-package-hash-so-a-rate-gate-must-change-the-package.md) — the same session cache, a gate instead of a failure
