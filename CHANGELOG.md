@@ -1,6 +1,22 @@
 # Changelog
 
 All notable changes to Woodev Plugin Framework are documented here.
+## [2.1.34] — 2026-12-02
+### Bug Fixes
+- **marketplace**: A new order line takes its stock atomically (#2070) (#2133)
+
+- **shipping**: Marketplace order shows carrier line and cost in the delivery column (#2137)
+
+- **shipping**: A pickup point's locality must not overwrite the City field with a foreign settlement (#2131)
+
+
+### Features
+- **marketplace**: Posting number, status tones and order screen title for a second marketplace (#2082) (#2132)
+
+- **marketplace**: Read-only article, attribute names, import product notes (#2138)
+
+
+
 ## [2.1.33] — 2026-12-01
 ### Bug Fixes
 - **shipping**: A refused delivery is not replaced on a repeat order (#2127)
