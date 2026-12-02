@@ -360,6 +360,36 @@ class GroupedOrderUnitsTest extends TestCase {
 	}
 
 	/**
+	 * A listener of WooCommerce's stock hook fails after a new line's stock was written and before the item recorded it: nothing
+	 * of that step stays, and the retry takes the stock once.
+	 *
+	 * @dataProvider datastore_provider
+	 * @param bool $hpos Datastore.
+	 * @return void
+	 */
+	public function test_an_interrupted_take_of_a_new_line_takes_its_stock_once( bool $hpos ): void {
+		$this->use_datastore( $hpos );
+
+		$product = $this->product( 'SKU-A', 10 );
+		$writer  = $this->writer();
+		$member  = $this->member( 'P-1', 'SKU-A', Status_Map::NEW, '', '', 2 );
+
+		$this->interrupt_once_at_stock_of(
+			$product,
+			static function () use ( $writer, $member ): void {
+				$writer->upsert( $member, new Status_Map() );
+			}
+		);
+
+		$this->assertSame( 10, $this->stock( $product ), 'the interrupted step left nothing' );
+
+		$writer->upsert( $member, new Status_Map() );
+		$writer->upsert( $member, new Status_Map() );
+
+		$this->assertSame( 8, $this->stock( $product ) );
+	}
+
+	/**
 	 * A pair that used up its attempts is sent again for a newly cancelled unit; the next poll of the same unit changes nothing.
 	 *
 	 * @dataProvider datastore_provider

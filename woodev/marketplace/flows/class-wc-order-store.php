@@ -563,7 +563,7 @@ final class Wc_Order_Store implements Order_Store {
 	 * Takes the order's stock when WooCommerce has not taken it yet and the order holds stock: its status is one WooCommerce reduces
 	 * on, or its lines changed while it held stock (the marker of {@see self::change_lines()}, which covers a custom status too)
 	 * and its status does not release stock. This also completes a refresh that died between saving new lines and reducing them.
-	 * WooCommerce's own `wc_maybe_reduce_stock_levels()` does the work: it reduces only items without a `_reduced_stock` record,
+	 * {@see self::reduce_stock_levels()} does the work: it reduces only items without a `_reduced_stock` record,
 	 * honours the reduce filters and marks the order. In a releasing status the order keeps its mark, so WooCommerce gives back
 	 * the lines that stayed.
 	 *
@@ -580,13 +580,133 @@ final class Wc_Order_Store implements Order_Store {
 		}
 
 		if ( $retake || $wc_order->has_status( self::STOCK_HOLDING_STATUSES ) ) {
-			wc_maybe_reduce_stock_levels( $wc_order->get_id() );
+			$this->reduce_stock_levels( $wc_order );
 		}
 
 		if ( $swapped ) {
 			$wc_order->delete_meta_data( self::META_STOCK_PENDING );
 			$wc_order->save_meta_data();
 		}
+	}
+
+	/**
+	 * Takes the stock of the items that have not taken it, the way `wc_maybe_reduce_stock_levels()` does for a whole order, with the
+	 * same filters and actions. WooCommerce writes an item's stock and then its record of it with nothing around the two, so a death
+	 * between them takes the item's stock again on the next refresh. Here each item's stock write and its record are one transaction
+	 * ({@see self::take_item()}).
+	 *
+	 * @param \WC_Order $wc_order The order, saved.
+	 * @return void
+	 * @throws \Throwable What a stock write or its listener threw; the item then has no record and the order is not marked.
+	 */
+	private function reduce_stock_levels( \WC_Order $wc_order ): void {
+		$order_id = $wc_order->get_id();
+		$reduced  = $wc_order->get_data_store()->get_stock_reduced( $order_id );
+
+		if ( ! apply_filters( 'woocommerce_payment_complete_reduce_order_stock', ! $reduced, $order_id ) ) {
+			return;
+		}
+
+		$this->take_items_stock( $wc_order );
+
+		$wc_order->get_data_store()->set_stock_reduced( $order_id, true );
+	}
+
+	/**
+	 * Takes the stock of each item that has no record of having taken it.
+	 *
+	 * @param \WC_Order $wc_order The order.
+	 * @return void
+	 * @throws \Throwable What a stock write or its listener threw.
+	 */
+	private function take_items_stock( \WC_Order $wc_order ): void {
+		if ( 'yes' !== get_option( 'woocommerce_manage_stock' ) || ! apply_filters( 'woocommerce_can_reduce_order_stock', true, $wc_order ) ) {
+			return;
+		}
+
+		$changes = [];
+
+		foreach ( $wc_order->get_items() as $item ) {
+			$change = $item instanceof \WC_Order_Item_Product ? $this->take_item( $wc_order, $item ) : null;
+
+			if ( null !== $change ) {
+				$changes[] = $change;
+			}
+		}
+
+		if ( [] !== $changes ) {
+			$wc_order->add_order_note( __( 'Stock levels reduced:', 'woocommerce' ) . ' ' . implode( ', ', array_map( [ self::class, 'describe_change' ], $changes ) ) ); // phpcs:ignore WordPress.WP.I18n.TextDomainMismatch -- WooCommerce's own note.
+			wc_trigger_stock_change_notifications( $wc_order, $changes );
+		}
+
+		do_action( 'woocommerce_reduce_order_stock', $wc_order );
+	}
+
+	/**
+	 * Words one stock change the way WooCommerce's order note does: «Футболка (10→9)».
+	 *
+	 * @param array{product:\WC_Product,from:int|float,to:int|float} $change The change.
+	 * @return string
+	 */
+	private static function describe_change( array $change ): string {
+		return $change['product']->get_formatted_name() . ' (' . $change['from'] . '→' . $change['to'] . ')';
+	}
+
+	/**
+	 * Takes one item's stock in one transaction with the item's record of it.
+	 *
+	 * @param \WC_Order              $wc_order The order.
+	 * @param \WC_Order_Item_Product $item     The item.
+	 * @return array{product:\WC_Product,from:int|float,to:int|float}|null The change, null when the item takes nothing.
+	 * @throws \Throwable What the stock write or its listener threw.
+	 */
+	private function take_item( \WC_Order $wc_order, \WC_Order_Item_Product $item ): ?array {
+		global $wpdb;
+
+		$product  = $item->get_product();
+		$quantity = apply_filters( 'woocommerce_order_item_quantity', $item->get_quantity(), $wc_order, $item );
+
+		if ( ! $product || ! $product->managing_stock() || ! $quantity || $item->get_meta( self::ITEM_REDUCED_STOCK, true ) ) {
+			return null;
+		}
+
+		$transaction = $this->transaction ?? new Stock_Transaction( $wpdb );
+
+		try {
+			$stock = $transaction->run(
+				static function () use ( $item, $product, $quantity ) {
+					$stock = wc_update_product_stock( $product, $quantity, 'decrease' );
+
+					if ( ! is_wp_error( $stock ) ) { // @phpstan-ignore function.impossibleType (WooCommerce's stub omits the WP_Error return.)
+						$item->update_meta_data( self::ITEM_REDUCED_STOCK, $quantity );
+						$item->save();
+					}
+
+					return $stock;
+				},
+				[ $product->get_id(), $product->get_stock_managed_by_id() ]
+			);
+		} catch ( \Throwable $e ) {
+			self::forget_item( $item->get_id(), $wc_order->get_id() );
+
+			throw $e;
+		}
+
+		if ( is_wp_error( $stock ) ) {
+			/* translators: %s: item name. */
+			$wc_order->add_order_note( sprintf( __( 'Не удалось уменьшить остаток товара «%s».', 'woodev-plugin-framework' ), $item->get_name() ) );
+
+			return null;
+		}
+
+		$change = [
+			'from' => $stock + $quantity,
+			'to'   => $stock,
+		];
+
+		do_action( 'woocommerce_reduce_order_item_stock', $item, $change, $wc_order );
+
+		return [ 'product' => $product ] + $change;
 	}
 
 	/**
