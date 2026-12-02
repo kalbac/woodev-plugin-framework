@@ -95,6 +95,24 @@ final class View_Config {
 	}
 
 	/**
+	 * The shop's global product attributes by their names: the value is the taxonomy the source stores (`pa_color`), the label is the
+	 * name the merchant gave it in WooCommerce.
+	 *
+	 * @since 2.1.34
+	 *
+	 * @return array<int,array{value:string,label:string}>
+	 */
+	public static function wc_attributes(): array {
+		$map = [];
+
+		foreach ( function_exists( 'wc_get_attribute_taxonomies' ) ? (array) wc_get_attribute_taxonomies() : [] as $taxonomy ) {
+			$map[ wc_attribute_taxonomy_name( (string) $taxonomy->attribute_name ) ] = (string) $taxonomy->attribute_label;
+		}
+
+		return self::options( $map );
+	}
+
+	/**
 	 * The choices of the price-rule fields.
 	 *
 	 * @return array<string,array<int,array{value:string,label:string}>>
@@ -208,7 +226,9 @@ final class View_Config {
 			'sourceAttribute'     => __( 'Атрибут товара', 'woodev-plugin-framework' ),
 			'sourceMeta'          => __( 'Произвольное поле товара', 'woodev-plugin-framework' ),
 			'sourceField'         => __( 'Поле карточки товара', 'woodev-plugin-framework' ),
-			'attributeKey'        => __( 'Код атрибута, например pa_color', 'woodev-plugin-framework' ),
+			'attributeKey'        => __( 'Название атрибута, как в карточке товара', 'woodev-plugin-framework' ),
+			'attributeChoose'     => __( 'Выберите атрибут', 'woodev-plugin-framework' ),
+			'attributeCustom'     => __( 'Другой атрибут товара…', 'woodev-plugin-framework' ),
 			'metaKey'             => __( 'Название поля', 'woodev-plugin-framework' ),
 			'fixedValue'          => __( 'Значение', 'woodev-plugin-framework' ),
 			'dictionarySearch'    => __( 'Введите не меньше двух букв и выберите значение', 'woodev-plugin-framework' ),

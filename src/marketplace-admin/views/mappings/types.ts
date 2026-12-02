@@ -65,6 +65,8 @@ export interface MappingsState {
 	profiles: ProfileSummary[];
 	shop_categories: ShopCategory[];
 	product_fields: Option[];
+	/** The shop's global attributes by name; the value is the stored taxonomy (`pa_color`). */
+	wc_attributes?: Option[];
 	profile_form: ProfileForm;
 	categories_loaded: boolean;
 	/** Whether the adapter can say which article a new card gets (`Article_Preview`). */

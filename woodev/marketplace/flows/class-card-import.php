@@ -109,6 +109,13 @@ final class Card_Import {
 	private $settings;
 
 	/**
+	 * What the adapter says about a linked product, null when it says nothing.
+	 *
+	 * @var Import_Product_Notes|null
+	 */
+	private $product_notes;
+
+	/**
 	 * Groups of cards.
 	 *
 	 * @var Group_Assembler
@@ -149,17 +156,18 @@ final class Card_Import {
 	 * @since 2.1.6
 	 * @since 2.1.23 `$units`.
 	 *
-	 * @param Wpdb_Link_Store     $links    Links.
-	 * @param Card_Linker         $linker   Linker.
-	 * @param Link_Report_Store   $notes    Import notes.
-	 * @param Effective_Settings  $settings The shop's import settings.
-	 * @param Group_Assembler     $groups   Assembles the cards of one group into one variable product.
-	 * @param callable            $start    `function ( Account, Card_Content, bool $create_categories, ?callable $prepare, ?string $sku ): \WC_Product`, `Product_Writer::start()`; `$prepare` is called on the unsaved product.
-	 * @param callable            $complete `function ( Account, Card_Content, \WC_Product, bool $publish, callable $renew, ?callable $stored ): string[]`, `Product_Writer::complete()`.
-	 * @param Import_Mapping|null $mapping Gives the category of a created product its mapping when the import creates categories ({@see self::link()}).
-	 * @param Unit_Products|null  $units   Finds the products of units, for an adapter that sells them.
+	 * @param Wpdb_Link_Store           $links    Links.
+	 * @param Card_Linker               $linker   Linker.
+	 * @param Link_Report_Store         $notes    Import notes.
+	 * @param Effective_Settings        $settings The shop's import settings.
+	 * @param Group_Assembler           $groups   Assembles the cards of one group into one variable product.
+	 * @param callable                  $start    `function ( Account, Card_Content, bool $create_categories, ?callable $prepare, ?string $sku ): \WC_Product`, `Product_Writer::start()`; `$prepare` is called on the unsaved product.
+	 * @param callable                  $complete `function ( Account, Card_Content, \WC_Product, bool $publish, callable $renew, ?callable $stored ): string[]`, `Product_Writer::complete()`.
+	 * @param Import_Mapping|null       $mapping Gives the category of a created product its mapping when the import creates categories ({@see self::link()}).
+	 * @param Unit_Products|null        $units   Finds the products of units, for an adapter that sells them.
+	 * @param Import_Product_Notes|null $product_notes What the adapter says about a linked product ({@see Import_Product_Notes}), null for an adapter with nothing to say.
 	 */
-	public function __construct( Wpdb_Link_Store $links, Card_Linker $linker, Link_Report_Store $notes, Effective_Settings $settings, Group_Assembler $groups, callable $start, callable $complete, ?Import_Mapping $mapping = null, ?Unit_Products $units = null ) {
+	public function __construct( Wpdb_Link_Store $links, Card_Linker $linker, Link_Report_Store $notes, Effective_Settings $settings, Group_Assembler $groups, callable $start, callable $complete, ?Import_Mapping $mapping = null, ?Unit_Products $units = null, ?Import_Product_Notes $product_notes = null ) {
 		$this->links    = $links;
 		$this->linker   = $linker;
 		$this->notes    = $notes;
@@ -169,6 +177,8 @@ final class Card_Import {
 		$this->complete = $complete;
 		$this->mapping  = $mapping;
 		$this->units    = $units;
+
+		$this->product_notes = $product_notes;
 	}
 
 	/**
@@ -557,9 +567,21 @@ final class Card_Import {
 
 		$this->groups->parent_row( $account, $product, $content, $fence );
 
-		$this->note( $account, $article, array_merge( $warnings, $this->groups->notice( $account, $product, $content ), $this->unit_linked( $account, $product ) ) );
+		$this->note( $account, $article, array_merge( $warnings, $this->groups->notice( $account, $product, $content ), $this->unit_linked( $account, $product ), $this->adapter_notes( $account, $content, $product ) ) );
 
 		return $done;
+	}
+
+	/**
+	 * Asks the adapter what the merchant should know about the linked product.
+	 *
+	 * @param Account      $account Account.
+	 * @param Card_Content $content Card.
+	 * @param \WC_Product  $product The linked product.
+	 * @return string[]
+	 */
+	private function adapter_notes( Account $account, Card_Content $content, \WC_Product $product ): array {
+		return null === $this->product_notes ? [] : $this->product_notes->import_product_notes( $account, $content, $product );
 	}
 
 	/**

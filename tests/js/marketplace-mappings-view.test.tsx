@@ -86,6 +86,9 @@ const MESSAGES: Record< string, string > = {
 	sourceNone: 'Не заполнять',
 	sourceFixed: 'Одно значение',
 	sourceAttribute: 'Атрибут товара',
+	attributeKey: 'Название атрибута',
+	attributeChoose: 'Выберите атрибут',
+	attributeCustom: 'Другой атрибут товара…',
 	sourceMeta: 'Произвольное поле',
 	sourceField: 'Поле карточки',
 	fixedValue: 'Значение',
@@ -158,6 +161,7 @@ const STATE: MappingsState = {
 		{ id: 6, label: 'Обувь', mapping_id: null, mapping_name: '' },
 	],
 	product_fields: [ option( 'sku', 'Артикул' ) ],
+	wc_attributes: [ option( 'pa_color', 'Цвет' ), option( 'pa_size', 'Размер' ) ],
 	profile_form: {
 		sources: [
 			{ setting: 'offer_id_source', title: 'Откуда брать артикул', kinds: [ option( 'sku', 'SKU' ), option( 'meta', 'Поле' ) ], default: 'sku', custom: 'meta' },
@@ -760,6 +764,56 @@ describe( 'mapping editor', () => {
 			attributes: { 1: { source: 'fixed', value: 'Zara', key: '', dictionary_value_id: '' } },
 				attributes_category: 'k1',
 			} );
+	} );
+
+	test( 'a product attribute is picked by its name and the code is what is saved', async () => {
+		const calls = serve( {
+			'GET ': STATE,
+			'GET /mappings/1': {
+				id: 1,
+				name: 'Платья',
+				terms: [ 5 ],
+				profile_id: 3,
+				category: { key: 'k1', label: 'Одежда › Платья', available: true },
+				attributes: ROWS,
+			},
+			'POST /mappings/1': { id: 1, notices: [] },
+		} );
+		openView();
+
+		await userEvent.click( await screen.findByRole( 'link', { name: 'Платья' } ) );
+		const table = await screen.findByRole( 'table' );
+		await userEvent.selectOptions( within( table ).getByLabelText( 'Бренд: Откуда брать' ), 'wc_attribute' );
+		await userEvent.selectOptions( within( table ).getByLabelText( 'Бренд: Значение' ), 'pa_color' );
+
+		expect( within( table ).getByRole( 'option', { name: 'Цвет' } ) ).toBeInTheDocument();
+		expect( within( table ).queryByPlaceholderText( /pa_/ ) ).toBeNull();
+
+		await userEvent.click( screen.getByRole( 'button', { name: 'Сохранить' } ) );
+
+		await waitFor( () => expect( calls.some( ( call ) => call.method === 'POST' ) ).toBe( true ) );
+		const body = calls.find( ( call ) => call.method === 'POST' )?.data as { attributes: Record< string, unknown > };
+		expect( body.attributes[ '1' ] ).toEqual( { source: 'wc_attribute', value: '', key: 'pa_color', dictionary_value_id: '' } );
+	} );
+
+	test( 'a saved attribute that is not in the list stays as a typed name', async () => {
+		serve( {
+			'GET ': STATE,
+			'GET /mappings/1': {
+				id: 1,
+				name: 'Платья',
+				terms: [ 5 ],
+				profile_id: 3,
+				category: { key: 'k1', label: 'Одежда › Платья', available: true },
+				attributes: [ { ...ROWS[ 0 ], source: { source: 'wc_attribute', value: '', key: 'pa_brand', dictionary_value_id: '' } } ],
+			},
+		} );
+		openView();
+
+		await userEvent.click( await screen.findByRole( 'link', { name: 'Платья' } ) );
+		const table = await screen.findByRole( 'table' );
+
+		expect( within( table ).getByLabelText( 'Бренд: Значение', { selector: 'input' } ) ).toHaveValue( 'pa_brand' );
 	} );
 
 	test( 'a dictionary row stores the chosen value id, not the typed text', async () => {

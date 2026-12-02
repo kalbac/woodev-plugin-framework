@@ -79,4 +79,41 @@ final class ViewConfigTest extends TestCase {
 			$this->assertArrayNotHasKey( $key, $messages );
 		}
 	}
+
+	/**
+	 * The attribute choice lists the shop's global attributes by the name the merchant gave them; the stored value is the taxonomy.
+	 *
+	 * @return void
+	 */
+	public function test_wc_attributes_are_listed_by_name_with_the_taxonomy_as_value(): void {
+		Functions\when( 'wc_get_attribute_taxonomies' )->justReturn(
+			[
+				(object) [
+					'attribute_name'  => 'color',
+					'attribute_label' => 'Цвет',
+				],
+			]
+		);
+		Functions\when( 'wc_attribute_taxonomy_name' )->alias(
+			static function ( string $name ): string {
+				return 'pa_' . $name;
+			}
+		);
+
+		$this->assertSame( [ [ 'value' => 'pa_color', 'label' => 'Цвет' ] ], View_Config::wc_attributes() );
+	}
+
+	/**
+	 * The hint of the attribute field asks for no technical code.
+	 *
+	 * @return void
+	 */
+	public function test_the_attribute_hint_names_no_code(): void {
+		Functions\when( 'get_option' )->returnArg( 2 );
+
+		$messages = View_Config::messages();
+
+		$this->assertStringNotContainsString( 'pa_', $messages['attributeKey'] );
+		$this->assertStringNotContainsString( 'Код', $messages['attributeKey'] );
+	}
 }
