@@ -267,7 +267,7 @@ final class Wc_Order_Store implements Order_Store {
 			$wc_order->set_status( $wc_status );
 		}
 
-		$wc_order->save();
+		$this->save_leaving_stock_to_us( $wc_order );
 		$this->take_stock_if_due( $wc_order );
 		$this->record_units( $wc_order, $order );
 
@@ -432,6 +432,34 @@ final class Wc_Order_Store implements Order_Store {
 		}
 
 		return null;
+	}
+
+	/**
+	 * Saves the order with WooCommerce's own stock reduction off: it fires on the status change inside the save and writes an
+	 * item's stock and its record apart, which {@see self::take_stock_if_due()} does right after in one transaction.
+	 *
+	 * @param \WC_Order $wc_order The order.
+	 * @return void
+	 */
+	private function save_leaving_stock_to_us( \WC_Order $wc_order ): void {
+		$hooks = [];
+
+		foreach ( self::STOCK_HOLDING_STATUSES as $status ) {
+			$hook = 'woocommerce_order_status_' . $status;
+
+			if ( false !== has_action( $hook, 'wc_maybe_reduce_stock_levels' ) ) {
+				remove_action( $hook, 'wc_maybe_reduce_stock_levels' );
+				$hooks[] = $hook;
+			}
+		}
+
+		try {
+			$wc_order->save();
+		} finally {
+			foreach ( $hooks as $hook ) {
+				add_action( $hook, 'wc_maybe_reduce_stock_levels' );
+			}
+		}
 	}
 
 	/**
