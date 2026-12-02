@@ -10136,6 +10136,12 @@ msgstr ""
 msgid "Остатки по снятым позициям возвращены: %s"
 msgstr ""
 
+#. translators: %s: item name.
+#: marketplace/flows/class-wc-order-store.php:697
+#, php-format
+msgid "Не удалось уменьшить остаток товара «%s»."
+msgstr ""
+
 #. translators: %s: the seller article, with the size beside it.
 #: marketplace/admin/pages/orders/class-site-orders-units.php:128
 #, php-format
