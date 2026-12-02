@@ -6610,6 +6610,21 @@ describe( 'a pickup point address replacement must not read as a manual edit (#3
 		expect( fields ).toHaveProperty( 'billing_city', 'г.Москва' );
 	} );
 
+	it( 'cards #2125/#2128: a point in a NEIGHBOURING settlement writes its own City with its address (#339 stays)', () => {
+		bootWithPickedSettlement();
+
+		const fields = { billing_city: 'Внуковское', billing_address_1: 'ул Центральная, 6', billing_postcode: '108809' };
+
+		document.body.dispatchEvent( new CustomEvent( 'woodev_pickup_address_replacing', {
+			detail: { fields: fields },
+			bubbles: true,
+		} ) );
+
+		expect( fields ).toHaveProperty( 'billing_city', 'Внуковское' );
+		expect( document.getElementById( 'billing_city' ).value ).toBe( 'Внуковское' );
+		expect( document.getElementById( 'billing_address_1' ).value ).toBe( 'ул Центральная, 6' );
+	} );
+
 	it( 'announcing does NOT disarm the next genuine manual edit', async () => {
 		// The seam must cover exactly the announced write and nothing after it: a customer who
 		// edits the city by hand a moment later still invalidates the record. Without this the
@@ -6871,6 +6886,18 @@ describe( 'the address field is locked until a settlement is picked (#337)', () 
 		// the time that write lands — this is the whole defect.
 		expect( addressField().disabled ).toBe( false );
 		expect( addressField().classList.contains( 'woodev-location-locked' ) ).toBe( false );
+	} );
+
+	it( 'a GeoIP customer keeps the point City in the announcement and in the field (#518, PR #2131 review)', () => {
+		bootLockedBehindAnImplicitDefault();
+
+		const fields = { billing_city: 'Москва', billing_address_1: 'ул. Пункта Выдачи, 1' };
+
+		announcePickupAddressWrite( fields );
+
+		expect( fields ).toHaveProperty( 'billing_city', 'Москва' );
+		expect( document.getElementById( 'billing_city' ).value ).toBe( 'Москва' );
+		expect( addressField().disabled ).toBe( false );
 	} );
 
 	it( 'leaves the lock alone when the announcement names no field of THIS entry (#518 control)', () => {

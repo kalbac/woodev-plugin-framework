@@ -1267,6 +1267,62 @@
 	var resolvedLocalityKey = {};
 
 	/**
+	 * The city text the address replacement itself last wrote, per field id (cards #2125/#2128).
+	 * A KNOWN programmatic write: {@see resolveLocalityKey}'s stale-text guard must not read it as
+	 * the customer's own edit, or the next map query would look the point's town up by text
+	 * instead of using the settlement record's key. Any other text still trips the guard.
+	 *
+	 * @type {Object<string, {cityFieldId: string, text: string}>}
+	 */
+	var replacedCityText = {};
+
+	/**
+	 * Whether `city` is the text the address replacement wrote into the city field this mount
+	 * currently reads ({@see replacedCityText}).
+	 *
+	 * @param {Object} config
+	 * @param {string} city
+	 * @returns {boolean}
+	 */
+	function writtenByReplacement( config, city ) {
+		var memo = replacedCityText[ config.fieldId ];
+
+		return !! memo && memo.cityFieldId === resolveAddressTarget( config ) + '_city' && memo.text === city;
+	}
+
+	/**
+	 * Revokes the known-write memo ({@see replacedCityText}) on a buyer's own input into a city
+	 * field, so only the UNTOUCHED programmatic text is trusted: any `input` (same-text retype
+	 * and autofill included) revokes it, a `change` revokes every memo whose text is not the
+	 * field's new value (away-and-back included; an unchanged `change` is WooCommerce churn and
+	 * keeps it). The replacement's own events fire inside {@see applyingSelection} and are ignored.
+	 *
+	 * @param {Event} event
+	 * @returns {void}
+	 */
+	function revokeReplacedCityText( event ) {
+		var target = event && event.target;
+
+		if ( ! target || 'string' !== typeof target.id || ! /_city$/.test( target.id ) ) {
+			return;
+		}
+
+		if ( Object.keys( applyingSelection ).length ) {
+			return;
+		}
+
+		Object.keys( replacedCityText ).forEach( function( fieldId ) {
+			var memo = replacedCityText[ fieldId ];
+
+			// Only an event from the very city field the text was written to counts: a buyer's
+			// edit of the billing City says nothing about an untouched shipping pickup memo.
+			if ( memo.cityFieldId === target.id && ( 'input' === event.type || memo.text !== target.value ) ) {
+				delete replacedCityText[ fieldId ];
+			}
+		} );
+	}
+
+	/**
 	 * Resolves the CURRENT Location Provider layer locality key the bulk points query
 	 * addresses by (Task 15; issue #159) — the actual fix for #159's own title: a DOM-read
 	 * city string (what {@see resolveLocality} still is, for a DIFFERENT purpose — see that
@@ -1331,7 +1387,8 @@
 		if (
 			key && key === location.settlementKey &&
 			'string' === typeof location.settlementName && '' !== location.settlementName &&
-			city && normalizeSettlementName( city, location.settlementType ) !== normalizeSettlementName( location.settlementName, location.settlementType )
+			city && normalizeSettlementName( city, location.settlementType ) !== normalizeSettlementName( location.settlementName, location.settlementType ) &&
+			! writtenByReplacement( config, city )
 		) {
 			return city;
 		}
@@ -1518,7 +1575,9 @@
 
 		var target = resolveAddressTarget( config );
 		var address = pointAddressLine( point );
-		var locality = point && 'string' === typeof point.locality ? point.locality : '';
+		// Cards #2125/#2128: a carrier may name a locality «Town, Region» (CDEK). The city field
+		// holds the town alone: the whole string is no settlement the map or the rates can find.
+		var locality = point && 'string' === typeof point.locality ? point.locality.split( ',' )[ 0 ].trim() : '';
 		var postalCode = point && 'string' === typeof point.postal_code ? point.postal_code : '';
 
 		// Issue #1290: a value the point does not carry is not announced and not written. A
@@ -1564,6 +1623,7 @@
 		}
 
 		if ( has( target + '_city' ) ) {
+			replacedCityText[ config.fieldId ] = { cityFieldId: target + '_city', text: locality };
 			writeAndFireChange( target + '_city', locality, locality );
 		}
 
@@ -2237,6 +2297,15 @@
 	// {@see handleLocationApplied}'s own docblock for why no jQuery world applies here) —
 	// bound once, module scope, exactly like the `woodev_modal_closed` listener below.
 	document.body.addEventListener( 'woodev_location_applied', handleLocationApplied );
+
+	// Cards #2125/#2128: the buyer's own typing or edit ends the trust in the text the address
+	// replacement wrote ({@see revokeReplacedCityText}). A select2 pick reports through jQuery only.
+	document.body.addEventListener( 'input', revokeReplacedCityText );
+	document.body.addEventListener( 'change', revokeReplacedCityText );
+
+	if ( window.jQuery && 'function' === typeof window.jQuery( document.body ).on ) {
+		window.jQuery( document.body ).on( 'change', revokeReplacedCityText );
+	}
 
 	// Initial mount: on a real checkout page this script runs in the footer,
 	// after §8's own ready handler has already placed every anchor, but the

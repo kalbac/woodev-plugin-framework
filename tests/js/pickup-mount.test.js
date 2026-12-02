@@ -1846,6 +1846,130 @@ describe( 'resolveLocalityKey() — Task 15 (issue #159)', () => {
 		expect( queries[ 0 ].locality ).toBe( 'Нижнезаимка' );
 	} );
 
+	describe( 'the address replacement is a KNOWN write, not a stale city (#2125, #2128)', () => {
+		let seq = 0;
+
+		async function pickThenReopen( settlementName, locality, afterPick, column ) {
+			const queries = [];
+			// resolveLocalityKey() caches the key per field id for the page's life: one field per test.
+			const fieldId = 'pickup_known_write_' + ( ++seq );
+
+			document.body.insertAdjacentHTML(
+				'beforeend',
+				'<div data-woodev-pickup-slot="' + fieldId + '"></div>' +
+				'<input id="' + fieldId + '" type="hidden" value="" />'
+			);
+
+			window.WoodevPickupDataSource = fakeDataSourceFactory( ( query ) => {
+				queries.push( query );
+				return Promise.resolve( [] );
+			} );
+
+			setConfig( makeConfig( {
+				fieldId: fieldId,
+				strategy: 'bulk',
+				replaceAddress: { enabled: true, billingOnly: 'shipping' !== column },
+				location: {
+					current: { key: 'cdek:44' },
+					settlementKey: 'cdek:44',
+					settlementName: settlementName,
+					settlementType: 'г',
+				},
+			} ) );
+			mountAll();
+
+			if ( 'shipping' === column ) {
+				document.querySelector( '[name="ship_to_different_address"]' ).checked = true;
+			}
+
+			setCitySelectValue( ( column || 'billing' ) + '_city', settlementName );
+			clickTrigger();
+			await flushAsync();
+
+			await selectAndConfirm( StubProvider.instances[ 0 ], point( { locality: locality } ) );
+
+			if ( afterPick ) {
+				afterPick();
+			}
+
+			clickTrigger();
+			await flushAsync();
+
+			return queries;
+		}
+
+		test( 'Волжский: the form gets the town alone and the next map query still uses the record key', async () => {
+			const queries = await pickThenReopen( 'Волжский', 'Волжский, Волгоградская область' );
+
+			expect( document.getElementById( 'billing_city' ).value ).toBe( 'Волжский' );
+			expect( document.getElementById( 'billing_address_1' ).value ).toBe( 'Ленина, 1' );
+			expect( queries[ queries.length - 1 ].locality ).toBe( 'cdek:44' );
+			expect( console ).toHaveWarned();
+		} );
+
+		test( 'a neighbouring settlement lands in the form as written, and the map keeps the record key', async () => {
+			const queries = await pickThenReopen( 'Москва', 'Внуковское' );
+
+			expect( document.getElementById( 'billing_city' ).value ).toBe( 'Внуковское' );
+			expect( queries[ queries.length - 1 ].locality ).toBe( 'cdek:44' );
+			expect( console ).toHaveWarned();
+		} );
+
+		function fireOn( fieldId, type ) {
+			document.getElementById( fieldId ).dispatchEvent( new Event( type, { bubbles: true } ) );
+		}
+
+		test( 'typing the same text back (input) revokes the memo — the guard fires again', async () => {
+			const queries = await pickThenReopen( 'Москва', 'Внуковское', () => {
+				fireOn( 'billing_city', 'input' );
+			} );
+
+			expect( queries[ queries.length - 1 ].locality ).toBe( 'Внуковское' );
+			expect( console ).toHaveWarned();
+		} );
+
+		test( 'away and back: a different city then the pickup text does not revive the memo', async () => {
+			const queries = await pickThenReopen( 'Москва', 'Внуковское', () => {
+				setCitySelectValue( 'billing_city', 'Нижнезаимка' );
+				fireOn( 'billing_city', 'change' );
+				setCitySelectValue( 'billing_city', 'Внуковское' );
+				fireOn( 'billing_city', 'change' );
+			} );
+
+			expect( queries[ queries.length - 1 ].locality ).toBe( 'Внуковское' );
+			expect( console ).toHaveWarned();
+		} );
+
+		test.each( [ [ 'shipping', 'billing' ], [ 'billing', 'shipping' ] ] )(
+			'%s pickup memo survives input and change on the %s city',
+			async ( written, other ) => {
+				const queries = await pickThenReopen( 'Москва', 'Внуковское', () => {
+					fireOn( other + '_city', 'input' );
+					fireOn( other + '_city', 'change' );
+				}, written );
+
+				expect( queries[ queries.length - 1 ].locality ).toBe( 'cdek:44' );
+				expect( console ).toHaveWarned();
+			}
+		);
+
+		test( 'an unchanged change event (checkout churn) keeps the memo', async () => {
+			const queries = await pickThenReopen( 'Москва', 'Внуковское', () => {
+				fireOn( 'billing_city', 'change' );
+			} );
+
+			expect( queries[ queries.length - 1 ].locality ).toBe( 'cdek:44' );
+			expect( console ).toHaveWarned();
+		} );
+
+		test( 'a manual city edit after the pick still trips the stale-text guard', async () => {
+			const queries = await pickThenReopen( 'Москва', 'Внуковское', () => setCitySelectValue( 'billing_city', 'Нижнезаимка' ) );
+
+			expect( queries[ queries.length - 1 ].locality ).toBe( 'Нижнезаимка' );
+			expect( console ).toHaveWarned();
+		} );
+	} );
+
 	test( 'PREFERS config.location.settlementKey over current.key at page load (issue #336)', async () => {
 		// The page-load config and the live `woodev_location_applied` event must speak ONE
 		// vocabulary, or the map addresses itself differently before and after the customer's
@@ -7972,6 +8096,21 @@ test( 'the address replacement fires woodev_pickup_address_replacing carrying ev
 		billing_city: 'Москва',
 		billing_postcode: '101000',
 	} );
+	expect( console ).toHaveWarned();
+} );
+
+test( 'a composite «Town, Region» locality is written as the town alone (#2125, #2128)', async () => {
+	setConfig( makeConfig( { replaceAddress: { enabled: true, billingOnly: true } } ) );
+	mountAll();
+	clickTrigger();
+
+	const seen = [];
+	document.body.addEventListener( 'woodev_pickup_address_replacing', ( e ) => seen.push( Object.assign( {}, e.detail.fields ) ) );
+
+	await selectAndConfirm( StubProvider.instances[ 0 ], point( { locality: 'Волжский, Волгоградская область' } ) );
+
+	expect( seen[ 0 ].billing_city ).toBe( 'Волжский' );
+	expect( document.getElementById( 'billing_city' ).value ).toBe( 'Волжский' );
 	expect( console ).toHaveWarned();
 } );
 
