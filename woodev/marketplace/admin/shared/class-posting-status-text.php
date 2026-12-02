@@ -44,6 +44,11 @@ final class Posting_Status_Text {
 	];
 
 	/**
+	 * The tones an adapter may give a status.
+	 */
+	private const OWN_TONES = [ 'success', 'danger', 'warning', 'info', 'neutral' ];
+
+	/**
 	 * Names a posting status.
 	 *
 	 * @since 2.1.13
@@ -103,11 +108,21 @@ final class Posting_Status_Text {
 	 * Gives the badge tone of a posting status.
 	 *
 	 * @since 2.1.13
+	 * @since 2.1.34 Takes the adapter's names; when they are {@see Posting_Status_Tones}, the adapter is asked first.
 	 *
-	 * @param string $status The marketplace's status, as stored.
+	 * @param string                    $status The marketplace's status, as stored.
+	 * @param Posting_Status_Names|null $names  The adapter's own names; its tones are asked first when it gives them.
 	 * @return string `success`, `danger`, `warning`, `info` or `neutral`.
 	 */
-	public static function tone( string $status ): string {
+	public static function tone( string $status, ?Posting_Status_Names $names = null ): string {
+		if ( $names instanceof Posting_Status_Tones ) {
+			$own = trim( $names->posting_status_tone( $status ) );
+
+			if ( in_array( $own, self::OWN_TONES, true ) ) {
+				return $own;
+			}
+		}
+
 		return self::TONES[ self::normalise( $status ) ] ?? 'neutral';
 	}
 

@@ -925,8 +925,16 @@ What the UI audit of 18.11.2026 changed in the records shell and the two pages (
 - **Posting status is one Russian badge.** `Admin\Shared\Posting_Status_Text` maps the marketplace's status code («awaiting_packaging»,
   «delivered») to a word and a tone; an unknown code is «Другой статус», never the code. An adapter that already names its statuses
   implements the optional `Admin\Shared\Posting_Status_Names` (`posting_status_name()`, empty string for a code it does not name):
-  its word wins, the framework map is the fallback, the tone stays the framework's. The «Заказы» status cell is that one badge (the
+  its word wins, the framework map is the fallback. The tone follows the same rule since 2.1.34 (#2082): an adapter whose codes the
+  map does not know (Wildberries `new/waiting`, `complete/sold`) implements `Posting_Status_Tones` (extends the names; `posting_status_tone()`,
+  empty string for «say nothing»; a value that is not a badge tone is ignored). The «Заказы» status cell is that one badge (the
   WooCommerce status stays in the order); an order with no marketplace status shows the WooCommerce badge.
+- **The posting column shows what the merchant knows (2.1.34, #2082).** It shows the registry key, which is the marketplace's number
+  only for a marketplace that keys a posting by it (Ozon). A grouped marketplace (Wildberries: `orderUid:склад`) implements the
+  optional `Admin\Shared\Posting_Numbers` (`posting_number( $external_key, $member_ids )`, empty string = the key); the reader then
+  also hands over the member ids (`member_ids` of an item, from the registry's `members` column) and the table's search finds a row
+  by the whole id of a member as well as by the key. On the posts table `Order_Screen` drops the post type's `title` support for a
+  marketplace order, so the title field «Order &ndash; …» is not left alone where the order data box was.
 - **Row actions are one nowrap group.** `RowActions` draws the buttons in `.woodev-records__buttons`; a descriptor may carry
   `short_label` («Открыть» for «Открыть заказ»), which is shown while the full label stays the accessible name and tooltip. The
   actions column is an ordinary last column (a sticky one lay over its neighbour whenever the table was wider than its card), so a wide

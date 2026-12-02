@@ -125,7 +125,7 @@ final class Order_Unit_Text {
 
 		return [
 			'label' => Posting_Status_Text::label( $unit->status_raw(), $this->status_names ),
-			'tone'  => Posting_Status_Text::tone( $unit->status_raw() ),
+			'tone'  => Posting_Status_Text::tone( $unit->status_raw(), $this->status_names ),
 		];
 	}
 

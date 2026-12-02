@@ -9,6 +9,7 @@ namespace Woodev\Framework\Marketplace\Admin\Pages\Orders;
 
 use Woodev\Framework\Marketplace\Admin\Shared\Plain_Price;
 use Woodev\Framework\Marketplace\Admin\Shared\Posting_Action_Gate;
+use Woodev\Framework\Marketplace\Admin\Shared\Posting_Numbers;
 use Woodev\Framework\Marketplace\Admin\Shared\Posting_Status_Names;
 use Woodev\Framework\Marketplace\Admin\Shared\Posting_Status_Text;
 
@@ -86,6 +87,13 @@ final class Site_Orders_Rows {
 	private $carrier;
 
 	/**
+	 * What the posting column shows; null for the registry key.
+	 *
+	 * @var Posting_Numbers|null
+	 */
+	private $numbers;
+
+	/**
 	 * Creates the builder.
 	 *
 	 * @since 2.1.5
@@ -97,8 +105,10 @@ final class Site_Orders_Rows {
 	 * @param Posting_Action_Gate|null  $gate        Whether «Отменить» and «Этикетки» are on offer for a posting (since 2.1.17); null offers them to everyone who may edit the order.
 	 * @param array<string,string>      $schemes     Names of the delivery schemes by code, when the table shows them (since 2.1.29, {@see Site_Orders_Definition::has_scheme_choice()}).
 	 * @param Site_Orders_Carrier|null  $carrier     The delivery service's link and notice (since 2.1.29).
+	 * @param Posting_Numbers|null      $numbers     What the posting column shows (since 2.1.34); null shows the registry key.
 	 */
-	public function __construct( array $offered, callable $can_edit, callable $is_finished, ?Posting_Status_Names $status_names = null, ?Posting_Action_Gate $gate = null, array $schemes = [], ?Site_Orders_Carrier $carrier = null ) {
+	public function __construct( array $offered, callable $can_edit, callable $is_finished, ?Posting_Status_Names $status_names = null, ?Posting_Action_Gate $gate = null, array $schemes = [], ?Site_Orders_Carrier $carrier = null, ?Posting_Numbers $numbers = null ) {
+		$this->numbers      = $numbers;
 		$this->carrier      = $carrier;
 		$this->schemes      = Site_Orders_Definition::has_scheme_choice( $schemes ) ? $schemes : [];
 		$this->offered      = $offered;
@@ -198,7 +208,7 @@ final class Site_Orders_Rows {
 	private function cells( array $item, \WC_Order $order, string $url ): array {
 		$cells = [
 			'order'    => [ $this->order_number( $order, $url ) ],
-			'posting'  => $item['external_key'],
+			'posting'  => $this->posting_number( $item ),
 			'status'   => $this->status_items( $order, $item['status_raw'] ),
 			'date'     => $this->date( $order ),
 			'customer' => $this->customer( $order ),
@@ -212,6 +222,18 @@ final class Site_Orders_Rows {
 		}
 
 		return $cells;
+	}
+
+	/**
+	 * What the posting column shows: the adapter's number when it names one, else the registry key.
+	 *
+	 * @param array<string,mixed> $item The registry item.
+	 * @return string
+	 */
+	private function posting_number( array $item ): string {
+		$number = null === $this->numbers ? '' : trim( $this->numbers->posting_number( $item['external_key'], $item['member_ids'] ?? [] ) );
+
+		return '' === $number ? $item['external_key'] : $number;
 	}
 
 	/**
@@ -254,7 +276,7 @@ final class Site_Orders_Rows {
 					'type'  => 'badge',
 					'value' => [
 						'label' => Posting_Status_Text::label( $status_raw, $this->status_names ),
-						'tone'  => Posting_Status_Text::tone( $status_raw ),
+						'tone'  => Posting_Status_Text::tone( $status_raw, $this->status_names ),
 					],
 				],
 			];

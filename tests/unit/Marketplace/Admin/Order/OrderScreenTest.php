@@ -89,6 +89,7 @@ final class OrderScreenTest extends TestCase {
 				$this->unhooked[] = [ $hook, $callback, $priority ];
 			}
 		);
+		Functions\when( 'remove_post_type_support' )->justReturn( null );
 		Functions\when( 'wc_get_order' )->alias(
 			function ( $id ) {
 				return $this->orders[ (int) $id ] ?? false;
@@ -114,6 +115,24 @@ final class OrderScreenTest extends TestCase {
 
 		$this->assertSame( $this->expected_removals( 'shop_order' ), $this->removed );
 		$this->assertSame( 'shop_order', $this->added[0][2] );
+	}
+
+	public function test_the_posts_screen_loses_the_title_field_of_a_marketplace_order_only(): void {
+		Functions\when( 'wc_get_page_screen_id' )->justReturn( 'shop_order' );
+		$dropped = [];
+		Functions\when( 'remove_post_type_support' )->alias(
+			static function ( $type, $feature ) use ( &$dropped ) {
+				$dropped[] = [ $type, $feature ];
+			}
+		);
+		$this->order( 710, 'fake-seller' );
+		$this->order( 711, 'checkout' );
+
+		$this->screen()->arrange_boxes( 'shop_order', $this->post( 711 ) );
+		$this->assertSame( [], $dropped, 'A shop order keeps its title.' );
+
+		$this->screen()->arrange_boxes( 'shop_order', $this->post( 710 ) );
+		$this->assertSame( [ [ 'shop_order', 'title' ] ], $dropped );
 	}
 
 	public function test_a_shop_order_keeps_every_box(): void {

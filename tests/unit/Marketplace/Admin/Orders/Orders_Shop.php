@@ -137,9 +137,10 @@ final class Orders_Shop {
 	 * @param string      $raw      The marketplace's status.
 	 * @param bool        $terminal Whether the marketplace has finished with the posting.
 	 * @param string|null $claim    UTC time until which a writer holds the row.
+	 * @param string|null $members  The stored `members` JSON of a grouped order.
 	 * @return void
 	 */
-	public function posting( int $account, string $key, ?int $order_id, string $raw, bool $terminal, ?string $claim = null ): void {
+	public function posting( int $account, string $key, ?int $order_id, string $raw, bool $terminal, ?string $claim = null, ?string $members = null ): void {
 		$this->db->insert(
 			Sqlite_Tables::table( 'postings' ),
 			[
@@ -149,6 +150,7 @@ final class Orders_Shop {
 				'status_raw'    => $raw,
 				'is_terminal'   => $terminal ? 1 : 0,
 				'claim_until'   => $claim,
+				'members'       => $members,
 				'first_seen_at' => '2026-11-01 00:00:00',
 			]
 		);

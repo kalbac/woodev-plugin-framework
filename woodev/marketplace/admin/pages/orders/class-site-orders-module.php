@@ -19,6 +19,7 @@ use Woodev\Framework\Marketplace\Admin\Pages\Shipments\Shipments_Module;
 use Woodev\Framework\Marketplace\Admin\Shared\Carrier_State;
 use Woodev\Framework\Marketplace\Admin\Shared\Order_Unit_Text;
 use Woodev\Framework\Marketplace\Admin\Shared\Posting_Action_Gate;
+use Woodev\Framework\Marketplace\Admin\Shared\Posting_Numbers;
 use Woodev\Framework\Marketplace\Admin\Shared\Posting_Status_Names;
 use Woodev\Framework\Marketplace\Capabilities\Capability;
 use Woodev\Framework\Marketplace\Capabilities\Marketplace_Adapter;
@@ -143,7 +144,7 @@ final class Site_Orders_Module {
 
 		return new Site_Orders_Provider(
 			$accounts,
-			new Site_Orders_Reader( $db, $table( 'postings' ), Site_Orders_Storage::current() ),
+			new Site_Orders_Reader( $db, $table( 'postings' ), Site_Orders_Storage::current(), $adapter instanceof Posting_Numbers ),
 			new Site_Orders_Rows(
 				Site_Orders_Provider::offered_actions( null !== $labels, null !== $cancel ),
 				$can_edit,
@@ -153,7 +154,8 @@ final class Site_Orders_Module {
 				$adapter instanceof Posting_Status_Names ? $adapter : null,
 				$gate,
 				$schemes,
-				$adapter instanceof Carrier_Actions ? new Site_Orders_Carrier( new Carrier_State( $adapter, $adapter->order_meta()->created_via() ) ) : null
+				$adapter instanceof Carrier_Actions ? new Site_Orders_Carrier( new Carrier_State( $adapter, $adapter->order_meta()->created_via() ) ) : null,
+				$adapter instanceof Posting_Numbers ? $adapter : null
 			),
 			new Site_Orders_Activity(),
 			$labels,

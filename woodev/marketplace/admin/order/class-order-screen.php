@@ -166,7 +166,20 @@ final class Order_Screen {
 			remove_meta_box( $id, $screen, $context );
 		}
 
+		$this->hide_post_title();
 		$this->box->add( $order, $screen );
+	}
+
+	/**
+	 * On the posts table the order screen carries the post's own title field, and with the order data box gone it is left alone on the
+	 * screen with «Order &ndash; …» in it. The screen asks whether the post type supports a title after `add_meta_boxes`, so dropping
+	 * the support here removes the field for this request; WooCommerce rebuilds the stored title on every save. With HPOS there is no
+	 * such field and the call changes nothing.
+	 *
+	 * @return void
+	 */
+	private function hide_post_title(): void {
+		remove_post_type_support( 'shop_order', 'title' );
 	}
 
 	/**

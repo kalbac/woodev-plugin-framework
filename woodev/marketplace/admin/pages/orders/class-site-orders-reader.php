@@ -16,7 +16,8 @@ defined( 'ABSPATH' ) || exit;
  *
  * An item is `order_id`, `external_key` (the marketplace's posting number), `status_raw` (the marketplace's own status),
  * `is_terminal` (the marketplace will not change the posting any more), `claim_until` (UTC time until which a writer holds the
- * row; empty for none) and `scheme` (the delivery scheme code; empty for none).
+ * row; empty for none), `scheme` (the delivery scheme code; empty for none) and `member_ids` (the ids of the members of a grouped
+ * order, cancelled ones included; empty for a one-order posting).
  *
  * @since 2.1.5
  */
@@ -24,7 +25,7 @@ final class Site_Orders_Reader {
 	/**
 	 * Columns every read selects.
 	 */
-	private const COLUMNS = 'pg.wc_order_id, pg.external_key, pg.status_raw, pg.is_terminal, pg.claim_until, pg.scheme';
+	private const COLUMNS = 'pg.wc_order_id, pg.external_key, pg.status_raw, pg.is_terminal, pg.claim_until, pg.scheme, pg.members';
 
 	/**
 	 * Most posting statuses the status filter offers.
@@ -49,6 +50,13 @@ final class Site_Orders_Reader {
 	private $storage;
 
 	/**
+	 * Whether the search also looks for the ids of a grouped order's members, because the table shows them as the posting number.
+	 *
+	 * @var bool
+	 */
+	private $finds_members;
+
+	/**
 	 * Creates the reader.
 	 *
 	 * @since 2.1.5
@@ -56,11 +64,13 @@ final class Site_Orders_Reader {
 	 * @param \wpdb               $db       Database.
 	 * @param string              $postings Full name of the postings table.
 	 * @param Site_Orders_Storage $storage  Where the orders live.
+	 * @param bool                $finds_members Whether the search finds a row by the id of one of its members (since 2.1.34).
 	 */
-	public function __construct( \wpdb $db, string $postings, Site_Orders_Storage $storage ) {
-		$this->db       = $db;
-		$this->postings = $postings;
-		$this->storage  = $storage;
+	public function __construct( \wpdb $db, string $postings, Site_Orders_Storage $storage, bool $finds_members = false ) {
+		$this->db            = $db;
+		$this->postings      = $postings;
+		$this->storage       = $storage;
+		$this->finds_members = $finds_members;
 	}
 
 	/**
@@ -234,22 +244,30 @@ final class Site_Orders_Reader {
 	}
 
 	/**
-	 * The posting number contains the text, or the text is the order id.
+	 * The posting number contains the text, or the text is the order id, or (when the table shows member ids) the text is the id of
+	 * a member of the row.
 	 *
 	 * @param string $search Search text.
 	 * @return string
 	 */
 	private function search_clause( string $search ): string {
-		return $this->db->prepare(
-			'(pg.external_key LIKE %s OR pg.wc_order_id = %d)',
-			'%' . $this->db->esc_like( $search ) . '%',
-			ctype_digit( $search ) ? (int) $search : 0
-		);
+		$like    = $this->db->esc_like( $search );
+		$clauses = [
+			$this->db->prepare( 'pg.external_key LIKE %s', '%' . $like . '%' ),
+			$this->db->prepare( 'pg.wc_order_id = %d', ctype_digit( $search ) ? (int) $search : 0 ),
+		];
+
+		if ( $this->finds_members ) {
+			// A member id is a key of the stored JSON object: `"<id>":{`, which a value of a snapshot never looks like.
+			$clauses[] = $this->db->prepare( 'pg.members LIKE %s', '%"' . $like . '":{%' );
+		}
+
+		return '(' . implode( ' OR ', $clauses ) . ')';
 	}
 
 	/**
 	 * @param array<string,mixed> $row Database row.
-	 * @return array{order_id:int,external_key:string,status_raw:string,is_terminal:bool,claim_until:string,scheme:string}
+	 * @return array{order_id:int,external_key:string,status_raw:string,is_terminal:bool,claim_until:string,scheme:string,member_ids:string[]}
 	 */
 	private function item( array $row ): array {
 		return [
@@ -259,6 +277,17 @@ final class Site_Orders_Reader {
 			'is_terminal'  => 1 === (int) $row['is_terminal'],
 			'claim_until'  => (string) ( $row['claim_until'] ?? '' ),
 			'scheme'       => (string) ( $row['scheme'] ?? '' ),
+			'member_ids'   => self::member_ids( $row['members'] ?? null ),
 		];
+	}
+
+	/**
+	 * @param mixed $stored The `members` column: a JSON object keyed by member id.
+	 * @return string[]
+	 */
+	private static function member_ids( $stored ): array {
+		$members = is_string( $stored ) && '' !== $stored ? json_decode( $stored, true ) : null;
+
+		return is_array( $members ) ? array_map( 'strval', array_keys( $members ) ) : [];
 	}
 }
