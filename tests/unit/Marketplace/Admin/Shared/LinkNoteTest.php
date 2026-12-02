@@ -62,6 +62,19 @@ final class LinkNoteTest extends TestCase {
 		$this->assertSame( 'Создан', $badge['label'], 'the label stays the state of the card' );
 	}
 
+	public function test_a_note_the_tooltip_already_holds_is_said_once(): void {
+		$badge = Link_Note_Badge::add(
+			[
+				'label'   => 'Создан',
+				'tone'    => 'success',
+				'tooltip' => "Категория не сопоставлена.\nВес товара равен нулю.\nID: 15",
+			],
+			[ new Link_Note( 'Вес товара равен нулю.' ) ]
+		);
+
+		$this->assertSame( "Вес товара равен нулю.\nКатегория не сопоставлена.\nID: 15", $badge['tooltip'] );
+	}
+
 	/**
 	 * @return array<string,array{0:string,1:string[],2:string}>
 	 */

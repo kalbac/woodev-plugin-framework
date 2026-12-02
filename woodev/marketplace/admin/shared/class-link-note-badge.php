@@ -32,21 +32,39 @@ final class Link_Note_Badge {
 			return $badge;
 		}
 
-		$lines = [];
+		$texts = [];
 
 		foreach ( $notes as $note ) {
-			// The sizes of one card often carry the same sentence: it is said once.
-			$lines[ $note->text() ] = $note->text();
-			$badge['tone']          = self::tone( $badge['tone'], $note );
+			$texts[]       = $note->text();
+			$badge['tone'] = self::tone( $badge['tone'], $note );
 		}
 
-		if ( '' !== (string) ( $badge['tooltip'] ?? '' ) ) {
-			$lines[] = $badge['tooltip'];
-		}
+		$texts[] = (string) ( $badge['tooltip'] ?? '' );
 
-		$badge['tooltip'] = mb_substr( implode( "\n", $lines ), 0, Row_Normalizer::MAX_TOOLTIP_LENGTH );
+		$badge['tooltip'] = mb_substr( implode( "\n", self::distinct_lines( $texts ) ), 0, Row_Normalizer::MAX_TOOLTIP_LENGTH );
 
 		return $badge;
+	}
+
+	/**
+	 * Splits texts into lines and keeps each sentence once, where it was said first: the sizes of one card often carry the same
+	 * note, and the tooltip under the notes (the card's import note) may repeat them.
+	 *
+	 * @param string[] $texts Texts, one sentence a line.
+	 * @return string[]
+	 */
+	private static function distinct_lines( array $texts ): array {
+		$lines = [];
+
+		foreach ( explode( "\n", implode( "\n", $texts ) ) as $line ) {
+			$line = trim( $line );
+
+			if ( '' !== $line ) {
+				$lines[ $line ] = $line;
+			}
+		}
+
+		return array_values( $lines );
 	}
 
 	/**
