@@ -336,7 +336,7 @@ final class Orders_Analytics_Report {
 					// The value of the «Заказы» table's status filter: the page links a count to those orders.
 					'code'     => Site_Orders_Filter::posting_status_value( $code ),
 					'label'    => Posting_Status_Text::label( $code, $this->names ),
-					'tone'     => Posting_Status_Text::tone( $code ),
+					'tone'     => Posting_Status_Text::tone( $code, $this->names ),
 					'count'    => 0,
 					'accounts' => [],
 				];

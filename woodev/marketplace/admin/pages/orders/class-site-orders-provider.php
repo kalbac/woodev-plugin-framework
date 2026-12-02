@@ -244,7 +244,7 @@ final class Site_Orders_Provider implements Records_Provider, Provides_Field_Opt
 	public function get_definition( array $context ): array {
 		$warning = null === $this->cancel || $this->cancel->needs_reason() ? null : $this->cancel->warning();
 
-		$definition = Site_Orders_Definition::build( $this->account_options(), $this->status_options(), $this->offered(), $this->noun, $this->seller, $warning, null !== $this->units, $this->schemes );
+		$definition = Site_Orders_Definition::build( $this->account_options(), $this->status_options(), $this->offered(), $this->noun, $this->seller, $warning, null !== $this->units, $this->schemes, ! $this->rows->has_posting_numbers() );
 
 		$definition = $this->rows->extend_definition( $definition );
 

@@ -352,7 +352,7 @@ final class Order_Details_Box {
 
 		return sprintf(
 			'<span class="woodev-mp-badge is-%1$s">%2$s</span>',
-			esc_attr( Posting_Status_Text::tone( $status ) ),
+			esc_attr( Posting_Status_Text::tone( $status, $this->adapter instanceof Posting_Status_Names ? $this->adapter : null ) ),
 			esc_html( Posting_Status_Text::label( $status, $this->adapter instanceof Posting_Status_Names ? $this->adapter : null ) )
 		);
 	}

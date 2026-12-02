@@ -9,6 +9,7 @@ namespace Woodev\Tests\Unit\Marketplace\Admin\Shared;
 
 use Woodev\Framework\Marketplace\Admin\Shared\Posting_Status_Names;
 use Woodev\Framework\Marketplace\Admin\Shared\Posting_Status_Text;
+use Woodev\Framework\Marketplace\Admin\Shared\Posting_Status_Tones;
 use Woodev\Tests\Unit\TestCase;
 
 /**
@@ -64,6 +65,24 @@ final class PostingStatusTextTest extends TestCase {
 		$this->assertSame( 'Доставлено', Posting_Status_Text::label( 'delivered', $names ), 'An empty answer falls back to the map.' );
 		$this->assertSame( 'Другой статус', Posting_Status_Text::label( 'brand_new', $names ), 'Unknown to both: generic word.' );
 		$this->assertSame( 'Другой статус', Posting_Status_Text::label( 'some_future_status', $names ), 'An adapter that echoes the code does not put it on screen.' );
+	}
+
+	public function test_the_adapter_tones_win_for_the_codes_they_give_and_the_map_fills_the_rest(): void {
+		$tones = new class() implements Posting_Status_Tones {
+			public function posting_status_name( string $status ): string {
+				return '';
+			}
+
+			public function posting_status_tone( string $status ): string {
+				return [ 'complete/sold' => 'success', 'delivered' => 'danger', 'odd' => 'purple' ][ $status ] ?? '';
+			}
+		};
+
+		$this->assertSame( 'success', Posting_Status_Text::tone( 'complete/sold', $tones ) );
+		$this->assertSame( 'danger', Posting_Status_Text::tone( 'delivered', $tones ), 'The adapter has the last word on its own codes.' );
+		$this->assertSame( 'warning', Posting_Status_Text::tone( 'new', $tones ), 'Left unsaid: the shared map.' );
+		$this->assertSame( 'neutral', Posting_Status_Text::tone( 'odd', $tones ), 'A tone no badge has is not used.' );
+		$this->assertSame( 'warning', Posting_Status_Text::tone( 'new', $this->names( [] ) ), 'Names without tones change nothing.' );
 	}
 
 	/**

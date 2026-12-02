@@ -89,6 +89,7 @@ final class SiteOrdersReaderTest extends TestCase {
 				'is_terminal'  => false,
 				'claim_until'  => '',
 				'scheme'       => '',
+				'member_ids'   => [],
 			],
 			$page['items'][0]
 		);
