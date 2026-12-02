@@ -18,6 +18,7 @@ interface TableProps {
 	messages: Messages;
 	categoryKey: string;
 	productFields: Option[];
+	wcAttributes: Option[];
 	rows: AttributeRow[];
 	onChange: ( rows: AttributeRow[] ) => void;
 }
@@ -33,7 +34,7 @@ function sourceOptions( messages: Messages ): Option[] {
 	];
 }
 
-export function AttributeTable( { api, messages, categoryKey, productFields, rows, onChange }: TableProps ) {
+export function AttributeTable( { api, messages, categoryKey, productFields, wcAttributes, rows, onChange }: TableProps ) {
 	const update = ( id: string, source: AttributeSource ) =>
 		onChange( rows.map( ( row ) => ( row.id === id ? { ...row, source } : row ) ) );
 
@@ -72,6 +73,7 @@ export function AttributeTable( { api, messages, categoryKey, productFields, row
 								messages={ messages }
 								categoryKey={ categoryKey }
 								productFields={ productFields }
+								wcAttributes={ wcAttributes }
 								row={ row }
 								onChange={ ( source ) => update( row.id, source ) }
 							/>
@@ -88,11 +90,12 @@ interface CellProps {
 	messages: Messages;
 	categoryKey: string;
 	productFields: Option[];
+	wcAttributes: Option[];
 	row: AttributeRow;
 	onChange: ( source: AttributeSource ) => void;
 }
 
-function ValueCell( { api, messages, categoryKey, productFields, row, onChange }: CellProps ) {
+function ValueCell( { api, messages, categoryKey, productFields, wcAttributes, row, onChange }: CellProps ) {
 	const { source } = row;
 	const label = `${ row.name }: ${ messages.columnValue }`;
 
@@ -134,13 +137,17 @@ function ValueCell( { api, messages, categoryKey, productFields, row, onChange }
 		);
 	}
 
-	if ( source.source === 'wc_attribute' || source.source === 'meta' ) {
+	if ( source.source === 'wc_attribute' ) {
+		return <AttributeInput messages={ messages } label={ label } wcAttributes={ wcAttributes } source={ source } onChange={ onChange } />;
+	}
+
+	if ( source.source === 'meta' ) {
 		return (
 			<TextControl __next40pxDefaultSize
 				__nextHasNoMarginBottom
 				label={ label }
 				hideLabelFromVision
-				placeholder={ source.source === 'meta' ? messages.metaKey : messages.attributeKey }
+				placeholder={ messages.metaKey }
 				value={ source.key }
 				onChange={ ( key ) => onChange( { ...source, key } ) }
 			/>
@@ -148,6 +155,55 @@ function ValueCell( { api, messages, categoryKey, productFields, row, onChange }
 	}
 
 	return null;
+}
+
+const CUSTOM_ATTRIBUTE = '__custom';
+
+interface AttributeInputProps {
+	messages: Messages;
+	label: string;
+	wcAttributes: Option[];
+	source: AttributeSource;
+	onChange: ( source: AttributeSource ) => void;
+}
+
+/**
+ * A product attribute picked by its name, as in WooCommerce; the code (`pa_color`) is stored inside. An attribute that is not one of the
+ * shop's global ones (a saved mapping from before the list, or an attribute typed on one product) is a typed name, which keeps working.
+ */
+function AttributeInput( { messages, label, wcAttributes, source, onChange }: AttributeInputProps ) {
+	const listed = wcAttributes.some( ( attribute ) => attribute.value === source.key );
+	const [ custom, setCustom ] = useState( source.key !== '' && ! listed );
+
+	return (
+		<div>
+			<SelectControl __next40pxDefaultSize
+				__nextHasNoMarginBottom
+				label={ label }
+				hideLabelFromVision
+				value={ custom ? CUSTOM_ATTRIBUTE : source.key }
+				options={ [
+					{ value: '', label: messages.attributeChoose },
+					...wcAttributes,
+					{ value: CUSTOM_ATTRIBUTE, label: messages.attributeCustom },
+				] }
+				onChange={ ( key ) => {
+					setCustom( key === CUSTOM_ATTRIBUTE );
+					onChange( { ...source, key: key === CUSTOM_ATTRIBUTE ? '' : key } );
+				} }
+			/>
+			{ custom && (
+				<TextControl __next40pxDefaultSize
+					__nextHasNoMarginBottom
+					label={ label }
+					hideLabelFromVision
+					placeholder={ messages.attributeKey }
+					value={ source.key }
+					onChange={ ( key ) => onChange( { ...source, key } ) }
+				/>
+			) }
+		</div>
+	);
 }
 
 interface DictionaryProps {

@@ -69,6 +69,28 @@ final class LinkSettingsWriterTest extends Sync_Test_Case {
 		$this->assertFalse( Link_Settings_Writer::article_is_editable( $created ) );
 	}
 
+	public function test_a_posted_article_of_an_unsent_product_is_ignored_when_the_adapter_makes_it_read_only(): void {
+		$id = $this->product( 5 );
+		$this->products[ $id ]->shouldReceive( 'is_type' )->with( 'variable' )->andReturn( false );
+		$this->products[ $id ]->shouldReceive( 'get_parent_id' )->andReturn( 0 );
+		$this->products[ $id ]->shouldNotReceive( 'update_meta_data' );
+
+		$errors = $this->writer( false, true )->save( $this->account_now(), $this->products[ $id ], [ 'offer_id' => 'FORGED-1', 'sync_stock' => false ] );
+
+		$this->assertSame( [], $errors );
+		$this->assertFalse( $this->links()->find( $this->account_id, $id )->sync_stock(), 'the rest of the form is still saved' );
+	}
+
+	public function test_a_posted_article_of_a_sent_card_queues_no_change_when_the_adapter_makes_it_read_only(): void {
+		$id = $this->stock_product( 'ART-1', 7001 );
+
+		$errors = $this->writer( true, true )->save( $this->account_now(), $this->products[ $id ], [ 'offer_id' => 'ART-NEW' ] );
+
+		$this->assertSame( [], $errors );
+		$this->assertNull( $this->link_of( $id )->pending_offer_id() );
+		$this->assertSame( [], $this->scheduler->of( ( new Rename_Scheduler( $this->names() ) )->hook() ) );
+	}
+
 	public function test_the_article_of_a_sent_card_is_frozen_for_an_adapter_that_cannot_change_it(): void {
 		$id = $this->stock_product( 'ART-1', 7001 );
 
@@ -128,9 +150,10 @@ final class LinkSettingsWriterTest extends Sync_Test_Case {
 	 * Builds the writer over the real link store.
 	 *
 	 * @param bool $renames Whether the adapter changes the article of a sent card.
+	 * @param bool $read_only_article Whether the adapter makes the article read-only.
 	 * @return Link_Settings_Writer
 	 */
-	private function writer( bool $renames = false ): Link_Settings_Writer {
+	private function writer( bool $renames = false, bool $read_only_article = false ): Link_Settings_Writer {
 		return new Link_Settings_Writer(
 			$this->links(),
 			( new \ReflectionClass( Price_Intents::class ) )->newInstanceWithoutConstructor(),
@@ -138,7 +161,8 @@ final class LinkSettingsWriterTest extends Sync_Test_Case {
 			( new \ReflectionClass( Warehouse_Options::class ) )->newInstanceWithoutConstructor(),
 			$this->hook_stock(),
 			new Pinned_Offer_Id( 'fake', new Fake_Article_Policy() ),
-			$renames ? new Offer_Id_Renames( $this->links(), new Rename_Scheduler( $this->names() ), static function (): void {}, [ $this, 'log_line' ], [ $this, 'debug_line' ] ) : null
+			$renames ? new Offer_Id_Renames( $this->links(), new Rename_Scheduler( $this->names() ), static function (): void {}, [ $this, 'log_line' ], [ $this, 'debug_line' ] ) : null,
+			$read_only_article
 		);
 	}
 }

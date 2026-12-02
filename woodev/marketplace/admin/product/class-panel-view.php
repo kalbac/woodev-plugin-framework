@@ -59,6 +59,13 @@ final class Panel_View {
 	private $renames;
 
 	/**
+	 * Why the article cannot be typed ({@see Read_Only_Article}); '' when it can.
+	 *
+	 * @var string
+	 */
+	private $read_only_article;
+
+	/**
 	 * Creates the view.
 	 *
 	 * @since 2.1.2
@@ -67,12 +74,14 @@ final class Panel_View {
 	 * @param bool         $oversize Whether the marketplace has an oversize flag ({@see Product_Tab_Facts::supports_oversize()}).
 	 * @param bool         $prices   Whether the marketplace takes prices; false hides the price fields.
 	 * @param bool         $renames  Whether the adapter changes the article of a sent card ({@see \Woodev\Framework\Marketplace\Flows\Offer_Id_Renamer}).
+	 * @param string       $read_only_article The adapter's sentence for an article that is not typed at the product ({@see Read_Only_Article}), '' for an editable one.
 	 */
-	public function __construct( Screen_Names $names, bool $oversize = false, bool $prices = true, bool $renames = false ) {
-		$this->names    = $names;
-		$this->oversize = $oversize;
-		$this->prices   = $prices;
-		$this->renames  = $renames;
+	public function __construct( Screen_Names $names, bool $oversize = false, bool $prices = true, bool $renames = false, string $read_only_article = '' ) {
+		$this->names             = $names;
+		$this->oversize          = $oversize;
+		$this->prices            = $prices;
+		$this->renames           = $renames;
+		$this->read_only_article = $read_only_article;
 	}
 
 	/**
@@ -566,6 +575,19 @@ final class Panel_View {
 	}
 
 	/**
+	 * Prints the article as a plain line with the adapter's sentence: the merchant cannot type it here ({@see Read_Only_Article}).
+	 *
+	 * @param array<string,mixed> $ids Identifiers of the block.
+	 * @param string              $id  Id prefix.
+	 * @return void
+	 */
+	private function read_only_article_row( array $ids, string $id ): void {
+		$shown = $ids['editable'] && '' === $ids['offer_id'] ? $ids['auto'] : $ids['offer_id'];
+
+		$this->row( $id . 'offer_id', __( 'Артикул', 'woodev-plugin-framework' ), '<span>' . esc_html( $shown ) . '</span>', $this->read_only_article );
+	}
+
+	/**
 	 * Prints the article and the identifiers the marketplace assigned.
 	 *
 	 * @param array<string,mixed> $block Block.
@@ -576,7 +598,9 @@ final class Panel_View {
 	private function identifiers( array $block, string $base, string $id ): void {
 		$ids = $block['ids'];
 
-		if ( $ids['editable'] ) {
+		if ( '' !== $this->read_only_article ) {
+			$this->read_only_article_row( $ids, $id );
+		} elseif ( $ids['editable'] ) {
 			// The article is read as a line with «изменить»: most merchants keep the default (the SKU), so the input stays out of the way until asked for.
 			// Whether it may change after the card is sent is decided by {@see Link_Settings_Writer::article_is_editable()}; this block only follows it.
 			$planned = '' !== $ids['offer_id'] ? $ids['offer_id'] : $ids['auto'];

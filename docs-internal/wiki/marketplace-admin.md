@@ -2108,6 +2108,25 @@ Rules: the «✕» is an EMPTY button (the stylesheet draws it as a mask); a foo
 so a test that means the footer button asks for it inside `.woodev-dialog__footer` (`tests/js/dialog-parts.ts`); a request in
 flight passes `dismissible={ false }` (no «✕», no Esc).
 
+## Three small seams of the Wildberries follow-up (framework 2.1.34, #2134, #2135, #2136)
+
+Asked by the Wildberries Seller plugin (its PR #26). Each is **optional**: an adapter that does not implement it, and a released Ozon
+Seller 2.0.x or delivery plugin on an older framework copy, sees no change; no contract method gained an argument.
+
+- **An article the merchant cannot type (#2134).** `Admin\Product\Read_Only_Article::read_only_article_text(): string`, asked once when
+  the product tab is built (`Embedded_Screens` hands it to `Panel_View`). A non-empty sentence turns the article row into a plain line
+  (the planned article, or the sent one) with the sentence as its tooltip; no input is drawn, so nothing is posted for the article and
+  `Link_Settings_Writer` keeps the stored one. `''` keeps today's row. The variations table already shows the article as text.
+- **Attributes by name (#2135).** The mapping form's «Атрибут товара» value is a select of the shop's global attributes
+  (`wc_get_attribute_taxonomies()`, sent by the state endpoint as `wc_attributes`: value `pa_color`, label «Цвет»); the stored `key`
+  is still the taxonomy. «Другой атрибут товара…» and any saved key that is not in the list show a typed name, so mappings saved before
+  keep working and an attribute typed on one product can still be named. The placeholder no longer asks for a code.
+- **A note on an imported product (#2136).** `Flows\Import_Product_Notes::import_product_notes( Account, Card_Content, \WC_Product ): string[]`,
+  asked by `Card_Import::link()` after the card is linked (created, linked to an existing product, or a variation of a group). The
+  sentences join the card's import note (the same `Link_Report_Store` entry as the group and unit notes), shown in «Карточки на
+  маркетплейсе». It reads the product and the card only. To show the note at the product tab too, the adapter stores the same sentence
+  for its `Link_Notes` (WF12 above) from this method: the framework keeps no second store.
+
 ## Verification
 
 Implementation evidence: PHP 7.4 syntax/static analysis, unit and contract tests, Jest

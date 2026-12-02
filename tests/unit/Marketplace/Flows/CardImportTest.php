@@ -19,6 +19,7 @@ use Woodev\Framework\Marketplace\Flows\Card_Linker;
 use Woodev\Framework\Marketplace\Flows\Group_Assembler;
 use Woodev\Framework\Marketplace\Flows\Import_Category;
 use Woodev\Framework\Marketplace\Flows\Import_Mapping;
+use Woodev\Framework\Marketplace\Flows\Import_Product_Notes;
 use Woodev\Framework\Marketplace\Flows\Product_Writer;
 use Woodev\Framework\Marketplace\Jobs\Claim_Lost;
 use Woodev\Framework\Marketplace\Settings\Effective_Settings;
@@ -170,6 +171,13 @@ final class CardImportTest extends Export_Test_Case {
 	}
 
 	/**
+	 * What the adapter says about a linked product, null for an adapter that says nothing.
+	 *
+	 * @var Import_Product_Notes|null
+	 */
+	private $product_notes;
+
+	/**
 	 * Builds the importer over the test doubles of the writer.
 	 *
 	 * @return Card_Import
@@ -192,7 +200,9 @@ final class CardImportTest extends Export_Test_Case {
 			function ( Account $account, Card_Content $content, \WC_Product $product, bool $publish, callable $renew ): array {
 				return $this->complete( $content, $product, $publish );
 			},
-			$this->category_mapping
+			$this->category_mapping,
+			null,
+			$this->product_notes
 		);
 	}
 
@@ -876,5 +886,93 @@ final class CardImportTest extends Export_Test_Case {
 		$this->import( $this->typed_card( Import_Fake_Schema::PHONES ) );
 
 		$this->assertTrue( $this->mapped_at_complete );
+	}
+
+	/**
+	 * The adapter's sentences about a linked product become the card's import note, with the product and the card it asked about.
+	 *
+	 * @return void
+	 */
+	public function test_the_adapter_says_something_about_the_product_it_is_asked_about(): void {
+		$asked = [];
+
+		$this->product_notes = new class( $asked ) implements Import_Product_Notes {
+			/**
+			 * Asked products.
+			 *
+			 * @var array
+			 */
+			private $asked;
+
+			/**
+			 * @param array $asked Receives the asked article.
+			 */
+			public function __construct( array &$asked ) {
+				$this->asked = &$asked;
+			}
+
+			public function import_product_notes( Account $account, Card_Content $content, \WC_Product $product ): array {
+				$this->asked[] = [ $content->card()['offer_id'], $product->get_id() > 0 ];
+
+				return [ 'Вес товара равен нулю.' ];
+			}
+		};
+
+		$this->assertSame( Card_Import::CREATED, $this->import( $this->card() ) );
+
+		$notes = array_column( $this->notes()->import_notes( $this->account_id ), 'text', 'offer_id' );
+
+		$this->assertSame( [ self::ARTICLE => 'Вес товара равен нулю.' ], $notes );
+		$this->assertSame( [ [ self::ARTICLE, true ] ], $asked );
+	}
+
+	/**
+	 * An adapter that does not implement the seam imports with no note, as before.
+	 *
+	 * @return void
+	 */
+	public function test_an_adapter_without_the_seam_leaves_no_note(): void {
+		$this->assertSame( Card_Import::CREATED, $this->import( $this->card() ) );
+
+		$this->assertSame( [], $this->notes()->import_notes( $this->account_id ) );
+	}
+
+	/**
+	 * A repeated import asks the adapter again: a warning that still holds stays, one the merchant has fixed goes.
+	 *
+	 * @return void
+	 */
+	public function test_a_repeated_import_keeps_the_adapter_note_while_it_holds_and_drops_it_when_fixed(): void {
+		$says = [ 'Вес товара равен нулю.' ];
+
+		$this->product_notes = new class( $says ) implements Import_Product_Notes {
+			/**
+			 * What the adapter says now.
+			 *
+			 * @var array
+			 */
+			private $says;
+
+			/**
+			 * @param array $says Shared with the test.
+			 */
+			public function __construct( array &$says ) {
+				$this->says = &$says;
+			}
+
+			public function import_product_notes( Account $account, Card_Content $content, \WC_Product $product ): array {
+				return $this->says;
+			}
+		};
+
+		$this->assertSame( Card_Import::CREATED, $this->import( $this->card() ) );
+		$this->assertSame( Card_Import::ALREADY_LINKED, $this->import( $this->card() ) );
+
+		$notes = array_column( $this->notes()->import_notes( $this->account_id ), 'text', 'offer_id' );
+		$this->assertSame( [ self::ARTICLE => 'Вес товара равен нулю.' ], $notes, 'the retry keeps the warning' );
+
+		$says = [];
+		$this->assertSame( Card_Import::ALREADY_LINKED, $this->import( $this->card() ) );
+		$this->assertSame( [], $this->notes()->import_notes( $this->account_id ), 'the fixed problem is dropped' );
 	}
 }

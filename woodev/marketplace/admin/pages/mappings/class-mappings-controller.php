@@ -273,6 +273,7 @@ final class Mappings_Controller {
 						'profiles'          => $this->profiles->summaries(),
 						'shop_categories'   => $this->mappings->shop_categories(),
 						'product_fields'    => View_Config::options( $this->product_fields ),
+						'wc_attributes'     => View_Config::wc_attributes(),
 						'profile_form'      => View_Config::profile_form( $this->choices, $this->price_source ),
 						'categories_loaded' => $this->categories->is_loaded(),
 						'article_preview'   => null !== $this->articles,

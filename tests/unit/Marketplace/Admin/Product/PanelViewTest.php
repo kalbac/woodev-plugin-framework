@@ -334,6 +334,27 @@ final class PanelViewTest extends TestCase {
 		$this->assertStringContainsString( 'value="CHOSEN-1"', $html );
 	}
 
+	public function test_a_read_only_article_is_a_plain_line_with_the_adapters_sentence(): void {
+		$block                    = $this->block();
+		$block['ids']['editable'] = true;
+		$block['ids']['offer_id'] = '';
+		$block['ids']['auto']     = 'SKU-77';
+		$html                     = $this->render_tab( [ $block ], [], false, [], false, 'Артикул берётся из профиля.' );
+
+		$this->assertStringContainsString( '<span>SKU-77</span>', $html );
+		$this->assertStringContainsString( 'Артикул берётся из профиля.', $html );
+		$this->assertStringNotContainsString( 'woodev-mp-article__edit', $html );
+		$this->assertStringNotContainsString( 'name="woodev_fake[3][offer_id]"', $html, 'nothing is posted for the article' );
+	}
+
+	public function test_a_read_only_article_of_a_sent_card_shows_the_sent_article(): void {
+		$html = $this->render_tab( [ $this->block() ], [], false, [], false, 'Артикул берётся из профиля.' );
+
+		$this->assertStringContainsString( '<span>ART-1</span>', $html );
+		$this->assertStringContainsString( 'Артикул берётся из профиля.', $html );
+		$this->assertStringNotContainsString( 'name="woodev_fake[3][offer_id]"', $html );
+	}
+
 	public function test_a_sent_article_is_text_without_a_change_link(): void {
 		$html = $this->render_tab( [ $this->block() ], [] );
 
@@ -932,11 +953,12 @@ final class PanelViewTest extends TestCase {
 	 * @param bool                           $oversize Whether the marketplace has an oversize flag.
 	 * @param array<string,mixed>            $extra    Keys of the screen to add or replace.
 	 * @param bool                           $renames  Whether the adapter changes the article of a sent card.
+	 * @param string                         $read_only_article The adapter's sentence for an article that cannot be typed.
 	 * @return string
 	 */
-	private function render_tab( array $blocks, array $ops, bool $oversize = false, array $extra = [], bool $renames = false ): string {
+	private function render_tab( array $blocks, array $ops, bool $oversize = false, array $extra = [], bool $renames = false, string $read_only_article = '' ): string {
 		ob_start();
-		( new Panel_View( new Screen_Names( 'fake', 'Fake' ), $oversize, true, $renames ) )->render_tab(
+		( new Panel_View( new Screen_Names( 'fake', 'Fake' ), $oversize, true, $renames, $read_only_article ) )->render_tab(
 			array_merge(
 				[
 					'blocks'       => $blocks,

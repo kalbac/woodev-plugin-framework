@@ -93,6 +93,13 @@ final class Link_Settings_Writer {
 	private $renames;
 
 	/**
+	 * Whether the adapter says the article is not typed at the product ({@see \Woodev\Framework\Marketplace\Admin\Product\Read_Only_Article}): a posted article is then ignored.
+	 *
+	 * @var bool
+	 */
+	private $read_only_article;
+
+	/**
 	 * Creates the writer.
 	 *
 	 * @since 2.1.2
@@ -104,8 +111,9 @@ final class Link_Settings_Writer {
 	 * @param Stock_Intents         $stock      Stock intents.
 	 * @param Pinned_Offer_Id       $pinned     The chosen articles.
 	 * @param Offer_Id_Renames|null $renames Changes of the article of a sent card, null when the adapter cannot make them.
+	 * @param bool                  $read_only_article Whether the article is read-only at the product, so a posted one is ignored.
 	 */
-	public function __construct( Wpdb_Link_Store $links, Price_Intents $intents, Wpdb_Mapping_Store $mappings, Warehouse_Options $warehouses, Stock_Intents $stock, Pinned_Offer_Id $pinned, ?Offer_Id_Renames $renames = null ) {
+	public function __construct( Wpdb_Link_Store $links, Price_Intents $intents, Wpdb_Mapping_Store $mappings, Warehouse_Options $warehouses, Stock_Intents $stock, Pinned_Offer_Id $pinned, ?Offer_Id_Renames $renames = null, bool $read_only_article = false ) {
 		$this->links      = $links;
 		$this->intents    = $intents;
 		$this->mappings   = $mappings;
@@ -113,6 +121,8 @@ final class Link_Settings_Writer {
 		$this->stock      = $stock;
 		$this->pinned     = $pinned;
 		$this->renames    = $renames;
+
+		$this->read_only_article = $read_only_article;
 	}
 
 	/**
@@ -137,7 +147,7 @@ final class Link_Settings_Writer {
 
 		$notes = [];
 
-		if ( array_key_exists( Link_Form_Input::KEY_OFFER_ID, $values ) ) {
+		if ( ! $this->read_only_article && array_key_exists( Link_Form_Input::KEY_OFFER_ID, $values ) ) {
 			if ( self::article_is_editable( $row ) ) {
 				$this->pinned->store( $product, $account->id(), $values[ Link_Form_Input::KEY_OFFER_ID ] );
 			} elseif ( null !== $this->renames && null !== $row && $row->can_rename_offer_id() && null !== $values[ Link_Form_Input::KEY_OFFER_ID ] ) {

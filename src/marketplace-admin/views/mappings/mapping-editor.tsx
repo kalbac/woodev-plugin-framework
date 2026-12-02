@@ -278,6 +278,7 @@ export function MappingEditor( { api, state, mappingId, onSaved, onCopied, onDel
 							messages={ messages }
 							categoryKey={ draft.category.key }
 							productFields={ state.product_fields }
+							wcAttributes={ state.wc_attributes ?? [] }
 							rows={ draft.attributes }
 							onChange={ ( attributes ) => setDraft( { ...draft, attributes } ) }
 						/>

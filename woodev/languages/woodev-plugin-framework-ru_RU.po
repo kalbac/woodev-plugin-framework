@@ -7613,6 +7613,18 @@ msgstr ""
 msgid "Код атрибута, например pa_color"
 msgstr ""
 
+#: marketplace/admin/pages/mappings/class-view-config.php:229
+msgid "Название атрибута, как в карточке товара"
+msgstr ""
+
+#: marketplace/admin/pages/mappings/class-view-config.php:230
+msgid "Выберите атрибут"
+msgstr ""
+
+#: marketplace/admin/pages/mappings/class-view-config.php:231
+msgid "Другой атрибут товара…"
+msgstr ""
+
 #: marketplace/admin/pages/mappings/class-view-config.php:203
 #: marketplace/admin/pages/mappings/class-view-config.php:222
 msgid "Название поля"

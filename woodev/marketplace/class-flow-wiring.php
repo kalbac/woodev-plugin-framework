@@ -46,6 +46,7 @@ use Woodev\Framework\Marketplace\Flows\Export_Context_Builder;
 use Woodev\Framework\Marketplace\Flows\Group_Assembler;
 use Woodev\Framework\Marketplace\Flows\Import_Category;
 use Woodev\Framework\Marketplace\Flows\Import_Mapping;
+use Woodev\Framework\Marketplace\Flows\Import_Product_Notes;
 use Woodev\Framework\Marketplace\Flows\Label_Download;
 use Woodev\Framework\Marketplace\Flows\Legacy_Order_Lines;
 use Woodev\Framework\Marketplace\Flows\Label_Service;
@@ -713,7 +714,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Marketplace\\Flow_Wiring' ) ) :
 				new Shop_Price_Writer( $this->contexts )
 			);
 			$mapping    = new Import_Mapping( $mappings, $categories, new Category_Finder( $adapter->catalog_schema() ), $adapter->settings_descriptor()->marketplace_name(), $adapter->export_facts() instanceof Dictionary_Label_Lookup );
-			$import     = new Card_Import( $this->links, $this->linker, $notes, Effective_Settings::for_adapter( $adapter->id() ), new Group_Assembler( $this->links, $units ), [ $writer, 'start' ], [ $writer, 'complete' ], $mapping, null === $units ? null : new Unit_Products( $units, $this->unit_product_source(), $this->links, $this->card_store() ) );
+			$import     = new Card_Import( $this->links, $this->linker, $notes, Effective_Settings::for_adapter( $adapter->id() ), new Group_Assembler( $this->links, $units ), [ $writer, 'start' ], [ $writer, 'complete' ], $mapping, null === $units ? null : new Unit_Products( $units, $this->unit_product_source(), $this->links, $this->card_store() ), $adapter instanceof Import_Product_Notes ? $adapter : null );
 
 			( new Import_Jobs( $this->gate, $adapter, $import, $notes, $scheduler, $adapter->error_classifier(), $this->ring, $this->log_error ) )->register();
 			( new Legacy_Order_Lines( $adapter->id() ) )->register();
