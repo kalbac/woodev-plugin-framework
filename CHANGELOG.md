@@ -1,6 +1,12 @@
 # Changelog
 
 All notable changes to Woodev Plugin Framework are documented here.
+## [2.1.35] — 2026-12-02
+### Bug Fixes
+- **marketplace**: State badge tooltip says an import note sentence once (#2141) (#2142)
+
+
+
 ## [2.1.34] — 2026-12-02
 ### Bug Fixes
 - **marketplace**: A new order line takes its stock atomically (#2070) (#2133)
