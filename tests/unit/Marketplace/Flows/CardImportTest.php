@@ -936,4 +936,43 @@ final class CardImportTest extends Export_Test_Case {
 
 		$this->assertSame( [], $this->notes()->import_notes( $this->account_id ) );
 	}
+
+	/**
+	 * A repeated import asks the adapter again: a warning that still holds stays, one the merchant has fixed goes.
+	 *
+	 * @return void
+	 */
+	public function test_a_repeated_import_keeps_the_adapter_note_while_it_holds_and_drops_it_when_fixed(): void {
+		$says = [ 'Вес товара равен нулю.' ];
+
+		$this->product_notes = new class( $says ) implements Import_Product_Notes {
+			/**
+			 * What the adapter says now.
+			 *
+			 * @var array
+			 */
+			private $says;
+
+			/**
+			 * @param array $says Shared with the test.
+			 */
+			public function __construct( array &$says ) {
+				$this->says = &$says;
+			}
+
+			public function import_product_notes( Account $account, Card_Content $content, \WC_Product $product ): array {
+				return $this->says;
+			}
+		};
+
+		$this->assertSame( Card_Import::CREATED, $this->import( $this->card() ) );
+		$this->assertSame( Card_Import::ALREADY_LINKED, $this->import( $this->card() ) );
+
+		$notes = array_column( $this->notes()->import_notes( $this->account_id ), 'text', 'offer_id' );
+		$this->assertSame( [ self::ARTICLE => 'Вес товара равен нулю.' ], $notes, 'the retry keeps the warning' );
+
+		$says = [];
+		$this->assertSame( Card_Import::ALREADY_LINKED, $this->import( $this->card() ) );
+		$this->assertSame( [], $this->notes()->import_notes( $this->account_id ), 'the fixed problem is dropped' );
+	}
 }

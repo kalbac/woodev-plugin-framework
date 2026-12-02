@@ -266,13 +266,15 @@ final class Embedded_Screens {
 			)
 			: null;
 
+		$read_only_article = $adapter instanceof Read_Only_Article ? $adapter->read_only_article_text() : '';
+
 		return new Product_Tab(
 			$guard,
 			$accounts,
 			$links,
 			new Panel_Reader( $links, $contexts, $adapter->export_facts(), $validator, $mappings, $warehouses, $store, $accounts, $license, Logging::for_plugin( $plugin ), $pinned, $adapter->article_policy(), $facts, null, null !== $renames, new Article_Display( $adapter instanceof Sellable_Units ? $adapter : null, new Wpdb_Card_Store( $db, $table( 'cards' ), $table( 'links' ), Uninstaller::option_prefix( $plugin->get_id() ) ) ), $adapter instanceof Link_Notes ? $adapter : null ),
-			new Panel_View( $names, $facts->supports_oversize(), null !== $adapter->price_pusher(), null !== $renames, $adapter instanceof Read_Only_Article ? $adapter->read_only_article_text() : '' ),
-			new Link_Settings_Writer( $links, $intents, $mappings, $warehouses, $stock, $pinned, $renames ),
+			new Panel_View( $names, $facts->supports_oversize(), null !== $adapter->price_pusher(), null !== $renames, $read_only_article ),
+			new Link_Settings_Writer( $links, $intents, $mappings, $warehouses, $stock, $pinned, $renames, '' !== $read_only_article ),
 			new Link_Form_Input( $pinned ),
 			new Export_Service( $links, $contexts, new Export_Scheduler( $job_names ), $adapter->export_facts(), $validator ),
 			new Link_Scheduler( $job_names ),

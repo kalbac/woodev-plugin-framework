@@ -602,6 +602,7 @@ final class MappingsEditorTest extends TestCase {
 	 * @return void
 	 */
 	public function test_state_carries_everything_the_first_paint_needs(): void {
+		Functions\when( 'wc_get_attribute_taxonomies' )->justReturn( [] );
 		Functions\when( 'get_term_children' )->justReturn( [] );
 		Functions\when( 'get_terms' )->justReturn( [ self::term( 5, 0, 'Одежда' ), self::term( 6, 5, 'Платья' ) ] );
 		Functions\when( 'get_option' )->alias(

@@ -214,9 +214,10 @@ final class Card_Import {
 			$this->groups->heal( $account, $content, $link, $fence );
 
 			// A unit's run cut right after the link left its pending mark; the retry meets this row and closes it.
-			$product = null === $this->units ? null : $this->product( $this->links->find_by_offer_id( $account->id(), $article )->wc_product_id() );
+			$product = null === $this->units && null === $this->product_notes ? null : $this->product( $this->links->find_by_offer_id( $account->id(), $article )->wc_product_id() );
 
-			$this->note( $account, $article, null === $product ? [] : $this->unit_linked( $account, $product ) );
+			// The adapter is asked again, so a retry keeps a warning that still holds and drops one that was fixed.
+			$this->note( $account, $article, null === $product ? [] : array_merge( $this->unit_linked( $account, $product ), $this->adapter_notes( $account, $content, $product ) ) );
 
 			return self::ALREADY_LINKED;
 		}
