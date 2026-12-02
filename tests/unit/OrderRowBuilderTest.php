@@ -512,6 +512,9 @@ class OrderRowBuilderTest extends TestCase {
 		$builder = new Order_Row_Builder();
 		$row     = $builder->build( $order, $this->provider() );
 		$preview = new \ReflectionMethod( $builder, 'build_preview_shipping' );
+		if ( PHP_VERSION_ID < 80100 ) {
+			$preview->setAccessible( true );
+		}
 		$preview_shipping = $preview->invoke( $builder, $order, $this->provider() );
 
 		$this->assertSame( 'СДЭК', $row['shipping']['method_title'] );
