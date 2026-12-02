@@ -1910,6 +1910,40 @@ describe( 'resolveLocalityKey() — Task 15 (issue #159)', () => {
 			expect( console ).toHaveWarned();
 		} );
 
+		function fireOn( fieldId, type ) {
+			document.getElementById( fieldId ).dispatchEvent( new Event( type, { bubbles: true } ) );
+		}
+
+		test( 'typing the same text back (input) revokes the memo — the guard fires again', async () => {
+			const queries = await pickThenReopen( 'Москва', 'Внуковское', () => {
+				fireOn( 'billing_city', 'input' );
+			} );
+
+			expect( queries[ queries.length - 1 ].locality ).toBe( 'Внуковское' );
+			expect( console ).toHaveWarned();
+		} );
+
+		test( 'away and back: a different city then the pickup text does not revive the memo', async () => {
+			const queries = await pickThenReopen( 'Москва', 'Внуковское', () => {
+				setCitySelectValue( 'billing_city', 'Нижнезаимка' );
+				fireOn( 'billing_city', 'change' );
+				setCitySelectValue( 'billing_city', 'Внуковское' );
+				fireOn( 'billing_city', 'change' );
+			} );
+
+			expect( queries[ queries.length - 1 ].locality ).toBe( 'Внуковское' );
+			expect( console ).toHaveWarned();
+		} );
+
+		test( 'an unchanged change event (checkout churn) keeps the memo', async () => {
+			const queries = await pickThenReopen( 'Москва', 'Внуковское', () => {
+				fireOn( 'billing_city', 'change' );
+			} );
+
+			expect( queries[ queries.length - 1 ].locality ).toBe( 'cdek:44' );
+			expect( console ).toHaveWarned();
+		} );
+
 		test( 'a manual city edit after the pick still trips the stale-text guard', async () => {
 			const queries = await pickThenReopen( 'Москва', 'Внуковское', () => setCitySelectValue( 'billing_city', 'Нижнезаимка' ) );
 
