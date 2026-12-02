@@ -1267,6 +1267,16 @@
 	var resolvedLocalityKey = {};
 
 	/**
+	 * The city text the address replacement itself last wrote, per field id (cards #2125/#2128).
+	 * A KNOWN programmatic write: {@see resolveLocalityKey}'s stale-text guard must not read it as
+	 * the customer's own edit, or the next map query would look the point's town up by text
+	 * instead of using the settlement record's key. Any other text still trips the guard.
+	 *
+	 * @type {Object<string, string>}
+	 */
+	var replacedCityText = {};
+
+	/**
 	 * Resolves the CURRENT Location Provider layer locality key the bulk points query
 	 * addresses by (Task 15; issue #159) — the actual fix for #159's own title: a DOM-read
 	 * city string (what {@see resolveLocality} still is, for a DIFFERENT purpose — see that
@@ -1331,7 +1341,8 @@
 		if (
 			key && key === location.settlementKey &&
 			'string' === typeof location.settlementName && '' !== location.settlementName &&
-			city && normalizeSettlementName( city, location.settlementType ) !== normalizeSettlementName( location.settlementName, location.settlementType )
+			city && normalizeSettlementName( city, location.settlementType ) !== normalizeSettlementName( location.settlementName, location.settlementType ) &&
+			city !== replacedCityText[ config.fieldId ]
 		) {
 			return city;
 		}
@@ -1566,6 +1577,7 @@
 		}
 
 		if ( has( target + '_city' ) ) {
+			replacedCityText[ config.fieldId ] = locality;
 			writeAndFireChange( target + '_city', locality, locality );
 		}
 

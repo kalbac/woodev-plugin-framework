@@ -1846,6 +1846,78 @@ describe( 'resolveLocalityKey() — Task 15 (issue #159)', () => {
 		expect( queries[ 0 ].locality ).toBe( 'Нижнезаимка' );
 	} );
 
+	describe( 'the address replacement is a KNOWN write, not a stale city (#2125, #2128)', () => {
+		let seq = 0;
+
+		async function pickThenReopen( settlementName, locality, afterPick ) {
+			const queries = [];
+			// resolveLocalityKey() caches the key per field id for the page's life: one field per test.
+			const fieldId = 'pickup_known_write_' + ( ++seq );
+
+			document.body.insertAdjacentHTML(
+				'beforeend',
+				'<div data-woodev-pickup-slot="' + fieldId + '"></div>' +
+				'<input id="' + fieldId + '" type="hidden" value="" />'
+			);
+
+			window.WoodevPickupDataSource = fakeDataSourceFactory( ( query ) => {
+				queries.push( query );
+				return Promise.resolve( [] );
+			} );
+
+			setConfig( makeConfig( {
+				fieldId: fieldId,
+				strategy: 'bulk',
+				replaceAddress: { enabled: true, billingOnly: true },
+				location: {
+					current: { key: 'cdek:44' },
+					settlementKey: 'cdek:44',
+					settlementName: settlementName,
+					settlementType: 'г',
+				},
+			} ) );
+			mountAll();
+			setCitySelectValue( 'billing_city', settlementName );
+			clickTrigger();
+			await flushAsync();
+
+			await selectAndConfirm( StubProvider.instances[ 0 ], point( { locality: locality } ) );
+
+			if ( afterPick ) {
+				afterPick();
+			}
+
+			clickTrigger();
+			await flushAsync();
+
+			return queries;
+		}
+
+		test( 'Волжский: the form gets the town alone and the next map query still uses the record key', async () => {
+			const queries = await pickThenReopen( 'Волжский', 'Волжский, Волгоградская область' );
+
+			expect( document.getElementById( 'billing_city' ).value ).toBe( 'Волжский' );
+			expect( document.getElementById( 'billing_address_1' ).value ).toBe( 'Ленина, 1' );
+			expect( queries[ queries.length - 1 ].locality ).toBe( 'cdek:44' );
+			expect( console ).toHaveWarned();
+		} );
+
+		test( 'a neighbouring settlement lands in the form as written, and the map keeps the record key', async () => {
+			const queries = await pickThenReopen( 'Москва', 'Внуковское' );
+
+			expect( document.getElementById( 'billing_city' ).value ).toBe( 'Внуковское' );
+			expect( queries[ queries.length - 1 ].locality ).toBe( 'cdek:44' );
+			expect( console ).toHaveWarned();
+		} );
+
+		test( 'a manual city edit after the pick still trips the stale-text guard', async () => {
+			const queries = await pickThenReopen( 'Москва', 'Внуковское', () => setCitySelectValue( 'billing_city', 'Нижнезаимка' ) );
+
+			expect( queries[ queries.length - 1 ].locality ).toBe( 'Нижнезаимка' );
+			expect( console ).toHaveWarned();
+		} );
+	} );
+
 	test( 'PREFERS config.location.settlementKey over current.key at page load (issue #336)', async () => {
 		// The page-load config and the live `woodev_location_applied` event must speak ONE
 		// vocabulary, or the map addresses itself differently before and after the customer's

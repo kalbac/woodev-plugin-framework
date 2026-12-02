@@ -2586,7 +2586,7 @@
 				// Issue #961: the settlement field is the customer's own confirmed pick under the
 				// server guard — the point's spelling must not replace it. The announcement is
 				// the veto channel: `pickup-mount.js` reads `fields` back after this returns.
-				if ( holdsGuardedSettlement( entry, fieldId, fields[ fieldId ] ) ) {
+				if ( holdsGuardedSettlement( entry, fieldId ) ) {
 					delete fields[ fieldId ];
 
 					return;
@@ -2604,29 +2604,23 @@
 	}
 
 	/**
-	 * Whether a pickup point's `value` must NOT be written over the settlement field `fieldId`
-	 * (the veto behind {@see handlePickupAddressReplacing}).
+	 * Whether `fieldId` holds a settlement record protected by the live country's closed list
+	 * or the server guard (`Checkout_Handler::guard_custom_settlement()`, #531: `ajax-select2`
+	 * with custom settlements off). A closed list applies whatever the shop's ordinary mode.
 	 *
-	 * Three cases, in every mode of the field:
-	 *
-	 * - the live country has a closed list: the field is the list's, a point's locality never
-	 *   seeds it (even with no place chosen yet);
-	 * - a settlement record is in the page: the field may only be rewritten with text that names
-	 *   THAT record (equal after {@see normalizeSettlementName}). A composite «Town, Region»
-	 *   locality (CDEK), a neighbouring settlement or a foreign spelling would make the map
-	 *   re-query points by the field's text, find none, and make the server see the native city
-	 *   disagree with the record (cards #2125, #2128; ticket 17273). The record is what the
-	 *   customer picked, so the field keeps it. Under the #531 guard (`ajax-select2`, custom
-	 *   settlements off) the server refuses any other text anyway (issue #961);
-	 * - no record at all (a typed city, an unlisted country): nothing to protect, the point's
-	 *   locality is free to replace the field (issue #339).
+	 * In that state the guard accepts only a posted settlement equal to the record's own name,
+	 * so a pickup point's locality string («г.Москва», a different spelling, a neighbouring
+	 * settlement) written over the field cannot reach the order: the customer is refused at
+	 * «Place order» with no visible cause (issue #961). The record is what the customer
+	 * picked, so the field keeps it and the announced write is dropped ({@see handlePickupAddressReplacing}).
+	 * In an unlisted country, custom settlements or another mode leave the point's own
+	 * locality free to replace the field (issue #339).
 	 *
 	 * @param {Object} entry
 	 * @param {string} fieldId
-	 * @param {*}      value  The locality the point would write.
 	 * @returns {boolean}
 	 */
-	function holdsGuardedSettlement( entry, fieldId, value ) {
+	function holdsGuardedSettlement( entry, fieldId ) {
 		var info = nodeInfo( entry, fieldId );
 
 		if ( ! info || 'settlement' !== info.level ) {
@@ -2636,45 +2630,14 @@
 		var country = countryFor( entry, entry.allNodes[ info.index ] );
 
 		// A closed list alone is enough: with no place chosen yet the field is still the list's,
-		// and a point's locality string must not seed it. The record rule below needs a record.
+		// and a point's locality string must not seed it. The #961 rule below needs a record.
 		if ( allowedPlaces( entry, country ) ) {
 			return true;
 		}
 
-		var record = entry.records.settlement;
-
-		if ( ! record ) {
-			return false;
-		}
-
-		return ! pointLocalityNamesRecord( record, value );
-	}
-
-	/**
-	 * Whether `value` names the settlement `record` — its own name, its nested settlement, or
-	 * (for a record that carries neither) its label — equal after {@see normalizeSettlementName}.
-	 * A composite «Town, Region» never matches: only the exact name is the city.
-	 *
-	 * @param {Object} record
-	 * @param {*}      value
-	 * @returns {boolean}
-	 */
-	function pointLocalityNamesRecord( record, value ) {
-		var candidates = [ record.settlement, record.nested_settlement ].filter( function( component ) {
-			return component && component.name;
-		} ).map( function( component ) {
-			return { name: String( component.name ), type: 'string' === typeof component.type ? component.type : '' };
-		} );
-
-		if ( 0 === candidates.length ) {
-			candidates.push( { name: fieldValueFor( record, 'settlement' ), type: '' } );
-		}
-
-		return candidates.some( function( candidate ) {
-			var shown = normalizeSettlementName( String( value ), candidate.type );
-
-			return '' !== shown && shown === normalizeSettlementName( candidate.name, candidate.type );
-		} );
+		return !! entry.records.settlement
+			&& 'ajax-select2' === settlementAxisMode( entry )
+			&& ! allowCustomFor( entry, country );
 	}
 
 	/**
