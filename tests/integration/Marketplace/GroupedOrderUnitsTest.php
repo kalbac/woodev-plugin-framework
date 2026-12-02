@@ -390,6 +390,99 @@ class GroupedOrderUnitsTest extends TestCase {
 	}
 
 	/**
+	 * The item-stock action carries WooCommerce's payload: `product`, `from` and `to`.
+	 *
+	 * @dataProvider datastore_provider
+	 * @param bool $hpos Datastore.
+	 * @return void
+	 */
+	public function test_the_item_stock_action_keeps_the_woocommerce_payload( bool $hpos ): void {
+		$this->use_datastore( $hpos );
+
+		$product  = $this->product( 'SKU-A', 10 );
+		$captured = [];
+		$listener = static function ( $item, $change ) use ( &$captured ): void {
+			$captured = $change;
+		};
+		add_action( 'woocommerce_reduce_order_item_stock', $listener, 10, 2 );
+
+		$this->writer()->upsert( $this->member( 'P-1', 'SKU-A', Status_Map::NEW ), new Status_Map() );
+		remove_action( 'woocommerce_reduce_order_item_stock', $listener, 10 );
+
+		$keys = array_keys( $captured );
+		sort( $keys );
+		$this->assertSame( [ 'from', 'product', 'to' ], $keys );
+		$this->assertSame( $product, $captured['product']->get_id() );
+		$this->assertSame( [ 10, 9 ], [ (int) $captured['from'], (int) $captured['to'] ] );
+	}
+
+	/**
+	 * One reduction leaves one stock note.
+	 *
+	 * @dataProvider datastore_provider
+	 * @param bool $hpos Datastore.
+	 * @return void
+	 */
+	public function test_one_take_leaves_one_stock_note( bool $hpos ): void {
+		$this->use_datastore( $hpos );
+
+		$this->product( 'SKU-A', 10 );
+		$order_id = $this->write( '1', 'SKU-A', Status_Map::NEW );
+
+		$notes = array_filter(
+			wc_get_order_notes( [ 'order_id' => $order_id ] ),
+			static function ( $note ): bool {
+				return false !== strpos( $note->content, 'Stock levels reduced' );
+			}
+		);
+
+		$this->assertCount( 1, $notes );
+	}
+
+	/**
+	 * Another order that reaches a stock-holding status while the marketplace order saves still has its stock reduced by WooCommerce.
+	 *
+	 * @dataProvider datastore_provider
+	 * @param bool $hpos Datastore.
+	 * @return void
+	 */
+	public function test_an_unrelated_order_saved_inside_the_store_save_still_reduces_its_stock( bool $hpos ): void {
+		$this->use_datastore( $hpos );
+
+		$this->product( 'SKU-A', 10 );
+		$other = new \WC_Product_Simple();
+		$other->set_name( 'Other' );
+		$other->set_manage_stock( true );
+		$other->set_stock_quantity( 10 );
+		$other->save();
+
+		$fired    = false;
+		$listener = static function ( $saving ) use ( &$fired, $other ): void {
+			if ( $fired || ! $saving->has_status( 'processing' ) ) {
+				return;
+			}
+			$fired = true;
+
+			$order = new \WC_Order();
+			$order->set_status( 'pending' );
+			$item = new \WC_Order_Item_Product();
+			$item->set_product( $other );
+			$item->set_quantity( 1 );
+			$order->add_item( $item );
+			$order->save();
+			$order->set_status( 'processing' );
+			$order->save();
+		};
+		add_action( 'woocommerce_before_order_object_save', $listener, 10, 1 );
+
+		$this->write( '1', 'SKU-A', Status_Map::NEW );
+		remove_action( 'woocommerce_before_order_object_save', $listener );
+
+		$this->assertTrue( $fired );
+		$this->assertSame( 9, $this->stock( $other->get_id() ) );
+	}
+
+	/**
 	 * A pair that used up its attempts is sent again for a newly cancelled unit; the next poll of the same unit changes nothing.
 	 *
 	 * @dataProvider datastore_provider

@@ -435,30 +435,24 @@ final class Wc_Order_Store implements Order_Store {
 	}
 
 	/**
-	 * Saves the order with WooCommerce's own stock reduction off: it fires on the status change inside the save and writes an
+	 * Saves the order with WooCommerce's own stock reduction off for this order only: it fires on the status change inside the save and writes an
 	 * item's stock and its record apart, which {@see self::take_stock_if_due()} does right after in one transaction.
 	 *
 	 * @param \WC_Order $wc_order The order.
 	 * @return void
 	 */
 	private function save_leaving_stock_to_us( \WC_Order $wc_order ): void {
-		$hooks = [];
+		$order_id = $wc_order->get_id();
+		$gate     = static function ( $reduce, $id ) use ( $order_id ) {
+			return (int) $id === $order_id ? false : $reduce;
+		};
 
-		foreach ( self::STOCK_HOLDING_STATUSES as $status ) {
-			$hook = 'woocommerce_order_status_' . $status;
-
-			if ( false !== has_action( $hook, 'wc_maybe_reduce_stock_levels' ) ) {
-				remove_action( $hook, 'wc_maybe_reduce_stock_levels' );
-				$hooks[] = $hook;
-			}
-		}
+		add_filter( 'woocommerce_payment_complete_reduce_order_stock', $gate, 10, 2 );
 
 		try {
 			$wc_order->save();
 		} finally {
-			foreach ( $hooks as $hook ) {
-				add_action( $hook, 'wc_maybe_reduce_stock_levels' );
-			}
+			remove_filter( 'woocommerce_payment_complete_reduce_order_stock', $gate, 10 );
 		}
 	}
 
@@ -663,7 +657,6 @@ final class Wc_Order_Store implements Order_Store {
 		}
 
 		if ( [] !== $changes ) {
-			$wc_order->add_order_note( __( 'Stock levels reduced:', 'woocommerce' ) . ' ' . implode( ', ', array_map( [ self::class, 'describe_change' ], $changes ) ) ); // phpcs:ignore WordPress.WP.I18n.TextDomainMismatch -- WooCommerce's own note.
 			wc_trigger_stock_change_notifications( $wc_order, $changes );
 		}
 
@@ -671,21 +664,11 @@ final class Wc_Order_Store implements Order_Store {
 	}
 
 	/**
-	 * Words one stock change the way WooCommerce's order note does: «Футболка (10→9)».
-	 *
-	 * @param array{product:\WC_Product,from:int|float,to:int|float} $change The change.
-	 * @return string
-	 */
-	private static function describe_change( array $change ): string {
-		return $change['product']->get_formatted_name() . ' (' . $change['from'] . '→' . $change['to'] . ')';
-	}
-
-	/**
 	 * Takes one item's stock in one transaction with the item's record of it.
 	 *
 	 * @param \WC_Order              $wc_order The order.
 	 * @param \WC_Order_Item_Product $item     The item.
-	 * @return array{product:\WC_Product,from:int|float,to:int|float}|null The change, null when the item takes nothing.
+	 * @return array{from:int|float,to:int|float,product:\WC_Product}|null The change, null when the item takes nothing.
 	 * @throws \Throwable What the stock write or its listener threw.
 	 */
 	private function take_item( \WC_Order $wc_order, \WC_Order_Item_Product $item ): ?array {
@@ -728,13 +711,14 @@ final class Wc_Order_Store implements Order_Store {
 		}
 
 		$change = [
-			'from' => $stock + $quantity,
-			'to'   => $stock,
+			'from'    => $stock + $quantity,
+			'to'      => $stock,
+			'product' => $product,
 		];
 
 		do_action( 'woocommerce_reduce_order_item_stock', $item, $change, $wc_order );
 
-		return [ 'product' => $product ] + $change;
+		return $change;
 	}
 
 	/**
