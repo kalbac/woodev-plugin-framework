@@ -42,8 +42,8 @@ class OrderRowBuilderTest extends TestCase {
 		Functions\when( 'get_edit_user_link' )->alias( static function ( int $user_id ): string {
 			return "https://example.test/wp-admin/user-edit.php?user_id={$user_id}";
 		} );
-		Functions\when( 'wc_price' )->alias( static function ( $amount ): string {
-			return (string) $amount;
+		Functions\when( 'wc_price' )->alias( static function ( $amount, array $args = [] ): string {
+			return ( $args['currency'] ?? '' ) . (string) $amount;
 		} );
 		// Mirrors wp-includes/formatting.php: drop script/style wholesale, then tags.
 		Functions\when( 'wp_strip_all_tags' )->alias(
@@ -500,6 +500,43 @@ class OrderRowBuilderTest extends TestCase {
 		$this->assertSame( 'unknown', $row['type'] );
 	}
 
+	public function test_shipping_of_a_claimed_order_is_the_carrier_line_and_its_cost(): void {
+		$item = Mockery::mock( '\WC_Order_Item_Shipping' );
+		$item->shouldReceive( 'get_method_id' )->andReturn( 'cdek' );
+		$item->shouldReceive( 'get_instance_id' )->andReturn( 0 );
+		$item->shouldReceive( 'get_name' )->andReturn( 'СДЭК' );
+		$item->shouldReceive( 'get_meta' )->with( '_woodev_shipping_seller_cost' )->andReturn( '250' );
+
+		$order = $this->make_order( [ 'get_shipping_method' => 'Доставка Wildberries, СДЭК', 'get_formatted_shipping_address' => '', 'get_formatted_shipping_full_name' => '', 'get_shipping_methods' => [ $item ], 'get_currency' => 'USD' ] );
+
+		$builder = new Order_Row_Builder();
+		$row     = $builder->build( $order, $this->provider() );
+		$preview = new \ReflectionMethod( $builder, 'build_preview_shipping' );
+		if ( PHP_VERSION_ID < 80100 ) {
+			$preview->setAccessible( true );
+		}
+		$preview_shipping = $preview->invoke( $builder, $order, $this->provider() );
+
+		$this->assertSame( 'СДЭК', $row['shipping']['method_title'] );
+		$this->assertSame( 'USD250', $row['shipping']['formatted_total'] );
+		$this->assertStringNotContainsString( '300', $row['shipping']['formatted_total'] );
+		$this->assertSame( 'СДЭК: USD250', $preview_shipping['method_title'] );
+	}
+
+	public function test_shipping_of_an_order_of_the_shops_own_is_unchanged(): void {
+		$item = Mockery::mock( '\WC_Order_Item_Shipping' );
+		$item->shouldReceive( 'get_method_id' )->andReturn( 'cdek' );
+		$item->shouldReceive( 'get_instance_id' )->andReturn( 0 );
+		$item->shouldReceive( 'get_meta' )->andReturn( '' );
+
+		$order = $this->make_order( [ 'get_shipping_methods' => [ $item ] ] );
+
+		$row = ( new Order_Row_Builder() )->build( $order, $this->provider() );
+
+		$this->assertSame( 'СДЭК', $row['shipping']['method_title'] );
+		$this->assertStringContainsString( '300', $row['shipping']['formatted_total'] );
+	}
+
 	public function test_type_is_unknown_when_the_order_has_no_matching_shipping_item(): void {
 		$order = $this->make_order( [ 'get_shipping_methods' => [] ] );
 
@@ -518,6 +555,7 @@ class OrderRowBuilderTest extends TestCase {
 		require_once __DIR__ . '/OrderRowBuilderFakeShippingMethodFixture.php';
 
 		$item = Mockery::mock( '\WC_Order_Item_Shipping' );
+		$item->shouldReceive( 'get_meta' )->andReturn( '' );
 		$item->shouldReceive( 'get_method_id' )->andReturn( 'cdek_courier' );
 		$item->shouldReceive( 'get_instance_id' )->andReturn( 5 );
 
@@ -542,6 +580,7 @@ class OrderRowBuilderTest extends TestCase {
 		require_once __DIR__ . '/OrderRowBuilderFakeShippingMethodFixture.php';
 
 		$item = Mockery::mock( '\WC_Order_Item_Shipping' );
+		$item->shouldReceive( 'get_meta' )->andReturn( '' );
 		$item->shouldReceive( 'get_method_id' )->andReturn( 'cdek_pickup' );
 		$item->shouldReceive( 'get_instance_id' )->andReturn( 5 );
 
@@ -569,6 +608,7 @@ class OrderRowBuilderTest extends TestCase {
 		require_once __DIR__ . '/OrderRowBuilderFakeShippingMethodFixture.php';
 
 		$item = Mockery::mock( '\WC_Order_Item_Shipping' );
+		$item->shouldReceive( 'get_meta' )->andReturn( '' );
 		$item->shouldReceive( 'get_method_id' )->andReturn( 'cdek' );
 		$item->shouldReceive( 'get_instance_id' )->andReturn( 5 );
 
@@ -586,6 +626,7 @@ class OrderRowBuilderTest extends TestCase {
 		require_once __DIR__ . '/OrderRowBuilderFakeShippingMethodFixture.php';
 
 		$item = Mockery::mock( '\WC_Order_Item_Shipping' );
+		$item->shouldReceive( 'get_meta' )->andReturn( '' );
 		$item->shouldReceive( 'get_method_id' )->andReturn( 'cdek' );
 		$item->shouldReceive( 'get_instance_id' )->andReturn( 5 );
 
@@ -603,6 +644,7 @@ class OrderRowBuilderTest extends TestCase {
 		require_once __DIR__ . '/OrderRowBuilderFakeShippingMethodFixture.php';
 
 		$item = Mockery::mock( '\WC_Order_Item_Shipping' );
+		$item->shouldReceive( 'get_meta' )->andReturn( '' );
 		$item->shouldReceive( 'get_method_id' )->andReturn( 'cdek' );
 		$item->shouldReceive( 'get_instance_id' )->andReturn( 5 );
 
@@ -622,6 +664,7 @@ class OrderRowBuilderTest extends TestCase {
 	 */
 	public function test_type_is_unknown_when_the_resolved_method_is_not_a_shipping_method(): void {
 		$item = Mockery::mock( '\WC_Order_Item_Shipping' );
+		$item->shouldReceive( 'get_meta' )->andReturn( '' );
 		$item->shouldReceive( 'get_method_id' )->andReturn( 'cdek' );
 		$item->shouldReceive( 'get_instance_id' )->andReturn( 5 );
 
@@ -636,6 +679,7 @@ class OrderRowBuilderTest extends TestCase {
 
 	public function test_type_is_unknown_when_the_shipping_item_has_no_instance_id(): void {
 		$item = Mockery::mock( '\WC_Order_Item_Shipping' );
+		$item->shouldReceive( 'get_meta' )->andReturn( '' );
 		$item->shouldReceive( 'get_method_id' )->andReturn( 'cdek' );
 		$item->shouldReceive( 'get_instance_id' )->andReturn( 0 );
 

@@ -332,7 +332,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Admin\\Orders\\Order_Row_Bu
 					self::to_multiline_plain_text( (string) $order->get_formatted_shipping_address( '' ) ),
 					$order->get_formatted_shipping_full_name()
 				),
-				'method_title'     => $order->get_shipping_method(),
+				'method_title'     => $this->preview_shipping_title( $order, $provider ),
 				'destination_kind' => $destination['kind'],
 				'destination_text' => $destination['text'],
 			];
@@ -511,6 +511,84 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Admin\\Orders\\Order_Row_Bu
 		}
 
 		/**
+		 * The shipping line of the carrier on an order {@see Delivery_Entry} claims (#2073): the line the order wizard added with the
+		 * carrier's price kept as the shop's own cost ({@see Order_Editor::SELLER_COST_ITEM_META}). The marker is the meta itself, so
+		 * no registry lookup is needed and an order of the shop's own never has one.
+		 *
+		 * @since 2.1.34
+		 *
+		 * @param \WC_Order            $order    order.
+		 * @param Orders_Provider|null $provider matched carrier, or null.
+		 * @return \WC_Order_Item_Shipping|null
+		 */
+		private function carrier_line( \WC_Order $order, ?Orders_Provider $provider ): ?\WC_Order_Item_Shipping {
+			if ( null === $provider ) {
+				return null;
+			}
+
+			foreach ( $order->get_shipping_methods() as $item ) {
+				if ( in_array( $item->get_method_id(), $provider->get_method_ids(), true )
+					&& '' !== (string) $item->get_meta( Order_Editor::SELLER_COST_ITEM_META ) ) {
+					return $item;
+				}
+			}
+
+			return null;
+		}
+
+		/**
+		 * The delivery's name for the row: for a marketplace order the carrier's line, not both lines the buyer's and the carrier's.
+		 *
+		 * @since 2.1.34
+		 *
+		 * @param \WC_Order            $order    order.
+		 * @param Orders_Provider|null $provider matched carrier, or null.
+		 * @return string
+		 */
+		private function shipping_title( \WC_Order $order, ?Orders_Provider $provider ): string {
+			$line = $this->carrier_line( $order, $provider );
+
+			return null !== $line ? $line->get_name() : $order->get_shipping_method();
+		}
+
+		/**
+		 * What the delivery costs, as plain text: for a marketplace order the carrier's price (the shop's cost) in the ORDER's
+		 * currency, not what the buyer paid.
+		 *
+		 * @since 2.1.34
+		 *
+		 * @param \WC_Order            $order    order.
+		 * @param Orders_Provider|null $provider matched carrier, or null.
+		 * @return string
+		 */
+		private function shipping_total_text( \WC_Order $order, ?Orders_Provider $provider ): string {
+			$line = $this->carrier_line( $order, $provider );
+
+			if ( null === $line ) {
+				return self::to_plain_text( wc_price( $order->get_shipping_total() ) );
+			}
+
+			return self::to_plain_text( wc_price( $line->get_meta( Order_Editor::SELLER_COST_ITEM_META ), [ 'currency' => $order->get_currency() ] ) );
+		}
+
+		/**
+		 * The preview's delivery name: the carrier's line with its cost for a marketplace order, since the preview has no total field.
+		 *
+		 * @since 2.1.34
+		 *
+		 * @param \WC_Order            $order    order.
+		 * @param Orders_Provider|null $provider matched carrier, or null.
+		 * @return string
+		 */
+		private function preview_shipping_title( \WC_Order $order, ?Orders_Provider $provider ): string {
+			$title = $this->shipping_title( $order, $provider );
+
+			return null !== $this->carrier_line( $order, $provider )
+				? $title . ': ' . $this->shipping_total_text( $order, $provider )
+				: $title;
+		}
+
+		/**
 		 * Builds the `shipping` field group: method + total + destination (D3's one
 		 * carrier-overridable seam).
 		 *
@@ -524,8 +602,8 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Admin\\Orders\\Order_Row_Bu
 			$destination = $this->resolve_destination( $order, $provider );
 
 			return [
-				'method_title'      => $order->get_shipping_method(),
-				'formatted_total'   => self::to_plain_text( wc_price( $order->get_shipping_total() ) ),
+				'method_title'      => $this->shipping_title( $order, $provider ),
+				'formatted_total'   => $this->shipping_total_text( $order, $provider ),
 				'destination_kind'  => $destination['kind'],
 				'destination_text'  => $destination['text'],
 			];

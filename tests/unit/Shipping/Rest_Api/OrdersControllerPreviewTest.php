@@ -143,6 +143,7 @@ final class OrdersControllerPreviewTest extends TestCase {
 				'needs_payment'                     => false,
 				'get_shipping_method'               => 'СДЭК Курьер',
 				'get_shipping_total'                => '300',
+				'get_shipping_methods'              => [],
 				'get_shipping_postcode'              => '',
 				'get_shipping_state'                  => '',
 				'get_shipping_city'                   => '',
