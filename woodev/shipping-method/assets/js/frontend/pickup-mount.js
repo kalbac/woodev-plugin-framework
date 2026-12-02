@@ -1518,7 +1518,9 @@
 
 		var target = resolveAddressTarget( config );
 		var address = pointAddressLine( point );
-		var locality = point && 'string' === typeof point.locality ? point.locality : '';
+		// Cards #2125/#2128: a carrier may name a locality «Town, Region» (CDEK). The city field
+		// holds the town alone: the whole string is no settlement the map or the rates can find.
+		var locality = point && 'string' === typeof point.locality ? point.locality.split( ',' )[ 0 ].trim() : '';
 		var postalCode = point && 'string' === typeof point.postal_code ? point.postal_code : '';
 
 		// Issue #1290: a value the point does not carry is not announced and not written. A

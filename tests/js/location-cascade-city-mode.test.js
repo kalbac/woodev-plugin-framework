@@ -758,13 +758,20 @@ describe( 'city mode — pickup City guard per country (#1642 WP-B)', () => {
 		expect( cityField().value ).not.toBe( 'Город пункта' );
 	} );
 
-	it( 'writes the point City in an unlisted country with custom settlements on', () => {
+	it( 'writes the point City in an unlisted country with custom settlements on while no settlement is picked', () => {
+		boot( countryConfig(), { country: 'UZ' } );
+
+		expect( announcePickupCity() ).toHaveProperty( 'billing_city', 'Город пункта' );
+		expect( cityField().value ).toBe( 'Город пункта' );
+	} );
+
+	it( 'vetoes a point City that does not name the picked settlement, whatever the mode (#2125)', () => {
 		boot( countryConfig(), { country: 'UZ' } );
 		const widget = typeaheadCalls.find( ( call ) => 'billing_city' === call.el.id );
 		pick( widget, TASHKENT );
 
-		expect( announcePickupCity() ).toHaveProperty( 'billing_city', 'Город пункта' );
-		expect( cityField().value ).toBe( 'Город пункта' );
+		expect( announcePickupCity() ).not.toHaveProperty( 'billing_city' );
+		expect( cityField().value ).toBe( TASHKENT.value );
 	} );
 
 	it( 'keeps the existing ajax-select2 guard in an unlisted country with custom settlements off', () => {

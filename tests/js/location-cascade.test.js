@@ -2188,25 +2188,23 @@ describe( 'resetWidgetGuard() on the OTHER two clearing routes, against the REAL
 	// These three model the announced write LANDING in the settlement field, which since #961
 	// only happens with the server guard off (custom settlements allowed): under the guard the
 	// cascade vetoes that write, so it never reaches writeSilently() at all.
-	it( 'a pickup point with NO locality — an EMPTY silent write — lets the SAME still-rendered entry be re-picked', async () => {
-		const { select, resultItem, instance } = await attachPopulateAndPick( { allowCustomSettlement: true } );
+	it( 'a pickup point with NO locality — an EMPTY write — is vetoed: the picked settlement stays (#2125)', async () => {
+		const { select, instance, resultItem } = await attachPopulateAndPick( { allowCustomSettlement: true } );
+		const fields = { billing_city: '' };
 
-		// Exactly what applyAddressReplacement() sends for a point whose `locality` is absent:
-		// `'' === point.locality ? ... : ''` reaches the announcement as a real empty string.
 		document.body.dispatchEvent( new CustomEvent( 'woodev_pickup_address_replacing', {
-			detail: { fields: { billing_city: '' } },
+			detail: { fields: fields },
 			bubbles: true,
 		} ) );
 
-		// The rendered, customer-visible state: the field shows nothing selected.
-		expect( select.selectedIndex ).toBe( -1 );
+		// Since #2125 a text that does not name the record never reaches the field, so there is
+		// nothing to strand: the field is untouched and the same entry is still "already handled".
+		expect( fields ).not.toHaveProperty( 'billing_city' );
+		expect( select.selectedIndex ).not.toBe( -1 );
 
-		// The recovery a customer would actually attempt. Before the writeSilently() fix,
-		// resolveAndSelect()'s lastHandledKey still held this exact key and ate the re-pick:
-		// one /select total, the settlement record gone, the address field locked.
 		instance.pick( resultItem );
 
-		expect( selectRequests().length ).toBe( 2 );
+		expect( selectRequests().length ).toBe( 1 );
 	} );
 
 	// Round 4 (Codex): an empty write is NOT the only way a silent write can strand the guard,
@@ -2217,25 +2215,6 @@ describe( 'resetWidgetGuard() on the OTHER two clearing routes, against the REAL
 	// neighbouring settlement, which is exactly why `applyAddressReplacement()` re-seeds rather
 	// than suppresses. `resolveAndSelect()` compares only the provider KEY, so a changed
 	// spelling leaves it just as stale as a blank does.
-	it( 'a pickup point with a DIFFERENT locality spelling — a non-empty silent write — also lets the SAME entry be re-picked', async () => {
-		const { select, resultItem, instance } = await attachPopulateAndPick( { allowCustomSettlement: true } );
-
-		document.body.dispatchEvent( new CustomEvent( 'woodev_pickup_address_replacing', {
-			detail: { fields: { billing_city: 'Москва' } },
-			bubbles: true,
-		} ) );
-
-		// The field now carries the point's own locality, not the picked entry's.
-		expect( select.value ).toBe( 'Москва' );
-
-		// The customer puts their own settlement back. Under an empty-only release this was
-		// swallowed: no second /select, and handleFieldChanged() then read the text change as a
-		// manual edit and dropped the confirmed record, re-locking the address.
-		instance.pick( resultItem );
-
-		expect( selectRequests().length ).toBe( 2 );
-	} );
-
 	// The other half of the rule, so a later change cannot "simplify" it into resetting on EVERY
 	// silent write: a write that does not CHANGE the field must leave the guard alone. It still
 	// tells the truth about what is on screen, and re-picking that entry really is the duplicate
@@ -6548,18 +6527,18 @@ describe( 'a pickup point address replacement must not read as a manual edit (#3
 		bootWithPickedSettlement();
 
 		replaceAddressLikePickupMount( {
-			billing_city: 'Москва',
+			billing_city: 'г. Moscow',
 			billing_address_1: 'ул Новокосинская, д 17 к 6',
 			billing_postcode: '111672',
 		}, true );
 
-		expect( document.getElementById( 'billing_city' ).value ).toBe( 'Москва' );
+		expect( document.getElementById( 'billing_city' ).value ).toBe( 'г. Moscow' );
 		expect( document.getElementById( 'billing_address_1' ).value ).toBe( 'ул Новокосинская, д 17 к 6' );
 		expect( document.getElementById( 'billing_postcode' ).value ).toBe( '111672' );
 
 		const store = window.WoodevCheckoutFieldStore.getStoreForField( 'billing_city' );
 
-		expect( store.getValue( 'billing_city' ) ).toBe( 'Москва' );
+		expect( store.getValue( 'billing_city' ) ).toBe( 'г. Moscow' );
 	} );
 
 	// Issue #961: under the #531 server guard (`ajax-select2`, custom settlements off) the
@@ -6583,18 +6562,54 @@ describe( 'a pickup point address replacement must not read as a manual edit (#3
 		expect( document.getElementById( 'billing_address_1' ).value ).toBe( 'ул Новокосинская, д 17 к 6' );
 	} );
 
-	it( 'issue #961: with custom settlements allowed the guard is off — the point locality is still announced and written', () => {
-		bootWithPickedSettlement( { mode: { settlement: 'ajax-select2' }, allowCustomSettlement: true } );
+	it.each( [
+		[ 'the default mode', {} ],
+		[ 'ajax-select2 with custom settlements allowed', { mode: { settlement: 'ajax-select2' }, allowCustomSettlement: true } ],
+		[ 'typeahead with custom settlements allowed', { mode: { settlement: 'typeahead' }, allowCustomSettlement: true } ],
+	] )( 'cards #2125/#2128: the veto holds in every mode — %s', ( label, extra ) => {
+		{
+			bootWithPickedSettlement( extra );
 
-		const fields = { billing_city: 'г.Москва' };
+			// Composite carrier name, a neighbouring settlement, a foreign spelling, a blank.
+			[ 'Moscow, Московская область', 'Mytishchi', 'г.Москва', '' ].forEach( ( locality ) => {
+				const fields = { billing_city: locality, billing_address_1: 'ул Новокосинская, д 17 к 6' };
 
-		document.body.dispatchEvent( new CustomEvent( 'woodev_pickup_address_replacing', {
-			detail: { fields: fields },
-			bubbles: true,
-		} ) );
+				document.body.dispatchEvent( new CustomEvent( 'woodev_pickup_address_replacing', {
+					detail: { fields: fields },
+					bubbles: true,
+				} ) );
 
-		expect( fields ).toHaveProperty( 'billing_city', 'г.Москва' );
-		expect( document.getElementById( 'billing_city' ).value ).toBe( 'г.Москва' );
+				expect( fields ).not.toHaveProperty( 'billing_city' );
+				expect( fields ).toHaveProperty( 'billing_address_1' );
+				expect( document.getElementById( 'billing_city' ).value ).toBe( 'Moscow' );
+			} );
+		}
+	} );
+
+	it( 'card #2128 (ticket 17273): «Волжский, Волгоградская область» never replaces the picked «Волжский»', () => {
+		boot( { region: true, settlement: true, address: true, countries: [ 'RU' ] } );
+
+		selectViaFake( callFor( 'billing_city' ), {
+			key: 'cdek:1', label: 'Волжский', level: 'settlement',
+			record: {
+				key: 'cdek:1', provider_id: 'cdek', level: 'settlement', country: 'RU', label: 'Волжский',
+				settlement: { name: 'Волжский', type: 'г' },
+			},
+		} );
+
+		const composite = { billing_city: 'Волжский, Волгоградская область' };
+		const plain = { billing_city: 'г Волжский' };
+		const neighbour = { billing_city: 'Волгоград' };
+
+		[ composite, plain, neighbour ].forEach( ( fields ) => document.body.dispatchEvent(
+			new CustomEvent( 'woodev_pickup_address_replacing', { detail: { fields: fields }, bubbles: true } )
+		) );
+
+		expect( composite ).not.toHaveProperty( 'billing_city' );
+		expect( neighbour ).not.toHaveProperty( 'billing_city' );
+		// The exact settlement, in another written form, still names the record.
+		expect( plain ).toHaveProperty( 'billing_city', 'г Волжский' );
+		expect( document.getElementById( 'billing_city' ).value ).toBe( 'г Волжский' );
 	} );
 
 	it( 'issue #961: with no confirmed settlement record there is nothing to protect — the write is not vetoed', () => {

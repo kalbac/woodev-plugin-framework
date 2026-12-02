@@ -7975,6 +7975,21 @@ test( 'the address replacement fires woodev_pickup_address_replacing carrying ev
 	expect( console ).toHaveWarned();
 } );
 
+test( 'a composite «Town, Region» locality is written as the town alone (#2125, #2128)', async () => {
+	setConfig( makeConfig( { replaceAddress: { enabled: true, billingOnly: true } } ) );
+	mountAll();
+	clickTrigger();
+
+	const seen = [];
+	document.body.addEventListener( 'woodev_pickup_address_replacing', ( e ) => seen.push( Object.assign( {}, e.detail.fields ) ) );
+
+	await selectAndConfirm( StubProvider.instances[ 0 ], point( { locality: 'Волжский, Волгоградская область' } ) );
+
+	expect( seen[ 0 ].billing_city ).toBe( 'Волжский' );
+	expect( document.getElementById( 'billing_city' ).value ).toBe( 'Волжский' );
+	expect( console ).toHaveWarned();
+} );
+
 test( 'the announcement arrives BEFORE the write — a listener still sees the OLD field values', async () => {
 	// The ordering is the whole point (#339): location-cascade.js re-seeds `resolved` from
 	// this event, and that must happen before the `change` events the write fires reach its
