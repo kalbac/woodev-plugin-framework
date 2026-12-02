@@ -55,9 +55,10 @@ final class Site_Orders_Definition {
 	 * @param string|null                                 $cancel_warning Null for a cancellation that asks for a reason; otherwise what the merchant should know before confirming one that asks for none (empty for nothing).
 	 * @param bool                                        $units          Whether an order opens into its units (since 2.1.28).
 	 * @param array<string,string>                        $schemes        Names of the marketplace's delivery schemes by code; with more than one the table gets a column and a filter (since 2.1.29).
+	 * @param bool                                        $sort_posting   Whether the posting column sorts (since 2.1.34); false when it shows text the SQL cannot order by.
 	 * @return array<string,mixed>
 	 */
-	public static function build( array $accounts, array $statuses, array $offered, ?Posting_Noun $noun = null, ?Site_Orders_Seller $seller = null, ?string $cancel_warning = null, bool $units = false, array $schemes = [] ): array {
+	public static function build( array $accounts, array $statuses, array $offered, ?Posting_Noun $noun = null, ?Site_Orders_Seller $seller = null, ?string $cancel_warning = null, bool $units = false, array $schemes = [], bool $sort_posting = true ): array {
 		$noun         = $noun ?? Posting_Noun::shipment();
 		$bulk         = null === $seller ? [] : $seller->bulk_definitions( self::EDIT );
 		$row_actions  = self::with_seller_actions( self::row_actions( $offered, $noun, $cancel_warning ), $seller );
@@ -69,10 +70,10 @@ final class Site_Orders_Definition {
 				'options' => $accounts,
 				'default' => (string) ( $accounts[0]['value'] ?? '' ),
 			],
-			'columns'     => self::columns( $noun, self::has_scheme_choice( $schemes ) ),
+			'columns'     => self::columns( $noun, self::has_scheme_choice( $schemes ), $sort_posting ),
 			'filters'     => self::filters( $statuses, $noun, self::has_scheme_choice( $schemes ) ? $schemes : [] ),
 			'sorts'       => [
-				'keys'    => Site_Orders_Storage::SORT_KEYS,
+				'keys'    => $sort_posting ? Site_Orders_Storage::SORT_KEYS : array_values( array_diff( Site_Orders_Storage::SORT_KEYS, [ 'posting' ] ) ),
 				'default' => [
 					'key'       => 'date',
 					'direction' => 'desc',
@@ -156,7 +157,7 @@ final class Site_Orders_Definition {
 	/**
 	 * @return array<int,array<string,mixed>>
 	 */
-	private static function columns( Posting_Noun $noun, bool $with_scheme ): array {
+	private static function columns( Posting_Noun $noun, bool $with_scheme, bool $sort_posting = true ): array {
 		$columns = [
 			[
 				'id'        => 'order',
@@ -169,8 +170,7 @@ final class Site_Orders_Definition {
 				'id'        => 'posting',
 				'label'     => Posting_Noun::capitalised( $noun->one() ),
 				'cell_type' => 'text',
-				'sort_key'  => 'posting',
-			],
+			] + ( $sort_posting ? [ 'sort_key' => 'posting' ] : [] ),
 			[
 				'id'        => 'status',
 				'label'     => __( 'Статус', 'woodev-plugin-framework' ),

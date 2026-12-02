@@ -150,6 +150,17 @@ final class Site_Orders_Rows {
 	}
 
 	/**
+	 * Tells whether the posting column shows the adapter's text, which the SQL cannot sort by.
+	 *
+	 * @since 2.1.34
+	 *
+	 * @return bool
+	 */
+	public function has_posting_numbers(): bool {
+		return null !== $this->numbers;
+	}
+
+	/**
 	 * Adds to the table's definition what the rows can carry beyond it: the delivery service's links.
 	 *
 	 * @since 2.1.29
@@ -208,7 +219,7 @@ final class Site_Orders_Rows {
 	private function cells( array $item, \WC_Order $order, string $url ): array {
 		$cells = [
 			'order'    => [ $this->order_number( $order, $url ) ],
-			'posting'  => $this->posting_number( $item ),
+			'posting'  => $this->posting_text( $item ),
 			'status'   => $this->status_items( $order, $item['status_raw'] ),
 			'date'     => $this->date( $order ),
 			'customer' => $this->customer( $order ),
@@ -230,8 +241,8 @@ final class Site_Orders_Rows {
 	 * @param array<string,mixed> $item The registry item.
 	 * @return string
 	 */
-	private function posting_number( array $item ): string {
-		$number = null === $this->numbers ? '' : trim( $this->numbers->posting_number( $item['external_key'], $item['member_ids'] ?? [] ) );
+	private function posting_text( array $item ): string {
+		$number = null === $this->numbers ? '' : trim( $this->numbers->posting_column_text( $item['external_key'], $item['member_ids'] ?? [] ) );
 
 		return '' === $number ? $item['external_key'] : $number;
 	}

@@ -931,7 +931,7 @@ What the UI audit of 18.11.2026 changed in the records shell and the two pages (
   WooCommerce status stays in the order); an order with no marketplace status shows the WooCommerce badge.
 - **The posting column shows what the merchant knows (2.1.34, #2082).** It shows the registry key, which is the marketplace's number
   only for a marketplace that keys a posting by it (Ozon). A grouped marketplace (Wildberries: `orderUid:склад`) implements the
-  optional `Admin\Shared\Posting_Numbers` (`posting_number( $external_key, $member_ids )`, empty string = the key); the reader then
+  optional `Admin\Shared\Posting_Numbers` (`posting_column_text( $external_key, $member_ids )`, empty string = the key; the column is then not sortable, SQL orders by the key); the reader then
   also hands over the member ids (`member_ids` of an item, from the registry's `members` column) and the table's search finds a row
   by the whole id of a member as well as by the key. On the posts table `Order_Screen` drops the post type's `title` support for a
   marketplace order, so the title field «Order &ndash; …» is not left alone where the order data box was.
