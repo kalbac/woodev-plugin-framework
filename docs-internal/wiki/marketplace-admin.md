@@ -2126,6 +2126,8 @@ Seller 2.0.x or delivery plugin on an older framework copy, sees no change; no c
   sentences join the card's import note (the same `Link_Report_Store` entry as the group and unit notes), shown in «Карточки на
   маркетплейсе». It reads the product and the card only. To show the note at the product tab too, the adapter stores the same sentence
   for its `Link_Notes` (WF12 above) from this method: the framework keeps no second store.
+  The import note holds one sentence a line, and `Link_Note_Badge` says identical lines once, so the stored sentence is not repeated
+  in the tooltip (#2141). A multi-sentence note stored before that fix is one line and stays repeated until the card is imported again.
 
 ## Verification
 

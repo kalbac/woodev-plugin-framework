@@ -927,6 +927,23 @@ final class CardImportTest extends Export_Test_Case {
 	}
 
 	/**
+	 * Each sentence of an import note is a line of its own, so a tooltip can say a repeated one once.
+	 *
+	 * @return void
+	 */
+	public function test_the_sentences_of_an_import_note_are_stored_one_a_line(): void {
+		$this->product_notes = new class() implements Import_Product_Notes {
+			public function import_product_notes( Account $account, Card_Content $content, \WC_Product $product ): array {
+				return [ 'Вес товара равен нулю.', 'Добавьте документы.' ];
+			}
+		};
+
+		$this->assertSame( Card_Import::CREATED, $this->import( $this->card() ) );
+
+		$this->assertSame( "Вес товара равен нулю.\nДобавьте документы.", $this->note()['text'] );
+	}
+
+	/**
 	 * An adapter that does not implement the seam imports with no note, as before.
 	 *
 	 * @return void

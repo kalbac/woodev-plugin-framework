@@ -597,7 +597,7 @@ final class Card_Import {
 		if ( [] === $warnings ) {
 			$this->notes->clear_import_note( $account->id(), $article );
 		} else {
-			$this->notes->set_import_note( $account->id(), $article, implode( ' ', $warnings ) );
+			$this->notes->set_import_note( $account->id(), $article, implode( "\n", $warnings ) ); // One a line, so a tooltip can tell a repeated one.
 		}
 	}
 
