@@ -1272,9 +1272,23 @@
 	 * the customer's own edit, or the next map query would look the point's town up by text
 	 * instead of using the settlement record's key. Any other text still trips the guard.
 	 *
-	 * @type {Object<string, string>}
+	 * @type {Object<string, {cityFieldId: string, text: string}>}
 	 */
 	var replacedCityText = {};
+
+	/**
+	 * Whether `city` is the text the address replacement wrote into the city field this mount
+	 * currently reads ({@see replacedCityText}).
+	 *
+	 * @param {Object} config
+	 * @param {string} city
+	 * @returns {boolean}
+	 */
+	function writtenByReplacement( config, city ) {
+		var memo = replacedCityText[ config.fieldId ];
+
+		return !! memo && memo.cityFieldId === resolveAddressTarget( config ) + '_city' && memo.text === city;
+	}
 
 	/**
 	 * Revokes the known-write memo ({@see replacedCityText}) on a buyer's own input into a city
@@ -1298,7 +1312,11 @@
 		}
 
 		Object.keys( replacedCityText ).forEach( function( fieldId ) {
-			if ( 'input' === event.type || replacedCityText[ fieldId ] !== target.value ) {
+			var memo = replacedCityText[ fieldId ];
+
+			// Only an event from the very city field the text was written to counts: a buyer's
+			// edit of the billing City says nothing about an untouched shipping pickup memo.
+			if ( memo.cityFieldId === target.id && ( 'input' === event.type || memo.text !== target.value ) ) {
 				delete replacedCityText[ fieldId ];
 			}
 		} );
@@ -1370,7 +1388,7 @@
 			key && key === location.settlementKey &&
 			'string' === typeof location.settlementName && '' !== location.settlementName &&
 			city && normalizeSettlementName( city, location.settlementType ) !== normalizeSettlementName( location.settlementName, location.settlementType ) &&
-			city !== replacedCityText[ config.fieldId ]
+			! writtenByReplacement( config, city )
 		) {
 			return city;
 		}
@@ -1605,7 +1623,7 @@
 		}
 
 		if ( has( target + '_city' ) ) {
-			replacedCityText[ config.fieldId ] = locality;
+			replacedCityText[ config.fieldId ] = { cityFieldId: target + '_city', text: locality };
 			writeAndFireChange( target + '_city', locality, locality );
 		}
 

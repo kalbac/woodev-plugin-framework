@@ -1849,7 +1849,7 @@ describe( 'resolveLocalityKey() — Task 15 (issue #159)', () => {
 	describe( 'the address replacement is a KNOWN write, not a stale city (#2125, #2128)', () => {
 		let seq = 0;
 
-		async function pickThenReopen( settlementName, locality, afterPick ) {
+		async function pickThenReopen( settlementName, locality, afterPick, column ) {
 			const queries = [];
 			// resolveLocalityKey() caches the key per field id for the page's life: one field per test.
 			const fieldId = 'pickup_known_write_' + ( ++seq );
@@ -1868,7 +1868,7 @@ describe( 'resolveLocalityKey() — Task 15 (issue #159)', () => {
 			setConfig( makeConfig( {
 				fieldId: fieldId,
 				strategy: 'bulk',
-				replaceAddress: { enabled: true, billingOnly: true },
+				replaceAddress: { enabled: true, billingOnly: 'shipping' !== column },
 				location: {
 					current: { key: 'cdek:44' },
 					settlementKey: 'cdek:44',
@@ -1877,7 +1877,12 @@ describe( 'resolveLocalityKey() — Task 15 (issue #159)', () => {
 				},
 			} ) );
 			mountAll();
-			setCitySelectValue( 'billing_city', settlementName );
+
+			if ( 'shipping' === column ) {
+				document.querySelector( '[name="ship_to_different_address"]' ).checked = true;
+			}
+
+			setCitySelectValue( ( column || 'billing' ) + '_city', settlementName );
 			clickTrigger();
 			await flushAsync();
 
@@ -1934,6 +1939,19 @@ describe( 'resolveLocalityKey() — Task 15 (issue #159)', () => {
 			expect( queries[ queries.length - 1 ].locality ).toBe( 'Внуковское' );
 			expect( console ).toHaveWarned();
 		} );
+
+		test.each( [ [ 'shipping', 'billing' ], [ 'billing', 'shipping' ] ] )(
+			'%s pickup memo survives input and change on the %s city',
+			async ( written, other ) => {
+				const queries = await pickThenReopen( 'Москва', 'Внуковское', () => {
+					fireOn( other + '_city', 'input' );
+					fireOn( other + '_city', 'change' );
+				}, written );
+
+				expect( queries[ queries.length - 1 ].locality ).toBe( 'cdek:44' );
+				expect( console ).toHaveWarned();
+			}
+		);
 
 		test( 'an unchanged change event (checkout churn) keeps the memo', async () => {
 			const queries = await pickThenReopen( 'Москва', 'Внуковское', () => {
