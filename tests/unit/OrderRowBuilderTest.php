@@ -42,8 +42,8 @@ class OrderRowBuilderTest extends TestCase {
 		Functions\when( 'get_edit_user_link' )->alias( static function ( int $user_id ): string {
 			return "https://example.test/wp-admin/user-edit.php?user_id={$user_id}";
 		} );
-		Functions\when( 'wc_price' )->alias( static function ( $amount ): string {
-			return (string) $amount;
+		Functions\when( 'wc_price' )->alias( static function ( $amount, array $args = [] ): string {
+			return ( $args['currency'] ?? '' ) . (string) $amount;
 		} );
 		// Mirrors wp-includes/formatting.php: drop script/style wholesale, then tags.
 		Functions\when( 'wp_strip_all_tags' )->alias(
@@ -507,7 +507,7 @@ class OrderRowBuilderTest extends TestCase {
 		$item->shouldReceive( 'get_name' )->andReturn( 'СДЭК' );
 		$item->shouldReceive( 'get_meta' )->with( '_woodev_shipping_seller_cost' )->andReturn( '250' );
 
-		$order = $this->make_order( [ 'get_shipping_method' => 'Доставка Wildberries, СДЭК', 'get_formatted_shipping_address' => '', 'get_formatted_shipping_full_name' => '', 'get_shipping_methods' => [ $item ] ] );
+		$order = $this->make_order( [ 'get_shipping_method' => 'Доставка Wildberries, СДЭК', 'get_formatted_shipping_address' => '', 'get_formatted_shipping_full_name' => '', 'get_shipping_methods' => [ $item ], 'get_currency' => 'USD' ] );
 
 		$builder = new Order_Row_Builder();
 		$row     = $builder->build( $order, $this->provider() );
@@ -518,9 +518,9 @@ class OrderRowBuilderTest extends TestCase {
 		$preview_shipping = $preview->invoke( $builder, $order, $this->provider() );
 
 		$this->assertSame( 'СДЭК', $row['shipping']['method_title'] );
-		$this->assertStringContainsString( '250', $row['shipping']['formatted_total'] );
+		$this->assertSame( 'USD250', $row['shipping']['formatted_total'] );
 		$this->assertStringNotContainsString( '300', $row['shipping']['formatted_total'] );
-		$this->assertSame( 'СДЭК', $preview_shipping['method_title'] );
+		$this->assertSame( 'СДЭК: USD250', $preview_shipping['method_title'] );
 	}
 
 	public function test_shipping_of_an_order_of_the_shops_own_is_unchanged(): void {

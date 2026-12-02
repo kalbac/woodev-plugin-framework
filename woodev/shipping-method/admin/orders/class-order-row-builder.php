@@ -332,7 +332,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Admin\\Orders\\Order_Row_Bu
 					self::to_multiline_plain_text( (string) $order->get_formatted_shipping_address( '' ) ),
 					$order->get_formatted_shipping_full_name()
 				),
-				'method_title'     => $this->shipping_title( $order, $provider ),
+				'method_title'     => $this->preview_shipping_title( $order, $provider ),
 				'destination_kind' => $destination['kind'],
 				'destination_text' => $destination['text'],
 			];
@@ -552,18 +552,40 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Admin\\Orders\\Order_Row_Bu
 		}
 
 		/**
-		 * What the delivery costs: for a marketplace order the carrier's price (the shop's cost), not what the buyer paid.
+		 * What the delivery costs, as plain text: for a marketplace order the carrier's price (the shop's cost) in the ORDER's
+		 * currency, not what the buyer paid.
 		 *
 		 * @since 2.1.34
 		 *
 		 * @param \WC_Order            $order    order.
 		 * @param Orders_Provider|null $provider matched carrier, or null.
-		 * @return string|float
+		 * @return string
 		 */
-		private function shipping_amount( \WC_Order $order, ?Orders_Provider $provider ) {
+		private function shipping_total_text( \WC_Order $order, ?Orders_Provider $provider ): string {
 			$line = $this->carrier_line( $order, $provider );
 
-			return null !== $line ? $line->get_meta( Order_Editor::SELLER_COST_ITEM_META ) : $order->get_shipping_total();
+			if ( null === $line ) {
+				return self::to_plain_text( wc_price( $order->get_shipping_total() ) );
+			}
+
+			return self::to_plain_text( wc_price( $line->get_meta( Order_Editor::SELLER_COST_ITEM_META ), [ 'currency' => $order->get_currency() ] ) );
+		}
+
+		/**
+		 * The preview's delivery name: the carrier's line with its cost for a marketplace order, since the preview has no total field.
+		 *
+		 * @since 2.1.34
+		 *
+		 * @param \WC_Order            $order    order.
+		 * @param Orders_Provider|null $provider matched carrier, or null.
+		 * @return string
+		 */
+		private function preview_shipping_title( \WC_Order $order, ?Orders_Provider $provider ): string {
+			$title = $this->shipping_title( $order, $provider );
+
+			return null !== $this->carrier_line( $order, $provider )
+				? $title . ': ' . $this->shipping_total_text( $order, $provider )
+				: $title;
 		}
 
 		/**
@@ -581,7 +603,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Admin\\Orders\\Order_Row_Bu
 
 			return [
 				'method_title'      => $this->shipping_title( $order, $provider ),
-				'formatted_total'   => self::to_plain_text( wc_price( $this->shipping_amount( $order, $provider ) ) ),
+				'formatted_total'   => $this->shipping_total_text( $order, $provider ),
 				'destination_kind'  => $destination['kind'],
 				'destination_text'  => $destination['text'],
 			];
