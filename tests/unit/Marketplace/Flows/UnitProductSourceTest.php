@@ -9,8 +9,10 @@ namespace Woodev\Tests\Unit\Marketplace\Flows;
 
 use Brain\Monkey\Functions;
 use Woodev\Framework\Marketplace\Flows\Unit_Product_Source;
+use Woodev\Framework\Marketplace\Flows\Unit_Products;
 use Woodev\Tests\Unit\Marketplace\Data\Support\Sqlite_Tables;
 use Woodev\Tests\Unit\Marketplace\Support\Export_Test_Case;
+use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace\Fake_Id_Units;
 
 /**
  * Runs the source's real SQL on SQLite over the three WordPress tables it reads.
@@ -67,10 +69,11 @@ final class UnitProductSourceTest extends Export_Test_Case {
 	/**
 	 * The source.
 	 *
+	 * @param Fake_Id_Units|null $by_id An adapter that can match by product id.
 	 * @return Unit_Product_Source
 	 */
-	private function source(): Unit_Product_Source {
-		return new Unit_Product_Source( $this->db, $this->profiles(), Sqlite_Tables::MARKETPLACE_ID );
+	private function source( ?Fake_Id_Units $by_id = null ): Unit_Product_Source {
+		return new Unit_Product_Source( $this->db, $this->profiles(), Sqlite_Tables::MARKETPLACE_ID, $by_id );
 	}
 
 	/**
@@ -106,5 +109,34 @@ final class UnitProductSourceTest extends Export_Test_Case {
 		$this->assertSame( [ 9 ], $ids( $this->source()->matching( $this->account_id, [], [ 'coat|L' ] ) ) );
 		$this->assertSame( [], $this->source()->matching( $this->account_id, [ 'FOREIGN' ], [] ), 'half-made by another account: not even by its SKU' );
 		$this->assertSame( [], $this->source()->matching( $this->account_id, [], [] ) );
+	}
+
+	/**
+	 * An account that matches by product id may find any product, one with nothing else to compare too; another account of the
+	 * same adapter is listed as ever. A variable parent and a trashed product stay out.
+	 *
+	 * @return void
+	 */
+	public function test_an_account_matching_by_product_id_lists_every_candidate(): void {
+		$ids = static function ( array $products ): array {
+			return array_column( $products, 'id' );
+		};
+
+		$this->assertSame( [ 1, 3, 4, 6, 7, 9 ], $ids( $this->source( new Fake_Id_Units( true ) )->products( null, $this->account_id ) ) );
+		$this->assertSame( [ 1, 3, 4, 7, 9 ], $ids( $this->source( new Fake_Id_Units( false ) )->products( null, $this->account_id ) ) );
+		$this->assertSame( [ 6 ], $ids( $this->source( new Fake_Id_Units( true ) )->matching( $this->account_id, [], [], [ '2', '5', '6', '999', '6x' ] ) ) );
+	}
+
+	/**
+	 * The import's lookup reads the product an id key names.
+	 *
+	 * @return void
+	 */
+	public function test_the_import_lookup_finds_a_product_by_its_id(): void {
+		$units = new Fake_Id_Units( true );
+		$found = ( new Unit_Products( $units, $this->source( $units ), $this->links() ) )->find( $this->account_id, [ Fake_Id_Units::card( '6' ), Fake_Id_Units::card( '999' ) ] );
+
+		$this->assertSame( [ 6 ], $found['shop-6']['matches'] );
+		$this->assertSame( [], $found['shop-999']['matches'] );
 	}
 }

@@ -1445,7 +1445,7 @@ Separate interface for the same reason as above
 
 | Method | Contract |
 |---|---|
-| `match_keys( $card )` | ordered `Match_Key::barcode()` / `Match_Key::sku()`; the same keys in the same order for every card, empty values where one does not apply. Values are compared as raw strings |
+| `match_keys( $card )` | ordered `Match_Key::barcode()` / `Match_Key::sku()` / `Match_Key::product_id()` (below); the same keys in the same order for every card, empty values where one does not apply. Values are compared as raw strings |
 | `shown_article( $offer_id, $card = [] )` | what «Артикул» shows: the **current** article and the unit beside it (`Shown_Article`); `$card` is the stored list's row, `[]` when there is none |
 | `import_sku( $card )` | the SKU candidate the import writes, `''` for none |
 
@@ -1460,6 +1460,14 @@ refused before any write. A renamed article keeps the key: the adapter resolves 
 **Matching** (`Unit_Matcher`): the first rank at which any product matches decides. One product → pair; several, or one product
 claimed by two cards → a conflict stored per link run (`Link_Report_Store::conflicts()`) and said at the card. Products with a
 link, and products the importer is making for another unit, are no candidates. No near matches.
+
+**By WooCommerce id** (`2.1.36`, #2110, Avito spec §11.1). `Match_Key::product_id()` holds decimal strings and is compared with
+the id of a simple product or a variation (never a variable parent), byte for byte; no kind is ever read as another. An adapter
+that declares it also implements the optional `Product_Id_Matching`: `matches_by_product_id( $account_id )` makes
+`Unit_Product_Source` list that account's products that have no SKU and no barcode, both for the link run and for the candidate
+count of «Связать по артикулу» (the count is asked before any card is read, so the keys cannot tell it). Without the interface
+the id key finds only products the source lists anyway. Which key carries a card's old identifier is the adapter's choice per
+account: give the other kind with no values.
 
 **Import** (`Unit_Products`): the unit's product is the one carrying the pending mark `_woodev_{id}_import_unit` (first save →
 link); else the one the importer made for it (`_woodev_{id}_unit`, kept for good, so «Снять связь» + import does not make a

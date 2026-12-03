@@ -27,7 +27,12 @@ final class Match_Key {
 	public const BARCODE = 'barcode';
 
 	/**
-	 * Kind: {@see self::SKU} or {@see self::BARCODE}.
+	 * The values are compared with the WooCommerce id of the simple product or the variation.
+	 */
+	public const PRODUCT_ID = 'product_id';
+
+	/**
+	 * Kind: {@see self::SKU}, {@see self::BARCODE} or {@see self::PRODUCT_ID}.
 	 *
 	 * @var string
 	 */
@@ -81,6 +86,19 @@ final class Match_Key {
 	 */
 	public static function barcode( array $values ): self {
 		return new self( self::BARCODE, $values );
+	}
+
+	/**
+	 * A key compared with the product's WooCommerce id, the id of a variation for a variation. A SKU or a barcode is never read
+	 * as an id, nor an id as one of them. An adapter that declares this key also implements {@see Product_Id_Matching}.
+	 *
+	 * @since 2.1.36
+	 *
+	 * @param array<int,mixed> $values Ids as decimal strings the card's product may have; none when the key does not apply to the card.
+	 * @return self
+	 */
+	public static function product_id( array $values ): self {
+		return new self( self::PRODUCT_ID, $values );
 	}
 
 	/**
