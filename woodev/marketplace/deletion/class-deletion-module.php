@@ -161,7 +161,8 @@ final class Deletion_Module {
 			Effective_Settings::for_adapter( $adapter->id() ),
 			$has_push,
 			Posting_Noun::for_descriptor( $adapter->settings_descriptor() ),
-			$adapter instanceof Delivery_Schemes
+			$adapter instanceof Delivery_Schemes,
+			! $adapter->supports( Capability::NO_WAREHOUSES )
 		);
 
 		return [

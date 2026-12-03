@@ -527,8 +527,10 @@ What the code settled, where the text above left it open:
   management a source: in stock → the account setting `unmanaged_stock_quantity` («Количество для товаров без учёта остатков»,
   default from the adapter), out of stock → 0; backorder counts as in stock. Such a product changes no quantity, so
   `Stock_Intents` then also hooks `woocommerce_{product,variation}_set_stock_status`; stock mode «from the marketplace» never
-  mirrors into it. A changed number fires `account_warehouse_changed`, so the cards are reseeded. Not covered here: the
-  module-wide «склад» wording outside these controls (AF11).
+  mirrors into it. A changed number fires `account_warehouse_changed`, so the cards are reseeded. The order cancel dialog
+  and the account deletion warning have a «склад»-free variant too. Every other «склад» string of the module sits behind a
+  chosen or switched-off warehouse (the bulk «Выбрать склад», the link tooltip, the support report line, the account status),
+  which such a marketplace has no control to set.
 - **Notification types are switches.** The adapter declares them in `Push_Protocol::webhook_types()` (`Webhook_Type`: id = the
   decoder's event type, label, purpose, cabinet location, default). The framework registers one toggle per type
   (`woodev_{plugin id}_webhook_{type id}`), explains them in the first card, and `Notification_Intake` stores a switched-off type
