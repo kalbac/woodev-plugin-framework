@@ -178,6 +178,17 @@ interface Task_Ledger {
 	public function get( int $task_id ): ?Async_Task;
 
 	/**
+	 * Returns a task like {@see self::get()}, but never takes a refused read for «no such task».
+	 *
+	 * @since 2.1.36
+	 *
+	 * @param int $task_id Task id.
+	 * @return Async_Task|null Null when there is no such task.
+	 * @throws \RuntimeException When the database refuses the read.
+	 */
+	public function get_or_fail( int $task_id ): ?Async_Task;
+
+	/**
 	 * Finds the unfinished task of an account that carries a marketplace task id, so that a marketplace that answers «this task
 	 * already exists» does not get a second one.
 	 *

@@ -40,6 +40,12 @@ final class Async_Task {
 	public const RESULT_REFUSAL = 'refusal';
 
 	/**
+	 * Key of the result payload that holds the failed polls and the delay a poll brought forward must keep
+	 * ({@see \Woodev\Framework\Marketplace\Jobs\Poll_Hold}).
+	 */
+	public const RESULT_POLL_HOLD = 'poll_hold';
+
+	/**
 	 * Local id, null before the task is stored.
 	 *
 	 * @var int|null

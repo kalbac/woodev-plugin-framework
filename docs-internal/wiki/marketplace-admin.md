@@ -1393,6 +1393,35 @@ asking for that article and ends by itself (`done_with_errors`, since a skipped 
 interface nothing changes (Ozon). A task still being built counts as open too; the batch runner already drops a link reset before
 the request.
 
+## A marketplace with its own poll cadence (#2100, `2.1.36`)
+
+Card AF4 of the Avito design (§10). A task is polled every minute for ten minutes, then every five; a marketplace whose results
+arrive over days would pay thousands of idle runs. The **optional** `Flows\Import_Poll_Schedule` on the `Card_Lifecycle` names
+one interval (`import_poll_interval()`) that replaces both periods, the first poll after the submit included (the shape of
+`Price_Task_Schedule`). Without it nothing changes.
+
+**Waking.** The adapter's plugin fires `woodev_{plugin id}_import_results_arrived( account_id )` when new results are stored.
+`Poll_Task_Runner::wake()` polls at once every accepted or finished import task of that account that still owns unfinished
+links. A task still being sent is skipped: its poll would expire it. A card already `created` that only lacks a late identifier
+owns no unfinished link and is not woken.
+
+**One pending poll per task.** A wake that merely added an action would start a second chain that never ends, and so would the
+recovery sweep once the interval exceeds its 30-minute window. With a cadence: a wake, a wait and a retry **replace** the
+pending poll; the first poll, a run's regular next poll and the sweep **leave** a pending one alone, so a signal that arrives
+during a run survives it. «Look, cancel, schedule» is not atomic in Action Scheduler, so each change runs under
+`GET_LOCK` per task (`Jobs\Poll_Queue_Lock`, waits 5 s; when it stays taken nothing is scheduled and the sweep recovers).
+
+**A wake never cuts a wait.** A failure, a throttle or an account pause stores `result.poll_hold` on the task row — failed polls
+in a row and «not before» (`Jobs\Poll_Hold`). A wake leaves a held task's queue alone, and a poll that runs early anyway (a
+signal that overlapped a failing run, a busy account, the sweep) reschedules itself to the end of the hold without a request,
+keeping the stored failure count. Only a successful poll clears it. So the backoff and the five-failure cap stand.
+A wake, a busy account and an early run never replace a pending **retry** (attempt above zero). If the hold cannot be stored,
+the wait is queued as a retry (a throttle or a pause then costs one rung of the ladder), so it still stands. A task that cannot be
+read under the claim is not polled. The ledger's read-and-merge writes of `result` throw `Persistence_Exception` when the read is
+refused (`Task_Ledger::get_or_fail()`): a refused read never means «nothing stored».
+
+**Limits.** Deadlines are checked at a poll, so one may pass up to an interval, or a wait, late.
+
 ## The run's claim handed to the export gateway (#2054, `2.1.29`)
 
 An optional interface on the `Export_Gateway`, `Flows\Receives_Export_Claim`, for an adapter whose own reads, waits or several
