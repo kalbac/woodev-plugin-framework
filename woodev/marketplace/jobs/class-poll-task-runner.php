@@ -42,6 +42,9 @@ defined( 'ABSPATH' ) || exit;
  *
  * Both deadlines (24 hours and 3 hours) are defaults: an adapter whose lifecycle is {@see Import_Deadlines} sets its own.
  *
+ * For a marketplace with its own cadence ({@see Import_Poll_Schedule}) a deadline is not the last word: «results arrived» also
+ * wakes the finished tasks whose links a deadline failed, and a result that arrived late moves each link to its real state.
+ *
  * Ownership: a run holds the account row's claim and every link write carries it plus the state the run read, so an older answer
  * cannot move a card back. Waits from the governor or a throttle reschedule without counting an attempt; a failed call or an
  * unexpected exception is retried on the {@see Backoff} ladder and the fifth failure gives up on what is still open.
@@ -78,6 +81,14 @@ final class Poll_Task_Runner {
 
 	private const OWNER_SCAN_LIMIT = 1000;
 	private const FAILURE_CODE     = 'poll_task_failed';
+
+	private const ERROR_TASK_EXPIRED     = 'task_expired';
+	private const ERROR_CARD_NOT_CREATED = 'card_not_created';
+
+	/**
+	 * The errors of links a deadline failed: a result that arrives late still moves such a link.
+	 */
+	private const DEADLINE_ERRORS = [ self::ERROR_TASK_EXPIRED, self::ERROR_CARD_NOT_CREATED ];
 
 	private const PHASE_OPEN    = 'open';
 	private const PHASE_DONE    = 'done';
@@ -215,9 +226,9 @@ final class Poll_Task_Runner {
 	}
 
 	/**
-	 * Polls the open import tasks of an account at once, instead of at their next turn. A task that waits after a failure, a
-	 * throttle or an account pause keeps its wait ({@see Poll_Hold}). Does nothing for an adapter without
-	 * {@see Import_Poll_Schedule}.
+	 * Polls the open import tasks of an account at once, instead of at their next turn, and the finished ones that own a link a
+	 * deadline failed, so that a late result is read. A task that waits after a failure, a throttle or an account pause keeps its
+	 * wait ({@see Poll_Hold}). Does nothing for an adapter without {@see Import_Poll_Schedule}.
 	 *
 	 * @since 2.1.36
 	 *
@@ -241,17 +252,21 @@ final class Poll_Task_Runner {
 	}
 
 	/**
-	 * Lists the account's tasks that own unfinished links and can be polled: a task still being sent is left alone, its poll
-	 * would expire it.
+	 * Lists the account's tasks that can be polled and own unfinished links or links a deadline failed: a task still being sent is
+	 * left alone, its poll would expire it.
 	 *
 	 * @param int $account_id Account id.
 	 * @return Async_Task[]
 	 * @throws Persistence_Exception When the links cannot be read.
 	 */
 	private function tasks_to_wake( int $account_id ): array {
-		$tasks = [];
+		$tasks    = [];
+		$task_ids = array_merge(
+			$this->links->owning_task_ids( self::UNFINISHED_STATES, self::OWNER_SCAN_LIMIT ),
+			$this->links->failed_task_ids( $account_id, self::DEADLINE_ERRORS, self::OWNER_SCAN_LIMIT )
+		);
 
-		foreach ( $this->links->owning_task_ids( self::UNFINISHED_STATES, self::OWNER_SCAN_LIMIT ) as $task_id ) {
+		foreach ( array_unique( $task_ids ) as $task_id ) {
 			$task = $this->ledger->get( $task_id );
 
 			if ( null !== $task && $this->is_pollable_import( $task ) && $task->account_id() === $account_id ) {
@@ -366,6 +381,10 @@ final class Poll_Task_Runner {
 			return;
 		}
 
+		if ( self::PHASE_DONE === $import && self::PHASE_HANDLED === $this->poll_late_results( $account, $task, $attempt, $fence ) ) {
+			return;
+		}
+
 		$cards = $this->poll_lifecycle( $account, $task, $attempt, $fence );
 
 		if ( self::PHASE_HANDLED === $cards ) {
@@ -395,19 +414,19 @@ final class Poll_Task_Runner {
 
 		if ( $this->age( $task ) > $this->task_deadline() || ! $this->is_readable( $task ) ) {
 			$this->hold( $task->account_id(), $fence );
-			$this->close_open_items( $task_id, 'task_expired', $this->expiry_text( $task ), $fence );
+			$this->close_open_items( $task_id, self::ERROR_TASK_EXPIRED, $this->expiry_text( $task ), $fence );
 			$this->ledger->record_poll( $task_id, Async_Task::STATUS_EXPIRED );
 
 			return self::PHASE_DONE;
 		}
 
 		try {
-			$outcomes = $this->read_import( $account, $task );
+			$outcomes = $this->read_import( $account, $task, $this->pending_items( $task_id ) );
 		} catch ( \Throwable $thrown ) {
 			return $this->after_failure( $account, $task, $attempt, $this->remote_error( $thrown ), $fence );
 		}
 
-		$this->apply_import( $task_id, $outcomes, $fence );
+		$this->apply_import( $task_id, $this->pending_items( $task_id ), $outcomes, Link_Record::STATE_SUBMITTED, $fence );
 		$this->hold( $task->account_id(), $fence );
 
 		$items = $this->ledger->items( $task_id );
@@ -463,38 +482,33 @@ final class Poll_Task_Runner {
 	}
 
 	/**
-	 * Asks the marketplace for the import result, by the task id or by the articles still open. A task that waits for the cards of a
-	 * refused re-send asks the card list only: the refusal itself says nothing about the earlier request.
+	 * Asks the marketplace for the import result, by the task id or by the articles asked about. A task that waits for the cards of
+	 * a refused re-send asks the card list only: the refusal itself says nothing about the earlier request.
 	 *
-	 * @param Account    $account Account.
-	 * @param Async_Task $task    A readable task.
+	 * @param Account           $account Account.
+	 * @param Async_Task        $task    A readable task.
+	 * @param array<string,int> $items   The items asked about: article => link id.
 	 * @return array<string,Import_Outcome> By article.
 	 * @throws \Throwable When the request fails.
 	 */
-	private function read_import( Account $account, Async_Task $task ): array {
+	private function read_import( Account $account, Async_Task $task, array $items ): array {
 		$remote_task_id = $task->remote_task_id();
 
 		if ( null !== $remote_task_id ) {
 			return $this->lifecycle->read_import( $account, $remote_task_id, $this->scheduler->poll_hook() );
 		}
 
-		$open = [];
+		$articles = array_map( 'strval', array_keys( $items ) );
 
-		foreach ( $this->ledger->items( (int) $task->task_id() ) as $item ) {
-			if ( Task_Ledger::ITEM_PENDING === $item['status'] ) {
-				$open[] = $item['offer_id'];
-			}
-		}
-
-		if ( [] === $open || ! $this->lifecycle instanceof Article_Keyed_Lifecycle ) {
+		if ( [] === $articles || ! $this->lifecycle instanceof Article_Keyed_Lifecycle ) {
 			return [];
 		}
 
 		if ( '' !== $task->refusal() ) {
-			return self::listed_cards( $this->lifecycle->find_cards( $account, $open, $this->scheduler->poll_hook() ) );
+			return self::listed_cards( $this->lifecycle->find_cards( $account, $articles, $this->scheduler->poll_hook() ) );
 		}
 
-		return $this->lifecycle->read_import_by_articles( $account, $open, $this->scheduler->poll_hook() );
+		return $this->lifecycle->read_import_by_articles( $account, $articles, $this->scheduler->poll_hook() );
 	}
 
 	/**
@@ -515,22 +529,16 @@ final class Poll_Task_Runner {
 	/**
 	 * Writes each final import item to the ledger and its link.
 	 *
-	 * @param int                          $task_id  Task id.
-	 * @param array<string,Import_Outcome> $outcomes What the marketplace reports, by article.
-	 * @param Claim_Fence                  $fence    The run's claim.
+	 * @param int                          $task_id    Task id.
+	 * @param array<string,int>            $items      The items that may change: article => link id.
+	 * @param array<string,Import_Outcome> $outcomes   What the marketplace reports, by article.
+	 * @param string                       $from_state The state their links must still have.
+	 * @param Claim_Fence                  $fence      The run's claim.
 	 * @return void
 	 */
-	private function apply_import( int $task_id, array $outcomes, Claim_Fence $fence ): void {
-		$by_offer = [];
-
-		foreach ( $this->ledger->items( $task_id ) as $item ) {
-			if ( Task_Ledger::ITEM_PENDING === $item['status'] ) {
-				$by_offer[ $item['offer_id'] ] = $item['link_id'];
-			}
-		}
-
+	private function apply_import( int $task_id, array $items, array $outcomes, string $from_state, Claim_Fence $fence ): void {
 		foreach ( $outcomes as $offer_id => $outcome ) {
-			$link_id = $by_offer[ (string) $offer_id ] ?? null;
+			$link_id = $items[ (string) $offer_id ] ?? null;
 
 			if ( null === $link_id || ! $outcome->is_final() ) {
 				continue;
@@ -545,10 +553,126 @@ final class Poll_Task_Runner {
 				$columns['remote_ids'] = $outcome->remote_ids();
 			}
 
-			if ( $this->links->advance( $link_id, $task_id, $outcome->link_state(), $columns, $fence, Link_Record::STATE_SUBMITTED ) ) {
+			if ( $this->links->advance( $link_id, $task_id, $outcome->link_state(), $columns, $fence, $from_state ) ) {
 				$this->ledger->settle_item( $task_id, $link_id, $outcome->item_status(), $outcome->errors() );
 			}
 		}
+	}
+
+	/**
+	 * Lists the task's items still waiting for their result.
+	 *
+	 * @param int $task_id Task id.
+	 * @return array<string,int> Article => link id.
+	 */
+	private function pending_items( int $task_id ): array {
+		$pending = [];
+
+		foreach ( $this->ledger->items( $task_id ) as $item ) {
+			if ( Task_Ledger::ITEM_PENDING === $item['status'] ) {
+				$pending[ $item['offer_id'] ] = $item['link_id'];
+			}
+		}
+
+		return $pending;
+	}
+
+	/**
+	 * Reads what a finished task still owes the links a deadline failed: a result that arrived late moves each to its real state.
+	 * Only for a marketplace with its own cadence ({@see Import_Poll_Schedule}), whose «results arrived» wakes such a task. A link
+	 * the marketplace still says nothing final about stays failed; an import that succeeded late goes on to its card.
+	 *
+	 * @param Account     $account Account.
+	 * @param Async_Task  $task    A task whose import is over.
+	 * @param int         $attempt Failed polls in a row.
+	 * @param Claim_Fence $fence   The run's claim.
+	 * @return string `done`, or `handled` (a failure scheduled its own retry).
+	 */
+	private function poll_late_results( Account $account, Async_Task $task, int $attempt, Claim_Fence $fence ): string {
+		if ( null === $this->poll_schedule() || ! $this->is_readable( $task ) ) {
+			return self::PHASE_DONE;
+		}
+
+		$task_id = (int) $task->task_id();
+
+		// Both lists are read before anything is written: a card the import step fails below is not asked about twice.
+		$cards = $this->uncreated_cards( $task_id );
+		$items = $this->expired_items( $task_id );
+
+		try {
+			$card_outcomes   = [] === $cards ? [] : $this->lifecycle->read_cards( $account, $cards, $this->scheduler->poll_hook() );
+			$import_outcomes = [] === $items ? [] : $this->read_import( $account, $task, $items );
+		} catch ( \Throwable $thrown ) {
+			return $this->after_failure( $account, $task, $attempt, $this->remote_error( $thrown ), $fence );
+		}
+
+		$this->apply_cards( $account, $task_id, $cards, self::final_cards( $card_outcomes ), $fence );
+		$this->apply_import( $task_id, $items, $import_outcomes, Link_Record::STATE_FAILED, $fence );
+
+		return self::PHASE_DONE;
+	}
+
+	/**
+	 * Lists the items whose links failed because the task's deadline passed without their result.
+	 *
+	 * @param int $task_id Task id.
+	 * @return array<string,int> Article => link id.
+	 */
+	private function expired_items( int $task_id ): array {
+		$expired = [];
+
+		foreach ( $this->links->failed_by_task( $task_id, self::ERROR_TASK_EXPIRED ) as $link ) {
+			$expired[ (int) $link->link_id() ] = true;
+		}
+
+		if ( [] === $expired ) {
+			return [];
+		}
+
+		$items = [];
+
+		foreach ( $this->ledger->items( $task_id ) as $item ) {
+			if ( isset( $expired[ $item['link_id'] ] ) ) {
+				$items[ $item['offer_id'] ] = $item['link_id'];
+			}
+		}
+
+		return $items;
+	}
+
+	/**
+	 * Lists the links that failed because their card was not created before the card deadline.
+	 *
+	 * @param int $task_id Task id.
+	 * @return array<string,Link_Record> Card identifier => link.
+	 */
+	private function uncreated_cards( int $task_id ): array {
+		$cards = [];
+
+		foreach ( $this->links->failed_by_task( $task_id, self::ERROR_CARD_NOT_CREATED ) as $link ) {
+			$card_id = $link->remote_id( $this->lifecycle->card_id_name() );
+
+			if ( null !== $card_id ) {
+				$cards[ (string) $card_id ] = $link;
+			}
+		}
+
+		return $cards;
+	}
+
+	/**
+	 * Keeps the answers that settle a card: created or declined. A card still on its way leaves its link failed.
+	 *
+	 * @param array<string,Card_Outcome> $outcomes What the marketplace reports, by card identifier.
+	 * @return array<string,Card_Outcome>
+	 */
+	private static function final_cards( array $outcomes ): array {
+		return array_filter(
+			$outcomes,
+			static function ( Card_Outcome $outcome ): bool {
+				return $outcome->is_created() || $outcome->is_failed();
+			}
+		);
 	}
 
 	/**
@@ -588,7 +712,7 @@ final class Poll_Task_Runner {
 
 		foreach ( $this->waiting_cards( $task_id, true ) as $card_id => $link ) {
 			if ( ! isset( $created[ $card_id ] ) ) {
-				$this->fail_link( $task_id, $link, 'card_not_created', sprintf( /* translators: 1: number of hours, 2: the marketplace's status of the card. */ __( 'Карточка не создана за %1$d ч.; статус маркетплейса: %2$s.', 'woodev-plugin-framework' ), self::hours( $this->card_deadline() ), $texts[ $card_id ] ?? $link->card_state() ), $fence );
+				$this->fail_link( $task_id, $link, self::ERROR_CARD_NOT_CREATED, sprintf( /* translators: 1: number of hours, 2: the marketplace's status of the card. */ __( 'Карточка не создана за %1$d ч.; статус маркетплейса: %2$s.', 'woodev-plugin-framework' ), self::hours( $this->card_deadline() ), $texts[ $card_id ] ?? $link->card_state() ), $fence );
 			}
 		}
 

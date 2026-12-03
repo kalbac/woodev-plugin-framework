@@ -758,6 +758,46 @@ final class Wpdb_Link_Store implements Link_Store {
 	}
 
 	/**
+	 * Lists the rows a task owns that failed with one error.
+	 *
+	 * @since 2.1.36
+	 *
+	 * @param int    $task_id    Task id.
+	 * @param string $error_code Stored error code.
+	 * @return Link_Record[]
+	 * @throws Persistence_Exception When the database refused a read.
+	 */
+	public function failed_by_task( int $task_id, string $error_code ): array {
+		$sql = $this->db->prepare( 'SELECT * FROM %i WHERE last_task_id = %d AND card_state = %s AND last_error_code = %s ORDER BY link_id ASC', $this->table, $task_id, Link_Record::STATE_FAILED, $error_code );
+
+		return $this->records( $sql );
+	}
+
+	/**
+	 * Lists the tasks that own failed offer rows of an account with one of the given errors.
+	 *
+	 * @since 2.1.36
+	 *
+	 * @param int      $account_id  Account id.
+	 * @param string[] $error_codes Stored error codes.
+	 * @param int      $limit       Most task ids, newest first.
+	 * @return int[]
+	 * @throws Persistence_Exception When the database refused a read.
+	 */
+	public function failed_task_ids( int $account_id, array $error_codes, int $limit ): array {
+		if ( [] === $error_codes ) {
+			return [];
+		}
+
+		$sql = $this->db->prepare(
+			'SELECT DISTINCT last_task_id FROM %i WHERE kind = %s AND account_id = %d AND last_task_id IS NOT NULL AND card_state = %s AND last_error_code IN (' . implode( ', ', array_fill( 0, count( $error_codes ), '%s' ) ) . ') ORDER BY last_task_id DESC LIMIT %d', // phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- Only placeholders are concatenated.
+			array_merge( [ $this->table, Link_Record::KIND_OFFER, $account_id, Link_Record::STATE_FAILED ], array_values( $error_codes ), [ $limit ] )
+		);
+
+		return array_map( 'intval', array_column( $this->rows( $sql ), 'last_task_id' ) );
+	}
+
+	/**
 	 * Lists the offer rows of a product in every account: the product's own and, for a variable product, its variations'.
 	 *
 	 * Answers an empty list when the database refuses a read, so it is for output that may simply show nothing, such as a button on

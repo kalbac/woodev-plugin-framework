@@ -20,7 +20,9 @@ defined( 'ABSPATH' ) || exit;
  * A task has at most one pending poll. A task waiting after a failure, a throttle or an account pause is not woken: the wait and
  * the failure count stand ({@see \Woodev\Framework\Marketplace\Jobs\Poll_Hold}).
  *
- * Deadlines ({@see Import_Deadlines}) are checked when a task is polled, so one may pass up to one interval late.
+ * Deadlines ({@see Import_Deadlines}) are checked when a task is polled, so one may pass up to one interval late. A result that
+ * arrives after a deadline is not lost: «results arrived» also wakes the finished tasks whose links a deadline failed, and their
+ * poll asks the lifecycle about those links only. A final answer moves the link; no answer leaves it failed.
  *
  * @since 2.1.36
  */

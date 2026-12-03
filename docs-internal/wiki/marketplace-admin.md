@@ -1422,6 +1422,24 @@ refused (`Task_Ledger::get_or_fail()`): a refused read never means «nothing sto
 
 **Limits.** Deadlines are checked at a poll, so one may pass up to an interval, or a wait, late.
 
+## Late reports (#2097, `2.1.36`)
+
+Card AF2d of the Avito design (§10): a result that arrives after a task's deadline still moves the link to its real state. It is
+part of the cadence above — no new interface and no new call: an adapter with `Import_Poll_Schedule` that already fires
+`import_results_arrived` gets it; without the interface nothing changes (Ozon, Wildberries).
+
+- **What counts as late.** A link of the task still `failed` with `task_expired` (no import result in time) or `card_not_created`
+  (no card in time). A reset, re-exported or unlinked row is not the task's any more; any other error stays.
+- **Wake.** `wake()` also polls the finished tasks that own such links (`Wpdb_Link_Store::failed_task_ids()`, newest 1000).
+- **Read.** After the import phase is over, `Poll_Task_Runner::poll_late_results()` asks about those links only: by task number
+  or by articles (`find_cards()` for a task that waits after a refused re-send), and `read_cards()` for the overdue cards. The
+  poll that expires a task reads at once, so an answer already stored is not lost.
+- **Apply.** A final import answer moves the link and its ledger item; the task keeps its final status. A card moves only when it
+  is created (seeded, callback fired) or declined; one still on its way leaves the link failed. No answer changes nothing and
+  schedules nothing: the next signal asks again.
+- **Cost.** A link the marketplace never reports is asked about at every signal. For a marketplace that answers from its own
+  store (Avito) that is no remote request.
+
 ## The run's claim handed to the export gateway (#2054, `2.1.29`)
 
 An optional interface on the `Export_Gateway`, `Flows\Receives_Export_Claim`, for an adapter whose own reads, waits or several
