@@ -22,6 +22,11 @@ final class Export_Scheduler {
 	public const POLL_JOB   = 'poll_task';
 
 	/**
+	 * Name of the action that wakes the open import tasks of an account.
+	 */
+	public const RESULTS_ARRIVED = 'import_results_arrived';
+
+	/**
 	 * Most links in one `export_batch` (one import request); only a single group larger than this goes over it.
 	 */
 	public const BATCH_SIZE = 100;
@@ -202,6 +207,76 @@ final class Export_Scheduler {
 	 */
 	public function poll_later( int $task_id, int $attempt, int $delay ): void {
 		$this->single( $this->poll_hook(), [ $task_id, $attempt ], $delay );
+	}
+
+	/**
+	 * Returns the hook an adapter's plugin fires, with the account id, when the import results of that account have arrived
+	 * ({@see \Woodev\Framework\Marketplace\Flows\Import_Poll_Schedule}).
+	 *
+	 * @since 2.1.36
+	 *
+	 * @return string
+	 */
+	public function results_arrived_hook(): string {
+		return $this->names->hook( self::RESULTS_ARRIVED );
+	}
+
+	/**
+	 * Tells whether a poll of the task waits in the queue; a running one does not count.
+	 *
+	 * @since 2.1.36
+	 *
+	 * @param int $task_id Task id.
+	 * @return bool
+	 */
+	public function has_pending_poll( int $task_id ): bool {
+		foreach ( $this->poll_arguments( $task_id ) as $args ) {
+			$pending = as_get_scheduled_actions(
+				[
+					'hook'     => $this->poll_hook(),
+					'args'     => $args,
+					'group'    => $this->names->group(),
+					'status'   => 'pending',
+					'per_page' => 1,
+				],
+				'ids'
+			);
+
+			if ( is_array( $pending ) && [] !== $pending ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * Removes the polls of the task that wait in the queue.
+	 *
+	 * @since 2.1.36
+	 *
+	 * @param int $task_id Task id.
+	 * @return void
+	 */
+	public function cancel_pending_polls( int $task_id ): void {
+		foreach ( $this->poll_arguments( $task_id ) as $args ) {
+			as_unschedule_all_actions( $this->poll_hook(), $args, $this->names->group() );
+		}
+	}
+
+	/**
+	 * Lists the argument lists a poll of the task can be queued with: one per attempt of the failure ladder.
+	 *
+	 * @param int $task_id Task id.
+	 * @return array<int,int[]>
+	 */
+	private function poll_arguments( int $task_id ): array {
+		return array_map(
+			static function ( int $attempt ) use ( $task_id ): array {
+				return [ $task_id, $attempt ];
+			},
+			range( 0, Poll_Task_Runner::MAX_ATTEMPTS - 1 )
+		);
 	}
 
 	/**

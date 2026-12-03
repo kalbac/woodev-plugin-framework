@@ -1380,6 +1380,26 @@ asking for that article and ends by itself (`done_with_errors`, since a skipped 
 interface nothing changes (Ozon). A task still being built counts as open too; the batch runner already drops a link reset before
 the request.
 
+## A marketplace with its own poll cadence (#2100, `2.1.36`)
+
+Card AF4 of the Avito design (§10). A task is polled every minute for ten minutes, then every five; a marketplace whose results
+arrive over days would pay thousands of idle runs. The **optional** `Flows\Import_Poll_Schedule` on the `Card_Lifecycle` names
+one interval (`import_poll_interval()`) that replaces both periods, the first poll after the submit included (the shape of
+`Price_Task_Schedule`). Without it nothing changes.
+
+**Waking.** The adapter's plugin fires `woodev_{plugin id}_import_results_arrived( account_id )` when new results are stored.
+`Poll_Task_Runner::wake()` polls at once every accepted or finished import task of that account that still owns unfinished
+links. A task still being sent is skipped: its poll would expire it. A card already `created` that only lacks a late identifier
+owns no unfinished link and is not woken.
+
+**One pending poll per task.** A wake that merely added an action would start a second chain that never ends, and so would the
+recovery sweep once the interval exceeds its 30-minute window. With a cadence: a wake, a wait and a retry **replace** the
+pending poll; a run's regular next poll and the sweep **leave** a pending one alone, so a signal that arrives during a run
+survives it.
+
+**Limits.** Deadlines are checked at a poll, so one may pass up to an interval late. A wake restarts the failure ladder and does
+not wait out a pending retry or throttle delay (the request governor still applies).
+
 ## The run's claim handed to the export gateway (#2054, `2.1.29`)
 
 An optional interface on the `Export_Gateway`, `Flows\Receives_Export_Claim`, for an adapter whose own reads, waits or several

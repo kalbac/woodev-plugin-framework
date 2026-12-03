@@ -17,6 +17,7 @@ use Woodev\Framework\Marketplace\Flows\Article_Keyed_Lifecycle;
 use Woodev\Framework\Marketplace\Flows\Card_Lifecycle;
 use Woodev\Framework\Marketplace\Flows\Card_Outcome;
 use Woodev\Framework\Marketplace\Flows\Import_Deadlines;
+use Woodev\Framework\Marketplace\Flows\Import_Poll_Schedule;
 use Woodev\Framework\Marketplace\Flows\Import_Outcome;
 use Woodev\Framework\Marketplace\Ledger\Async_Task;
 use Woodev\Framework\Marketplace\Ledger\Task_Ledger;
@@ -25,8 +26,9 @@ defined( 'ABSPATH' ) || exit;
 
 /**
  * Runs `woodev_{plugin id}_poll_task( task_id, attempt )` for an import task, every minute for the first 10 minutes after the
- * submit, then every 5 minutes. Each run does what is due, in at most two requests (both made by the adapter's
- * {@see Card_Lifecycle}):
+ * submit, then every 5 minutes; an adapter whose lifecycle is {@see Import_Poll_Schedule} sets one interval of its own and wakes
+ * the open tasks with `woodev_{plugin id}_import_results_arrived( account_id )`. Each run does what is due, in at most two
+ * requests (both made by the adapter's {@see Card_Lifecycle}):
  *
  * 1. **Import** while items are open; when every item is final the task is `done` or `done_with_errors`. Unfinished 24 hours after
  *    the submit, the task is `expired` and its open items `failed`. A task accepted without a task id is read by the articles of its
@@ -190,7 +192,7 @@ final class Poll_Task_Runner {
 	}
 
 	/**
-	 * Hooks the job.
+	 * Hooks the job, and for an adapter with its own poll cadence the «results arrived» action.
 	 *
 	 * @since 2.1.0
 	 *
@@ -198,6 +200,65 @@ final class Poll_Task_Runner {
 	 */
 	public function register(): void {
 		add_action( $this->scheduler->poll_hook(), [ $this, 'run' ], 10, 2 );
+
+		if ( null !== $this->poll_schedule() ) {
+			add_action( $this->scheduler->results_arrived_hook(), [ $this, 'wake' ] );
+		}
+	}
+
+	/**
+	 * Polls the open import tasks of an account at once, instead of at their next turn. Does nothing for an adapter without
+	 * {@see Import_Poll_Schedule}.
+	 *
+	 * @since 2.1.36
+	 *
+	 * @param mixed $account_id Account id.
+	 * @return void
+	 */
+	public function wake( $account_id = 0 ): void {
+		if ( null === $this->poll_schedule() ) {
+			return;
+		}
+
+		try {
+			foreach ( $this->tasks_to_wake( (int) $account_id ) as $task ) {
+				$this->poll_later( $task, 0, 0 );
+			}
+		} catch ( \Throwable $e ) {
+			$this->report( (int) $account_id, 'poll_task wake failed; the tasks keep their cadence: ' . $e->getMessage() );
+		}
+	}
+
+	/**
+	 * Lists the account's tasks that own unfinished links and can be polled: a task still being sent is left alone, its poll
+	 * would expire it.
+	 *
+	 * @param int $account_id Account id.
+	 * @return Async_Task[]
+	 * @throws Persistence_Exception When the links cannot be read.
+	 */
+	private function tasks_to_wake( int $account_id ): array {
+		$tasks = [];
+
+		foreach ( $this->links->owning_task_ids( self::UNFINISHED_STATES, self::OWNER_SCAN_LIMIT ) as $task_id ) {
+			$task = $this->ledger->get( $task_id );
+
+			if ( null !== $task && $this->is_pollable_import( $task ) && $task->account_id() === $account_id ) {
+				$tasks[] = $task;
+			}
+		}
+
+		return $tasks;
+	}
+
+	/**
+	 * Tells whether a task is an import the marketplace has answered for: accepted, or already finished.
+	 *
+	 * @param Async_Task $task Task.
+	 * @return bool
+	 */
+	private function is_pollable_import( Async_Task $task ): bool {
+		return Async_Task::KIND_IMPORT === $task->kind() && ( $task->is_accepted() || $task->is_final() );
 	}
 
 	/**
@@ -286,7 +347,7 @@ final class Poll_Task_Runner {
 		}
 
 		if ( self::PHASE_OPEN === $import || self::PHASE_OPEN === $cards ) {
-			$this->poll_later( $task, 0, $this->interval( $task ) );
+			$this->poll_next( $task, $this->interval( $task ) );
 		}
 	}
 
@@ -943,7 +1004,7 @@ final class Poll_Task_Runner {
 			$this->ledger->mark_polled( $task_id );
 
 			if ( ! $task->is_final() || [] !== $this->waiting_cards( $task_id ) ) {
-				$this->poll_later( $task, 0, 0 );
+				$this->poll_next( $task, 0 );
 			}
 
 			return;
@@ -1057,17 +1118,50 @@ final class Poll_Task_Runner {
 	}
 
 	/**
-	 * Returns the poll interval: every minute for the first ten minutes, then every five.
+	 * Returns the poll interval: the adapter's own ({@see Import_Poll_Schedule}), else every minute for the first ten minutes,
+	 * then every five.
 	 *
 	 * @param Async_Task $task Task.
 	 * @return int Seconds.
 	 */
 	private function interval( Async_Task $task ): int {
+		$schedule = $this->poll_schedule();
+
+		if ( null !== $schedule ) {
+			return $schedule->import_poll_interval();
+		}
+
 		return $this->age( $task ) < self::FAST_PERIOD ? self::FAST_INTERVAL : self::SLOW_INTERVAL;
 	}
 
 	/**
-	 * Schedules the next poll; a refusal by Action Scheduler is recorded, and the sweep picks the task up again.
+	 * Returns the adapter's own poll cadence, or null.
+	 *
+	 * @return Import_Poll_Schedule|null
+	 */
+	private function poll_schedule(): ?Import_Poll_Schedule {
+		return $this->lifecycle instanceof Import_Poll_Schedule ? $this->lifecycle : null;
+	}
+
+	/**
+	 * Schedules the task's regular next poll, or the sweep's. With an adapter's own cadence a poll already waiting stands
+	 * instead: it was queued by «results arrived» or by a run that had to wait, and is due no later.
+	 *
+	 * @param Async_Task $task  Task.
+	 * @param int        $delay Seconds to wait.
+	 * @return void
+	 */
+	private function poll_next( Async_Task $task, int $delay ): void {
+		if ( null !== $this->poll_schedule() && $this->scheduler->has_pending_poll( (int) $task->task_id() ) ) {
+			return;
+		}
+
+		$this->poll_later( $task, 0, $delay );
+	}
+
+	/**
+	 * Schedules a poll; a refusal by Action Scheduler is recorded, and the sweep picks the task up again. With an adapter's own
+	 * cadence it replaces the waiting one, so a task never runs on two chains of polls.
 	 *
 	 * @param Async_Task $task    Task.
 	 * @param int        $attempt Failed polls in a row.
@@ -1076,6 +1170,10 @@ final class Poll_Task_Runner {
 	 */
 	private function poll_later( Async_Task $task, int $attempt, int $delay ): void {
 		try {
+			if ( null !== $this->poll_schedule() ) {
+				$this->scheduler->cancel_pending_polls( (int) $task->task_id() );
+			}
+
 			$this->scheduler->poll_later( (int) $task->task_id(), $attempt, $delay );
 		} catch ( \Throwable $e ) {
 			$this->report( $task->account_id(), 'poll_task ' . $task->task_id() . ' could not be rescheduled; the sweep picks it up: ' . $e->getMessage() );

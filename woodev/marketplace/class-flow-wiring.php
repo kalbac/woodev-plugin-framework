@@ -46,6 +46,7 @@ use Woodev\Framework\Marketplace\Flows\Export_Context_Builder;
 use Woodev\Framework\Marketplace\Flows\Group_Assembler;
 use Woodev\Framework\Marketplace\Flows\Import_Category;
 use Woodev\Framework\Marketplace\Flows\Import_Mapping;
+use Woodev\Framework\Marketplace\Flows\Import_Poll_Schedule;
 use Woodev\Framework\Marketplace\Flows\Import_Product_Notes;
 use Woodev\Framework\Marketplace\Flows\Label_Download;
 use Woodev\Framework\Marketplace\Flows\Legacy_Order_Lines;
@@ -554,8 +555,9 @@ if ( ! class_exists( '\\Woodev\\Framework\\Marketplace\\Flow_Wiring' ) ) :
 			$names      = $this->names;
 			$lifecycle  = $adapter->card_lifecycle();
 			$by_article = $lifecycle instanceof Article_Keyed_Lifecycle ? $lifecycle : null;
+			$schedule   = $lifecycle instanceof Import_Poll_Schedule ? $lifecycle : null;
 
-			( new Export_Batch_Runner( $this->gate, $this->links, $ledger, $this->contexts, new Export_Validator( $adapter->export_rules() ), $adapter->export_gateway(), $scheduler, $classifier, $this->ring, $this->log_error, $by_article ) )->register();
+			( new Export_Batch_Runner( $this->gate, $this->links, $ledger, $this->contexts, new Export_Validator( $adapter->export_rules() ), $adapter->export_gateway(), $scheduler, $classifier, $this->ring, $this->log_error, $by_article, $schedule ) )->register();
 			( new Poll_Task_Runner(
 				$this->gate,
 				$this->links,

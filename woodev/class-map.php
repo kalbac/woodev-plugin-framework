@@ -341,6 +341,7 @@ return [
 	'Woodev\\Framework\\Marketplace\\Flows\\Import_Deadlines' => 'woodev/marketplace/flows/interface-import-deadlines.php',
 	'Woodev\\Framework\\Marketplace\\Flows\\Import_Mapping' => 'woodev/marketplace/flows/class-import-mapping.php',
 	'Woodev\\Framework\\Marketplace\\Flows\\Import_Outcome' => 'woodev/marketplace/flows/class-import-outcome.php',
+	'Woodev\\Framework\\Marketplace\\Flows\\Import_Poll_Schedule' => 'woodev/marketplace/flows/interface-import-poll-schedule.php',
 	'Woodev\\Framework\\Marketplace\\Flows\\Import_Product_Notes' => 'woodev/marketplace/flows/interface-import-product-notes.php',
 	'Woodev\\Framework\\Marketplace\\Flows\\Label_Access_Exception' => 'woodev/marketplace/flows/class-label-access-exception.php',
 	'Woodev\\Framework\\Marketplace\\Flows\\Label_Answer' => 'woodev/marketplace/flows/class-label-answer.php',
