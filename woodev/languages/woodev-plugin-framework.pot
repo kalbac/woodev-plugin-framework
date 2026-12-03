@@ -3487,6 +3487,12 @@ msgstr ""
 msgid "Вариант"
 msgstr ""
 
+#. translators: %s: what tells the variant apart from the others of its card, usually a size.
+#: marketplace/admin/pages/products/class-remote-cards-cells.php:195
+#, php-format
+msgid "Вариант: %s"
+msgstr ""
+
 #. translators: %s: marketplace name.
 #: marketplace/admin/product/class-panel-view.php:192
 #, php-format

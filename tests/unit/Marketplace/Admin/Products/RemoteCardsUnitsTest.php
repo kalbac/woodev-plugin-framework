@@ -119,6 +119,7 @@ final class RemoteCardsUnitsTest extends Remote_Cards_Test_Case {
 
 		$this->assertFalse( $mug['has_children'], 'a card with one size is an ordinary row' );
 		$this->assertSame( 'mug', $mug['cells']['offer_id'], 'the unit key is never shown' );
+		$this->assertSame( [], array_filter( array_column( $mug['cells']['name'] ?? [], 'full' ) ), 'a card without a size has no size line' );
 		$this->assertStringContainsString( 'В списке 2 карточка', str_replace( 'карточек: 2', '2 карточка', $body['messages']['summary'] ) );
 	}
 
@@ -149,6 +150,12 @@ final class RemoteCardsUnitsTest extends Remote_Cards_Test_Case {
 
 		$this->assertSame( 2, $page['total'] );
 		$this->assertSame( [ 'coat · M', 'coat · L' ], array_column( array_column( $page['rows'], 'cells' ), 'offer_id' ) );
+		$this->assertSame(
+			[ 'Вариант: M', 'Вариант: L' ],
+			array_map( static fn( array $row ): string => end( $row['cells']['name'] )['value'], $page['rows'] ),
+			'what tells the sizes apart has a line of its own, which the table never clips (#2029)'
+		);
+		$this->assertTrue( end( $page['rows'][0]['cells']['name'] )['full'] );
 		$this->assertSame( [ false, false ], array_column( $page['rows'], 'has_children' ) );
 	}
 

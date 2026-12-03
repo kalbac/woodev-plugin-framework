@@ -958,6 +958,12 @@ What the UI audit of 18.11.2026 changed in the records shell and the two pages (
   The scrolling card always draws its scrollbar, and WooCommerce's edge fade over the last column is off (it made «Изменить товар» look disabled).
   Dates are `d.m.Y H:i` in the site's timezone.
 - **«Товары сайта».** Article: the site SKU, plus the marketplace offer id only when it differs (one clipped line each, full value in the line's `title`). The table is laid out as «Tables in the style of «Заказы доставки» (#1861)» below.
+- **What tells one size of a card from another has a line of its own (2.1.36, #2029).** For a `Sellable_Units` marketplace the size
+  ends the article («WOODEV-TEST-B-BLACK · S»), exactly where a 14ch column cuts. So «Карточки» put «Вариант: S» under the name of a
+  unit row (the names of a card's units are the same), and «Товары сайта» show the article without the unit in «Артикул» with
+  «Вариант: S» under it. Such a line is a `text` stack item with `'full' => true` (`Remote_Cards_Cells::unit_lines()`): the table
+  wraps it and never clips it (`.woodev-records__text.is-full`). The cards' «Артикул» cell stays one string (it labels the row).
+  Measured on the rig (injected rows, WP menu collapsed, 1280 and 1024px): no size line clipped, no table scrolls sideways.
 - **Bulk select.** An action descriptor may declare `group`; `BulkActionSelect` draws one `<optgroup>` per group («Выгрузка», «Синхронизация»,
   «Связи и архив») and «Выбрано: N» (`selected_count`) beside the button; its place is kept (the element is drawn empty) while nothing is
   ticked, so the buttons after it do not jump. The account-wide buttons («Связать по артикулу», «Обновить список»)

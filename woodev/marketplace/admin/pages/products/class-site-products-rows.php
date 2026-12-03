@@ -11,6 +11,7 @@ use Woodev\Framework\Admin\Records\Row_Normalizer;
 use Woodev\Framework\Marketplace\Admin\Shared\Link_Note_Badge;
 use Woodev\Framework\Marketplace\Admin\Shared\Sync_Reason_Text;
 use Woodev\Framework\Marketplace\Diagnostics\Sync_Reason;
+use Woodev\Framework\Marketplace\Flows\Shown_Article;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -59,7 +60,7 @@ final class Site_Products_Rows {
 	private $image_url;
 
 	/**
-	 * Turns a link's article into the text of the «Артикул» cell: `function ( string $offer_id ): string`.
+	 * Turns a link's article into the parts the «Артикул» cell shows: `function ( string $offer_id ): Shown_Article`.
 	 *
 	 * @var callable|null
 	 */
@@ -91,7 +92,7 @@ final class Site_Products_Rows {
 	 * @param array<string,string> $warehouses  Warehouse id => name of the account.
 	 * @param callable             $edit_url    `function ( int $product_id ): string`, '' when there is none.
 	 * @param callable|null        $image_url   `function ( int $product_id ): string`, '' when there is none; null leaves the photo cell empty.
-	 * @param callable|null        $shown_article `function ( string $offer_id ): string`, how a link's article is shown; as it is when null.
+	 * @param callable|null        $shown_article `function ( string $offer_id ): Shown_Article`, how a link's article is shown; as it is when null.
 	 * @param callable|null        $article_notice `function ( int $product_id ): string`, a sentence for the product's state badge about its article.
 	 * @param callable|null        $card_article `function ( string $offer_id ): string`, the article of a link's card without the unit; the link's article as it is when null.
 	 */
@@ -305,25 +306,41 @@ final class Site_Products_Rows {
 	}
 
 	/**
-	 * The site's article and, only when the marketplace's offer id is another one, the offer id under it.
+	 * The site's article and, only when the marketplace's offer id is another one, the offer id under it; what tells a unit apart
+	 * inside the marketplace's card has a line of its own.
 	 *
 	 * @param array<string,mixed> $offer Offer.
 	 * @return array<int,array<string,mixed>>|null
 	 */
 	private function sku_cell( array $offer ): ?array {
-		$items = [];
-
 		$offer_id = (string) $offer['offer_id'];
-		$shown    = null === $this->shown_article || '' === $offer_id ? $offer_id : (string) call_user_func( $this->shown_article, $offer_id );
+		$shown    = $this->shown( $offer_id );
+		$items    = [];
 
-		foreach ( array_unique( array_filter( [ $offer['sku'], $shown ], 'strlen' ) ) as $text ) {
+		foreach ( array_unique( array_filter( [ (string) $offer['sku'], $shown->article() ], 'strlen' ) ) as $text ) {
 			$items[] = [
 				'type'  => 'text',
 				'value' => $this->clip( $text ),
 			];
 		}
 
+		$items = array_merge( $items, Remote_Cards_Cells::unit_lines( $shown->unit() ) );
+
 		return [] === $items ? null : $items;
+	}
+
+	/**
+	 * A link's article in its parts.
+	 *
+	 * @param string $offer_id The link's article, '' for none.
+	 * @return Shown_Article The article as it is, without a unit, when nothing says how to show it.
+	 */
+	private function shown( string $offer_id ): Shown_Article {
+		if ( null === $this->shown_article || '' === $offer_id ) {
+			return new Shown_Article( $offer_id );
+		}
+
+		return call_user_func( $this->shown_article, $offer_id );
 	}
 
 	/**

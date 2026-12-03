@@ -238,6 +238,33 @@ class RowNormalizerTest extends TestCase {
 		}
 	}
 
+	public function test_a_stack_line_may_ask_to_be_shown_whole(): void {
+		$definition = Records_Definition::from_array(
+			Records_Definitions::standard(
+				[
+					'columns' => [ [ 'id' => 'stack', 'label' => 'S', 'cell_type' => 'stack' ] ],
+					'sorts'   => [ 'keys' => [] ],
+				]
+			)
+		);
+		$row = [
+			'id'    => 'r1',
+			'cells' => [
+				'stack' => [
+					[ 'type' => 'text', 'value' => 'coat' ],
+					[ 'type' => 'text', 'value' => 'M', 'full' => true ],
+					[ 'type' => 'badge', 'value' => [ 'label' => 'b', 'tone' => 'info' ], 'full' => true ],
+				],
+			],
+		];
+
+		$out = Row_Normalizer::page( $definition, [ 'rows' => [ $row ], 'total' => 1 ], 20 )['rows'][0]['cells']['stack'];
+
+		$this->assertArrayNotHasKey( 'full', $out[0] );
+		$this->assertTrue( $out[1]['full'] );
+		$this->assertArrayNotHasKey( 'full', $out[2], 'only a text line can be asked for whole' );
+	}
+
 	public function test_a_badge_may_carry_a_tooltip_and_the_stack_may_hold_a_picture(): void {
 		$definition = Records_Definition::from_array(
 			Records_Definitions::standard(

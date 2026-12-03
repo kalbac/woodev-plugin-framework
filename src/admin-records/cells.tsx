@@ -20,9 +20,9 @@ const DATE_ONLY_LENGTH = 'YYYY-MM-DD'.length;
 const DATE_FORMAT = 'd.m.Y';
 const TIME_FORMAT = 'H:i';
 
-function TextValue( { value, title }: { value: string | number; title?: string } ) {
+function TextValue( { value, title, full }: { value: string | number; title?: string; full?: boolean } ) {
 	return (
-		<span className="woodev-records__text" title={ title ?? String( value ) }>
+		<span className={ `woodev-records__text${ full ? ' is-full' : '' }` } title={ title ?? String( value ) }>
 			{ String( value ) }
 		</span>
 	);
@@ -116,9 +116,9 @@ function Progress( { value }: { value: ProgressCell } ) {
 	);
 }
 
-const STACK_RENDERERS: Record< StackItem[ 'type' ], CellRenderer > = {
-	// The full text is the line's `title`: a column may clip a long one (the article, to two lines).
-	text: ( value ) => <TextValue value={ value as string } title={ value as string } />,
+const STACK_RENDERERS: Record< StackItem[ 'type' ], ( value: unknown, full?: boolean ) => ReactNode > = {
+	// The full text is the line's `title`: a column may clip a long one (the article, to two lines), unless the line says `full`.
+	text: ( value, full ) => <TextValue value={ value as string } title={ value as string } full={ full } />,
 	badge: ( value ) => <Badge value={ value as BadgeCell } />,
 	link: ( value ) => <LinkValue value={ value as LinkCell } />,
 	// The card's photo: a small square; the browser reads it only when it scrolls into view.
@@ -131,7 +131,7 @@ function Stack( { items }: { items: StackItem[] } ) {
 	return (
 		<span className="woodev-records__stack" style={ STYLES.stack }>
 			{ items.map( ( item, index ) => (
-				<span key={ index }>{ item.value === null ? null : STACK_RENDERERS[ item.type ]?.( item.value ) }</span>
+				<span key={ index }>{ item.value === null ? null : STACK_RENDERERS[ item.type ]?.( item.value, item.full ) }</span>
 			) ) }
 		</span>
 	);
