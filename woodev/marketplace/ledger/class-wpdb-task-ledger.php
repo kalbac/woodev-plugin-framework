@@ -207,6 +207,19 @@ final class Wpdb_Task_Ledger implements Task_Ledger {
 	}
 
 	/**
+	 * Returns the result payload to build a write on; an empty one only when the task really holds none.
+	 *
+	 * @param int $task_id Task id.
+	 * @return array<string,mixed>
+	 * @throws Persistence_Exception When the database refuses the read: writing then would erase what is stored.
+	 */
+	private function stored_result( int $task_id ): array {
+		$task = $this->get_or_fail( $task_id );
+
+		return null === $task ? [] : $task->result();
+	}
+
+	/**
 	 * Adds entries to a task's result payload, with other columns in the same write.
 	 *
 	 * @param int                  $task_id Task id.
@@ -216,8 +229,7 @@ final class Wpdb_Task_Ledger implements Task_Ledger {
 	 * @throws \RuntimeException When the database refuses the write.
 	 */
 	private function remember( int $task_id, array $entries, array $columns = [] ): void {
-		$task   = $this->get( $task_id );
-		$result = array_merge( null === $task ? [] : $task->result(), $entries );
+		$result = array_merge( $this->stored_result( $task_id ), $entries );
 
 		$columns['result'] = (string) json_encode( $result ); // phpcs:ignore WordPress.WP.AlternativeFunctions.json_encode_json_encode -- The marketplace layer calls no WordPress function.
 
@@ -237,8 +249,7 @@ final class Wpdb_Task_Ledger implements Task_Ledger {
 	 * @return void
 	 */
 	public function mark_sending( int $task_id, string $request_hash, array $link_ids ): void {
-		$task   = $this->get( $task_id );
-		$result = null === $task ? [] : $task->result();
+		$result = $this->stored_result( $task_id );
 
 		$result['sent_links'] = array_values( array_map( 'intval', $link_ids ) );
 
@@ -262,8 +273,7 @@ final class Wpdb_Task_Ledger implements Task_Ledger {
 	 * @return void
 	 */
 	public function unmark_sending( int $task_id ): void {
-		$task   = $this->get( $task_id );
-		$result = null === $task ? [] : $task->result();
+		$result = $this->stored_result( $task_id );
 
 		unset( $result['sent_links'] );
 
@@ -488,6 +498,25 @@ final class Wpdb_Task_Ledger implements Task_Ledger {
 	/**
 	 * {@inheritDoc}
 	 *
+	 * @since 2.1.36
+	 *
+	 * @param int $task_id Task id.
+	 * @return Async_Task|null
+	 * @throws Persistence_Exception When the database refuses the read.
+	 */
+	public function get_or_fail( int $task_id ): ?Async_Task {
+		$task = $this->get( $task_id );
+
+		if ( null === $task && '' !== (string) $this->db->last_error ) {
+			throw Persistence_Exception::read( 'a task', (string) $this->db->last_error ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
+		}
+
+		return $task;
+	}
+
+	/**
+	 * {@inheritDoc}
+	 *
 	 * @since 2.1.25
 	 *
 	 * @param int    $account_id     Account id.
@@ -676,8 +705,7 @@ final class Wpdb_Task_Ledger implements Task_Ledger {
 		}
 
 		if ( null !== $result ) {
-			$stored = $this->get( $task_id );
-			$kept   = null === $stored ? [] : array_intersect_key( $stored->result(), array_flip( [ 'sent_links', Async_Task::RESULT_BY_ARTICLES, Async_Task::RESULT_REFUSAL, Async_Task::RESULT_POLL_HOLD ] ) );
+			$kept   = array_intersect_key( $this->stored_result( $task_id ), array_flip( [ 'sent_links', Async_Task::RESULT_BY_ARTICLES, Async_Task::RESULT_REFUSAL, Async_Task::RESULT_POLL_HOLD ] ) );
 			$result = array_merge( $result, $kept ); // What was sent, and how it was accepted, stay known whatever the outcome.
 
 			$columns['result'] = (string) json_encode( $result ); // phpcs:ignore WordPress.WP.AlternativeFunctions.json_encode_json_encode -- The marketplace layer calls no WordPress function.

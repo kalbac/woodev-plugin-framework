@@ -1402,6 +1402,10 @@ during a run survives it. «Look, cancel, schedule» is not atomic in Action Sch
 in a row and «not before» (`Jobs\Poll_Hold`). A wake leaves a held task's queue alone, and a poll that runs early anyway (a
 signal that overlapped a failing run, a busy account, the sweep) reschedules itself to the end of the hold without a request,
 keeping the stored failure count. Only a successful poll clears it. So the backoff and the five-failure cap stand.
+A wake, a busy account and an early run never replace a pending **retry** (attempt above zero). If the hold cannot be stored,
+the wait is queued as a retry (a throttle or a pause then costs one rung of the ladder), so it still stands. A task that cannot be
+read under the claim is not polled. The ledger's read-and-merge writes of `result` throw `Persistence_Exception` when the read is
+refused (`Task_Ledger::get_or_fail()`): a refused read never means «nothing stored».
 
 **Limits.** Deadlines are checked at a poll, so one may pass up to an interval, or a wait, late.
 

@@ -57,8 +57,8 @@ final class Export_Scheduler {
 	 * @since 2.1.36 `$lock`.
 	 *
 	 * @param Job_Names               $names Job names of the plugin.
-	 * @param Poll_Queue_Locking|null $lock  Lock taken around {@see self::replace_poll()} and
-	 *                                       {@see self::poll_unless_pending()}.
+	 * @param Poll_Queue_Locking|null $lock  Lock taken around {@see self::replace_poll()},
+	 *                                       {@see self::replace_ordinary_poll()} and {@see self::poll_unless_pending()}.
 	 */
 	public function __construct( Job_Names $names, ?Poll_Queue_Locking $lock = null ) {
 		$this->names = $names;
@@ -254,6 +254,29 @@ final class Export_Scheduler {
 	}
 
 	/**
+	 * Schedules a poll in place of a waiting ordinary one. A waiting retry (an attempt above zero) stands, and nothing is added.
+	 *
+	 * @since 2.1.36
+	 *
+	 * @param int $task_id Task id.
+	 * @param int $attempt Failed polls in a row.
+	 * @param int $delay   Seconds to wait.
+	 * @return void
+	 * @throws \RuntimeException When the queue stayed locked or Action Scheduler refuses the action.
+	 */
+	public function replace_ordinary_poll( int $task_id, int $attempt, int $delay ): void {
+		$this->locked(
+			$task_id,
+			function () use ( $task_id, $attempt, $delay ): void {
+				if ( ! $this->has_pending_poll( $task_id, 1 ) ) {
+					$this->cancel_pending_polls( $task_id );
+					$this->poll_later( $task_id, $attempt, $delay );
+				}
+			}
+		);
+	}
+
+	/**
 	 * Schedules a poll only when none waits; a running one does not count.
 	 *
 	 * @since 2.1.36
@@ -303,11 +326,12 @@ final class Export_Scheduler {
 	/**
 	 * Tells whether a poll of the task waits in the queue.
 	 *
-	 * @param int $task_id Task id.
+	 * @param int $task_id       Task id.
+	 * @param int $least_attempt Counts only polls scheduled with this attempt or a later one.
 	 * @return bool
 	 */
-	private function has_pending_poll( int $task_id ): bool {
-		foreach ( $this->poll_arguments( $task_id ) as $args ) {
+	private function has_pending_poll( int $task_id, int $least_attempt = 0 ): bool {
+		foreach ( array_slice( $this->poll_arguments( $task_id ), $least_attempt ) as $args ) {
 			$pending = as_get_scheduled_actions(
 				[
 					'hook'     => $this->poll_hook(),

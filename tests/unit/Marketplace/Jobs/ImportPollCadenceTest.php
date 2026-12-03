@@ -17,6 +17,7 @@ use Woodev\Framework\Marketplace\Ledger\Async_Task;
 use Woodev\Tests\Unit\Marketplace\Support\Export_Test_Case;
 use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace\Fake_Remote_Exception;
 use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace\Scripted_Card_Lifecycle;
+use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace\Scripted_Scheduled_Article_Lifecycle;
 use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace\Scripted_Scheduled_Lifecycle;
 
 /**
@@ -167,6 +168,90 @@ final class ImportPollCadenceTest extends Export_Test_Case {
 	}
 
 	/**
+	 * A read refused while the wait is stored erases nothing the task holds: it stays accepted by its articles, is not taken
+	 * for expired, and is retried.
+	 *
+	 * @return void
+	 */
+	public function test_a_refused_read_while_storing_a_wait_keeps_the_task_result(): void {
+		$this->lifecycle            = new Scripted_Scheduled_Article_Lifecycle();
+		$this->gateway->task_number = '';
+		$link                       = $this->sent();
+		$this->fail_next_read();
+		$this->lifecycle->on_read = function (): void {
+			$this->refuse_once( 'fail_read', '/^SELECT \* FROM \S*tasks\S* WHERE task_id/' );
+		};
+
+		$this->run_due_poll();
+		$this->lifecycle->on_read = null;
+
+		$task = $this->ledger()->get( $this->task_id );
+		$this->assertTrue( $task->is_accepted_by_articles() );
+		$this->assertSame( 'NB-1', $this->ledger()->sent_offer_id( (int) $link->link_id() ) );
+
+		$this->now += Backoff::seconds_after( 1 );
+		$this->run_due_poll();
+
+		$this->assertNotSame( Async_Task::STATUS_EXPIRED, $this->ledger()->get( $this->task_id )->status() );
+	}
+
+	/**
+	 * A wait the database refuses to store still stands against a signal, a throttle's too.
+	 *
+	 * @dataProvider unstored_waits
+	 *
+	 * @param string   $consequence Consequence of the refused call.
+	 * @param int|null $retry_after Seconds the marketplace asks for.
+	 * @param int      $delay       Delay of the retry.
+	 * @return void
+	 */
+	public function test_a_wait_that_could_not_be_stored_survives_a_signal( string $consequence, ?int $retry_after, int $delay ): void {
+		$this->sent();
+		$this->lifecycle->failure = Fake_Remote_Exception::of( $consequence, 'refused', $retry_after );
+		$this->lifecycle->on_read = function (): void {
+			$this->refuse_once( 'fail_query', '/^UPDATE \S*tasks\S* SET "result"/' );
+		};
+
+		$this->run_due_poll();
+		$this->poll_runner()->wake( $this->account_id );
+
+		$this->assertSame( [ $delay ], $this->delays() );
+		$this->assertSame( [ $this->task_id, 1 ], $this->scheduler->of( self::POLL )[0]['args'] );
+	}
+
+	/**
+	 * Refused calls whose wait is then not stored.
+	 *
+	 * @return array<string,array{0:string,1:int|null,2:int}>
+	 */
+	public function unstored_waits(): array {
+		return [
+			'failure'  => [ Remote_Error::FAIL, null, 60 ],
+			'throttle' => [ Remote_Error::THROTTLE, 600, 600 ],
+		];
+	}
+
+	/**
+	 * A task that cannot be read under the claim is not polled, and its waiting retry stands.
+	 *
+	 * @return void
+	 */
+	public function test_a_task_unread_under_the_claim_asks_nothing(): void {
+		$this->sent();
+		$this->scheduler->actions = [];
+		$this->export_scheduler()->poll_later( $this->task_id, 3, 900 );
+		$reads                    = 0;
+		$this->db->fail_read      = static function ( string $query ) use ( &$reads ): bool {
+			return 1 === preg_match( '/^SELECT \* FROM \S*tasks\S* WHERE task_id/', $query ) && 2 === ++$reads;
+		};
+
+		$this->poll_runner()->run( $this->task_id, 0 );
+
+		$this->assertSame( [], $this->lifecycle->reads );
+		$this->assertSame( [ 900 ], $this->delays() );
+	}
+
+	/**
 	 * Two requests signalling at once leave one poll: the second cannot change the queue between the first one's cancel and
 	 * its insert.
 	 *
@@ -290,6 +375,25 @@ final class ImportPollCadenceTest extends Export_Test_Case {
 		$this->task_id = (int) $this->task_of( $link );
 
 		return $link;
+	}
+
+	/**
+	 * Makes the database refuse the next statement that matches.
+	 *
+	 * @param string $property `fail_read` or `fail_query`.
+	 * @param string $pattern  Statement pattern.
+	 * @return void
+	 */
+	private function refuse_once( string $property, string $pattern ): void {
+		$this->db->$property = function ( string $query ) use ( $property, $pattern ): bool {
+			if ( 1 !== preg_match( $pattern, $query ) ) {
+				return false;
+			}
+
+			$this->db->$property = null;
+
+			return true;
+		};
 	}
 
 	/**
