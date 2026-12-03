@@ -273,8 +273,9 @@ class SiteOrdersRestTest extends TestCase {
 		$request->set_body(
 			(string) wp_json_encode(
 				[
-					'context' => [ 'account_id' => (string) $account ],
-					'ids'     => [ Site_Orders_Ids::row_id( $account, $order_id ) ],
+					'context'   => [ 'account_id' => (string) $account ],
+					'ids'       => [ Site_Orders_Ids::row_id( $account, $order_id ) ],
+					'confirmed' => true,
 				]
 			)
 		);
