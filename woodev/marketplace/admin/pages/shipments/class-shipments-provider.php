@@ -480,7 +480,8 @@ final class Shipments_Provider implements Records_Provider, Provides_Field_Optio
 			} elseif ( Shipments_Definition::SHIPPING === $action && null !== $found && '' === $this->refusal( $account ) ) {
 				$options = $this->shipping_options( $account, $found['shipment'], $field, $query['search'] );
 			} elseif ( $this->is_unit_action( $action ) ) {
-				$options = $this->seller->field_options( $account, $action, $field, $query['search'] );
+				$order   = $this->unit_of( $account, $found )[1] ?? null;
+				$options = $this->seller->field_options( $account, $action, $field, $query['search'], $order );
 			}
 		}
 
@@ -750,15 +751,26 @@ final class Shipments_Provider implements Records_Provider, Provides_Field_Optio
 	 * @throws Action_State_Exception When the unit has no order the user may change.
 	 */
 	private function unit_target( Account $account, array $ids ): array {
-		$found = 1 === count( $ids ) ? Shipments_Ids::parse( $ids[0], $account->id() ) : null;
-		$unit  = null === $found || '' === $found['unit'] ? null : $this->store->unit( $account->id(), $found['shipment'], $found['unit'] );
-		$order = null === $unit ? null : $this->own_order( $account, (int) $unit['order_id'] );
+		$target = $this->unit_of( $account, 1 === count( $ids ) ? Shipments_Ids::parse( $ids[0], $account->id() ) : null );
 
-		if ( null === $order ) {
+		if ( null === $target ) {
 			throw new Action_State_Exception( __( 'Заказ этого товара не найден. Обновите страницу.', 'woodev-plugin-framework' ) );
 		}
 
-		return [ $found['shipment'], $order, (string) $unit['unit_id'] ];
+		return $target;
+	}
+
+	/**
+	 * @param Account    $account Account.
+	 * @param array|null $found   A parsed row id ({@see Shipments_Ids::parse()}).
+	 * @return array{0:string,1:\WC_Order,2:string}|null The shipment key, the order and the unit id of a unit's row; null for
+	 *                                                  another row, or a unit with no order the user may change.
+	 */
+	private function unit_of( Account $account, ?array $found ): ?array {
+		$unit  = null === $found || '' === $found['unit'] ? null : $this->store->unit( $account->id(), $found['shipment'], $found['unit'] );
+		$order = null === $unit ? null : $this->own_order( $account, (int) $unit['order_id'] );
+
+		return null === $order ? null : [ $found['shipment'], $order, (string) $unit['unit_id'] ];
 	}
 
 	/**

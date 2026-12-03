@@ -16,6 +16,7 @@ use Woodev\Framework\Marketplace\Admin\Pages\Orders\Site_Orders_Definition;
 use Woodev\Framework\Marketplace\Data\Wpdb_Shipment_Store;
 use Woodev\Framework\Marketplace\Jobs\Remote_Error;
 use Woodev\Framework\Marketplace\Shipments\Shipment_Refused;
+use Woodev\Tests\Unit\Marketplace\Admin\Support\Fake_Order_Choices_Adapter;
 use Woodev\Tests\Unit\Marketplace\Admin\Support\Fake_Seller_Adapter;
 use Woodev\Tests\Unit\Marketplace\Admin\Support\Fake_Shipment_Marketplace;
 use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace\Fake_Remote_Exception;
@@ -421,6 +422,29 @@ final class ShipmentsPageTest extends Shipments_Test_Case {
 
 		$this->expectException( Action_State_Exception::class );
 		$this->provider()->apply( $this->context(), 'unit-marking', [ $this->row_id( 'S-1', 'u101' ) ], [ 'sgtin' => '0104600000000000' ] );
+	}
+
+	public function test_a_unit_row_dialog_gets_the_choices_of_its_order(): void {
+		$this->stocked();
+		$adapter           = new Fake_Order_Choices_Adapter();
+		$adapter->times    = [ 101 => [ '10:00' ] ];
+		$this->seller      = $adapter;
+		$this->units[101]  = [ [ 'u101', 'Футболка, M', 'confirm', null ] ];
+		$query             = [
+			'row_id' => $this->row_id( 'S-1', 'u101' ),
+			'search' => '',
+			'cursor' => '',
+		];
+
+		$options = $this->provider()->get_field_options( $this->context(), 'unit-courier', 'time', $query )['options'];
+
+		$this->assertSame( [ '10:00' ], array_column( $options, 'value' ) );
+
+		$this->forbidden = [ 101 ];
+
+		$this->provider()->get_field_options( $this->context(), 'unit-courier', 'time', $query );
+
+		$this->assertSame( [ 101 ], $adapter->asked, 'Not asked for an order the user may not edit.' );
 	}
 
 	/**

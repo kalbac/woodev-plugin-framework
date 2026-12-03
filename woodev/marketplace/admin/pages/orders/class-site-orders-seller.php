@@ -260,15 +260,17 @@ final class Site_Orders_Seller {
 	 * The choices of one list field of a dialog.
 	 *
 	 * @since 2.1.27
+	 * @since 2.1.36 Takes the order of the dialog.
 	 *
-	 * @param Account $account   Account.
-	 * @param string  $engine_id Action id.
-	 * @param string  $field     Field id.
-	 * @param string  $search    What the merchant typed.
+	 * @param Account        $account   Account.
+	 * @param string         $engine_id Action id.
+	 * @param string         $field     Field id.
+	 * @param string         $search    What the merchant typed.
+	 * @param \WC_Order|null $order     The order of the dialog; null for a bulk one.
 	 * @return array<int,array{value:string,label:string}>
 	 */
-	public function field_options( Account $account, string $engine_id, string $field, string $search ): array {
-		return $this->runner->field_options( $account, $this->action_of( $engine_id ), $field, $search );
+	public function field_options( Account $account, string $engine_id, string $field, string $search, ?\WC_Order $order = null ): array {
+		return $this->runner->field_options( $account, $this->action_of( $engine_id ), $field, $search, $order );
 	}
 
 	/**

@@ -232,6 +232,7 @@ final class Order_Details_Box {
 			__( 'Схема', 'woodev-plugin-framework' ) => esc_html( $scheme ),
 			__( 'Номер заказа на сайте', 'woodev-plugin-framework' ) => esc_html( (string) $order->get_order_number() ),
 			__( 'Статус на сайте', 'woodev-plugin-framework' ) => esc_html( html_entity_decode( (string) wc_get_order_status_name( $order->get_status() ), ENT_QUOTES, 'UTF-8' ) ),
+		] + $this->deadline_row( $order ) + [
 			__( 'Создан', 'woodev-plugin-framework' ) => esc_html( $this->date( $order->get_date_created() ) ),
 			__( 'Обновлён', 'woodev-plugin-framework' ) => esc_html( $this->date( $order->get_date_modified() ) ),
 			__( 'Способ оплаты', 'woodev-plugin-framework' ) => esc_html( (string) $order->get_payment_method_title() ),
@@ -251,6 +252,18 @@ final class Order_Details_Box {
 		$filtered = apply_filters( 'woodev_marketplace_' . $this->names->id() . '_order_details', $rows, $order );
 
 		return is_array( $filtered ) ? $filtered : $rows;
+	}
+
+	/**
+	 * Builds the row of the deadline the order waits for, when the adapter reports one.
+	 *
+	 * @param \WC_Order $order The order.
+	 * @return array<string,string> Label => HTML; empty for no deadline.
+	 */
+	private function deadline_row( \WC_Order $order ): array {
+		$deadline = $this->adapter instanceof Order_Deadlines ? $this->adapter->order_deadline( $order ) : null;
+
+		return null === $deadline ? [] : [ $deadline->label() => esc_html( $deadline->due_text() ) ];
 	}
 
 	/**

@@ -14,7 +14,7 @@ defined( 'ABSPATH' ) || exit;
 /**
  * Optional companion of {@see Seller_Actions}, for an action with a list field whose choices are not fixed
  * ({@see Seller_Action_Field} with `options_source`): the supply an order goes into, say. The list is read from what the plugin
- * stored, so opening a dialog never calls the marketplace.
+ * stored, so opening a dialog never calls the marketplace. Choices that belong to one order are {@see Order_Action_Options}'.
  *
  * @since 2.1.27
  */
