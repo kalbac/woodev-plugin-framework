@@ -712,6 +712,20 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Plugin' ) ) :
 		}
 
 		/**
+		 * Whether a rate belongs to a method some framework carrier declared.
+		 *
+		 * @internal
+		 *
+		 * @since 2.1.36
+		 *
+		 * @param string $rate_id a rate id, `method_id` or `method_id:instance_id`.
+		 * @return bool
+		 */
+		public static function is_carrier_rate( string $rate_id ): bool {
+			return isset( self::$carrier_method_ids[ explode( ':', $rate_id )[0] ] );
+		}
+
+		/**
 		 * Adds framework and carrier-declared order-item keys to WooCommerce's admin hidden list.
 		 *
 		 * WooCommerce's admin item-meta view applies this filter to keys with and without a leading underscore.

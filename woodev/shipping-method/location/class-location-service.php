@@ -1367,7 +1367,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Location\\Location_Service'
 		 * @since 2.0.15 Rule (c) also applies during classic order placement
 		 *              (`wc-ajax=checkout` and the no-JS form post, #1381), judged by the
 		 *              POSTED delivery address — not `WC()->customer`, which WooCommerce syncs
-		 *              only after `woocommerce_checkout_process` — compared by name plus
+		 *              only in `update_session()` — compared by name plus
 		 *              region; a classic `update_order_review` is still exempt.
 		 *
 		 * @param Location_Record $record      Stored record to check.
@@ -1512,10 +1512,11 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Location\\Location_Service'
 		 * - classic ORDER PLACEMENT (#1381): `WC_Checkout::process_checkout()`, which both
 		 *   `wc-ajax=checkout` and the no-JS form post run, fires `woocommerce_before_checkout_process`
 		 *   as its first action. Here the POSTED form is read, NOT `WC()->customer`: WooCommerce copies
-		 *   the posted address into the customer only in `update_session()`, AFTER
-		 *   `woocommerce_checkout_process` has run every validation — among them
-		 *   {@see \Woodev\Framework\Shipping\Checkout\Checkout_Handler::guard_custom_settlement()}, which
-		 *   reads the record through this very gate. Until then the customer holds whatever the LAST
+		 *   the posted address into the customer only in `update_session()`, and the gate is asked
+		 *   before that too (any `woocommerce_checkout_process` listener, and every calculation
+		 *   `update_session()` itself runs), as well as after it —
+		 *   {@see \Woodev\Framework\Shipping\Checkout\Checkout_Handler::guard_custom_settlement()}
+		 *   reads the record through this very gate. Before `update_session()` the customer holds whatever the LAST
 		 *   refresh saved, which under the session race of #1381 can be a city neither the form nor the
 		 *   record names — judged by it, the gate hid a record the form agreed with and the guard refused
 		 *   an honest pick as «not in the list» (round-2 critic finding). The posted value is what

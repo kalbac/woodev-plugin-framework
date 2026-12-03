@@ -10,31 +10,29 @@ choice from the last `update_order_review` in place, so the order is placed with
 reads only `$_POST['shipping_method']` sees `''`, decides the method needs no pickup point, and lets
 the order through.
 
-At `woocommerce_checkout_process` the session is not yet updated with this submit
-(`update_session()` runs after the hook), so neither source alone is enough.
+At `woocommerce_checkout_process` neither source is final: `update_session()` runs after it, takes
+the posted address and recalculates. A billing-only shop whose new city offers the pickup alone, or
+a posted rate WooCommerce no longer lists, ends with a rate no pre-recalculation read predicted.
 
 ## ❌ Wrong
 
 ```php
-$method = $_POST['shipping_method'][0] ?? ''; // '' reads as "no pickup method".
+add_action( 'woocommerce_checkout_process', $check_pickup ); // the session is one step behind
+$method = $_POST['shipping_method'][0] ?? '';                // '' reads as "no pickup method"
 ```
 
 ## ✅ Correct
 
 ```php
-// In a classic submit hook: the posted method, else the session's choice.
-$method = Checkout_Handler::submitted_method_id();
+add_action( 'woocommerce_after_checkout_validation', $check_pickup ); // rates recalculated
+$method = Checkout_Handler::placed_method_id();                       // the session's final choice
 ```
 
-The fallback is for the submit hooks only, and only while the cart needs shipping: a virtual cart
-places no shipping line, and a page render or pay-for-order has no submit to stand in for.
-The Store API path reads the order's own shipping line instead.
-
-## Limit
-
-`woocommerce_checkout_process` predicts the order's method. If WooCommerce's recalculation for the
-posted address replaces the session's choice with a default, the prediction can differ. The session
-is final only from `woocommerce_after_checkout_validation`.
+A swapped delivery is also refused, not accepted: `Rate_Failure_Recovery` records the selection at
+`woocommerce_checkout_process`, compares it (or the posted rate) with the final one and holds the
+lost choice, so repeating the click places nothing until the buyer picks (#2126). It judges only
+swaps with a framework carrier's rate on one side. A buyer left with a single rate cannot pick:
+they wait for the lost one (for an address change — restore the address) or empty the cart.
 
 ## Related
 

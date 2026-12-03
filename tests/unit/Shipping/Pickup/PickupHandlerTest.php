@@ -5601,7 +5601,7 @@ namespace Woodev\Tests\Unit\Shipping\Pickup {
 
 			Functions\expect( 'add_action' )
 				->once()
-				->with( 'woocommerce_checkout_process', [ $handler, 'handle_checkout_process' ] );
+				->with( 'woocommerce_after_checkout_validation', [ $handler, 'handle_checkout_process' ] );
 
 			Functions\expect( 'add_action' )
 				->once()

@@ -2,9 +2,9 @@
 /**
  * Tests for the method a classic checkout submit is validated against (#1825).
  *
- * WooCommerce builds the order's shipping line from the session, so a submit that posts no
- * `shipping_method` still places a pickup order the session remembers — and must be refused
- * without a point exactly like one that posts the method.
+ * WooCommerce builds the order's shipping line from the session after it has recalculated the
+ * rates for the posted address, so that final choice — not the post — decides whether a point
+ * is required.
  *
  * @package Woodev\Tests\Unit\Shipping\Checkout
  */
@@ -23,7 +23,7 @@ require_once dirname( __DIR__, 4 ) . '/woodev/shipping-method/checkout/class-che
 require_once dirname( __DIR__, 4 ) . '/woodev/shipping-method/pickup/class-address-target.php';
 
 /**
- * @covers \Woodev\Framework\Shipping\Checkout\Checkout_Handler::submitted_method_id
+ * @covers \Woodev\Framework\Shipping\Checkout\Checkout_Handler::placed_method_id
  * @covers \Woodev\Framework\Shipping\Checkout\Checkout_Handler::handle_checkout_process
  *
  * Each test runs in its own process: stubbing `WC()` defines it for good, and other tests rely
@@ -32,7 +32,7 @@ require_once dirname( __DIR__, 4 ) . '/woodev/shipping-method/pickup/class-addre
  * @runTestsInSeparateProcesses
  * @preserveGlobalState disabled
  */
-final class CheckoutHandlerSubmittedMethodTest extends TestCase {
+final class CheckoutHandlerPlacedMethodTest extends TestCase {
 
 	/**
 	 * Stubs the WordPress and WooCommerce functions the checkout validation reaches.
@@ -119,23 +119,26 @@ final class CheckoutHandlerSubmittedMethodTest extends TestCase {
 	/**
 	 * @return array<string, array{0: array<string, mixed>}>
 	 */
-	public static function posts_without_a_method(): array {
+	public static function posts_that_do_not_decide(): array {
 		return [
-			'no shipping_method key' => [ [] ],
-			'empty value'            => [ [ 'shipping_method' => [ '' ] ] ],
+			'the posted method, kept'     => [ [ 'shipping_method' => [ 'carrier_pickup:7' ] ] ],
+			'no shipping_method key'      => [ [] ],
+			'empty value'                 => [ [ 'shipping_method' => [ '' ] ] ],
+			'a rate that is not listed'   => [ [ 'shipping_method' => [ 'carrier_courier:999' ] ] ],
+			'a courier the city has lost' => [ [ 'shipping_method' => [ 'carrier_courier:8' ] ] ],
 		];
 	}
 
 	/**
-	 * A post without a method is refused when the session's choice is a pickup method.
+	 * A submit whose final choice is a pickup method is refused without a point, whatever it posted.
 	 *
-	 * @dataProvider posts_without_a_method
+	 * @dataProvider posts_that_do_not_decide
 	 *
 	 * @param array<string, mixed> $post the submitted data.
 	 *
 	 * @return void
 	 */
-	public function test_a_submit_without_a_method_requires_a_point_for_the_session_pickup_method( array $post ): void {
+	public function test_a_final_pickup_choice_requires_a_point( array $post ): void {
 		$this->stub_wc( [ 'carrier_pickup:7' ] );
 		$_POST = $post;
 		Functions\expect( 'wc_add_notice' )->once();
@@ -144,25 +147,13 @@ final class CheckoutHandlerSubmittedMethodTest extends TestCase {
 	}
 
 	/**
-	 * A posted method is the buyer's answer, whatever the session still holds.
+	 * A final choice that is not a pickup method asks for no point, even when the post named one.
 	 *
 	 * @return void
 	 */
-	public function test_a_posted_courier_method_wins_over_a_session_pickup_method(): void {
-		$this->stub_wc( [ 'carrier_pickup:7' ] );
-		$_POST = [ 'shipping_method' => [ 'carrier_courier:8' ] ];
-		Functions\expect( 'wc_add_notice' )->never();
-
-		$this->submit();
-	}
-
-	/**
-	 * A post without a method asks for no point when the session's choice is not a pickup method.
-	 *
-	 * @return void
-	 */
-	public function test_a_submit_without_a_method_passes_for_a_session_courier_method(): void {
+	public function test_a_final_courier_choice_asks_for_no_point(): void {
 		$this->stub_wc( [ 'carrier_courier:8' ] );
+		$_POST = [ 'shipping_method' => [ 'carrier_pickup:7' ] ];
 		Functions\expect( 'wc_add_notice' )->never();
 
 		$this->submit();
