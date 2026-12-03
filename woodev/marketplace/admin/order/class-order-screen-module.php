@@ -164,7 +164,7 @@ final class Order_Screen_Module {
 			return null;
 		}
 
-		return new Cancel_Modal( $names, $adapter, $assets, $plugin->get_version(), $unavailable );
+		return new Cancel_Modal( $names, $adapter, $assets, $plugin->get_version(), $unavailable, ! $adapter->supports( Capability::NO_WAREHOUSES ) );
 	}
 
 	/**

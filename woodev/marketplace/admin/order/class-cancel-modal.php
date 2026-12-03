@@ -70,22 +70,32 @@ final class Cancel_Modal {
 	private $unavailable;
 
 	/**
+	 * Whether the marketplace holds stock in warehouses, so the dialog speaks of one.
+	 *
+	 * @var bool
+	 */
+	private $warehouses;
+
+	/**
 	 * Creates the modal.
 	 *
 	 * @since 2.1.2
+	 * @since 2.1.36 Takes whether the marketplace has warehouses.
 	 *
 	 * @param Screen_Names    $names       Names.
 	 * @param Order_Canceller $canceller   The marketplace's cancellation.
 	 * @param string          $assets_url  Folder URL of the module's assets, with a trailing slash.
 	 * @param string          $version     Plugin version.
 	 * @param callable|null   $unavailable `function ( \WC_Order $order ): string` (since 2.1.17): the sentence that says why the account cannot cancel the posting now — its key cannot write, or the marketplace does not allow it — or '' when it can; null asks nothing.
+	 * @param bool            $warehouses  Whether the marketplace holds stock in warehouses.
 	 */
-	public function __construct( Screen_Names $names, Order_Canceller $canceller, string $assets_url, string $version, ?callable $unavailable = null ) {
+	public function __construct( Screen_Names $names, Order_Canceller $canceller, string $assets_url, string $version, ?callable $unavailable = null, bool $warehouses = true ) {
 		$this->names       = $names;
 		$this->canceller   = $canceller;
 		$this->assets_url  = $assets_url;
 		$this->version     = $version;
 		$this->unavailable = $unavailable;
+		$this->warehouses  = $warehouses;
 	}
 
 	/**
@@ -172,10 +182,7 @@ final class Cancel_Modal {
 			</div>
 			<div class="woodev-dialog__body">
 				<p>
-					<?php
-					/* translators: %s: the marketplace's word for a posting, capitalised: «Отправление». */
-					echo esc_html( sprintf( __( '%s будет отменено на маркетплейсе. Это нельзя отменить: покупатель получит уведомление, а товар вернётся на склад сайта.', 'woodev-plugin-framework' ), Posting_Noun::capitalised( $noun->one() ) ) );
-					?>
+					<?php echo esc_html( sprintf( $this->consequence(), Posting_Noun::capitalised( $noun->one() ) ) ); ?>
 				</p>
 				<?php if ( '' !== $warning ) : ?>
 					<p><strong><?php echo esc_html( $warning ); ?></strong></p>
@@ -193,6 +200,21 @@ final class Cancel_Modal {
 			</div>
 		</dialog>
 		<?php
+	}
+
+	/**
+	 * What a cancellation does, with the marketplace's word for a posting still to fill in.
+	 *
+	 * @return string
+	 */
+	private function consequence(): string {
+		if ( ! $this->warehouses ) {
+			/* translators: %s: the marketplace's word for a posting, capitalised: «Отправление». */
+			return __( '%s будет отменено на маркетплейсе. Это нельзя отменить: покупатель получит уведомление, а остаток товара вернётся на сайт.', 'woodev-plugin-framework' );
+		}
+
+		/* translators: %s: the marketplace's word for a posting, capitalised: «Отправление». */
+		return __( '%s будет отменено на маркетплейсе. Это нельзя отменить: покупатель получит уведомление, а товар вернётся на склад сайта.', 'woodev-plugin-framework' );
 	}
 
 	/**

@@ -61,6 +61,28 @@ final class PanelViewTest extends TestCase {
 		$this->assertStringContainsString( '[is_oversize]', $with );
 	}
 
+	public function test_a_marketplace_without_warehouses_shows_no_warehouse_control_or_word(): void {
+		$block              = $this->block();
+		$block['warehouse'] = null;
+
+		ob_start();
+		( new Panel_View( new Screen_Names( 'fake', 'Fake' ), false, true, false, false, false ) )->render_tab(
+			[
+				'blocks'       => [ $block ],
+				'nonce'        => 'save-nonce',
+				'ops'          => [],
+				'link_scope'   => '',
+				'settings_url' => 'https://example.test/settings',
+				'mappings_url' => 'https://example.test/mappings',
+			]
+		);
+		$html = (string) ob_get_clean();
+
+		$this->assertStringContainsString( '[sync_stock]', $html );
+		$this->assertStringNotContainsString( 'warehouse', $html );
+		$this->assertStringNotContainsStringIgnoringCase( 'склад', $html );
+	}
+
 	public function test_the_price_fields_are_hidden_for_a_marketplace_without_prices(): void {
 		$with = $this->render_tab( [ $this->block() ], [] );
 
