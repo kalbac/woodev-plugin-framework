@@ -64,6 +64,7 @@ use Woodev\Framework\Marketplace\Stock\Sync_State_Store;
 use Woodev\Framework\Marketplace\Sync\Archiveless_Stock_Rules;
 use Woodev\Framework\Marketplace\Sync\Price_Intents;
 use Woodev\Framework\Marketplace\Sync\Stock_Intents;
+use Woodev\Framework\Marketplace\Sync\Stock_Model;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -308,10 +309,12 @@ final class Site_Products_Module {
 	 * edit screen leaves them out of its select, and the product tab draws no button for them.
 	 *
 	 * An adapter without a catalogue has no export and no linking; one that reads no prices has nothing to pull; one that sends
-	 * none keeps no own prices to reset; one whose marketplace has no archive ({@see Archiveless_Stock_Rules}) archives nothing.
+	 * none keeps no own prices to reset; one whose marketplace has no archive ({@see Archiveless_Stock_Rules}) archives nothing; one
+	 * without warehouses ({@see Capability::NO_WAREHOUSES}) has none to choose.
 	 *
 	 * @since 2.1.13
 	 * @since 2.1.28 The archive.
+	 * @since 2.1.36 The warehouse choice.
 	 *
 	 * @param Marketplace_Adapter $adapter Adapter.
 	 * @return string[] Action ids.
@@ -320,6 +323,8 @@ final class Site_Products_Module {
 		$withheld = Capability::has_catalog( $adapter ) ? [] : [ Site_Products_Bulk::EXPORT, Site_Products_Bulk::LINK_BY_ARTICLE ];
 		$withheld = null === $adapter->price_reader() ? array_merge( $withheld, [ Site_Products_Bulk::PULL_PRICES ] ) : $withheld;
 		$withheld = null === $adapter->price_pusher() ? array_merge( $withheld, [ Site_Products_Bulk::RESET_PRICE ] ) : $withheld;
+
+		$withheld = $adapter->supports( Capability::NO_WAREHOUSES ) ? array_merge( $withheld, [ Site_Products_Bulk::SET_WAREHOUSE ] ) : $withheld;
 
 		return $adapter->stock_rules() instanceof Archiveless_Stock_Rules ? array_merge( $withheld, [ Site_Products_Bulk::ARCHIVE ] ) : $withheld;
 	}
@@ -473,7 +478,7 @@ final class Site_Products_Module {
 		return new Site_Products_Bulk(
 			new Export_Service( $links, $contexts, new Export_Scheduler( $job_names ), $adapter->export_facts(), new Export_Validator( $adapter->export_rules() ), $released ),
 			$links,
-			new Stock_Intents( [ $accounts, 'get' ], $links, $store, $queue, $adapter->stock_policy() ),
+			new Stock_Intents( [ $accounts, 'get' ], $links, $store, $queue, $adapter->stock_policy(), Stock_Model::of( $adapter ) ),
 			new Price_Intents( $accounts, $adapter->id(), $links, $contexts, $store, $log ),
 			$contexts,
 			new Link_Detacher( $links, $queue, $ledger, $accounts ),
@@ -501,7 +506,8 @@ final class Site_Products_Module {
 					Validation_Report::FIX_DICTIONARY => $mappings_url,
 					Validation_Report::FIX_ACCOUNT    => $plugin->get_settings_url(),
 				],
-			]
+			],
+			Stock_Model::of( $adapter )
 		);
 	}
 
@@ -526,7 +532,7 @@ final class Site_Products_Module {
 		};
 		$price = null === $adapter->price_pusher() ? null : new Price_Intents( $accounts, $adapter->id(), $links, self::export_contexts( $adapter, $db, $links, $ledger, $table ), $store, $log );
 
-		$stock  = new Stock_Intents( [ $accounts, 'get' ], $links, $store, $queue, $adapter->stock_policy() );
+		$stock  = new Stock_Intents( [ $accounts, 'get' ], $links, $store, $queue, $adapter->stock_policy(), Stock_Model::of( $adapter ) );
 		$linker = Card_Linker::syncing( $links, Effective_Settings::for_adapter( $adapter->id() ), [ $accounts, 'get' ], $stock, $price );
 		$names  = new Job_Names( $plugin->get_id() );
 		$retry  = new Retry_Stock_Runner( $names, $stock, $log, null === $price ? null : new Price_Scheduler( $names ) );

@@ -120,6 +120,13 @@ image and a fresh `composer install`, not by guessing.
 - [reflection-setaccessible-version-guard](reflection-setaccessible-version-guard.md) — another masked Unit failure (PHP-version-specific)
 - [the-local-php-is-four-versions-above-the-ci-floor](the-local-php-is-four-versions-above-the-ci-floor.md) — the other "green here, red on CI", by version rather than by order
 
+## Where CI runs it (#2124)
+
+The reverse-order run is its own job in `ci.yml`, `unit-tests-reverse` («Unit Tests, reverse order (PHP 8.1)»),
+and `release` waits for it. As a second step of the PHP 8.1 leg it doubled that leg to 11.5 of its 15 minutes
+(measured 03.12.2026: one run of the suite takes 3–6 minutes on a GitHub runner, whatever the PHP version —
+8.1 was never slower). `tests/unit/CiUnitTestJobsTest.php` holds one run of the suite per job.
+
 ## s239 addendum — the reverse-order case
 
 A Brain Monkey stub of a global function that a production path calls conditionally (`wc_date_format`, #1895) persisted in the process and broke later tests only under the reverse execution order (`phpunit.xml` runs `depends,defects`; check both orders). The fix is again `@runTestsInSeparateProcesses` on the class that stubs it.

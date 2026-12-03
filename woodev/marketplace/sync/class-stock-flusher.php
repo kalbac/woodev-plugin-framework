@@ -54,7 +54,8 @@ defined( 'ABSPATH' ) || exit;
  *
  * **Archive.** A pending `{stock: 0, archive: true}` ({@see Stock_Intents}) is acknowledged as `{stock: 0}` once the
  * marketplace accepts the zero, so the archive part stays durably pending; the archive call (in this run when the budget
- * allows, else the next) settles it and marks the link `archived`. A pair without a warehouse is archived without the zero. A
+ * allows, else the next) settles it and marks the link `archived`. A pair without a warehouse is archived without the zero (on a marketplace
+ * without warehouses, {@see Stock_Model}, warehouse 0 is the listing and takes the zero first). A
  * refused archive is retried, without sending the zero again, and counts as a failure.
  *
  * @since 2.1.0
@@ -149,6 +150,13 @@ final class Stock_Flusher {
 	private $release;
 
 	/**
+	 * How the marketplace holds stock.
+	 *
+	 * @var Stock_Model
+	 */
+	private $model;
+
+	/**
 	 * Creates the flusher.
 	 *
 	 * @since 2.1.0
@@ -162,8 +170,9 @@ final class Stock_Flusher {
 	 * @param Error_Classifier $classifier Classifies a failed request.
 	 * @param Account_Pause    $pause      Account pause.
 	 * @param callable|null    $release    `function ( Link_Record $link, string $claim_token ): void`: called once a card is archived, or its archive refused for good, to let go of a link whose product is gone.
+	 * @param Stock_Model|null $model      How the marketplace holds stock ({@see Stock_Model::of()}); warehouses when null. Added in 2.1.36.
 	 */
-	public function __construct( Sync_State_Queue $queue, Sync_State_Store $intents, Wpdb_Link_Store $links, Stock_Pusher $pusher, Stock_Rules $rules, Sync_Limits $limits, Error_Classifier $classifier, Account_Pause $pause, ?callable $release = null ) {
+	public function __construct( Sync_State_Queue $queue, Sync_State_Store $intents, Wpdb_Link_Store $links, Stock_Pusher $pusher, Stock_Rules $rules, Sync_Limits $limits, Error_Classifier $classifier, Account_Pause $pause, ?callable $release = null, ?Stock_Model $model = null ) {
 		$this->queue      = $queue;
 		$this->intents    = $intents;
 		$this->links      = $links;
@@ -173,6 +182,7 @@ final class Stock_Flusher {
 		$this->classifier = $classifier;
 		$this->pause      = $pause;
 		$this->release    = $release;
+		$this->model      = $model ?? new Stock_Model();
 	}
 
 	/**
@@ -287,7 +297,7 @@ final class Stock_Flusher {
 	 */
 	private function still_selling_elsewhere( Account_Run $run, Link_Record $link, array $warehouses ): bool {
 		foreach ( $warehouses as $warehouse ) {
-			if ( Stock_Warehouse::chosen( $run->account(), $link ) !== $warehouse && Stock_Warehouse::is_available( $run->account(), $warehouse ) ) {
+			if ( $this->model->chosen_warehouse( $run->account(), $link ) !== $warehouse && Stock_Warehouse::is_available( $run->account(), $warehouse ) ) {
 				return true;
 			}
 		}
@@ -337,7 +347,7 @@ final class Stock_Flusher {
 				continue;
 			}
 
-			$chosen = Stock_Warehouse::chosen( $account, $link );
+			$chosen = $this->model->chosen_warehouse( $account, $link );
 
 			if ( ! $archives && null !== $chosen && ! Stock_Warehouse::is_available( $account, $chosen ) ) {
 				// Nothing can take the product's stock over, so no warehouse is zeroed or retired: the pair waits.
@@ -357,7 +367,7 @@ final class Stock_Flusher {
 			// Archive only when the last acknowledged value is a zero and no later send is unresolved: an uncertain nonzero after an
 			// old zero needs a new zero first. The snapshot of a refused archive is that zero's own revision, so it does not count
 			// as a later send: an archive retry never repeats the push, which would clear the failure count of the refusals.
-			if ( $archives && ( 0 === (int) $row['warehouse_id'] || ( self::zero_sent( $row['sent_payload'] ) && self::settled_at_sent( $row ) ) ) ) {
+			if ( $archives && ( $this->model->is_without_destination( (int) $row['warehouse_id'] ) || ( self::zero_sent( $row['sent_payload'] ) && self::settled_at_sent( $row ) ) ) ) {
 				$archive[] = $pair;
 			} elseif ( (int) $row['warehouse_id'] === $chosen ) {
 				$stock[ (int) $row['warehouse_id'] ][] = $pair;
@@ -394,7 +404,7 @@ final class Stock_Flusher {
 			return $this->still_vacates( $run, $key, $link, $warehouse, $result );
 		}
 
-		$current = Stock_Warehouse::for_link( $run->account(), $link );
+		$current = $this->model->warehouse_for_link( $run->account(), $link );
 		$target  = null === $current && $archives ? 0 : $current;
 
 		if ( $target === $warehouse ) {
@@ -438,7 +448,7 @@ final class Stock_Flusher {
 	 * @throws Claim_Lost When the claim was taken over.
 	 */
 	private function still_vacates( Account_Run $run, array $key, Link_Record $link, int $warehouse, Stock_Flush_Result $result ): bool {
-		if ( Stock_Warehouse::chosen( $run->account(), $link ) === $warehouse ) {
+		if ( $this->model->chosen_warehouse( $run->account(), $link ) === $warehouse ) {
 			$run->guard();
 			$this->queue->cancel_vacate( $key, $run->token() );
 
@@ -483,7 +493,7 @@ final class Stock_Flusher {
 	private function must_vacate( Account_Run $run, Link_Record $link, int $warehouse, array $row ): bool {
 		return $warehouse > 0
 			&& Sync_State_Queue::may_hold_stock( $row )
-			&& Stock_Warehouse::chosen( $run->account(), $link ) !== $warehouse;
+			&& $this->model->chosen_warehouse( $run->account(), $link ) !== $warehouse;
 	}
 
 	/**

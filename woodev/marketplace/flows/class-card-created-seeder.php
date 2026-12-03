@@ -12,7 +12,7 @@ use Woodev\Framework\Marketplace\Data\Link_Record;
 use Woodev\Framework\Marketplace\Data\Wpdb_Account_Store;
 use Woodev\Framework\Marketplace\Stock\Stock_Policy;
 use Woodev\Framework\Marketplace\Stock\Sync_State_Store;
-use Woodev\Framework\Marketplace\Sync\Stock_Warehouse;
+use Woodev\Framework\Marketplace\Sync\Stock_Model;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -24,7 +24,7 @@ defined( 'ABSPATH' ) || exit;
  *   {@see Export_Context_Builder::payload()}) — when the account's `price_direction` is `to_marketplace` and the link's `sync_price`
  *   is on;
  * - **stock** `{stock}` — the WooCommerce stock quantity — when the account's `stock_mode` is `site`, the link's `sync_stock` is on,
- *   a warehouse is chosen ({@see Stock_Warehouse::chosen()}; none = nothing; since 2.1.26 a switched-off one too) and the
+ *   a warehouse is chosen ({@see Stock_Model::chosen_warehouse()}; none = nothing; since 2.1.26 a switched-off one too) and the
  *   product manages its stock. The quantity follows the
  *   marketplace's {@see Stock_Policy}; no reservation is known yet, so the formula that adds it adds 0 too.
  *
@@ -69,6 +69,13 @@ final class Card_Created_Seeder {
 	private $stock_policy;
 
 	/**
+	 * How the marketplace holds stock.
+	 *
+	 * @var Stock_Model
+	 */
+	private $model;
+
+	/**
 	 * Creates the seeder.
 	 *
 	 * @since 2.1.0
@@ -76,11 +83,13 @@ final class Card_Created_Seeder {
 	 * @param Sync_State_Store       $intents      Intents.
 	 * @param Export_Context_Builder $contexts     Export inputs.
 	 * @param Stock_Policy           $stock_policy The adapter's {@see \Woodev\Framework\Marketplace\Capabilities\Marketplace_Adapter::stock_policy()}.
+	 * @param Stock_Model|null       $model        How the marketplace holds stock ({@see Stock_Model::of()}); warehouses when null. Added in 2.1.36.
 	 */
-	public function __construct( Sync_State_Store $intents, Export_Context_Builder $contexts, Stock_Policy $stock_policy ) {
+	public function __construct( Sync_State_Store $intents, Export_Context_Builder $contexts, Stock_Policy $stock_policy, ?Stock_Model $model = null ) {
 		$this->intents      = $intents;
 		$this->contexts     = $contexts;
 		$this->stock_policy = $stock_policy;
+		$this->model        = $model ?? new Stock_Model();
 	}
 
 	/**
@@ -148,8 +157,8 @@ final class Card_Created_Seeder {
 		}
 
 		// Also a switched-off one: the sender holds the stock until the marketplace lists the warehouse again.
-		$warehouse = Stock_Warehouse::chosen( $account, $link );
-		$quantity  = $product->get_stock_quantity();
+		$warehouse = $this->model->chosen_warehouse( $account, $link );
+		$quantity  = $this->model->unmanaged_quantity( $account, $product ) ?? $product->get_stock_quantity();
 		$reason    = null === $warehouse ? self::NO_WAREHOUSE : ( null === $quantity ? self::NO_STOCK : '' );
 
 		return [

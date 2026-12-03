@@ -192,25 +192,59 @@ jobs:
       - name: Run unit tests
         run: composer test:unit
 
-      # Traversal-order gate (#606). Until s102 this suite was green by
-      # ALPHABETICAL ACCIDENT: the handler tests lived in a lowercase
-      # `tests/unit/handlers/` (now `tests/unit/Handlers/`) and were traversed
-      # last because of it, and `--order-by=reverse` gave 55 failures in the
-      # location layer. Mechanism: gotcha
-      # `brain-monkey-function-pollution` — Brain Monkey DEFINES a stubbed
-      # function process-wide, so code branching on `function_exists()` behaves
-      # differently depending on which test class ran first.
-      #
-      # `reverse` rather than `random`, deliberately: it is deterministic, so a
-      # failure reproduces locally with the same command. `random` sweeps the
-      # order space more widely but makes CI nondeterministic — a failure on an
-      # unrelated PR with no recorded seed is not debuggable.
-      #
-      # Target platform version only: the gate catches process pollution, which
-      # does not vary by PHP version, so five runs would answer the same
-      # question five times over.
+  # ===========================================================================
+  # Traversal-order gate (#606). Until s102 this suite was green by
+  # ALPHABETICAL ACCIDENT: the handler tests lived in a lowercase
+  # `tests/unit/handlers/` (now `tests/unit/Handlers/`) and were traversed
+  # last because of it, and `--order-by=reverse` gave 55 failures in the
+  # location layer. Mechanism: gotcha
+  # `brain-monkey-function-pollution` — Brain Monkey DEFINES a stubbed
+  # function process-wide, so code branching on `function_exists()` behaves
+  # differently depending on which test class ran first.
+  #
+  # `reverse` rather than `random`, deliberately: it is deterministic, so a
+  # failure reproduces locally with the same command. `random` sweeps the
+  # order space more widely but makes CI nondeterministic — a failure on an
+  # unrelated PR with no recorded seed is not debuggable.
+  #
+  # Target platform version only: the gate catches process pollution, which
+  # does not vary by PHP version, so five runs would answer the same
+  # question five times over.
+  #
+  # Its OWN job, not a step of `unit-tests` (#2124): as a step it ran the suite
+  # a second time inside the PHP 8.1 leg, which then took 11.5 of its 15
+  # minutes while every other leg took about 5.
+  # ===========================================================================
+  unit-tests-reverse:
+    name: Unit Tests, reverse order (PHP 8.1)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: lint
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup PHP 8.1
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.1'
+          # Same extensions as `unit-tests`: this runs the same suite.
+          extensions: sodium
+          coverage: none
+          tools: composer:v2
+
+      - name: Cache Composer dependencies
+        uses: actions/cache@v6
+        with:
+          path: vendor
+          key: composer-8.1-${{ hashFiles('composer.json') }}
+          restore-keys: composer-8.1-
+
+      - name: Install dependencies
+        run: composer install --prefer-dist --no-progress --no-interaction
+
       - name: Run unit tests in reverse order (order-dependence gate, #606)
-        if: matrix.php == '8.1'
         run: vendor/bin/phpunit --testsuite=Unit --order-by=reverse --do-not-cache-result
 
   # ===========================================================================
@@ -377,13 +411,13 @@ jobs:
   # Публикуем релиз — только если:
   # • пуш в main (не PR)
   # • версия изменилась
-  # • lint, unit-tests и assets (проверка собранного бандла) прошли
+  # • lint, unit-tests (обе прогонки: прямая и обратная) и assets (проверка собранного бандла) прошли
   # ===========================================================================
   release:
     name: Publish Release v${{ needs.version.outputs.current }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    needs: [version, lint, unit-tests, test-js, assets, secrets]
+    needs: [version, lint, unit-tests, unit-tests-reverse, test-js, assets, secrets]
     permissions:
       contents: write
 
