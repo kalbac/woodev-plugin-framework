@@ -168,6 +168,22 @@ final class PostingActionGateTest extends TestCase {
 		$this->assertSame( '', $gate->cancel_reason( $this->order() ) );
 	}
 
+	public function test_a_refusal_that_throws_is_logged_and_counts_as_no_reason(): void {
+		$refusal = Mockery::mock( Posting_Label_Refusal::class );
+		$refusal->shouldReceive( 'posting_label_refusal' )->andThrow( new \RuntimeException( 'table is gone' ) );
+		$logged = [];
+		$log    = static function ( string $line ) use ( &$logged ): void {
+			$logged[] = $line;
+		};
+
+		$free = Posting_Action_Gate::for_adapter( $refusal, null, $log );
+		$off  = new Posting_Action_Gate( new Label_Availability( null ), $this->allowed( [] ), null, null, null, $refusal );
+
+		$this->assertSame( '', $free->label_reason( $this->order(), 'confirm', false ) );
+		$this->assertSame( self::NOT_RELEASED_LABEL, $off->label_reason( $this->order(), 'confirm', false ), 'The other rules still decide, with or without a log.' );
+		$this->assertSame( [ 'Asking why a label cannot be issued failed: RuntimeException: table is gone' ], $logged );
+	}
+
 	public function test_for_adapter_wires_the_orders_own_refusal(): void {
 		$adapter = Mockery::mock( Posting_Label_Refusal::class );
 		$adapter->shouldReceive( 'posting_label_refusal' )->andReturn( 'Заполните таможенную декларацию.' );

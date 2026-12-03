@@ -16,7 +16,8 @@ defined( 'ABSPATH' ) || exit;
  * is made for it ({@see Posting_Action_Gate::label_reason()}). It is asked for a posting that is not finished; its sentence goes before
  * the ones of {@see Label_Readiness} and {@see Posting_Allowed_Actions}. A label that is already stored is still downloaded.
  *
- * The answer comes from what the plugin has stored, so it never calls the marketplace: it is asked for every row of a list.
+ * The answer comes from what the plugin has stored, so it never calls the marketplace: it is asked for every row of a list. An
+ * exception is caught, written to the debug log and counts as no reason.
  *
  * @since 2.1.36
  */

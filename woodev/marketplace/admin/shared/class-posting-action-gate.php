@@ -72,6 +72,13 @@ final class Posting_Action_Gate {
 	private $label_refusal;
 
 	/**
+	 * Writes a debug line: `function ( string $line ): void`; null writes nothing.
+	 *
+	 * @var callable|null
+	 */
+	private $log_debug;
+
+	/**
 	 * Creates the rule.
 	 *
 	 * @since 2.1.17
@@ -85,14 +92,16 @@ final class Posting_Action_Gate {
 	 * @param Posting_Noun|null            $noun       The marketplace's word for a posting; null for «отправление».
 	 * @param Seller_Actions|null          $seller     The adapter's seller actions, asked for their refusals; null for an adapter that declares none.
 	 * @param Posting_Label_Refusal|null   $label_refusal The adapter's reason against the label of an order; null for an adapter that has none.
+	 * @param callable|null                $log_debug     `function ( string $line ): void`, told of a label refusal that threw; null for none.
 	 */
-	public function __construct( Label_Availability $labels, ?Posting_Allowed_Actions $allowed = null, ?callable $write_gate = null, ?Posting_Noun $noun = null, ?Seller_Actions $seller = null, ?Posting_Label_Refusal $label_refusal = null ) {
+	public function __construct( Label_Availability $labels, ?Posting_Allowed_Actions $allowed = null, ?callable $write_gate = null, ?Posting_Noun $noun = null, ?Seller_Actions $seller = null, ?Posting_Label_Refusal $label_refusal = null, ?callable $log_debug = null ) {
 		$this->labels        = $labels;
 		$this->allowed       = $allowed;
 		$this->write_gate    = $write_gate;
 		$this->noun          = $noun ?? Posting_Noun::shipment();
 		$this->seller        = $seller;
 		$this->label_refusal = $label_refusal;
+		$this->log_debug     = $log_debug;
 	}
 
 	/**
@@ -102,11 +111,14 @@ final class Posting_Action_Gate {
 	 *
 	 * @since 2.1.17
 	 *
+	 * @since 2.1.36 Takes the debug log.
+	 *
 	 * @param object        $adapter    The marketplace's adapter.
 	 * @param callable|null $write_gate `function ( Account $account ): bool|string`, the plugin's write gate (see {@see self::write_refusal()}); null lets every account write.
+	 * @param callable|null $log_debug  `function ( string $line ): void`, the plugin's debug log; null writes nothing.
 	 * @return self
 	 */
-	public static function for_adapter( $adapter, ?callable $write_gate = null ): self {
+	public static function for_adapter( $adapter, ?callable $write_gate = null, ?callable $log_debug = null ): self {
 		$noun = $adapter instanceof Marketplace_Adapter ? Posting_Noun::for_descriptor( $adapter->settings_descriptor() ) : null;
 
 		return new self(
@@ -115,7 +127,8 @@ final class Posting_Action_Gate {
 			$write_gate,
 			$noun,
 			$adapter instanceof Seller_Actions ? $adapter : null,
-			$adapter instanceof Posting_Label_Refusal ? $adapter : null
+			$adapter instanceof Posting_Label_Refusal ? $adapter : null,
+			$log_debug
 		);
 	}
 
@@ -180,8 +193,8 @@ final class Posting_Action_Gate {
 	 * @return string The sentence for the merchant; empty when the label can be asked for.
 	 */
 	public function label_reason( \WC_Order $order, string $status, bool $is_terminal ): string {
-		if ( ! $is_terminal && null !== $this->label_refusal ) {
-			$own = trim( (string) $this->label_refusal->posting_label_refusal( $order ) );
+		if ( ! $is_terminal ) {
+			$own = $this->own_label_refusal( $order );
 
 			if ( '' !== $own ) {
 				return $own;
@@ -221,6 +234,29 @@ final class Posting_Action_Gate {
 		}
 
 		return null === $this->seller ? '' : $this->seller->seller_action_refusal( $order, $unit, $action->id() );
+	}
+
+	/**
+	 * Asks the adapter for the order's own reason against its label. An adapter that throws has given none: one order's lookup must
+	 * not break the screen that lists it.
+	 *
+	 * @param \WC_Order $order The order of the posting.
+	 * @return string The sentence for the merchant; empty when there is none.
+	 */
+	private function own_label_refusal( \WC_Order $order ): string {
+		if ( null === $this->label_refusal ) {
+			return '';
+		}
+
+		try {
+			return trim( (string) $this->label_refusal->posting_label_refusal( $order ) );
+		} catch ( \Throwable $e ) {
+			if ( null !== $this->log_debug ) {
+				call_user_func( $this->log_debug, sprintf( 'Asking why a label cannot be issued failed: %s: %s', get_class( $e ), $e->getMessage() ) );
+			}
+
+			return '';
+		}
 	}
 
 	/**

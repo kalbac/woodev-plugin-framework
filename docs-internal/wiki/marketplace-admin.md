@@ -2139,7 +2139,9 @@ the order's own. `Posting_Action_Gate::label_reason()` asks it for a posting tha
 `Posting_Allowed_Actions`, so the most specific sentence wins. That one rule serves the «Этикетка» of the «Заказы» row (off, with the
 sentence as its reason), the table's `label` preview and apply (the order is skipped with the sentence, no marketplace call) and the
 order screen's button (the sentence as its title). A stored label is still downloaded, and the account's write refusal still goes
-first. It is asked for every listed row, so it reads stored data only. The table has no bulk label action: `label` is a row action.
+first. It is asked for every listed row, so it reads stored data only. A throwing
+adapter is caught: the line goes to the plugin's debug log (only while «Логирование» is on) and counts as no reason. A refusal that
+appears after the order screen was drawn is shown beside its button (`order-label.js`), unless the label is already being made. The table has no bulk label action: `label` is a row action.
 
 ## Verification
 
