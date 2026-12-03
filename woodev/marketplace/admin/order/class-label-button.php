@@ -21,8 +21,8 @@ defined( 'ABSPATH' ) || exit;
  * the licence gate and the one-task-per-posting rule are the table's ({@see \Woodev\Framework\Marketplace\Admin\Pages\Orders\Site_Orders_Provider}).
  *
  * The button is empty for an order without a posting. It is off, with the reason as its tooltip, for a user who may not edit the order,
- * for an account whose key cannot write, and for a posting that cannot have a label ({@see Posting_Action_Gate}: finished, not ready by
- * the adapter's own word, or not allowed by the marketplace), so no request is possible. While the marketplace is making the label the
+ * for an account whose key cannot write, and for a posting that cannot have a label ({@see Posting_Action_Gate}: finished, refused or
+ * not ready by the adapter's own word, or not allowed by the marketplace), so no request is possible. While the marketplace is making the label the
  * script turns it off with the table's own sentence, and hands the labels over once they are ready: a file is downloaded, a page of
  * stickers gets a link to open it.
  *

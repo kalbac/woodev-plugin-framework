@@ -80,7 +80,13 @@ final class Order_Screen_Module {
 		$names      = new Screen_Names( $adapter->id(), $descriptor->marketplace_name(), Posting_Noun::for_descriptor( $descriptor ) );
 		$registry   = new Order_Registry( $db, ( new Schema( $adapter->id() ) )->table_name( 'postings', $db->prefix ) );
 		$assets     = self::assets_url( $plugin );
-		$gate       = Posting_Action_Gate::for_adapter( $adapter, $write_gate );
+		$gate       = Posting_Action_Gate::for_adapter(
+			$adapter,
+			$write_gate,
+			static function ( string $line ) use ( $plugin ): void {
+				$plugin->log_debug( $line );
+			}
+		);
 		$account_of = static function ( int $account_id ) use ( $accounts ): ?Account {
 			return null === $accounts ? null : $accounts->get( $account_id );
 		};

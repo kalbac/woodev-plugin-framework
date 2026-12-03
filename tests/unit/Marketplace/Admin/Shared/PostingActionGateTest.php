@@ -13,6 +13,7 @@ use Woodev\Framework\Marketplace\Admin\Shared\Label_Availability;
 use Woodev\Framework\Marketplace\Admin\Shared\Label_Readiness;
 use Woodev\Framework\Marketplace\Admin\Shared\Posting_Action_Gate;
 use Woodev\Framework\Marketplace\Admin\Shared\Posting_Allowed_Actions;
+use Woodev\Framework\Marketplace\Admin\Shared\Posting_Label_Refusal;
 use Woodev\Tests\Unit\TestCase;
 
 /**
@@ -128,6 +129,66 @@ final class PostingActionGateTest extends TestCase {
 		);
 
 		$this->assertNotSame( '', $gate->write_refusal( $this->account() ) );
+	}
+
+	public function test_the_orders_own_refusal_goes_before_the_status_and_allowed_reasons(): void {
+		$order     = $this->order();
+		$readiness = Mockery::mock( Label_Readiness::class );
+		$readiness->shouldNotReceive( 'label_readiness' );
+		$allowed = Mockery::mock( Posting_Allowed_Actions::class );
+		$allowed->shouldNotReceive( 'allowed_posting_actions' );
+		$refusal = Mockery::mock( Posting_Label_Refusal::class );
+		$refusal->shouldReceive( 'posting_label_refusal' )->once()->with( $order )->andReturn( ' Заполните таможенную декларацию. ' );
+
+		$gate = new Posting_Action_Gate( new Label_Availability( $readiness ), $allowed, null, null, null, $refusal );
+
+		$this->assertSame( 'Заполните таможенную декларацию.', $gate->label_reason( $order, 'confirm', false ) );
+	}
+
+	public function test_an_order_with_no_refusal_of_its_own_keeps_the_other_reasons(): void {
+		foreach ( [ null, '', '  ' ] as $answer ) {
+			$refusal = Mockery::mock( Posting_Label_Refusal::class );
+			$refusal->shouldReceive( 'posting_label_refusal' )->andReturn( $answer );
+
+			$free = new Posting_Action_Gate( new Label_Availability( null ), null, null, null, null, $refusal );
+			$off  = new Posting_Action_Gate( new Label_Availability( null ), $this->allowed( [] ), null, null, null, $refusal );
+
+			$this->assertSame( '', $free->label_reason( $this->order(), 'confirm', false ) );
+			$this->assertSame( self::NOT_RELEASED_LABEL, $off->label_reason( $this->order(), 'confirm', false ) );
+		}
+	}
+
+	public function test_a_finished_posting_is_not_asked_for_its_own_refusal_and_cancelling_never_is(): void {
+		$refusal = Mockery::mock( Posting_Label_Refusal::class );
+		$refusal->shouldNotReceive( 'posting_label_refusal' );
+
+		$gate = new Posting_Action_Gate( new Label_Availability( null ), null, null, null, null, $refusal );
+
+		$this->assertSame( 'Отправление завершено — этикетка не нужна.', $gate->label_reason( $this->order(), 'delivered', true ) );
+		$this->assertSame( '', $gate->cancel_reason( $this->order() ) );
+	}
+
+	public function test_a_refusal_that_throws_is_logged_and_counts_as_no_reason(): void {
+		$refusal = Mockery::mock( Posting_Label_Refusal::class );
+		$refusal->shouldReceive( 'posting_label_refusal' )->andThrow( new \RuntimeException( 'table is gone' ) );
+		$logged = [];
+		$log    = static function ( string $line ) use ( &$logged ): void {
+			$logged[] = $line;
+		};
+
+		$free = Posting_Action_Gate::for_adapter( $refusal, null, $log );
+		$off  = new Posting_Action_Gate( new Label_Availability( null ), $this->allowed( [] ), null, null, null, $refusal );
+
+		$this->assertSame( '', $free->label_reason( $this->order(), 'confirm', false ) );
+		$this->assertSame( self::NOT_RELEASED_LABEL, $off->label_reason( $this->order(), 'confirm', false ), 'The other rules still decide, with or without a log.' );
+		$this->assertSame( [ 'Asking why a label cannot be issued failed: RuntimeException: table is gone' ], $logged );
+	}
+
+	public function test_for_adapter_wires_the_orders_own_refusal(): void {
+		$adapter = Mockery::mock( Posting_Label_Refusal::class );
+		$adapter->shouldReceive( 'posting_label_refusal' )->andReturn( 'Заполните таможенную декларацию.' );
+
+		$this->assertSame( 'Заполните таможенную декларацию.', Posting_Action_Gate::for_adapter( $adapter )->label_reason( $this->order(), 'x', false ) );
 	}
 
 	public function test_for_adapter_wires_the_contracts_the_adapter_implements(): void {

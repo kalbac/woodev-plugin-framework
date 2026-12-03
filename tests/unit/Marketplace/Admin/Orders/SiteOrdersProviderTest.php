@@ -55,6 +55,7 @@ use Woodev\Framework\Marketplace\Admin\Shared\Label_Availability;
 use Woodev\Framework\Marketplace\Admin\Shared\Posting_Action_Gate;
 use Woodev\Framework\Marketplace\Admin\Shared\Posting_Allowed_Actions;
 use Woodev\Framework\Marketplace\Admin\Shared\Label_Readiness;
+use Woodev\Framework\Marketplace\Admin\Shared\Posting_Label_Refusal;
 use Woodev\Framework\Marketplace\Data\Wpdb_Seller_Action_Store;
 use Woodev\Framework\Marketplace\Flows\Label_Answer;
 use Woodev\Framework\Marketplace\Flows\Label_File;
@@ -147,6 +148,13 @@ final class SiteOrdersProviderTest extends Label_Test_Case {
 	 * @var Site_Orders_Data_Status|null
 	 */
 	private $data_status;
+
+	/**
+	 * The adapter's refusal of an order's label the provider is built with; none by default.
+	 *
+	 * @var Posting_Label_Refusal|null
+	 */
+	private $label_refusal;
 
 	/**
 	 * The adapter's label readiness the provider is built with; none by default.
@@ -393,7 +401,7 @@ final class SiteOrdersProviderTest extends Label_Test_Case {
 		$can    = function ( int $order_id ): bool {
 			return ! in_array( $order_id, $this->forbidden, true );
 		};
-		$gate   = new Posting_Action_Gate( new Label_Availability( $this->readiness ), $this->allowed_actions(), $this->write_gate, null, $this->seller );
+		$gate   = new Posting_Action_Gate( new Label_Availability( $this->readiness ), $this->allowed_actions(), $this->write_gate, null, $this->seller, $this->label_refusal );
 		$seller = null === $this->seller ? null : new Site_Orders_Seller(
 			new Seller_Action_Runner(
 				$this->seller,
@@ -892,6 +900,55 @@ final class SiteOrdersProviderTest extends Label_Test_Case {
 		$this->assertSame( [ 'open', 'label' ], array_column( $rows[ $this->row_id( 103 ) ]['actions'], 'id' ), 'No disabled button and no sentence: the action is simply not there.' );
 		$this->assertSame( [ true, false ], array_column( $rows[ $this->row_id( 103 ) ]['actions'], 'enabled' ), 'A finished posting needs no label: the button is off, with the reason, like on the order screen.' );
 		$this->assertSame( 'Отправление завершено — этикетка не нужна.', $rows[ $this->row_id( 103 ) ]['actions'][1]['reason'] );
+	}
+
+	public function test_an_order_the_adapter_refuses_a_label_for_is_off_in_its_row_only_with_that_sentence(): void {
+		$this->stock( false );
+		$this->refuse_label( 104 );
+
+		$rows = $this->by_id( $this->list_body() );
+
+		$this->assertSame( [ true, false, true ], array_column( $rows[ $this->row_id( 104 ) ]['actions'], 'enabled' ) );
+		$this->assertSame( 'Сначала заполните таможенную декларацию.', $rows[ $this->row_id( 104 ) ]['actions'][1]['reason'] );
+		$this->assertSame( [ true, true, true ], array_column( $rows[ $this->row_id( 101 ) ]['actions'], 'enabled' ), 'The refusal is of one order.' );
+	}
+
+	public function test_a_label_request_for_a_refused_order_is_skipped_with_its_sentence_and_no_remote_call(): void {
+		$this->stock( false );
+		$this->refuse_label( 104 );
+		$provider = $this->provider();
+
+		$plan = Action_Response::preview( $this->definition()->get_action( 'label' ), $provider->preview( $this->context(), 'label', [ $this->row_id( 104 ) ], [] ) );
+		$body = Action_Response::apply( $this->definition(), $this->definition()->get_action( 'label' ), $provider->apply( $this->context(), 'label', [ $this->row_id( 104 ) ], [] ) );
+
+		$this->assertFalse( $plan['can_apply'] );
+		$this->assertSame( 'failed', $body['status'] );
+		$this->assertSame( 'Сначала заполните таможенную декларацию.', $body['groups'][0]['reason'] );
+		$this->assertSame( [], $this->provider_calls() );
+	}
+
+	public function test_a_stored_label_of_a_refused_order_is_still_handed_over(): void {
+		$this->stock( false );
+		$this->refuse_label( 104 );
+		$document = $this->document( [ 'P-104' ] );
+
+		$body = Action_Response::apply( $this->definition(), $this->definition()->get_action( 'label' ), $this->provider()->apply( $this->context(), 'label', [ $this->row_id( 104 ) ], [] ) );
+
+		$this->assertSame( $this->label_url( $document ), $body['download']['url'] );
+	}
+
+	/**
+	 * Gives the adapter a reason against the label of one order.
+	 *
+	 * @param int $refused Order id.
+	 */
+	private function refuse_label( int $refused ): void {
+		$this->label_refusal = Mockery::mock( Posting_Label_Refusal::class );
+		$this->label_refusal->shouldReceive( 'posting_label_refusal' )->andReturnUsing(
+			static function ( \WC_Order $order ) use ( $refused ): ?string {
+				return $refused === $order->get_id() ? 'Сначала заполните таможенную декларацию.' : null;
+			}
+		);
 	}
 
 	public function test_a_label_the_adapter_says_is_not_ready_is_off_in_the_row_with_its_reason(): void {

@@ -132,7 +132,26 @@
 			setOff( false );
 		}
 
-		// The answer of the table to a request: the labels to hand over, the label being made, or a sentence for the merchant.
+		// The table refused the request: its sentence is shown, unless the refusal is of a label already being made — that one is waited for.
+		function refused( answer, afterQueue ) {
+			var group = answer.groups && answer.groups[ 0 ];
+
+			function show() {
+				say( group && group.reason ? group.reason : text( 'failed' ) );
+				finish();
+			}
+
+			activity().then( function ( state ) {
+				if ( state.blocked ) {
+					afterQueue();
+				} else {
+					show();
+				}
+			} ).catch( show );
+		}
+
+		// The answer of the table to a request: the labels to hand over, the label being made, or a sentence for the merchant
+		// (an HTTP error, or a request the table skipped).
 		function handle( reply, afterQueue ) {
 			if ( ! reply.ok ) {
 				failure( reply );
@@ -141,6 +160,8 @@
 				say( '' );
 				download( reply.answer.download );
 				finish();
+			} else if ( 'failed' === reply.answer.status ) {
+				refused( reply.answer, afterQueue );
 			} else {
 				afterQueue();
 			}
