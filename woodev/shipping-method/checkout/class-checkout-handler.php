@@ -2298,13 +2298,15 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Checkout\\Checkout_Handler'
 		 * @since 2.0.2 Also runs {@see self::guard_custom_settlement()} — the server-side
 		 *              backstop for the #528 custom-settlement opt-in (issue #531), fed the
 		 *              country of the active section ({@see self::posted_country_for_section()}).
+		 * @since 2.1.36 A submit that posts no method is validated against the session's choice
+		 *              ({@see self::submitted_method_id()}, #1825).
 		 *
 		 * @return void
 		 */
 		public function handle_checkout_process(): void {
 			$country = $this->posted_country();
 			$state   = [
-				'chosen_shipping_method' => $this->chosen_shipping_method(),
+				'chosen_shipping_method' => self::submitted_method_id(),
 				'country'                => $country,
 			];
 			$values = $this->sanitize_posted_data( $this->get_posted_data() );
@@ -3820,8 +3822,8 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Checkout\\Checkout_Handler'
 		 * `$chosen_shipping_method` defaults to `null` so this stays self-sufficient for a
 		 * direct call ({@see self::save()} is `public`, and {@see self::process()} is not
 		 * its only caller): `null` derives the method itself from `$_POST` via
-		 * {@see self::chosen_shipping_method()}, the exact same seam
-		 * {@see self::handle_checkout_process()} already uses. `process()` instead passes
+		 * {@see self::chosen_shipping_method()} — the post alone, never the session fallback
+		 * the submit validation adds ({@see self::submitted_method_id()}). `process()` instead passes
 		 * the method it already resolved from `$posted`, so both entry points agree without
 		 * a second `$_POST` read. That `$_POST` derivation only runs when this handler has
 		 * declared at least one pickup-slot field at all — a handler with none can never
@@ -4434,6 +4436,53 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Checkout\\Checkout_Handler'
 		 */
 		private function chosen_shipping_method(): string {
 			return self::resolve_chosen_method_id_from_post();
+		}
+
+		/**
+		 * The bare id of the method a classic checkout submit places the first package with.
+		 *
+		 * The posted `shipping_method[0]` when the form carries one, otherwise the session's choice:
+		 * WooCommerce builds the order's shipping line from the session, so a submit with no method
+		 * (or an empty one) still places a pickup order the session remembers (#1825).
+		 *
+		 * Only for the classic submit hooks. A page render or the pay-for-order screen has no submit
+		 * the session could stand in for.
+		 *
+		 * @internal
+		 *
+		 * @since 2.1.36
+		 *
+		 * @return string bare method id (no `:instance_id`), or empty string
+		 */
+		public static function submitted_method_id(): string {
+			$posted = self::resolve_chosen_method_id_from_post();
+
+			// A cart with nothing to ship gets no shipping line, whatever the session still holds.
+			if ( '' !== $posted || ! Checkout_Config::cart_needs_shipping() ) {
+				return $posted;
+			}
+
+			return self::resolve_chosen_method_id_from_session();
+		}
+
+		/**
+		 * Reads and normalizes the first package's chosen shipping method from the WooCommerce session.
+		 *
+		 * @since 2.1.36
+		 *
+		 * @return string bare method id (no `:instance_id`), or empty string when there is no session or no choice
+		 */
+		private static function resolve_chosen_method_id_from_session(): string {
+			$session = function_exists( 'WC' ) ? ( WC()->session ?? null ) : null;
+
+			if ( ! $session ) {
+				return '';
+			}
+
+			$chosen = (array) $session->get( 'chosen_shipping_methods' );
+			$method = $chosen[0] ?? '';
+
+			return is_string( $method ) ? self::normalize_method_id( $method ) : '';
 		}
 
 		/**

@@ -7652,6 +7652,32 @@ namespace Woodev\Tests\Unit\Shipping\Pickup {
 		}
 
 		/**
+		 * A submit that posts no shipping method either is checked for the session's chosen method (#1825).
+		 *
+		 * Isolated: stubbing `WC()` defines it for good, and other tests rely on it staying undefined.
+		 *
+		 * @runInSeparateProcess
+		 * @preserveGlobalState disabled
+		 *
+		 * @return void
+		 */
+		public function test_checkout_process_checks_the_session_point_when_the_form_posted_no_shipping_method(): void {
+			Functions\when( 'apply_filters' )->returnArg( 2 );
+
+			$session = new Pickup_Handler_Fake_Session();
+			$session->set( 'chosen_shipping_methods', [ 'own_pickup:7' ] );
+			Functions\when( 'WC' )->justReturn( (object) [ 'session' => $session, 'cart' => null ] );
+
+			$fetched = [];
+			$_POST   = [];
+			$handler = $this->handler_with_remembered_point( $fetched );
+
+			$handler->handle_checkout_process();
+
+			$this->assertSame( [ 'P-SESSION' ], $fetched );
+		}
+
+		/**
 		 * A posted empty value IS the buyer's answer; a remembered session point must not replace it (#1556).
 		 *
 		 * @return void

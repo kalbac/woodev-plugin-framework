@@ -77,6 +77,7 @@
 
 namespace Woodev\Framework\Shipping\Pickup;
 
+use Woodev\Framework\Shipping\Checkout\Checkout_Handler;
 use Woodev\Framework\Shipping\Location\{Location_Record, Location_Service};
 use Woodev\Framework\Shipping\Map\Map_Provider;
 use Woodev\Framework\Shipping\Order\Shipping_Order_Handler;
@@ -373,7 +374,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Pickup\\Pickup_Handler' ) )
 
 		/**
 		 * The point id remembered in the session for the method a classic checkout POST chose,
-		 * resolved once per request by {@see self::remembered_point_for_posted_method()}; `null`
+		 * resolved once per request by {@see self::remembered_point_for_submitted_method()}; `null`
 		 * until then (#1556).
 		 *
 		 * Cached because the session map is emptied by {@see self::forget_remembered_selections()}
@@ -4404,11 +4405,14 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Pickup\\Pickup_Handler' ) )
 		 * REST-only best-effort for a GET request that never posts anything; here, on the
 		 * checkout POST itself, an absent value IS the answer and must not be overridden
 		 * by a stale session entry. See {@see self::checkout_payment_method()}'s own
-		 * docblock for why.
+		 * docblock for why. The SHIPPING method is different: WooCommerce places the order with
+		 * the session's choice when the form posts none ({@see Checkout_Handler::submitted_method_id()}).
 		 *
 		 * @internal
 		 *
 		 * @since 2.0.2
+		 * @since 2.1.36 A submit that posts no shipping method is checked against the session's
+		 *              choice (#1825).
 		 *
 		 * @return void
 		 */
@@ -4421,7 +4425,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Pickup\\Pickup_Handler' ) )
 
 			// A point posted while ANOTHER carrier's method (or none of ours) is chosen is stale —
 			// the slot of a carrier the customer left. It is neither checked nor kept.
-			if ( null !== $this->selection_scope && ! $this->owns_pickup_method( self::posted_shipping_method() ) ) {
+			if ( null !== $this->selection_scope && ! $this->owns_pickup_method( Checkout_Handler::submitted_method_id() ) ) {
 				return;
 			}
 
@@ -4491,7 +4495,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Pickup\\Pickup_Handler' ) )
 		 *
 		 * A posted key is the buyer's answer, EMPTY INCLUDED, and is never overridden by a stale
 		 * session entry. Only a key the form did not post at all falls back to the session, as
-		 * {@see self::remembered_point_for_posted_method()} resolves it.
+		 * {@see self::remembered_point_for_submitted_method()} resolves it.
 		 *
 		 * @since 2.0.23
 		 *
@@ -4503,11 +4507,12 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Pickup\\Pickup_Handler' ) )
 				return $this->posted_field_value();
 			}
 
-			return $this->remembered_point_for_posted_method();
+			return $this->remembered_point_for_submitted_method();
 		}
 
 		/**
-		 * The point remembered in the session for the method the classic checkout form posted.
+		 * The point remembered in the session for the method the classic checkout submit places the
+		 * order with ({@see Checkout_Handler::submitted_method_id()}).
 		 *
 		 * Answers only when that method is one this handler's carrier serves with a pickup point
 		 * ({@see self::owns_pickup_method()}); the recall is keyed by the current locality and the
@@ -4518,7 +4523,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Pickup\\Pickup_Handler' ) )
 		 *
 		 * @return string the point id, or `''` when nothing is remembered or the method is not ours.
 		 */
-		private function remembered_point_for_posted_method(): string {
+		private function remembered_point_for_submitted_method(): string {
 			if ( null !== $this->checkout_fallback_point ) {
 				return $this->checkout_fallback_point;
 			}
@@ -4526,7 +4531,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Pickup\\Pickup_Handler' ) )
 			$this->checkout_fallback_point = '';
 
 			$selection = $this->selection();
-			$method    = self::posted_shipping_method();
+			$method    = Checkout_Handler::submitted_method_id();
 			$pair      = ( null !== $selection && '' !== $method ) ? $this->selection_pair_for_method( $method ) : null;
 
 			if ( null !== $pair ) {
@@ -4559,7 +4564,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Pickup\\Pickup_Handler' ) )
 				return $posted;
 			}
 
-			$point_id = $this->remembered_point_for_posted_method();
+			$point_id = $this->remembered_point_for_submitted_method();
 
 			if ( '' !== $point_id ) {
 				$posted[ $this->field_id ] = $point_id;
@@ -4787,20 +4792,6 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Pickup\\Pickup_Handler' ) )
 			}
 
 			return '';
-		}
-
-		/**
-		 * The bare id of the method the classic checkout form posted for the first package, or `''`.
-		 *
-		 * @since 2.0.2
-		 *
-		 * @return string
-		 */
-		private static function posted_shipping_method(): string {
-			// phpcs:ignore WordPress.Security.NonceVerification.Missing -- WC verifies the nonce before its checkout hooks fire.
-			$value = $_POST['shipping_method'][0] ?? '';
-
-			return is_scalar( $value ) ? explode( ':', (string) wc_clean( (string) wp_unslash( $value ) ) )[0] : '';
 		}
 
 		/**

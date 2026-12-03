@@ -354,6 +354,13 @@ final class CheckoutFieldPolicyTest extends TestCase {
 	}
 
 	/**
+	 * An empty posted value names no rate; WooCommerce keeps the session's choice for it (#1825).
+	 */
+	public function test_merge_chosen_shipping_methods_skips_an_empty_entry(): void {
+		$this->assertSame( [ 'pickup:9' ], Checkout_Field_Policy::merge_chosen_shipping_methods( [ 'pickup:9' ], [ '' ] ) );
+	}
+
+	/**
 	 * `chosen_shipping_methods` is keyed PER PACKAGE INDEX (multi-package carts). The
 	 * merge must override only the index actually present in the POST, leaving every
 	 * other package's session value alone — exactly WC_Checkout::update_session()'s own
