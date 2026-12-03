@@ -19,6 +19,7 @@ use Woodev\Framework\Marketplace\Admin\Shared\Label_Availability;
 use Woodev\Framework\Marketplace\Admin\Shared\Posting_Action_Gate;
 use Woodev\Framework\Marketplace\Data\Wpdb_Seller_Action_Store;
 use Woodev\Framework\Marketplace\Jobs\License_Gate;
+use Woodev\Tests\Unit\Marketplace\Admin\Support\Fake_Order_Choices_Adapter;
 use Woodev\Tests\Unit\Marketplace\Admin\Support\Fake_Seller_Adapter;
 use Woodev\Tests\Unit\Marketplace\Admin\Support\Json_Answer;
 use Woodev\Tests\Unit\Marketplace\Data\Support\Sqlite_Tables;
@@ -390,6 +391,17 @@ final class SellerActionOrderScreenTest extends TestCase {
 		$_POST['field']         = 'batch';
 
 		$this->assertSame( [ [ 'value' => 'WB-1', 'label' => 'Поставка от 26.11' ] ], $this->call( 'handle_options' )->data['options'] );
+	}
+
+	public function test_the_order_screen_lists_the_choices_of_its_own_order_without_a_remote_call(): void {
+		$this->adapter                           = new Fake_Order_Choices_Adapter();
+		$this->adapter->times[ self::ORDER_ID ]  = [ '10:00' ];
+		$_POST['seller_action']                  = 'courier';
+		$_POST['field']                          = 'time';
+
+		$this->assertSame( [ [ 'value' => '10:00', 'label' => '10:00' ] ], $this->call( 'handle_options' )->data['options'] );
+		$this->assertSame( [ self::ORDER_ID ], $this->adapter->asked );
+		$this->assertSame( [ [], [] ], [ $this->adapter->calls, $this->adapter->refreshed ] );
 	}
 
 	public function test_the_box_shows_every_unit_with_its_buttons_a_refused_one_off_with_the_reason(): void {

@@ -12,6 +12,7 @@ use Woodev\Framework\Admin\Records\Records_Registry;
 use Woodev\Framework\Marketplace\Admin\Order\Carrier_Actions;
 use Woodev\Framework\Marketplace\Admin\Order\Delivery_Schemes;
 use Woodev\Framework\Marketplace\Admin\Order\Order_Canceller;
+use Woodev\Framework\Marketplace\Admin\Order\Order_Deadlines;
 use Woodev\Framework\Marketplace\Admin\Order\Seller_Action_Runner;
 use Woodev\Framework\Marketplace\Admin\Order\Seller_Actions;
 use Woodev\Framework\Marketplace\Admin\Order\Unit_Orders;
@@ -155,7 +156,8 @@ final class Site_Orders_Module {
 				$gate,
 				$schemes,
 				$adapter instanceof Carrier_Actions ? new Site_Orders_Carrier( new Carrier_State( $adapter, $adapter->order_meta()->created_via() ) ) : null,
-				$adapter instanceof Posting_Numbers ? $adapter : null
+				$adapter instanceof Posting_Numbers ? $adapter : null,
+				$adapter instanceof Order_Deadlines ? $adapter : null
 			),
 			new Site_Orders_Activity(),
 			$labels,

@@ -36,7 +36,7 @@ final class Seller_Action_Field {
 	public const CODE = 'code';
 
 	/**
-	 * A choice from a list: fixed (`options`) or read from the adapter ({@see Seller_Action_Options}).
+	 * A choice from a list: fixed (`options`) or read from the adapter ({@see Seller_Action_Options}, {@see Order_Action_Options}).
 	 */
 	public const SELECT = 'select';
 

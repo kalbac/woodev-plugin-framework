@@ -34,6 +34,8 @@ use Woodev\Framework\Marketplace\Admin\Pages\Orders\Site_Orders_Provider;
 use Woodev\Framework\Marketplace\Admin\Pages\Orders\Site_Orders_Reader;
 use Woodev\Framework\Marketplace\Admin\Order\Cancel_Refused;
 use Woodev\Framework\Marketplace\Admin\Order\Order_Canceller;
+use Woodev\Framework\Marketplace\Admin\Order\Order_Deadline;
+use Woodev\Framework\Marketplace\Admin\Order\Order_Deadlines;
 use Woodev\Framework\Marketplace\Admin\Order\Seller_Action_Refused;
 use Woodev\Framework\Marketplace\Admin\Order\Seller_Action_Runner;
 use Woodev\Framework\Marketplace\Admin\Pages\Orders\Site_Orders_Rows;
@@ -60,6 +62,7 @@ use Woodev\Framework\Marketplace\Jobs\Posting_Poll_Times;
 use Woodev\Framework\Marketplace\Ledger\Async_Task;
 use Woodev\Framework\Marketplace\Settings\Effective_Settings;
 use Woodev\Tests\Unit\Marketplace\Admin\Support\Fake_Order_Canceller;
+use Woodev\Tests\Unit\Marketplace\Admin\Support\Fake_Order_Choices_Adapter;
 use Woodev\Tests\Unit\Marketplace\Admin\Support\Fake_Reasonless_Canceller;
 use Woodev\Tests\Unit\Marketplace\Admin\Support\Fake_Seller_Adapter;
 use Woodev\Tests\Unit\Marketplace\Data\Support\Sqlite_Tables;
@@ -416,7 +419,9 @@ final class SiteOrdersProviderTest extends Label_Test_Case {
 				null,
 				$gate,
 				[],
-				$this->carrier
+				$this->carrier,
+				null,
+				$this->seller instanceof Order_Deadlines ? $this->seller : null
 			),
 			new Site_Orders_Activity( $this->clock() ),
 			$labels,
@@ -1896,6 +1901,92 @@ final class SiteOrdersProviderTest extends Label_Test_Case {
 	private function stock_with_units(): void {
 		$this->stock_with_seller_actions();
 		$this->keep_units();
+	}
+
+	public function test_the_choices_of_a_dialog_are_those_of_the_order_of_its_row(): void {
+		$adapter = $this->stock_with_order_choices();
+
+		$this->assertSame( [ '10:00', '14:00' ], $this->choices( 'act-courier', 'time', $this->row_id( 101 ) ) );
+		$this->assertSame( [ '18:00' ], $this->choices( 'act-courier', 'time', $this->row_id( 104 ) ) );
+		$this->assertSame( [ 101, 104 ], $adapter->asked );
+		$this->assertSame( [ [], [] ], [ $adapter->calls, $adapter->refreshed ], 'Opening a dialog calls nothing.' );
+	}
+
+	public function test_a_unit_row_gets_the_choices_of_its_order(): void {
+		$this->stock_with_order_choices();
+		$this->keep_units();
+
+		$this->assertSame( [ '10:00', '14:00' ], $this->choices( 'unit-courier', 'time', $this->unit_row_id( 101, 'u-1' ) ) );
+	}
+
+	public function test_a_field_that_does_not_depend_on_the_order_and_a_bulk_dialog_get_the_choices_of_the_account(): void {
+		$adapter = $this->stock_with_order_choices();
+
+		$this->assertSame( [ 'WB-1' ], $this->choices( 'act-courier', 'batch', $this->row_id( 101 ) ) );
+		$this->assertSame( [ 'WB-1' ], $this->choices( 'bulk-supply', 'batch', '' ) );
+		$this->assertSame( [], $adapter->asked );
+	}
+
+	public function test_the_choices_of_an_order_the_user_may_not_edit_are_not_asked_for(): void {
+		$adapter         = $this->stock_with_order_choices();
+		$this->forbidden = [ 101 ];
+
+		$this->choices( 'act-courier', 'time', $this->row_id( 101 ) );
+
+		$this->assertSame( [], $adapter->asked );
+	}
+
+	public function test_the_deadline_of_an_order_stands_under_its_status(): void {
+		$adapter                 = $this->stock_with_order_choices();
+		$adapter->deadlines[101] = new Order_Deadline( 'Подтвердить до', 1795170600 );
+
+		$rows = $this->by_id( $this->list_body() );
+
+		$this->assertSame( [ 'badge', 'text' ], array_column( $rows[ $this->row_id( 101 ) ]['cells']['status'], 'type' ) );
+		$this->assertSame( 'Подтвердить до 2026-11-15', $rows[ $this->row_id( 101 ) ]['cells']['status'][1]['value'] );
+		$this->assertSame( [ 'badge' ], array_column( $rows[ $this->row_id( 104 ) ]['cells']['status'], 'type' ), 'No deadline, no line.' );
+	}
+
+	public function test_an_adapter_that_reports_no_deadline_has_only_the_status(): void {
+		$this->stock_with_seller_actions();
+
+		$rows = $this->by_id( $this->list_body() );
+
+		$this->assertSame( [ 'badge' ], array_column( $rows[ $this->row_id( 101 ) ]['cells']['status'], 'type' ) );
+	}
+
+	/**
+	 * The seller action table over a marketplace whose orders 101 and 104 have courier times of their own.
+	 *
+	 * @return Fake_Order_Choices_Adapter
+	 */
+	private function stock_with_order_choices(): Fake_Order_Choices_Adapter {
+		$this->stock_with_seller_actions();
+
+		$adapter       = new Fake_Order_Choices_Adapter();
+		$adapter->times = [
+			101 => [ '10:00', '14:00' ],
+			104 => [ '18:00' ],
+		];
+		$this->seller  = $adapter;
+
+		return $adapter;
+	}
+
+	/**
+	 * @param string $action Engine action id.
+	 * @param string $field  Field id.
+	 * @param string $row_id Row of the dialog; empty for a bulk one.
+	 * @return string[] The values offered.
+	 */
+	private function choices( string $action, string $field, string $row_id ): array {
+		$query = [
+			'row_id' => $row_id,
+			'search' => '',
+			'cursor' => '',
+		];
+
+		return array_column( $this->provider()->get_field_options( $this->context(), $action, $field, $query )['options'], 'value' );
 	}
 
 	/**

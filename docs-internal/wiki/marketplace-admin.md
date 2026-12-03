@@ -1589,6 +1589,8 @@ table, the order details box and the server read that declaration. Ozon Seller 2
 |---|---|---|
 | `Seller_Actions` | the adapter | no seller actions |
 | `Seller_Action_Options` | the adapter, for a list field read from stored data (a supply) | such a field lists nothing |
+| `Order_Action_Options` (`2.1.36`, [below](#choices-of-one-order-and-order-deadlines-2107)) | the adapter, for a list field whose choices belong to one order | every order gets the account's list |
+| `Order_Deadlines` (`2.1.36`) | the adapter whose orders wait for the seller until a date | no deadline anywhere |
 | `Reasonless_Canceller extends Order_Canceller` | the adapter whose cancellation takes no reason | the reason list is asked, an empty one means «try later» |
 
 **Declaration** (`Seller_Action`): id, label, targets, unit statuses it is offered in (empty = any), up to 10
@@ -1645,6 +1647,24 @@ which the records engine lets hold that one control character; every other field
 `cancel_warning()` and call `cancel()` with `0` and `''`; an empty returned `title` gives a note without a reason. A marketplace
 that cancels **per unit** (Wildberries) declares its cancellation as a seller action instead — `cancel()` answers for the whole
 posting only. Implementing both puts two cancel buttons on a row.
+
+## Choices of one order and order deadlines (#2107)
+
+Card AF10 of the [Avito design](../specs/2026-11-30-avito-plugin-design.md) §13.3 (`2.1.36`). Two optional interfaces in
+`Admin\Order`; an adapter without them behaves as before.
+
+**`Order_Action_Options::order_field_options( $account, $order, $action_id, $field_id, $search ): ?array`** — beside
+`Seller_Action_Options`, for a list field whose choices differ per order (courier time ranges). `null` = this field does not
+depend on the order, `Seller_Action_Options` is asked; `[]` = this order has no choices. Stored data only: opening a dialog calls
+nothing. The order comes from the dialog's row (`row_id`; a unit's row names its order) on «Заказы» and the shipments page, and
+from the order screen's request, each after the ownership and `edit_shop_order` checks. A **bulk** dialog has no single order and
+never asks it, so a per-order field belongs on `ORDER` / `UNIT` actions. The value that comes back is not checked against the list:
+`check_seller_input()` (which receives the order) or the marketplace's refusal turns down a stale one.
+
+**`Order_Deadlines::order_deadline( $order ): ?Order_Deadline`** — one deadline, the one the order waits for now
+(`new Order_Deadline( 'Подтвердить до', $unix_time )`); `null` = none. Shown as a line under the status badge in the «Заказы»
+table and as a row of the details box (label, then `d.m.Y H:i` in the site's timezone). The table asks for every row, so stored
+data only. The framework acts on nothing when it passes.
 
 ## Order units and partial cancellation (#2004)
 
