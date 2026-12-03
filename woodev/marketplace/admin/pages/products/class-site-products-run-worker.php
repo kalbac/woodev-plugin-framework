@@ -144,6 +144,12 @@ final class Site_Products_Run_Worker implements Bulk_Run_Worker {
 			return $lapsed;
 		}
 
+		$closed = Product_Action_Parts::refusal( $account, $run->action() );
+
+		if ( null !== $closed ) {
+			return $closed;
+		}
+
 		return null !== $this->pause && $this->pause->remaining( $account ) > 0
 			? __( 'Аккаунт приостановлен после отказа маркетплейса в доступе. Проверьте ключи в настройках аккаунта.', 'woodev-plugin-framework' )
 			: null;

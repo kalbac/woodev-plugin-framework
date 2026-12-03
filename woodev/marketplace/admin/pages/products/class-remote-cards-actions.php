@@ -165,12 +165,12 @@ final class Remote_Cards_Actions {
 	 * @param string[]            $ids     Row ids (one for `link_to`, many for «Импортировать», none for an account action).
 	 * @param array<string,mixed> $payload Validated fields.
 	 * @return array<string,mixed> The preview answer of the records engine.
-	 * @throws Action_State_Exception When the licence is not in force, or a one-card action got several rows.
+	 * @throws Action_State_Exception When the licence is not in force, the access part is closed, or a one-card action got several rows.
 	 * @throws Action_Input_Exception When the picked product cannot take a card, or the category of the linking is not a product category.
 	 */
 	public function preview( Account $account, string $action, array $ids, array $payload ): array {
 		$this->require_one_card( $action, $ids );
-		$this->require_licence( $action );
+		$this->require_access( $account, $action );
 
 		switch ( $action ) {
 			case Remote_Cards_Definition::IMPORT:
@@ -203,12 +203,12 @@ final class Remote_Cards_Actions {
 	 * @param string[]            $ids     Row ids.
 	 * @param array<string,mixed> $payload Validated fields.
 	 * @return array<string,mixed> The apply answer of the records engine.
-	 * @throws Action_State_Exception When the licence is not in force, a one-card action got several rows, or the queue refuses the job.
+	 * @throws Action_State_Exception When the licence is not in force, the access part is closed, a one-card action got several rows, or the queue refuses the job.
 	 * @throws Action_Input_Exception When the picked product cannot take a card, or the category of the linking is not a product category.
 	 */
 	public function apply( Account $account, string $action, array $ids, array $payload ): array {
 		$this->require_one_card( $action, $ids );
-		$this->require_licence( $action );
+		$this->require_access( $account, $action );
 
 		switch ( $action ) {
 			case Remote_Cards_Definition::IMPORT:
@@ -1036,13 +1036,14 @@ final class Remote_Cards_Actions {
 	}
 
 	/**
-	 * Refuses an action that reaches the marketplace while the licence is not in force.
+	 * Refuses an action that reaches the marketplace while the licence is not in force or the account's access part is closed.
 	 *
-	 * @param string $action Action id.
+	 * @param Account $account Account.
+	 * @param string  $action  Action id.
 	 * @return void
-	 * @throws Action_State_Exception When the licence does not allow it.
+	 * @throws Action_State_Exception When the licence or the access does not allow it.
 	 */
-	private function require_licence( string $action ): void {
+	private function require_access( Account $account, string $action ): void {
 		$phrases = [
 			Remote_Cards_Definition::REFRESH         => __( 'загрузить список карточек с маркетплейса', 'woodev-plugin-framework' ),
 			Site_Products_Bulk::LINK_BY_ARTICLE      => __( 'искать карточки на маркетплейсе', 'woodev-plugin-framework' ),
@@ -1051,6 +1052,7 @@ final class Remote_Cards_Actions {
 		];
 
 		$refusal = isset( $phrases[ $action ] ) ? $this->license->refusal_for( $phrases[ $action ] ) : null;
+		$refusal = $refusal ?? Product_Action_Parts::refusal( $account, $action );
 
 		if ( null !== $refusal ) {
 			throw new Action_State_Exception( $refusal );

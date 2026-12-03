@@ -2206,11 +2206,42 @@ the framework as F12a/F12b (the split stays, for size); the old O3–O6 screens 
 cards F13–F15 with Ozon-side switch-overs in O3/O4; F8–F11 are new transfer cards required by
 B6.
 
+## Parts of an account's access (#2102)
+
+Card AF6 of the [Avito design](../specs/2026-11-30-avito-plugin-design.md) (§6, D1; `2.1.36`). An **optional**
+`Account\Account_Parts` beside the adapter: `check_parts( Account ): Part_State[]` for `publication`, `stock`, `prices`,
+`orders`. An adapter without it is unchanged.
+
+| State | What it is | Jobs of the part | Screens |
+|---|---|---|---|
+| `available` | works | run | as before |
+| `refused` | the marketplace's sentence and the plugin's note | skipped | controls stay, off, with both sentences; the connection line is a warning |
+| `unknown` | the plugin's requirement in words | skipped until the merchant switches the part on | a switch in the account's «Доступ» group (off by default) |
+
+- A part never asked about is open. A part left out of the answer keeps its stored state; a failure that is not about one part
+  is thrown. A part that turns available works at the next job, without reconnecting.
+- Learned by `Jobs\Part_Check` from «Проверить подключение», the tool «Проверить доступ» and the daily `check_parts` job —
+  never from a write. Stored in `accounts.parts` (schema revision 10), fenced by the credentials; new credentials forget it.
+- A `401` of a refused part must not be classified as `PAUSE_ACCOUNT` by the plugin's classifier: it pauses nothing.
+
+**What belongs to which part** (`Job_Gate::check( $account_id, $part )`, a closed part waits `PART_DELAY`):
+
+| Part | Jobs | Actions and settings |
+|---|---|---|
+| publication | export batch, task poll, offer id rename, import, catalogue refresh | export, archive, import; «import» setting |
+| prices | linking, price flush, refresh, poll | link by article, card list refresh, send and pull prices; price direction |
+| stock | stock flush, reconcile | send stock; warehouse and stock mode |
+| orders | postings, shipments, labels, carrier news | every order write (`Posting_Action_Gate::write_refusal()`); orders settings |
+
+Local work (price recompute, stock recording) is not gated. Sentences come from `Admin\Shared\Part_Text` everywhere;
+diagnostics list every part, and «why not syncing» names a closed one.
+
 ## Related
 
 - [ADR-013](../adr/013-marketplace-layer-and-react-admin-in-the-framework.md) — ownership decision
 - [Marketplace card importer spec](../specs/2026-11-14-marketplace-card-importer.md) — the importer's design (I1–I7, O6)
 - [Marketplace admin UI spec](../specs/2026-11-15-marketplace-admin-ui.md) — the delivery-look redesign (#1776), C1–C3
+- [Avito plugin spec](../specs/2026-11-30-avito-plugin-design.md) — parts switched off by access (§6)
 - [Marketplace bulk operations spec](../specs/2026-11-16-marketplace-bulk-operations.md) — «все по фильтру», sync on link, link by category (#1786)
 - [Architecture](architecture.md) — current module and settings responsibilities
 - [Agent rules](../AGENT-RULES.md) — Rule 9 and preservation rules

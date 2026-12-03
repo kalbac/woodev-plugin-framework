@@ -8,6 +8,7 @@
 namespace Woodev\Framework\Marketplace\Jobs;
 
 use Woodev\Framework\Marketplace\Account\Account;
+use Woodev\Framework\Marketplace\Account\Account_Part;
 use Woodev\Framework\Marketplace\Data\Claim_Fence;
 use Woodev\Framework\Marketplace\Diagnostics\Api_Error_Ring;
 use Woodev\Framework\Marketplace\Sync\Price_Refresher;
@@ -97,7 +98,7 @@ final class Price_Refresh_Runner {
 		$this->scheduler  = $scheduler;
 		$this->classifier = $classifier;
 		$this->log_error  = $log_error;
-		$this->pulls      = new Account_Job( $gate, $classifier, $ring, $log_error, '', self::FAILURE_CODE );
+		$this->pulls      = new Account_Job( $gate, $classifier, $ring, $log_error, '', self::FAILURE_CODE, [], Account_Job::MAX_PUT_OFFS, Account_Part::PRICES );
 	}
 
 	/**
@@ -195,7 +196,7 @@ final class Price_Refresh_Runner {
 	 * @throws \Throwable What the refresh threw, when it is not a marketplace answer.
 	 */
 	private function start( int $account_id, array $offer_ids, int $attempt ): void {
-		list( $account, $wait ) = $this->gate->check( $account_id );
+		list( $account, $wait ) = $this->gate->check( $account_id, Account_Part::PRICES );
 
 		if ( null === $account || [] === $offer_ids ) {
 			return;

@@ -8,6 +8,7 @@
 namespace Woodev\Framework\Marketplace\Jobs;
 
 use Woodev\Framework\Marketplace\Account\Account;
+use Woodev\Framework\Marketplace\Account\Account_Part;
 use Woodev\Framework\Marketplace\Data\Persistence_Exception;
 use Woodev\Framework\Marketplace\Data\Wpdb_Account_Store;
 use Woodev\Framework\Marketplace\Flows\History_Import;
@@ -247,7 +248,7 @@ final class Posting_Jobs {
 		$account_id     = (int) $account_id;
 		$posting_number = (string) $posting_number;
 
-		[ $account, $wait ] = $this->gate->check( $account_id );
+		[ $account, $wait ] = $this->gate->check( $account_id, Account_Part::ORDERS );
 
 		if ( null === $account ) {
 			return;
@@ -292,7 +293,7 @@ final class Posting_Jobs {
 	 * @throws \Throwable When the marketplace refused a list call (the watermark keeps what was fully processed).
 	 */
 	public function poll( $account_id ): void {
-		[ $account, $wait ] = $this->gate->check( (int) $account_id );
+		[ $account, $wait ] = $this->gate->check( (int) $account_id, Account_Part::ORDERS );
 
 		if ( null === $account || $wait > 0 || ! self::wants_postings( $account ) ) {
 			return;

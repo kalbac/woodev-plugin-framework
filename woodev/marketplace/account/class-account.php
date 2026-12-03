@@ -66,9 +66,17 @@ final class Account {
 	private $settings;
 
 	/**
+	 * What the marketplace said about the parts of the access, by part name; empty for an adapter that does not split it.
+	 *
+	 * @var array<string,Part_State>
+	 */
+	private $part_states = [];
+
+	/**
 	 * Creates an account.
 	 *
 	 * @since 2.0.29
+	 * @since 2.1.36 Takes the stored part states.
 	 *
 	 * @param int                     $id          Account id, 0 when new.
 	 * @param string                  $adapter_id  Adapter id.
@@ -77,8 +85,13 @@ final class Account {
 	 * @param array<string,mixed>     $credentials Opaque credentials.
 	 * @param \DateTimeImmutable|null $expires_at  Credential expiry.
 	 * @param array<string,mixed>     $settings    Per-account knobs.
+	 * @param Part_State[]            $part_states Stored states of the access parts.
 	 */
-	public function __construct( int $id, string $adapter_id, string $name, bool $is_enabled, array $credentials = [], ?\DateTimeImmutable $expires_at = null, array $settings = [] ) {
+	public function __construct( int $id, string $adapter_id, string $name, bool $is_enabled, array $credentials = [], ?\DateTimeImmutable $expires_at = null, array $settings = [], array $part_states = [] ) {
+		foreach ( $part_states as $part_state ) {
+			$this->part_states[ $part_state->part() ] = $part_state;
+		}
+
 		$this->id          = $id;
 		$this->adapter_id  = $adapter_id;
 		$this->name        = $name;
@@ -176,5 +189,47 @@ final class Account {
 	 */
 	public function setting( string $key, $fallback = null ) {
 		return array_key_exists( $key, $this->settings ) ? $this->settings[ $key ] : $fallback;
+	}
+
+	/**
+	 * Returns the stored states of the access parts, in the order of {@see Account_Part::all()}.
+	 *
+	 * @since 2.1.36
+	 *
+	 * @return Part_State[]
+	 */
+	public function part_states(): array {
+		return array_values( array_filter( array_map( [ $this, 'part_state' ], Account_Part::all() ) ) );
+	}
+
+	/**
+	 * Returns the stored state of one part, or null when the marketplace was never asked about it.
+	 *
+	 * @since 2.1.36
+	 *
+	 * @param string $part One of {@see Account_Part}.
+	 * @return Part_State|null
+	 */
+	public function part_state( string $part ): ?Part_State {
+		return $this->part_states[ $part ] ?? null;
+	}
+
+	/**
+	 * Tells whether the work of a part may run: a part never asked about and an available one may; a refused one may not; one
+	 * whose access is unknown runs only while the merchant's switch of it is on.
+	 *
+	 * @since 2.1.36
+	 *
+	 * @param string $part One of {@see Account_Part}.
+	 * @return bool
+	 */
+	public function allows_part( string $part ): bool {
+		$state = $this->part_state( $part );
+
+		if ( null === $state || Part_State::AVAILABLE === $state->state() ) {
+			return true;
+		}
+
+		return Part_State::UNKNOWN === $state->state() && ! empty( $this->setting( Account_Part::switch_key( $part ) ) );
 	}
 }

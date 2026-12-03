@@ -8,6 +8,7 @@
 namespace Woodev\Framework\Marketplace\Jobs;
 
 use Woodev\Framework\Marketplace\Account\Account;
+use Woodev\Framework\Marketplace\Account\Account_Part;
 use Woodev\Framework\Marketplace\Data\Persistence_Exception;
 use Woodev\Framework\Marketplace\Data\Wpdb_Account_Store;
 use Woodev\Framework\Marketplace\Data\Wpdb_Shipment_Store;
@@ -198,7 +199,7 @@ final class Shipment_Jobs {
 		$account_id = (int) $account_id;
 		$resume     = 1 === (int) $resume;
 
-		list( $account, $wait ) = $this->gate->check( $account_id );
+		list( $account, $wait ) = $this->gate->check( $account_id, Account_Part::ORDERS );
 
 		if ( null === $account ) {
 			return;

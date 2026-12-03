@@ -10,6 +10,7 @@ namespace Woodev\Framework\Marketplace\Admin\Product;
 use Woodev\Framework\Admin\Records\Action_State_Exception;
 use Woodev\Framework\Marketplace\Account\Account;
 use Woodev\Framework\Marketplace\Account\Account_Store;
+use Woodev\Framework\Marketplace\Admin\Pages\Products\Product_Action_Parts;
 use Woodev\Framework\Marketplace\Admin\Pages\Products\Site_Products_Bulk;
 use Woodev\Framework\Marketplace\Admin\Pages\Products\Site_Products_Definition;
 use Woodev\Framework\Marketplace\Admin\Pages\Products\Site_Products_Selection;
@@ -336,6 +337,7 @@ final class Variation_Bulk_Actions {
 
 		$phrase  = Site_Products_Bulk::license_phrase( $action );
 		$refusal = null === $phrase ? null : $this->license->refusal_for( $phrase );
+		$refusal = $refusal ?? Product_Action_Parts::refusal( $account, $action );
 
 		if ( null !== $refusal ) {
 			return $this->notice( 'error', $refusal );

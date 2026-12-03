@@ -8,6 +8,7 @@
 namespace Woodev\Framework\Marketplace\Flows;
 
 use Woodev\Framework\Marketplace\Account\Account;
+use Woodev\Framework\Marketplace\Account\Account_Part;
 use Woodev\Framework\Marketplace\Admin\Order\Carrier_Actions;
 use Woodev\Framework\Marketplace\Admin\Order\Posting_Unit;
 use Woodev\Framework\Marketplace\Admin\Order\Seller_Action;
@@ -246,7 +247,7 @@ final class Carrier_Bridge {
 		$order_id   = (int) $order_id;
 		$news       = (string) $news;
 
-		list( $account, $wait ) = $this->gate->check( $account_id );
+		list( $account, $wait ) = $this->gate->check( $account_id, Account_Part::ORDERS );
 
 		if ( null === $account ) {
 			return;

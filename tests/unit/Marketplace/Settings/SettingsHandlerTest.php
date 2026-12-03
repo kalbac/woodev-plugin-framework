@@ -10,10 +10,12 @@ namespace Woodev\Tests\Unit\Marketplace\Settings;
 use Brain\Monkey\Actions;
 use Brain\Monkey\Functions;
 use Woodev\Framework\Marketplace\Account\Account;
+use Woodev\Framework\Marketplace\Account\Account_Part;
 use Woodev\Framework\Marketplace\Account\Credential_Fields;
 use Woodev\Framework\Marketplace\Account\Credential_Health;
 use Woodev\Framework\Marketplace\Account\Credential_Limits;
 use Woodev\Framework\Marketplace\Account\Health_Result;
+use Woodev\Framework\Marketplace\Account\Part_State;
 use Woodev\Framework\Marketplace\Account\Secret_Cipher;
 use Woodev\Framework\Marketplace\Capabilities\Capability;
 use Woodev\Framework\Marketplace\Data\Schema;
@@ -907,6 +909,46 @@ final class SettingsHandlerTest extends TestCase {
 		}
 
 		$this->assertStringContainsString( 'цены на Acme считаются от цен сайта', $schema[ "account_{$acc_id}_price_direction" ]['tooltip'] ?? '' );
+	}
+
+	/**
+	 * A refused part keeps its settings on screen, switched off with both sentences; an unknown part gets a switch (#2102).
+	 *
+	 * @return void
+	 */
+	public function test_a_refused_part_switches_its_settings_off_and_an_unknown_one_gets_a_switch(): void {
+		[ , $store, $acc_id ] = $this->stock_mode_handler( [] );
+		$store->set_part_states_for_credentials(
+			$acc_id,
+			$store->get( $acc_id )->credentials(),
+			[
+				Part_State::refused( Account_Part::PRICES, 'Subscription is required.', 'Нужна подписка' ),
+				Part_State::unknown( Account_Part::STOCK, 'Нужен тариф с остатками' ),
+			]
+		);
+		$adapter = new Fake_Marketplace_Adapter(
+			null,
+			[
+				'id'                => Sqlite_Tables::MARKETPLACE_ID,
+				'capabilities'      => [],
+				'credential_fields' => new Credential_Fields( 'merchant_uid', [ 'access_token' ] ),
+			]
+		);
+
+		$handler = $this->build_handler( $adapter, $store );
+		$price   = $handler->get_setting( "account_{$acc_id}_price_direction" )->get_control();
+		$switch  = "account_{$acc_id}_" . Account_Part::switch_key( Account_Part::STOCK );
+
+		$this->assertTrue( $price->is_disabled() );
+		$this->assertStringContainsString( 'Subscription is required.', $price->get_disabled_reason() );
+		$this->assertStringContainsString( 'Нужна подписка', $price->get_disabled_reason() );
+		$this->assertNotNull( $handler->get_setting( $switch ) );
+		$this->assertNull( $handler->get_setting( "account_{$acc_id}_" . Account_Part::switch_key( Account_Part::PRICES ) ) );
+
+		$handler->get_setting( $switch )->set_value( true );
+		$handler->save( $switch );
+
+		$this->assertTrue( $store->get( $acc_id )->allows_part( Account_Part::STOCK ) );
 	}
 
 	/**

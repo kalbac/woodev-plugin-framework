@@ -8,6 +8,7 @@
 namespace Woodev\Framework\Marketplace\Jobs;
 
 use Woodev\Framework\Marketplace\Account\Account;
+use Woodev\Framework\Marketplace\Account\Account_Part;
 use Woodev\Framework\Marketplace\Data\Persistence_Exception;
 use Woodev\Framework\Marketplace\Data\Wpdb_Label_Store;
 use Woodev\Framework\Marketplace\Flows\Label_Exception;
@@ -207,7 +208,7 @@ final class Label_Jobs {
 			return;
 		}
 
-		[ $account, $wait ] = $this->gate->check( $task['account_id'] );
+		[ $account, $wait ] = $this->gate->check( $task['account_id'], Account_Part::ORDERS );
 
 		if ( null === $account ) {
 			return;

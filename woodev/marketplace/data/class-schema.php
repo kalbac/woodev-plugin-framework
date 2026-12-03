@@ -59,12 +59,13 @@ final class Schema {
 	 * 8: `shipments` and `shipment_units`, the shop's copy of the seller's shipments (#2006); the changes of shipments are
 	 * claimed in `seller_actions`.
 	 * 9: `postings.scheme`, the delivery scheme of an order (#2007).
+	 * 10: `accounts.parts`, what the marketplace said about the parts of an account's access (#2102).
 	 *
 	 * @since 2.1.10
 	 *
 	 * @var int
 	 */
-	public const REVISION = 9;
+	public const REVISION = 10;
 
 	/**
 	 * The columns that a table of an earlier revision lacks and a revision above added, by table name without any prefix. {@see Lifecycle}
@@ -78,12 +79,14 @@ final class Schema {
 	 * 5: `cards.unit_card`, `cards.unit_article`, `cards.unit_data`.
 	 * 6: `sync_state.task_id`, `sync_state.refused_payload`, `sync_state.error_code`.
 	 * 9: `postings.scheme`.
+	 * 10: `accounts.parts`.
 	 *
 	 * @since 2.1.10
 	 *
 	 * @var array<string,string[]>
 	 */
 	private const REQUIRED_COLUMNS = [
+		'accounts'   => [ 'parts' ],
 		'sync_state' => [ 'pending_source', 'task_id', 'refused_payload', 'error_code' ],
 		'links'      => [ 'pending_offer_id', 'rename_error', 'rename_confirmed' ],
 		'postings'   => [ 'processing_since', 'scheme' ],
@@ -265,6 +268,7 @@ final class Schema {
 			notification_token char(32) NOT NULL,
 			notification_state longtext NULL,
 			settings longtext NULL,
+			parts longtext NULL,
 			claim_token char(32) NULL DEFAULT NULL,
 			claim_until datetime NULL DEFAULT NULL,
 			PRIMARY KEY  (account_id),

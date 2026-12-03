@@ -8,6 +8,7 @@
 namespace Woodev\Framework\Marketplace\Jobs;
 
 use Woodev\Framework\Marketplace\Account\Account;
+use Woodev\Framework\Marketplace\Account\Account_Part;
 use Woodev\Framework\Marketplace\Data\Claim_Fence;
 use Woodev\Framework\Marketplace\Diagnostics\Api_Error_Ring;
 use Woodev\Framework\Marketplace\Ledger\Async_Task;
@@ -220,7 +221,7 @@ final class Price_Poll_Runner {
 	 * @return void
 	 */
 	private function start( Async_Task $task, int $attempt ): void {
-		list( $account, $wait ) = $this->gate->check( $task->account_id() );
+		list( $account, $wait ) = $this->gate->check( $task->account_id(), Account_Part::PRICES );
 
 		if ( null === $account ) {
 			return;

@@ -13,6 +13,7 @@ use Woodev\Framework\Marketplace\Account\Credential_Limits;
 use Woodev\Framework\Marketplace\Account\Health_Result;
 use Woodev\Framework\Marketplace\Account\Key_Expiry;
 use Woodev\Framework\Marketplace\Admin\Shared\Date_Text;
+use Woodev\Framework\Marketplace\Admin\Shared\Part_Text;
 use Woodev\Framework\Marketplace\Admin\Shared\Russian_Plural;
 use Woodev\Framework\Marketplace\Admin\Diagnostics\Report_Redactor;
 use Woodev\Framework\Marketplace\Capabilities\Marketplace_Adapter;
@@ -154,16 +155,23 @@ final class Account_Status {
 
 	/**
 	 * The result of credentials that passed the check: a success, or a warning when the adapter says they open only part of what
-	 * the plugin does ({@see Credential_Limits}).
+	 * the plugin does ({@see Credential_Limits}) or the marketplace refuses a part of the account's access; the line then says
+	 * which and why.
 	 *
 	 * @since 2.1.28
+	 * @since 2.1.36 A refused part makes the line a warning.
 	 *
 	 * @param Account $account Account, with the credentials that passed.
 	 * @param string  $message The line the merchant reads.
 	 * @return \Woodev_Connection_Result
 	 */
 	public function connected( Account $account, string $message ): \Woodev_Connection_Result {
-		$health = $this->adapter->credential_health();
+		$health  = $this->adapter->credential_health();
+		$refused = Part_Text::marketplace_refusals( $account );
+
+		if ( '' !== $refused ) {
+			return \Woodev_Connection_Result::warning( trim( $message . ' ' . $refused ) );
+		}
 
 		return $health instanceof Credential_Limits && $health->has_limits( $account )
 			? \Woodev_Connection_Result::warning( $message )

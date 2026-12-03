@@ -8,6 +8,7 @@
 namespace Woodev\Framework\Marketplace\Admin\Shared;
 
 use Woodev\Framework\Marketplace\Account\Account;
+use Woodev\Framework\Marketplace\Account\Account_Part;
 use Woodev\Framework\Marketplace\Admin\Order\Posting_Unit;
 use Woodev\Framework\Marketplace\Admin\Order\Seller_Action;
 use Woodev\Framework\Marketplace\Admin\Order\Seller_Actions;
@@ -108,21 +109,25 @@ final class Posting_Action_Gate {
 	}
 
 	/**
-	 * Tells why the account cannot write to the marketplace.
+	 * Tells why the account cannot write to the marketplace for its orders.
 	 *
-	 * The plugin's write gate answers `true` (the account may write), `false` (it may not, no reason given: the generic sentence below
-	 * is shown) or a non-empty string (it may not, and the string is the sentence for the merchant — a plugin that closes writes for a
-	 * reason other than a read-only key says so itself). Anything else counts as a refusal with the generic sentence.
+	 * An orders part the account may not use ({@see Account::allows_part()}) answers first, with the part's own sentences. Then
+	 * the plugin's write gate answers `true` (the account may write), `false` (it may not, no reason given: the generic sentence
+	 * below is shown) or a non-empty string (it may not, and the string is the sentence for the merchant — a plugin that closes
+	 * writes for a reason other than a read-only key says so itself). Anything else counts as a refusal with the generic sentence.
 	 *
 	 * @since 2.1.17
 	 * @since 2.1.19 A write gate may answer with the reason.
+	 * @since 2.1.36 A closed orders part refuses.
 	 *
 	 * @param Account $account The account of the posting.
 	 * @return string The sentence for the merchant; empty when the account can write.
 	 */
 	public function write_refusal( Account $account ): string {
-		if ( null === $this->write_gate ) {
-			return '';
+		$closed = Part_Text::refusal( $account, Account_Part::ORDERS );
+
+		if ( '' !== $closed || null === $this->write_gate ) {
+			return $closed;
 		}
 
 		$answer = call_user_func( $this->write_gate, $account );

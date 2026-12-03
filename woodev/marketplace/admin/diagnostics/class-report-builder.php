@@ -8,10 +8,13 @@
 namespace Woodev\Framework\Marketplace\Admin\Diagnostics;
 
 use Woodev\Framework\Marketplace\Account\Account;
+use Woodev\Framework\Marketplace\Account\Account_Part;
+use Woodev\Framework\Marketplace\Account\Account_Parts;
 use Woodev\Framework\Marketplace\Account\Account_Store;
 use Woodev\Framework\Marketplace\Account\Health_Result;
 use Woodev\Framework\Marketplace\Account\Key_Expiry;
 use Woodev\Framework\Marketplace\Admin\Shared\Date_Text;
+use Woodev\Framework\Marketplace\Admin\Shared\Part_Text;
 use Woodev\Framework\Marketplace\Admin\Shared\Russian_Plural;
 use Woodev\Framework\Marketplace\Admin\Shared\Notification_State_Text;
 use Woodev\Framework\Marketplace\Capabilities\Capability;
@@ -129,6 +132,13 @@ final class Report_Builder {
 	private $notifications_url;
 
 	/**
+	 * Returns the address of the tools page.
+	 *
+	 * @var callable|null
+	 */
+	private $tools_url;
+
+	/**
 	 * Creates the report builder.
 	 *
 	 * @since 2.1.2
@@ -145,6 +155,7 @@ final class Report_Builder {
 	 * @param Last_Notification_Reader|null    $last_notifications    Latest notification reader (when push is supported).
 	 * @param callable|null                    $clock                 `function (): int`, defaults to `time`.
 	 * @param callable|null                    $notifications_url     `function (): string`, the settings tab where the full notification address can be copied; none = no link.
+	 * @param callable|null                    $tools_url             `function (): string` with the address of the tools page (2.1.36).
 	 */
 	public function __construct(
 		Marketplace_Adapter $adapter,
@@ -158,7 +169,8 @@ final class Report_Builder {
 		?Notification_Account_Reader $notification_accounts = null,
 		?Last_Notification_Reader $last_notifications = null,
 		?callable $clock = null,
-		?callable $notifications_url = null
+		?callable $notifications_url = null,
+		?callable $tools_url = null
 	) {
 		$this->adapter               = $adapter;
 		$this->accounts              = $accounts;
@@ -172,6 +184,7 @@ final class Report_Builder {
 		$this->last_notifications    = $last_notifications;
 		$this->clock                 = $clock ?? 'time';
 		$this->notifications_url     = $notifications_url;
+		$this->tools_url             = $tools_url;
 	}
 
 	/**
@@ -431,7 +444,9 @@ final class Report_Builder {
 			$lines[ __( 'Склад по умолчанию', 'woodev-plugin-framework' ) ] = $warehouse;
 		}
 
-		$presentation = [];
+		$parts        = $this->part_lines( $account, $redaction );
+		$lines        = array_merge( $lines, $parts );
+		$presentation = $this->check_access_link( $parts );
 
 		if ( $this->adapter->supports( Capability::PUSH_NOTIFICATIONS ) ) {
 			/* translators: %s: marketplace name. */
@@ -470,6 +485,52 @@ final class Report_Builder {
 			$lines,
 			$presentation
 		);
+	}
+
+	/**
+	 * The way to «Проверить доступ», under the first part line.
+	 *
+	 * @param array<string,string> $parts Part lines.
+	 * @return array<string,array<string,mixed>> Presentation of that line; empty without part lines or a tools page.
+	 */
+	private function check_access_link( array $parts ): array {
+		$url = null === $this->tools_url ? '' : (string) call_user_func( $this->tools_url );
+
+		if ( [] === $parts || '' === $url ) {
+			return [];
+		}
+
+		return [
+			(string) array_key_first( $parts ) => [
+				'link' => [
+					'text' => __( 'Проверить доступ можно на странице «Инструменты»', 'woodev-plugin-framework' ),
+					'url'  => $url,
+				],
+			],
+		];
+	}
+
+	/**
+	 * One line per part of the account's access, for an adapter that answers about them.
+	 *
+	 * @param Account                                                  $account   Account.
+	 * @param array{fields:string[],labels:string[],literals:string[]} $redaction Redaction context.
+	 * @return array<string,string> Label to state.
+	 */
+	private function part_lines( Account $account, array $redaction ): array {
+		$lines = [];
+
+		if ( ! $this->adapter instanceof Account_Parts ) {
+			return $lines;
+		}
+
+		foreach ( Account_Part::all() as $part ) {
+			/* translators: %s: name of a part of the account's access, like «Остатки». */
+			$label           = sprintf( __( 'Раздел «%s»', 'woodev-plugin-framework' ), Part_Text::label( $part ) );
+			$lines[ $label ] = Report_Redactor::redact_text( Part_Text::summary( $account, $part ), $redaction['fields'], $redaction['literals'] );
+		}
+
+		return $lines;
 	}
 
 	/**

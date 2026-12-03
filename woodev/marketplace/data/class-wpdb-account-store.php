@@ -11,6 +11,7 @@ use Woodev\Framework\Marketplace\Account\Account;
 use Woodev\Framework\Marketplace\Account\Account_Store;
 use Woodev\Framework\Marketplace\Account\Credential_Fields;
 use Woodev\Framework\Marketplace\Account\Health_Result;
+use Woodev\Framework\Marketplace\Account\Part_State;
 use Woodev\Framework\Marketplace\Account\Secret_Cipher;
 use Woodev\Framework\Marketplace\Capabilities\Marketplace_Adapter;
 use Woodev\Framework\Marketplace\Ledger\Claimable;
@@ -342,6 +343,43 @@ final class Wpdb_Account_Store implements Account_Store {
 			[
 				'account_id' => $id,
 				'secret_enc' => $ciphertext,
+			]
+		);
+
+		return is_int( $changed ) && $changed > 0;
+	}
+
+	/**
+	 * Records what the marketplace said about parts of an account's access, only if the account still has the credentials that
+	 * were asked with. A part the answer does not name keeps its stored state.
+	 *
+	 * @since 2.1.36
+	 *
+	 * @param int                 $id          Account id.
+	 * @param array<string,mixed> $credentials The credentials the marketplace was asked with.
+	 * @param Part_State[]        $states      The answered parts.
+	 * @return bool False when the account is gone or no longer has those credentials.
+	 */
+	public function set_part_states_for_credentials( int $id, array $credentials, array $states ): bool {
+		$row = $this->row( $id );
+
+		if ( null === $row ) {
+			return false;
+		}
+
+		$stored = $this->decode( $row['parts'] ?? null );
+
+		foreach ( $states as $state ) {
+			$stored[ $state->part() ] = $state->to_array();
+		}
+
+		$changed = $this->db->update(
+			$this->table,
+			[ 'parts' => $this->encode( $stored ) ],
+			[
+				'account_id'         => $id,
+				'external_id'        => trim( (string) ( $credentials[ $this->fields->identifier() ] ?? '' ) ),
+				'secret_fingerprint' => $this->fingerprint( $this->fields->secrets_of( $credentials ) ),
 			]
 		);
 
@@ -827,6 +865,7 @@ final class Wpdb_Account_Store implements Account_Store {
 			'health_message'    => null,
 			'health_checked_at' => null,
 			'key_expires_at'    => null,
+			'parts'             => null,
 		];
 	}
 
@@ -915,8 +954,29 @@ final class Wpdb_Account_Store implements Account_Store {
 				]
 			),
 			self::parse_time( $row['key_expires_at'] ?? null ),
-			$settings
+			$settings,
+			$this->part_states_of( $row )
 		);
+	}
+
+	/**
+	 * The stored access parts of a row.
+	 *
+	 * @param array<string,mixed> $row Table row.
+	 * @return Part_State[]
+	 */
+	private function part_states_of( array $row ): array {
+		$states = [];
+
+		foreach ( $this->decode( $row['parts'] ?? null ) as $part => $data ) {
+			$state = is_array( $data ) ? Part_State::from_array( (string) $part, $data ) : null;
+
+			if ( null !== $state ) {
+				$states[] = $state;
+			}
+		}
+
+		return $states;
 	}
 
 	/**

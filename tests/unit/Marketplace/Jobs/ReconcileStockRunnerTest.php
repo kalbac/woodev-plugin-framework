@@ -11,6 +11,8 @@ use Brain\Monkey\Actions;
 use Brain\Monkey\Filters;
 use Brain\Monkey\Functions;
 use Woodev\Framework\Marketplace\Account\Account;
+use Woodev\Framework\Marketplace\Account\Account_Part;
+use Woodev\Framework\Marketplace\Account\Part_State;
 use Woodev\Framework\Marketplace\Data\Wpdb_Account_Store;
 use Woodev\Framework\Marketplace\Diagnostics\Api_Error_Ring;
 use Woodev\Framework\Marketplace\Jobs\Account_Job;
@@ -213,6 +215,23 @@ final class ReconcileStockRunnerTest extends Sync_Test_Case {
 		$this->assertNull( $this->stock_row( $first )['pending_payload'], 'no pending stock is queued for the marketplace' );
 		$this->assertSame( [], $this->continuations() );
 		$this->assertNotNull( $this->accounts()->claim( $this->account_id, Job_Gate::CLAIM_TTL ), 'the claim was released' );
+	}
+
+	/**
+	 * An account whose stock part the marketplace refuses is not read at all (#2102).
+	 *
+	 * @return void
+	 */
+	public function test_a_refused_stock_part_is_not_read(): void {
+		$this->marketplace_is_master();
+		$product                    = $this->stock_product( 'a', 101, 10 );
+		$this->market->present['a'] = 4;
+		$this->accounts()->set_part_states_for_credentials( $this->account_id, $this->account_now()->credentials(), [ Part_State::refused( Account_Part::STOCK, 'No access.' ) ] );
+
+		$this->runner()->run( $this->account_id );
+
+		$this->assertSame( 10, $this->wc_stock( $product ) );
+		$this->assertSame( [], $this->market->requests );
 	}
 
 	/**

@@ -7,6 +7,7 @@
 
 namespace Woodev\Framework\Marketplace\Admin\Pages\Tools;
 
+use Woodev\Framework\Marketplace\Account\Account_Parts;
 use Woodev\Framework\Marketplace\Admin\Pages\Mappings\Mappings_Controller;
 use Woodev\Framework\Marketplace\Data\Schema;
 use Woodev\Framework\Marketplace\Data\Wpdb_Account_Store;
@@ -83,7 +84,8 @@ final class Tools_Module {
 		$activity    = new Tool_Activity( $wpdb, $table );
 		$license     = License_Gate::for_plugin( $plugin );
 		$gate        = new Job_Gate( $accounts, $license, Account_Pause::over( $accounts, $adapter->error_classifier() ) );
-		$registry    = Tool_Registry::for_adapter( $adapter->id() );
+		$own         = $adapter instanceof Account_Parts ? [ Check_Access_Tool::create( $accounts, $adapter ) ] : [];
+		$registry    = Tool_Registry::for_adapter( $adapter->id(), $own );
 		$runner      = new Tool_Runner( $registry, [ $gate, 'claim' ], [ $gate, 'release' ], [ $gate, 'still_holds' ], [ $plugin, 'log_error' ] );
 		$hold        = self::remote_hold(
 			$license,

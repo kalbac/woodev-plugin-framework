@@ -13,6 +13,7 @@ use Woodev\Framework\Marketplace\Admin\Diagnostics\Logging;
 use Woodev\Framework\Marketplace\Admin\Diagnostics\Queue_Health;
 use Woodev\Framework\Marketplace\Admin\Diagnostics\Report_Builder;
 use Woodev\Framework\Marketplace\Admin\Diagnostics\Site_Facts;
+use Woodev\Framework\Marketplace\Admin\Pages\Tools\Tools_Module;
 use Woodev\Framework\Marketplace\Capabilities\Capability;
 use Woodev\Framework\Marketplace\Data\Schema;
 use Woodev\Framework\Marketplace\Data\Wpdb_Account_Store;
@@ -168,6 +169,9 @@ final class Settings_Module {
 			null,
 			static function () use ( $plugin ): string {
 				return $plugin->get_settings_tab_url( 'notifications' );
+			},
+			static function () use ( $plugin ): string {
+				return $plugin->get_marketplace_page_url( Tools_Module::PAGE );
 			}
 		);
 	}

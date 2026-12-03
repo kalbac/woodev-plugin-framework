@@ -8,6 +8,7 @@
 namespace Woodev\Framework\Marketplace\Diagnostics;
 
 use Woodev\Framework\Marketplace\Account\Account;
+use Woodev\Framework\Marketplace\Account\Account_Part;
 use Woodev\Framework\Marketplace\Account\Health_Result;
 use Woodev\Framework\Marketplace\Links\Product_Link;
 
@@ -15,7 +16,7 @@ defined( 'ABSPATH' ) || exit;
 
 /**
  * Lists, in a fixed order, the reasons a link does not sync, each as a {@see Sync_Reason} (code and parameters). The order is the
- * order of §10.2: licence, account, key, card, switches, warehouse, rate limit, the price that did not take effect, last error. The sentences are not written here: a
+ * order of §10.2: licence, account, key, card, closed parts of the account's access, switches, warehouse, rate limit, the price that did not take effect, last error. The sentences are not written here: a
  * shared admin mapper turns each code into translated text.
  *
  * Marketplace-specific reasons (an oversize product without an oversize warehouse) are appended by the adapter after this list.
@@ -48,7 +49,7 @@ final class Why_Not_Syncing {
 			$reasons[] = new Sync_Reason( Sync_Reason::ACCOUNT_DISABLED );
 		}
 
-		$reasons = array_merge( $reasons, self::key_reasons( (string) ( $sync_state['health'] ?? Health_Result::OK ) ), self::card_reasons( $link ) );
+		$reasons = array_merge( $reasons, self::key_reasons( (string) ( $sync_state['health'] ?? Health_Result::OK ) ), self::card_reasons( $link ), self::part_reasons( $link, $account ) );
 		if ( ! $link->flag( 'sync_stock' ) ) {
 			$reasons[] = new Sync_Reason( Sync_Reason::STOCK_SYNC_OFF );
 		}
@@ -95,6 +96,43 @@ final class Why_Not_Syncing {
 		}
 
 		return [];
+	}
+
+	/**
+	 * Reasons that come from the parts of the account's access: publication while the card is not created, stock while the link
+	 * syncs it, prices while it syncs them.
+	 *
+	 * @param Product_Link $link    Link.
+	 * @param Account      $account Account.
+	 * @return Sync_Reason[]
+	 */
+	private static function part_reasons( Product_Link $link, Account $account ): array {
+		$needed = [
+			Account_Part::PUBLICATION => ! $link->is_created(),
+			Account_Part::STOCK       => $link->flag( 'sync_stock' ),
+			Account_Part::PRICES      => $link->flag( 'sync_price' ),
+		];
+
+		$reasons = [];
+
+		foreach ( array_keys( array_filter( $needed ) ) as $part ) {
+			if ( $account->allows_part( $part ) ) {
+				continue;
+			}
+
+			$state     = $account->part_state( $part );
+			$reasons[] = new Sync_Reason(
+				Sync_Reason::PART_CLOSED,
+				[
+					'part'    => $part,
+					'state'   => $state->state(),
+					'message' => $state->marketplace_message(),
+					'note'    => $state->note(),
+				]
+			);
+		}
+
+		return $reasons;
 	}
 
 	/**

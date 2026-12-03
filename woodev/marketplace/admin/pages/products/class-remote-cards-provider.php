@@ -244,7 +244,7 @@ final class Remote_Cards_Provider implements Records_Provider, Provides_Field_Op
 			'rows'             => $page['rows'],
 			'total'            => $page['total'],
 			'facets'           => [ 'on_site' => $this->on_site_facets( $counts ) ],
-			'account_activity' => $this->account_activity( $account->id(), $state['importing'] ),
+			'account_activity' => $this->account_activity( $account, $state['importing'] ),
 			'messages'         => [
 				'summary'       => $this->summary( $account->id(), $loaded ),
 				'summary_label' => Russian_Plural::pick( $page['total'], __( 'карточка', 'woodev-plugin-framework' ), __( 'карточки', 'woodev-plugin-framework' ), __( 'карточек', 'woodev-plugin-framework' ) ),
@@ -456,7 +456,7 @@ final class Remote_Cards_Provider implements Records_Provider, Provides_Field_Op
 		return [
 			'rows'             => $this->current_rows( $account, $ids, $state ),
 			'removed_ids'      => [],
-			'account_activity' => $this->account_activity( $account->id(), $state['importing'] ),
+			'account_activity' => $this->account_activity( $account, $state['importing'] ),
 		];
 	}
 
@@ -484,13 +484,32 @@ final class Remote_Cards_Provider implements Records_Provider, Provides_Field_Op
 	}
 
 	/**
-	 * The account line: «Обновить список» is blocked while its job runs, a pending import is announced, and a bulk run says how far it got.
+	 * The account line: «Обновить список» is blocked while its job runs, a pending import is announced, a bulk run says how far it got,
+	 * and the actions of closed access parts are blocked.
 	 *
-	 * @param int      $account_id    Account id.
+	 * @param Account  $account       Account.
 	 * @param string[] $importing_ids Articles being imported, read once per request by the caller ({@see self::import_state()}).
 	 * @return array<string,mixed> Shape of {@see Activity_Normalizer::account()}.
 	 */
-	private function account_activity( int $account_id, array $importing_ids ): array {
+	private function account_activity( Account $account, array $importing_ids ): array {
+		$declared = [ Remote_Cards_Definition::REFRESH, Site_Products_Bulk::LINK_BY_ARTICLE ];
+
+		if ( null !== $this->importer ) {
+			$declared[] = Remote_Cards_Definition::IMPORT;
+			$declared[] = Remote_Cards_Definition::IMPORT_SELECTED;
+		}
+
+		return Product_Action_Parts::account_line( $account, $this->work_line( $account->id(), $importing_ids ), $declared );
+	}
+
+	/**
+	 * What is going on with the account's cards.
+	 *
+	 * @param int      $account_id    Account id.
+	 * @param string[] $importing_ids Articles being imported.
+	 * @return array<string,mixed> Shape of {@see Activity_Normalizer::account()}.
+	 */
+	private function work_line( int $account_id, array $importing_ids ): array {
 		$line  = $this->actions->run_line( $account_id, (int) call_user_func( $this->clock ) );
 		$other = $this->snapshot_and_import_line( $account_id, $this->actions->is_feeding_import( $account_id ) ? [] : $importing_ids ); // Only the feeding import's own line already says that cards are being imported.
 
@@ -754,7 +773,7 @@ final class Remote_Cards_Provider implements Records_Provider, Provides_Field_Op
 				$found['entries']
 			),
 			'total'            => $found['total'],
-			'account_activity' => $this->account_activity( $account->id(), $this->import_state( $account->id() )['importing'] ),
+			'account_activity' => $this->account_activity( $account, $this->import_state( $account->id() )['importing'] ),
 			'messages'         => [
 				'summary'       => trim( Remote_Cards_Summary::near_explained() . ' ' . Remote_Cards_Summary::last_run( $this->reports->last_run( $account->id() ) ) ),
 				'summary_label' => Russian_Plural::pick( $found['total'], __( 'карточка', 'woodev-plugin-framework' ), __( 'карточки', 'woodev-plugin-framework' ), __( 'карточек', 'woodev-plugin-framework' ) ),

@@ -8,6 +8,7 @@
 namespace Woodev\Framework\Marketplace\Jobs;
 
 use Woodev\Framework\Marketplace\Account\Account;
+use Woodev\Framework\Marketplace\Account\Account_Part;
 use Woodev\Framework\Marketplace\Catalog\Export_Validator;
 use Woodev\Framework\Marketplace\Data\Claim_Fence;
 use Woodev\Framework\Marketplace\Data\Link_Record;
@@ -211,7 +212,7 @@ final class Export_Batch_Runner {
 	 * @return void
 	 */
 	private function start( int $account_id, array $link_ids, int $attempt ): void {
-		list( $account, $wait ) = $this->gate->check( $account_id );
+		list( $account, $wait ) = $this->gate->check( $account_id, Account_Part::PUBLICATION );
 
 		if ( null === $account || [] === $link_ids ) {
 			return;
