@@ -106,4 +106,23 @@ final class DialogAssetsTest extends TestCase {
 		$this->assertStringContainsString( 'class="woodev-dialog__close" data-woodev-dialog-close', $html );
 		$this->assertStringContainsString( 'id="woodev-mp-cancel-close" data-woodev-dialog-close', $html );
 	}
+
+	/**
+	 * The dialog is printed once per process, so this one needs its own.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_the_cancel_dialog_speaks_of_no_warehouse_where_the_marketplace_has_none(): void {
+		Functions\when( 'admin_url' )->justReturn( 'https://shop.test/wp-admin/admin-ajax.php' );
+
+		$modal = new Cancel_Modal( new Screen_Names( 'fake', 'Fake' ), new Fake_Order_Canceller(), 'https://shop.test/marketplace/assets/', '2.1.36', null, false );
+
+		ob_start();
+		$modal->print_dialog();
+		$html = (string) ob_get_clean();
+
+		$this->assertStringContainsString( 'остаток товара вернётся на сайт.', $html );
+		$this->assertStringNotContainsStringIgnoringCase( 'склад', $html );
+	}
 }

@@ -14,6 +14,7 @@ use Woodev\Framework\Marketplace\Flows\Card_Created_Seeder;
 use Woodev\Framework\Marketplace\Settings\Warehouse_Options;
 use Woodev\Framework\Marketplace\Stock\Stock_Policy;
 use Woodev\Framework\Marketplace\Stock\Sync_State_Store;
+use Woodev\Framework\Marketplace\Sync\Stock_Model;
 use Woodev\Tests\Unit\Marketplace\Data\Support\Sqlite_Tables;
 use Woodev\Tests\Unit\Marketplace\Support\Export_Test_Case;
 
@@ -68,6 +69,24 @@ final class CardCreatedSeederTest extends Export_Test_Case {
 			$this->intents()->pending_of( $this->account_id, $link_id, 0, Sync_State_Store::KIND_PRICE )['payload']
 		);
 		$this->assertSame( [ 'stock' => 7 ], $this->intents()->pending_of( $this->account_id, $link_id, self::WAREHOUSE, Sync_State_Store::KIND_STOCK )['payload'] );
+	}
+
+	/**
+	 * Without warehouses the stock is seeded under the listing, and an unmanaged product in stock gets the declared number.
+	 *
+	 * @return void
+	 */
+	public function test_a_marketplace_without_warehouses_seeds_the_listing(): void {
+		$product = $this->add_product( [] );
+		$product->shouldReceive( 'managing_stock' )->andReturn( false );
+		$product->shouldReceive( 'get_stock_managed_by_id' )->andReturnUsing( [ $product, 'get_id' ] );
+		$product->shouldReceive( 'is_in_stock' )->andReturn( true );
+		$product->shouldReceive( 'get_stock_quantity' )->andReturn( null );
+		$link   = $this->add_link( $product, Link_Record::STATE_PRICE_SENT );
+		$seeder = new Card_Created_Seeder( $this->intents(), $this->contexts(), $this->adapter->stock_policy(), new Stock_Model( false, 10 ) );
+
+		$this->assertSame( [ Sync_State_Store::KIND_STOCK ], $seeder->seed( $this->account_now(), $link, [ Sync_State_Store::KIND_STOCK ] ) );
+		$this->assertSame( [ 'stock' => 10 ], $this->intents()->pending_of( $this->account_id, (int) $link->link_id(), Stock_Model::LISTING, Sync_State_Store::KIND_STOCK )['payload'] );
 	}
 
 	/**

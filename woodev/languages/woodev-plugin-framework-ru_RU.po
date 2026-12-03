@@ -14469,6 +14469,36 @@ msgstr "Выбранный вами способ доставки всё ещё 
 msgid "Your chosen delivery method is still unavailable. To order with another delivery method, please choose it and place the order again."
 msgstr "Выбранный вами способ доставки всё ещё недоступен. Чтобы оформить заказ с другим способом доставки, выберите его и оформите заказ ещё раз."
 
+#: marketplace/admin/product/class-panel-view.php:1185
+msgid "Это вариативный товар: на маркетплейс уходит каждый вариант отдельной карточкой. Остатки, цены и проверка товара — у каждого варианта."
+msgstr ""
+
+#: marketplace/settings/class-accounts-sections.php:354
+msgid "Здесь задаётся, как плагин работает с каждым аккаунтом по отдельности: учёт остатков, цены, заказы и карточки товаров. Параметры появляются после того, как аккаунт добавлен на вкладке «Подключение»."
+msgstr ""
+
+#: marketplace/settings/class-accounts-sections.php:888
+msgid "Количество для товаров без учёта остатков"
+msgstr ""
+
+#. translators: %s: marketplace name.
+#: marketplace/settings/class-accounts-sections.php:901
+#, php-format
+msgid "Сколько штук отправлять на %s для товара в наличии, у которого на сайте не ведётся учёт остатков. Если товара нет в наличии, отправляется 0."
+msgstr ""
+
+#. translators: %s: the marketplace's word for a posting, capitalised: «Отправление».
+#: marketplace/admin/order/class-cancel-modal.php:213
+#, php-format
+msgid "%s будет отменено на маркетплейсе. Это нельзя отменить: покупатель получит уведомление, а остаток товара вернётся на сайт."
+msgstr ""
+
+#. translators: 1: the marketplace's word for several postings, «отправления», 2: the word for one in the genitive, «отправления».
+#: marketplace/deletion/class-account-deletion-preview.php:201
+#, php-format
+msgid "У аккаунта выключен импорт заказов, поэтому %1$s в плагине — единственный учёт списанных остатков. После удаления отмена старого %2$s не вернёт остаток на сайте."
+msgstr ""
+
 #: marketplace/admin/diagnostics/class-report-builder.php:506
 msgid "Проверить доступ можно на странице «Инструменты»"
 msgstr ""

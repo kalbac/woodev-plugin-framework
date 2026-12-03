@@ -20,6 +20,7 @@ use Woodev\Framework\Marketplace\Jobs\Job_Names;
 use Woodev\Framework\Marketplace\Jobs\Part_Check;
 use Woodev\Framework\Marketplace\Jobs\Posting_Jobs;
 use Woodev\Framework\Marketplace\Jobs\Reseed_Stock_Runner;
+use Woodev\Framework\Marketplace\Sync\Stock_Model;
 use Woodev\Framework\Marketplace\Price\Money;
 use Woodev\Framework\Marketplace\Price\Price_Calculator;
 use Woodev\Framework\Marketplace\Price\Price_Rule;
@@ -351,7 +352,9 @@ final class Accounts_Sections implements Connection_Section_Provider, Table_Back
 	 * @return string
 	 */
 	public function parameters_description(): string {
-		return esc_html__( 'Здесь задаётся, как плагин работает с каждым аккаунтом по отдельности: склад и учёт остатков, цены, заказы и карточки товаров. Параметры появляются после того, как аккаунт добавлен на вкладке «Подключение».', 'woodev-plugin-framework' );
+		return $this->model()->has_warehouses()
+			? esc_html__( 'Здесь задаётся, как плагин работает с каждым аккаунтом по отдельности: склад и учёт остатков, цены, заказы и карточки товаров. Параметры появляются после того, как аккаунт добавлен на вкладке «Подключение».', 'woodev-plugin-framework' )
+			: esc_html__( 'Здесь задаётся, как плагин работает с каждым аккаунтом по отдельности: учёт остатков, цены, заказы и карточки товаров. Параметры появляются после того, как аккаунт добавлен на вкладке «Подключение».', 'woodev-plugin-framework' );
 	}
 
 	public function parameter_sections(): array {
@@ -816,30 +819,8 @@ final class Accounts_Sections implements Connection_Section_Provider, Table_Back
 			return self::setting_id( $key, $field );
 		};
 
-		Field_Kit::add_select(
-			$handler,
-			self::setting_id( $key, 'warehouse_id' ),
-			__( 'Склад по умолчанию', 'woodev-plugin-framework' ),
-			$this->warehouse_options( $account_id ),
-			sprintf(
-				/* translators: %s: marketplace name. */
-				__( 'Склад кабинета %s, на который уходят остатки с сайта. Список складов подгружается после проверки подключения.', 'woodev-plugin-framework' ),
-				$marketplace
-			)
-		);
-
-		if ( $this->adapter->supports( Capability::OVERSIZE_WAREHOUSE ) ) {
-			Field_Kit::add_select(
-				$handler,
-				self::setting_id( $key, 'oversize_warehouse_id' ),
-				__( 'Склад для крупногабаритных товаров', 'woodev-plugin-framework' ),
-				$this->warehouse_options( $account_id, 'oversize_warehouse_id' ),
-				sprintf(
-					/* translators: %s: marketplace name. */
-					__( 'Склад кабинета %s для крупногабаритных товаров без своего склада. Если не выбран, у такого товара остатки не отправляются: подставлять обычный склад нельзя.', 'woodev-plugin-framework' ),
-					$marketplace
-				)
-			);
+		if ( $this->model()->has_warehouses() ) {
+			$this->register_warehouse_fields( $handler, $key, $account_id );
 		}
 
 		Field_Kit::add_select(
@@ -849,6 +830,10 @@ final class Accounts_Sections implements Connection_Section_Provider, Table_Back
 			$this->stock_mode_options( $marketplace ),
 			__( 'Где ведётся учёт остатков.', 'woodev-plugin-framework' )
 		);
+
+		if ( $this->model()->sends_unmanaged() ) {
+			$this->register_unmanaged_field( $handler, $key );
+		}
 
 		$price_options = $this->price_direction_options( $marketplace );
 		if ( [] !== $price_options ) {
@@ -882,6 +867,112 @@ final class Accounts_Sections implements Connection_Section_Provider, Table_Back
 				)
 			);
 		}
+	}
+
+	/**
+	 * Registers the account's warehouse selects.
+	 *
+	 * @param Settings_Handler $handler    Handler.
+	 * @param string           $key        Account id string.
+	 * @param int              $account_id Account id.
+	 * @return void
+	 */
+	private function register_warehouse_fields( Settings_Handler $handler, string $key, int $account_id ): void {
+		$marketplace = $this->adapter->settings_descriptor()->marketplace_name();
+
+		Field_Kit::add_select(
+			$handler,
+			self::setting_id( $key, 'warehouse_id' ),
+			__( 'Склад по умолчанию', 'woodev-plugin-framework' ),
+			$this->warehouse_options( $account_id ),
+			sprintf(
+				/* translators: %s: marketplace name. */
+				__( 'Склад кабинета %s, на который уходят остатки с сайта. Список складов подгружается после проверки подключения.', 'woodev-plugin-framework' ),
+				$marketplace
+			)
+		);
+
+		if ( $this->adapter->supports( Capability::OVERSIZE_WAREHOUSE ) ) {
+			Field_Kit::add_select(
+				$handler,
+				self::setting_id( $key, 'oversize_warehouse_id' ),
+				__( 'Склад для крупногабаритных товаров', 'woodev-plugin-framework' ),
+				$this->warehouse_options( $account_id, 'oversize_warehouse_id' ),
+				sprintf(
+					/* translators: %s: marketplace name. */
+					__( 'Склад кабинета %s для крупногабаритных товаров без своего склада. Если не выбран, у такого товара остатки не отправляются: подставлять обычный склад нельзя.', 'woodev-plugin-framework' ),
+					$marketplace
+				)
+			);
+		}
+	}
+
+	/**
+	 * Registers the number an account sends for a product without stock management, shown while the shop's stock goes out.
+	 *
+	 * @param Settings_Handler $handler Handler.
+	 * @param string           $key     Account id string.
+	 * @return void
+	 */
+	private function register_unmanaged_field( Settings_Handler $handler, string $key ): void {
+		Field_Kit::add(
+			$handler,
+			self::setting_id( $key, Stock_Model::UNMANAGED_SETTING ),
+			\Woodev_Setting::TYPE_INTEGER,
+			[
+				'name'    => __( 'Количество для товаров без учёта остатков', 'woodev-plugin-framework' ),
+				'default' => 0,
+				'show_if' => [
+					'setting'  => self::setting_id( $key, 'stock_mode' ),
+					'operator' => '=',
+					'value'    => Wpdb_Account_Store::STOCK_SITE,
+				],
+			],
+			\Woodev_Control::TYPE_NUMBER,
+			[
+				'min'     => 0,
+				'tooltip' => sprintf(
+					/* translators: %s: marketplace name. */
+					__( 'Сколько штук отправлять на %s для товара в наличии, у которого на сайте не ведётся учёт остатков. Если товара нет в наличии, отправляется 0.', 'woodev-plugin-framework' ),
+					$this->adapter->settings_descriptor()->marketplace_name()
+				),
+			]
+		);
+	}
+
+	/**
+	 * How the marketplace holds stock.
+	 *
+	 * @return Stock_Model
+	 */
+	private function model(): Stock_Model {
+		return Stock_Model::of( $this->adapter );
+	}
+
+	/**
+	 * The ids of an account's stock fields, in the order of the card.
+	 *
+	 * @param string $key Account id string.
+	 * @return string[]
+	 */
+	private function stock_field_ids( string $key ): array {
+		$fields = [];
+
+		if ( $this->model()->has_warehouses() ) {
+			$fields[] = 'warehouse_id';
+
+			if ( $this->adapter->supports( Capability::OVERSIZE_WAREHOUSE ) ) {
+				$fields[] = 'oversize_warehouse_id';
+			}
+		}
+
+		$fields[] = 'stock_mode';
+
+		if ( $this->model()->sends_unmanaged() ) {
+			$fields[] = Stock_Model::UNMANAGED_SETTING;
+		}
+
+		return $this->ids_of( $key, $fields );
 	}
 
 	/**
@@ -967,16 +1058,11 @@ final class Accounts_Sections implements Connection_Section_Provider, Table_Back
 
 	private function parameters_section( Account $account ): ?Settings_Section {
 		$key       = (string) $account->id();
-		$stock_ids = [ self::setting_id( $key, 'warehouse_id' ) ];
-
-		if ( $this->adapter->supports( Capability::OVERSIZE_WAREHOUSE ) ) {
-			$stock_ids[] = self::setting_id( $key, 'oversize_warehouse_id' );
-		}
-
-		$stock_ids[] = self::setting_id( $key, 'stock_mode' );
+		$stock_ids = $this->stock_field_ids( $key );
+		$title     = $this->model()->has_warehouses() ? __( 'Остатки и склад', 'woodev-plugin-framework' ) : __( 'Остатки', 'woodev-plugin-framework' );
 
 		$all_ids  = $stock_ids;
-		$groups   = [ Settings_Group::create( 'stock_' . $key, __( 'Остатки и склад', 'woodev-plugin-framework' ) )->with_fields( $stock_ids ) ];
+		$groups   = [ Settings_Group::create( 'stock_' . $key, $title )->with_fields( $stock_ids ) ];
 		$has_push = null !== $this->adapter->price_pusher();
 
 		$switch_ids = Part_Fields::switch_ids( $key, $account );
@@ -1192,6 +1278,8 @@ final class Accounts_Sections implements Connection_Section_Provider, Table_Back
 				return (string) max( 0, (int) $account->setting( 'oversize_warehouse_id', 0 ) );
 			case 'stock_mode':
 				return (string) $account->setting( 'stock_mode', Wpdb_Account_Store::STOCK_SITE );
+			case Stock_Model::UNMANAGED_SETTING:
+				return $this->model()->unmanaged_number( $account );
 			case 'price_direction':
 				$default = null !== $this->adapter->price_pusher()
 					? Wpdb_Account_Store::PRICE_TO_MARKETPLACE
@@ -1419,6 +1507,12 @@ final class Accounts_Sections implements Connection_Section_Provider, Table_Back
 				if ( $this->accepts_stock_mode( $text ) ) {
 					$this->store->update_fields( $id, [ 'stock_mode' => $text ] );
 					$this->announce_saved( $id );
+				}
+				return;
+			case Stock_Model::UNMANAGED_SETTING:
+				if ( is_numeric( $text ) ) {
+					$this->save_unmanaged_number( $id, (int) $text );
+					$this->announce_warehouse_changed( $id ); // Its reseed records every card's stock again.
 				}
 				return;
 			case 'price_direction':
@@ -1653,6 +1747,24 @@ final class Accounts_Sections implements Connection_Section_Provider, Table_Back
 				} else {
 					unset( $current['oversize_warehouse_id'] );
 				}
+
+				return $current;
+			}
+		);
+	}
+
+	/**
+	 * Saves the number sent for a product without stock management into the `settings` JSON.
+	 *
+	 * @param int $id     Account id.
+	 * @param int $number Units; a negative one is stored as 0.
+	 * @return void
+	 */
+	private function save_unmanaged_number( int $id, int $number ): void {
+		$this->store->update_settings(
+			$id,
+			static function ( array $current ) use ( $number ): array {
+				$current[ Stock_Model::UNMANAGED_SETTING ] = max( 0, $number );
 
 				return $current;
 			}
@@ -2078,7 +2190,7 @@ final class Accounts_Sections implements Connection_Section_Provider, Table_Back
 		return array_values(
 			array_unique(
 				array_merge(
-					[ 'name', self::DESCRIPTION, 'enabled', 'warehouse_id', 'oversize_warehouse_id', 'stock_mode', 'price_direction', 'orders_enabled', 'import_enabled', Effective_Settings::KEY_SYNC_ON_LINK, Order_Status_Options::FIELD, self::OVERRIDE_PRICES, self::OVERRIDE_EXCHANGE ],
+					[ 'name', self::DESCRIPTION, 'enabled', 'warehouse_id', 'oversize_warehouse_id', 'stock_mode', Stock_Model::UNMANAGED_SETTING, 'price_direction', 'orders_enabled', 'import_enabled', Effective_Settings::KEY_SYNC_ON_LINK, Order_Status_Options::FIELD, self::OVERRIDE_PRICES, self::OVERRIDE_EXCHANGE ],
 					$this->credential_field_names(),
 					array_keys( Shared_Fields::PRICE_RULE_FIELDS ),
 					array_map( [ Account_Part::class, 'switch_key' ], Account_Part::all() )

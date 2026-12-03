@@ -69,6 +69,15 @@ final class Capability {
 	public const OVERSIZE_WAREHOUSE = 'oversize_warehouse';
 
 	/**
+	 * Stock belongs to the listing itself: the marketplace has no warehouses. Nothing asks the merchant to choose one, no screen
+	 * speaks of one, and {@see \Woodev\Framework\Marketplace\Stock\Stock_Pusher} receives warehouse `0`
+	 * ({@see \Woodev\Framework\Marketplace\Sync\Stock_Model}).
+	 *
+	 * @since 2.1.36
+	 */
+	public const NO_WAREHOUSES = 'no_warehouses';
+
+	/**
 	 * Tells whether a marketplace has a catalogue of cards.
 	 *
 	 * @since 2.1.23
@@ -98,6 +107,7 @@ final class Capability {
 			self::IMPORT_PRODUCTS,
 			self::RENAME_SKU,
 			self::OVERSIZE_WAREHOUSE,
+			self::NO_WAREHOUSES,
 		];
 	}
 }

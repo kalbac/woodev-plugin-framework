@@ -18,6 +18,7 @@ use Woodev\Framework\Marketplace\Account\Health_Result;
 use Woodev\Framework\Marketplace\Account\Part_State;
 use Woodev\Framework\Marketplace\Account\Secret_Cipher;
 use Woodev\Framework\Marketplace\Capabilities\Capability;
+use Woodev\Framework\Marketplace\Capabilities\Marketplace_Adapter;
 use Woodev\Framework\Marketplace\Data\Schema;
 use Woodev\Framework\Marketplace\Data\Wpdb_Account_Store;
 use Woodev\Framework\Marketplace\Data\Wpdb_Catalog_Cache;
@@ -26,6 +27,8 @@ use Woodev\Framework\Marketplace\Settings\Accounts_Sections;
 use Woodev\Framework\Marketplace\Settings\Credential_Field_Spec;
 use Woodev\Framework\Marketplace\Settings\Settings_Handler;
 use Woodev\Framework\Marketplace\Settings\Warehouse_Options;
+use Woodev\Framework\Marketplace\Sync\Stock_Model;
+use Woodev\Framework\Marketplace\Sync\Unmanaged_Stock;
 use Woodev\Framework\Settings\Field_Schema;
 use Woodev\Tests\Unit\Marketplace\Data\Support\Sqlite_Tables;
 use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace\Fake_Settings_Descriptor;
@@ -542,6 +545,46 @@ final class SettingsHandlerTest extends TestCase {
 		$this->assertSame( [ 2, 4, 1, 3 ], array_keys( $options->for_account( 5, true ) ), 'flagged first, stable inside the groups' );
 		$this->assertSame( 'Склад Б (КГТ)', $options->for_account( 5, true )['2'] );
 		$this->assertSame( 'Склад А', $options->for_account( 5, true )['1'] );
+	}
+
+	public function test_without_warehouses_there_is_no_warehouse_field_and_the_unmanaged_number_is_saved(): void {
+		[ , $store, $acc_id ] = $this->stock_mode_handler( [] );
+
+		$fake    = new Fake_Marketplace_Adapter(
+			null,
+			[
+				'id'                  => Sqlite_Tables::MARKETPLACE_ID,
+				'capabilities'        => [ Capability::NO_WAREHOUSES ],
+				'credential_fields'   => new Credential_Fields( 'merchant_uid', [ 'access_token' ] ),
+				'settings_descriptor' => new Fake_Settings_Descriptor( new Credential_Fields( 'merchant_uid', [ 'access_token' ] ), 'Acme', [] ),
+			]
+		);
+		$adapter = \Mockery::mock( Marketplace_Adapter::class, Unmanaged_Stock::class );
+
+		foreach ( get_class_methods( Marketplace_Adapter::class ) as $method ) {
+			$adapter->shouldReceive( $method )->andReturnUsing(
+				static function ( ...$args ) use ( $fake, $method ) {
+					return $fake->$method( ...$args );
+				}
+			);
+		}
+
+		$adapter->shouldReceive( 'default_unmanaged_quantity' )->andReturn( 10 );
+
+		$status  = new Account_Status( $store, $adapter, $this->clock() );
+		$handler = new Settings_Handler( 'fake_mp', [ new Accounts_Sections( $store, $adapter, $status, new Warehouse_Options( $this->cache, $this->clock() ), 'fake_mp', null ) ], 'Fake Market' );
+		$schema  = Field_Schema::from_handler( $handler );
+		$field   = "account_{$acc_id}_" . Stock_Model::UNMANAGED_SETTING;
+
+		$this->assertArrayNotHasKey( "account_{$acc_id}_warehouse_id", $schema );
+		$this->assertSame( 10, (int) $schema[ $field ]['value'], 'the adapter\'s number until the merchant names one' );
+		$this->assertStringNotContainsStringIgnoringCase( 'склад', (string) json_encode( $schema, JSON_UNESCAPED_UNICODE ) );
+
+		$handler->get_setting( $field )->set_value( 4 );
+		Actions\expectDone( 'woodev_fake_mp_account_warehouse_changed' )->once()->with( $acc_id );
+		$handler->save();
+
+		$this->assertSame( 4, $store->get( $acc_id )->setting( Stock_Model::UNMANAGED_SETTING ) );
 	}
 
 	/**

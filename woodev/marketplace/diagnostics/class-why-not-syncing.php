@@ -33,6 +33,8 @@ final class Why_Not_Syncing {
 	 * @param Account             $account    Account of the link.
 	 * @param array<string,mixed> $sync_state Facts gathered by the caller: `license_ok` (bool, default true), `health`
 	 *                                        (`Health_Result` status, default ok), `default_warehouse_id` (int|null),
+	 *                                        `has_warehouses` (bool, default true: false for a marketplace without them, which
+	 *                                        gives no warehouse reason; 2.1.36),
 	 *                                        `warehouse_unavailable` (bool, default false: the chosen warehouse is switched off; 2.1.25),
 	 *                                        `retry_after_seconds` (int|null), `price_error_code` (a
 	 *                                        {@see \Woodev\Framework\Marketplace\Price\Price_Refusal} code, 2.1.25) with its
@@ -54,7 +56,7 @@ final class Why_Not_Syncing {
 			$reasons[] = new Sync_Reason( Sync_Reason::STOCK_SYNC_OFF );
 		}
 
-		if ( null === $link->warehouse_id() && empty( $sync_state['default_warehouse_id'] ) ) {
+		if ( ( $sync_state['has_warehouses'] ?? true ) && null === $link->warehouse_id() && empty( $sync_state['default_warehouse_id'] ) ) {
 			$reasons[] = new Sync_Reason( Sync_Reason::NO_WAREHOUSE );
 		}
 

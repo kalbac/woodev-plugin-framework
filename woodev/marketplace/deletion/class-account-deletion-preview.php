@@ -56,24 +56,34 @@ final class Account_Deletion_Preview {
 	private $keeps_buyer_data;
 
 	/**
+	 * Whether the marketplace holds stock in warehouses, so the warnings speak of one.
+	 *
+	 * @var bool
+	 */
+	private $has_warehouses;
+
+	/**
 	 * Creates the preview.
 	 *
 	 * @since 2.1.5
 	 * @since 2.1.23 Takes the posting noun.
 	 * @since 2.1.29 Takes whether the orders keep the buyer's data.
+	 * @since 2.1.36 Takes whether the marketplace has warehouses.
 	 *
 	 * @param array<string,callable> $counters         Keys `links`, `tasks`, `postings`, `documents`, each `function ( int $account_id ): int`.
 	 * @param Effective_Settings     $settings         Resolver of `import_enabled`.
 	 * @param bool                   $has_push         Whether the marketplace has push notifications.
 	 * @param Posting_Noun|null      $noun             The marketplace's word for a posting; null for «отправление».
 	 * @param bool                   $keeps_buyer_data Whether the marketplace's orders may keep the buyer's data (an adapter with delivery schemes).
+	 * @param bool                   $has_warehouses   Whether the marketplace holds stock in warehouses.
 	 */
-	public function __construct( array $counters, Effective_Settings $settings, bool $has_push, ?Posting_Noun $noun = null, bool $keeps_buyer_data = false ) {
+	public function __construct( array $counters, Effective_Settings $settings, bool $has_push, ?Posting_Noun $noun = null, bool $keeps_buyer_data = false, bool $has_warehouses = true ) {
 		$this->counters         = $counters;
 		$this->settings         = $settings;
 		$this->has_push         = $has_push;
 		$this->noun             = $noun ?? Posting_Noun::shipment();
 		$this->keeps_buyer_data = $keeps_buyer_data;
+		$this->has_warehouses   = $has_warehouses;
 	}
 
 	/**
@@ -170,8 +180,7 @@ final class Account_Deletion_Preview {
 		$warnings = [];
 
 		if ( $postings > 0 && ! $this->settings->import_enabled( $account ) ) {
-			/* translators: 1: the marketplace's word for several postings, «отправления», 2: the word for one in the genitive, «отправления». */
-			$warnings[] = sprintf( __( 'У аккаунта выключен импорт заказов, поэтому %1$s в плагине — единственный учёт списанных остатков. После удаления отмена старого %2$s не вернёт остаток на склад.', 'woodev-plugin-framework' ), $this->noun->many(), $this->noun->of_one() );
+			$warnings[] = sprintf( $this->unrecorded_stock_warning(), $this->noun->many(), $this->noun->of_one() );
 		}
 
 		if ( $this->has_push ) {
@@ -179,5 +188,20 @@ final class Account_Deletion_Preview {
 		}
 
 		return $warnings;
+	}
+
+	/**
+	 * The warning that the postings are the only record of the written-off stock, with the marketplace's words still to fill in.
+	 *
+	 * @return string
+	 */
+	private function unrecorded_stock_warning(): string {
+		if ( ! $this->has_warehouses ) {
+			/* translators: 1: the marketplace's word for several postings, «отправления», 2: the word for one in the genitive, «отправления». */
+			return __( 'У аккаунта выключен импорт заказов, поэтому %1$s в плагине — единственный учёт списанных остатков. После удаления отмена старого %2$s не вернёт остаток на сайте.', 'woodev-plugin-framework' );
+		}
+
+		/* translators: 1: the marketplace's word for several postings, «отправления», 2: the word for one in the genitive, «отправления». */
+		return __( 'У аккаунта выключен импорт заказов, поэтому %1$s в плагине — единственный учёт списанных остатков. После удаления отмена старого %2$s не вернёт остаток на склад.', 'woodev-plugin-framework' );
 	}
 }

@@ -119,4 +119,26 @@ final class PostingNounTest extends TestCase {
 		$this->assertStringContainsString( 'записи о сборочных заданиях будут удалены', $answer['enabled_note'] );
 		$this->assertStringNotContainsStringIgnoringCase( 'отправлени', (string) json_encode( $answer, JSON_UNESCAPED_UNICODE ) );
 	}
+
+	public function test_the_account_deletion_speaks_of_no_warehouse_where_the_marketplace_has_none(): void {
+		Functions\when( 'get_option' )->justReturn( [] );
+
+		$describe = static function ( bool $has_warehouses ): array {
+			$counters = [
+				'postings' => static function (): int {
+					return 3;
+				},
+			];
+			$preview  = new Account_Deletion_Preview( $counters, Effective_Settings::for_adapter( 'avito' ), true, null, true, $has_warehouses );
+
+			return $preview->describe( new Account( 1, 'avito', 'Основной', true, [], null, [ 'import_enabled' => false, 'override_orders' => true ] ) );
+		};
+
+		$with    = (string) json_encode( $describe( true ), JSON_UNESCAPED_UNICODE );
+		$without = (string) json_encode( $describe( false ), JSON_UNESCAPED_UNICODE );
+
+		$this->assertStringContainsString( 'не вернёт остаток на склад.', $with );
+		$this->assertStringContainsString( 'не вернёт остаток на сайте.', $without );
+		$this->assertStringNotContainsStringIgnoringCase( 'склад', $without );
+	}
 }

@@ -84,6 +84,13 @@ final class Stock_Intents {
 	private $retry_unread;
 
 	/**
+	 * How the marketplace holds stock.
+	 *
+	 * @var Stock_Model
+	 */
+	private $model;
+
+	/**
 	 * Creates the recorder.
 	 *
 	 * @since 2.1.0
@@ -93,13 +100,15 @@ final class Stock_Intents {
 	 * @param Sync_State_Store $intents  Pending side of `sync_state`.
 	 * @param Sync_State_Queue $queue    Readback side of `sync_state`.
 	 * @param Stock_Policy     $policy   The formula in force (the adapter's `stock_policy()`).
+	 * @param Stock_Model|null $model    How the marketplace holds stock ({@see Stock_Model::of()}); warehouses when null. Added in 2.1.36.
 	 */
-	public function __construct( callable $accounts, Wpdb_Link_Store $links, Sync_State_Store $intents, Sync_State_Queue $queue, Stock_Policy $policy ) {
+	public function __construct( callable $accounts, Wpdb_Link_Store $links, Sync_State_Store $intents, Sync_State_Queue $queue, Stock_Policy $policy, ?Stock_Model $model = null ) {
 		$this->accounts = $accounts;
 		$this->links    = $links;
 		$this->intents  = $intents;
 		$this->queue    = $queue;
 		$this->policy   = $policy;
+		$this->model    = $model ?? new Stock_Model();
 	}
 
 	/**
@@ -115,6 +124,12 @@ final class Stock_Intents {
 		add_action( 'wp_trash_post', [ $this, 'on_removed' ] );
 		add_action( 'before_delete_post', [ $this, 'on_removed' ] );
 		add_action( 'untrashed_post', [ $this, 'on_restored' ] );
+
+		// A product without stock management changes no quantity, only its status.
+		if ( $this->model->sends_unmanaged() ) {
+			add_action( 'woocommerce_product_set_stock_status', [ $this, 'on_stock_status_change' ], 10, 3 );
+			add_action( 'woocommerce_variation_set_stock_status', [ $this, 'on_stock_status_change' ], 10, 3 );
+		}
 	}
 
 	/**
@@ -158,6 +173,21 @@ final class Stock_Intents {
 	}
 
 	/**
+	 * Records the new stock of a product whose stock status changed: all there is to hear of a product without stock management.
+	 *
+	 * @since 2.1.36
+	 *
+	 * @param mixed $product_id Product or variation id.
+	 * @param mixed $status     New stock status.
+	 * @param mixed $product    The product.
+	 * @return void
+	 * @throws Persistence_Exception Inside a stock transaction, when the database refuses a write.
+	 */
+	public function on_stock_status_change( $product_id, $status = '', $product = null ): void {
+		$this->on_stock_change( $product );
+	}
+
+	/**
 	 * Records the archive intent of a trashed or deleted product's created cards.
 	 *
 	 * @since 2.1.0
@@ -193,7 +223,7 @@ final class Stock_Intents {
 		return $this->intents->record(
 			$account->id(),
 			(int) $link->link_id(),
-			(int) Stock_Warehouse::for_link( $account, $link ),
+			(int) $this->model->warehouse_for_link( $account, $link ),
 			Sync_State_Store::KIND_STOCK,
 			[
 				'stock'            => 0,
@@ -272,8 +302,8 @@ final class Stock_Intents {
 
 		// The chosen warehouse even while the marketplace has switched it off: what changes in the meantime has to go out once it
 		// is listed again, and nothing else remembers it.
-		$warehouse = Stock_Warehouse::chosen( $account, $link );
-		$quantity  = self::managed_quantity( wc_get_product( $link->wc_product_id() ) );
+		$warehouse = $this->model->chosen_warehouse( $account, $link );
+		$quantity  = $this->shop_quantity( $account, $link );
 
 		// A chosen warehouse that gets nothing (no managed stock) must not cost the left one its stock: the product would stop
 		// selling altogether. With no warehouse chosen, selling nowhere is what the merchant asked for.
@@ -282,7 +312,7 @@ final class Stock_Intents {
 		}
 
 		if ( null === $warehouse || null === $quantity ) {
-			return false; // «Не выбран склад» or no managed stock: the diagnostics tell the merchant; no stock is sent.
+			return false; // «Не выбран склад» or nothing to count: the diagnostics tell the merchant; no stock is sent.
 		}
 
 		$key      = Sync_State_Queue::key( $account->id(), (int) $link->link_id(), $warehouse, Sync_State_Store::KIND_STOCK );
@@ -334,10 +364,10 @@ final class Stock_Intents {
 
 		$this->record_stock( $link );
 
-		$warehouse = Stock_Warehouse::chosen( $account, $link );
+		$warehouse = $this->model->chosen_warehouse( $account, $link );
 
-		// Without managed stock there is no current number: an old one must not go out again.
-		if ( null !== $warehouse && null !== self::managed_quantity( wc_get_product( $link->wc_product_id() ) ) ) {
+		// A product with nothing to count has no current number: an old one must not go out again.
+		if ( null !== $warehouse && null !== $this->shop_quantity( $account, $link ) ) {
 			$this->intents->request_resend( $account->id(), (int) $link->link_id(), $warehouse );
 		}
 	}
@@ -353,7 +383,7 @@ final class Stock_Intents {
 	 * @throws \RuntimeException When the database refuses a write.
 	 */
 	private function vacate_left_warehouses( Account $account, Link_Record $link ): void {
-		$chosen = Stock_Warehouse::chosen( $account, $link );
+		$chosen = $this->model->chosen_warehouse( $account, $link );
 
 		foreach ( $this->queue->warehouses_with_stock( $account->id(), (int) $link->link_id() ) as $warehouse ) {
 			if ( $warehouse === $chosen ) {
@@ -422,19 +452,31 @@ final class Stock_Intents {
 	}
 
 	/**
-	 * Returns the stock a product sells from, or null when nothing manages it. A variation whose parent manages the stock reads
-	 * the parent's pool, like {@see self::fed_by()}.
+	 * The shop's current number for a link, or null when its product has none to send.
 	 *
-	 * @param mixed $product What `wc_get_product()` returned.
+	 * @param Account     $account Account.
+	 * @param Link_Record $link    Link.
 	 * @return int|null
 	 */
-	private static function managed_quantity( $product ): ?int {
+	private function shop_quantity( Account $account, Link_Record $link ): ?int {
+		$product = wc_get_product( $link->wc_product_id() );
+
 		if ( ! $product instanceof \WC_Product ) {
 			return null;
 		}
 
-		$managed = $product->managing_stock() || (int) $product->get_stock_managed_by_id() !== $product->get_id();
-		$stock   = $managed ? $product->get_stock_quantity() : null;
+		return $this->model->unmanaged_quantity( $account, $product ) ?? self::managed_quantity( $product );
+	}
+
+	/**
+	 * Returns the stock a product sells from, or null when nothing manages it. A variation whose parent manages the stock reads
+	 * the parent's pool, like {@see self::fed_by()}.
+	 *
+	 * @param \WC_Product $product Product or variation.
+	 * @return int|null
+	 */
+	private static function managed_quantity( \WC_Product $product ): ?int {
+		$stock = Stock_Model::is_managed( $product ) ? $product->get_stock_quantity() : null;
 
 		return null === $stock ? null : (int) $stock;
 	}
