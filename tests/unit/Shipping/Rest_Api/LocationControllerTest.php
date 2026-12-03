@@ -1154,6 +1154,48 @@ final class LocationControllerTest extends TestCase {
 	}
 
 	/**
+	 * A provider wraps the real failure in its own generic exception, so the
+	 * line must carry every previous exception's class, code and redacted
+	 * message (#1906).
+	 */
+	public function test_suggest_provider_failure_logs_the_whole_chain_of_causes_redacted(): void {
+		Functions\when( 'apply_filters' )->returnArg( 2 );
+
+		$captured = null;
+		Functions\expect( 'error_log' )
+			->once()
+			->with(
+				\Mockery::on(
+					static function ( $message ) use ( &$captured ) {
+						$captured = $message;
+						return true;
+					}
+				)
+			);
+
+		$provider = new Location_Controller_Fake_Provider(
+			static function () {
+				$transport = new \RuntimeException( 'cURL error 28: timed out' );
+				$api       = new \InvalidArgumentException( 'rejected api_key=LIVESECRET', 403, $transport );
+
+				throw new \RuntimeException( 'Suggest request failed.', 0, $api );
+			}
+		);
+		$service = new Location_Controller_Fake_Service( true, $provider );
+		$ctrl    = new Location_Controller_Probe( $service );
+
+		$request = new WP_REST_Request( [ 'q' => 'Мос', 'level' => Location_Record::LEVEL_SETTLEMENT, 'country' => 'RU' ] );
+		$ctrl->handle_suggest_request( $request );
+
+		$this->assertSame(
+			'[woodev] location suggest (fake) failed: Suggest request failed.'
+				. ' <- InvalidArgumentException (403): rejected api_key=' . \Woodev_API_Base::mask_secret( 'LIVESECRET', true )
+				. ' <- RuntimeException (0): cURL error 28: timed out',
+			$captured
+		);
+	}
+
+	/**
 	 * The do_action() fired alongside error_log() must still hand the
 	 * consumer the RAW, unredacted exception — the docblock's own contract:
 	 * that action is not itself a log boundary, and a consumer may need the
