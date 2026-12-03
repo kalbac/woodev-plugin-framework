@@ -18,6 +18,7 @@ use Woodev\Framework\Marketplace\Diagnostics\Api_Error_Ring;
 use Woodev\Framework\Marketplace\Flows\Article_Keyed_Lifecycle;
 use Woodev\Framework\Marketplace\Flows\Export_Context_Builder;
 use Woodev\Framework\Marketplace\Flows\Export_Gateway;
+use Woodev\Framework\Marketplace\Flows\Import_Poll_Schedule;
 use Woodev\Framework\Marketplace\Flows\Receives_Export_Claim;
 use Woodev\Framework\Marketplace\Ledger\Async_Task;
 use Woodev\Framework\Marketplace\Ledger\Task_Ledger;
@@ -137,36 +138,46 @@ final class Export_Batch_Runner {
 	private $by_article;
 
 	/**
+	 * The poll cadence of a marketplace that has its own, or null.
+	 *
+	 * @var Import_Poll_Schedule|null
+	 */
+	private $poll_schedule;
+
+	/**
 	 * Creates the runner.
 	 *
 	 * @since 2.1.0
 	 *
 	 * @since 2.1.21 `$by_article`.
+	 * @since 2.1.36 `$poll_schedule`.
 	 *
-	 * @param Job_Gate                     $gate       Job gate.
-	 * @param Wpdb_Link_Store              $links      Links.
-	 * @param Task_Ledger                  $ledger     Task ledger.
-	 * @param Export_Context_Builder       $contexts   Export inputs.
-	 * @param Export_Validator             $validator  Validator with the marketplace's rules.
-	 * @param Export_Gateway               $gateway    The marketplace's card builder and import request.
-	 * @param Export_Scheduler             $scheduler  Scheduler.
-	 * @param Error_Classifier             $classifier Classifies a failed request.
-	 * @param Api_Error_Ring               $ring       Error ring.
-	 * @param callable                     $log_error  `function ( string $line ): void`.
-	 * @param Article_Keyed_Lifecycle|null $by_article The lifecycle of a marketplace that gives no task number.
+	 * @param Job_Gate                     $gate          Job gate.
+	 * @param Wpdb_Link_Store              $links         Links.
+	 * @param Task_Ledger                  $ledger        Task ledger.
+	 * @param Export_Context_Builder       $contexts      Export inputs.
+	 * @param Export_Validator             $validator     Validator with the marketplace's rules.
+	 * @param Export_Gateway               $gateway       The marketplace's card builder and import request.
+	 * @param Export_Scheduler             $scheduler     Scheduler.
+	 * @param Error_Classifier             $classifier    Classifies a failed request.
+	 * @param Api_Error_Ring               $ring          Error ring.
+	 * @param callable                     $log_error     `function ( string $line ): void`.
+	 * @param Article_Keyed_Lifecycle|null $by_article    The lifecycle of a marketplace that gives no task number.
+	 * @param Import_Poll_Schedule|null    $poll_schedule The poll cadence of a marketplace that has its own.
 	 */
-	public function __construct( Job_Gate $gate, Wpdb_Link_Store $links, Task_Ledger $ledger, Export_Context_Builder $contexts, Export_Validator $validator, Export_Gateway $gateway, Export_Scheduler $scheduler, Error_Classifier $classifier, Api_Error_Ring $ring, callable $log_error, ?Article_Keyed_Lifecycle $by_article = null ) {
-		$this->gate       = $gate;
-		$this->links      = $links;
-		$this->ledger     = $ledger;
-		$this->contexts   = $contexts;
-		$this->validator  = $validator;
-		$this->gateway    = $gateway;
-		$this->scheduler  = $scheduler;
-		$this->classifier = $classifier;
-		$this->ring       = $ring;
-		$this->log_error  = $log_error;
-		$this->by_article = $by_article;
+	public function __construct( Job_Gate $gate, Wpdb_Link_Store $links, Task_Ledger $ledger, Export_Context_Builder $contexts, Export_Validator $validator, Export_Gateway $gateway, Export_Scheduler $scheduler, Error_Classifier $classifier, Api_Error_Ring $ring, callable $log_error, ?Article_Keyed_Lifecycle $by_article = null, ?Import_Poll_Schedule $poll_schedule = null ) {
+		$this->gate          = $gate;
+		$this->links         = $links;
+		$this->ledger        = $ledger;
+		$this->contexts      = $contexts;
+		$this->validator     = $validator;
+		$this->gateway       = $gateway;
+		$this->scheduler     = $scheduler;
+		$this->classifier    = $classifier;
+		$this->ring          = $ring;
+		$this->log_error     = $log_error;
+		$this->by_article    = $by_article;
+		$this->poll_schedule = $poll_schedule;
 	}
 
 	/**
@@ -474,6 +485,24 @@ final class Export_Batch_Runner {
 	}
 
 	/**
+	 * Queues the first poll: in a minute, or after the adapter's own interval ({@see Import_Poll_Schedule}) unless
+	 * «results arrived» already queued one.
+	 *
+	 * @param int $task_id Task id.
+	 * @return void
+	 * @throws \RuntimeException When the poll could not be queued.
+	 */
+	private function queue_first_poll( int $task_id ): void {
+		if ( null === $this->poll_schedule ) {
+			$this->scheduler->poll_later( $task_id, 0, self::FIRST_POLL );
+
+			return;
+		}
+
+		$this->scheduler->poll_unless_pending( $task_id, $this->poll_schedule->import_poll_interval() );
+	}
+
+	/**
 	 * Schedules the first poll of a task; the poll sweep picks the task up when Action Scheduler refuses.
 	 *
 	 * @param int $account_id Account id.
@@ -482,7 +511,7 @@ final class Export_Batch_Runner {
 	 */
 	private function schedule_first_poll( int $account_id, int $task_id ): void {
 		try {
-			$this->scheduler->poll_later( $task_id, 0, self::FIRST_POLL );
+			$this->queue_first_poll( $task_id );
 		} catch ( \Throwable $e ) {
 			$this->report( $account_id, 'export_batch: the poll of task ' . $task_id . ' could not be scheduled; the poll sweep picks it up: ' . $e->getMessage() );
 		}

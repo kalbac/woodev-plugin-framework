@@ -7,6 +7,7 @@
 
 namespace Woodev\Framework\Marketplace\Admin\Pages\Orders;
 
+use Woodev\Framework\Marketplace\Admin\Order\Order_Deadlines;
 use Woodev\Framework\Marketplace\Admin\Shared\Plain_Price;
 use Woodev\Framework\Marketplace\Admin\Shared\Posting_Action_Gate;
 use Woodev\Framework\Marketplace\Admin\Shared\Posting_Numbers;
@@ -94,6 +95,13 @@ final class Site_Orders_Rows {
 	private $numbers;
 
 	/**
+	 * The deadlines of orders; null for a marketplace that reports none.
+	 *
+	 * @var Order_Deadlines|null
+	 */
+	private $deadlines;
+
+	/**
 	 * Creates the builder.
 	 *
 	 * @since 2.1.5
@@ -106,8 +114,10 @@ final class Site_Orders_Rows {
 	 * @param array<string,string>      $schemes     Names of the delivery schemes by code, when the table shows them (since 2.1.29, {@see Site_Orders_Definition::has_scheme_choice()}).
 	 * @param Site_Orders_Carrier|null  $carrier     The delivery service's link and notice (since 2.1.29).
 	 * @param Posting_Numbers|null      $numbers     What the posting column shows (since 2.1.34); null shows the registry key.
+	 * @param Order_Deadlines|null      $deadlines   The deadlines shown under the status (since 2.1.36).
 	 */
-	public function __construct( array $offered, callable $can_edit, callable $is_finished, ?Posting_Status_Names $status_names = null, ?Posting_Action_Gate $gate = null, array $schemes = [], ?Site_Orders_Carrier $carrier = null, ?Posting_Numbers $numbers = null ) {
+	public function __construct( array $offered, callable $can_edit, callable $is_finished, ?Posting_Status_Names $status_names = null, ?Posting_Action_Gate $gate = null, array $schemes = [], ?Site_Orders_Carrier $carrier = null, ?Posting_Numbers $numbers = null, ?Order_Deadlines $deadlines = null ) {
+		$this->deadlines    = $deadlines;
 		$this->numbers      = $numbers;
 		$this->carrier      = $carrier;
 		$this->schemes      = Site_Orders_Definition::has_scheme_choice( $schemes ) ? $schemes : [];
@@ -220,7 +230,7 @@ final class Site_Orders_Rows {
 		$cells = [
 			'order'    => [ $this->order_number( $order, $url ) ],
 			'posting'  => $this->posting_text( $item ),
-			'status'   => $this->status_items( $order, $item['status_raw'] ),
+			'status'   => $this->with_deadline( $this->status_items( $order, $item['status_raw'] ), $order ),
 			'date'     => $this->date( $order ),
 			'customer' => $this->customer( $order ),
 			'total'    => $this->total( $order ),
@@ -304,6 +314,26 @@ final class Site_Orders_Rows {
 				],
 			],
 		];
+	}
+
+	/**
+	 * Puts under a row's status the deadline the order waits for, when the adapter reports one.
+	 *
+	 * @param array<int,array{type:string,value:mixed}> $status The items of the status cell.
+	 * @param \WC_Order                                 $order  Order.
+	 * @return array<int,array{type:string,value:mixed}>
+	 */
+	private function with_deadline( array $status, \WC_Order $order ): array {
+		$deadline = null === $this->deadlines ? null : $this->deadlines->order_deadline( $order );
+
+		if ( null !== $deadline ) {
+			$status[] = [
+				'type'  => 'text',
+				'value' => $deadline->label() . ' ' . $deadline->due_text(),
+			];
+		}
+
+		return $status;
 	}
 
 	/**

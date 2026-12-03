@@ -160,6 +160,11 @@ public function posting_noun(): Posting_Noun {
   a reset one too. If your `submit()` itself forgets what you still waited for of a reset card, let your `Card_Lifecycle` also
   implement the marker `Flows\Releases_Reset_Imports` (`woodev/marketplace/flows/interface-releases-reset-imports.php`): the
   reset then closes the card's open import items. Do not declare it if a second send could collide with the first.
+- **Results that arrive on the marketplace's own clock.** An open export task is polled every minute for ten minutes, then
+  every five. Let your `Card_Lifecycle` implement `Flows\Import_Poll_Schedule`
+  (`woodev/marketplace/flows/interface-import-poll-schedule.php`, framework 2.1.36) to name one slow interval, and fire
+  `do_action( 'woodev_{plugin id}_import_results_arrived', $account_id )` once new results are stored. The signal does not cut
+  short a task's wait after a failure or a throttle.
 
 ## A marketplace adapter: a send that may outlast the account claim
 

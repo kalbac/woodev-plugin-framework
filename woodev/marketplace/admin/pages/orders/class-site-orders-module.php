@@ -12,6 +12,7 @@ use Woodev\Framework\Admin\Records\Records_Registry;
 use Woodev\Framework\Marketplace\Admin\Order\Carrier_Actions;
 use Woodev\Framework\Marketplace\Admin\Order\Delivery_Schemes;
 use Woodev\Framework\Marketplace\Admin\Order\Order_Canceller;
+use Woodev\Framework\Marketplace\Admin\Order\Order_Deadlines;
 use Woodev\Framework\Marketplace\Admin\Order\Seller_Action_Runner;
 use Woodev\Framework\Marketplace\Admin\Order\Seller_Actions;
 use Woodev\Framework\Marketplace\Admin\Order\Unit_Orders;
@@ -137,7 +138,13 @@ final class Site_Orders_Module {
 		$can_edit = static function ( int $order_id ): bool {
 			return current_user_can( 'edit_shop_order', $order_id );
 		};
-		$gate     = Posting_Action_Gate::for_adapter( $adapter, $write_gate );
+		$gate     = Posting_Action_Gate::for_adapter(
+			$adapter,
+			$write_gate,
+			static function ( string $line ) use ( $plugin ): void {
+				$plugin->log_debug( $line );
+			}
+		);
 		$seller   = self::seller( $plugin, $adapter, $gate, $license, new Wpdb_Seller_Action_Store( $db, $table( 'seller_actions' ) ) );
 		$units    = $adapter instanceof Unit_Orders ? new Site_Orders_Units( Order_Unit_Text::for_adapter( $adapter, $db, $plugin->get_id() ), $seller ) : null;
 		$schemes  = $adapter instanceof Delivery_Schemes ? $adapter->delivery_schemes() : [];
@@ -155,7 +162,8 @@ final class Site_Orders_Module {
 				$gate,
 				$schemes,
 				$adapter instanceof Carrier_Actions ? new Site_Orders_Carrier( new Carrier_State( $adapter, $adapter->order_meta()->created_via() ) ) : null,
-				$adapter instanceof Posting_Numbers ? $adapter : null
+				$adapter instanceof Posting_Numbers ? $adapter : null,
+				$adapter instanceof Order_Deadlines ? $adapter : null
 			),
 			new Site_Orders_Activity(),
 			$labels,

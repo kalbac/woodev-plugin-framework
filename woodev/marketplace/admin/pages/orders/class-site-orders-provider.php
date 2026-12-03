@@ -530,7 +530,7 @@ final class Site_Orders_Provider implements Records_Provider, Provides_Field_Opt
 
 		if ( null !== $account && $this->is_seller_action( $action ) ) {
 			return [
-				'options'     => $this->seller->field_options( $account, $action, $field, $query['search'] ),
+				'options'     => $this->seller->field_options( $account, $action, $field, $query['search'], $this->order_of_named_row( $account, $query['row_id'] ) ),
 				'next_cursor' => null,
 			];
 		}
@@ -1270,6 +1270,23 @@ final class Site_Orders_Provider implements Records_Provider, Provides_Field_Opt
 		$targets   = null === $order_ids ? null : $this->targets( $account, $order_ids );
 
 		return $targets[0] ?? null;
+	}
+
+	/**
+	 * The order of the row a dialog was opened for, a unit's row naming its order; under the same checks as an action.
+	 *
+	 * @param Account $account Account.
+	 * @param string  $row_id  Row id; empty for a bulk dialog.
+	 * @return \WC_Order|null
+	 */
+	private function order_of_named_row( Account $account, string $row_id ): ?\WC_Order {
+		$order_ids = '' === $row_id ? null : $this->named_order_ids( $account->id(), [ $row_id ] );
+
+		if ( null === $order_ids || null === $this->targets( $account, $order_ids ) ) {
+			return null;
+		}
+
+		return $this->order( $order_ids[0] );
 	}
 
 	/**

@@ -132,10 +132,10 @@ final class Seller_Action_Ajax {
 	 */
 	public function handle_options(): void {
 		try {
-			list( , $account ) = $this->authorised_order();
+			list( $order, $account ) = $this->authorised_order();
 
 			$action  = $this->asked_action( null );
-			$options = $this->runner->field_options( $account, $action, sanitize_key( self::raw_string( 'field' ) ), sanitize_text_field( self::raw_string( 'search' ) ) );
+			$options = $this->runner->field_options( $account, $action, sanitize_key( self::raw_string( 'field' ) ), sanitize_text_field( self::raw_string( 'search' ) ), $order );
 		} catch ( Seller_Action_Refused $e ) {
 			wp_send_json_error( [ 'message' => $e->getMessage() ], $e->status() );
 		} catch ( \Throwable $e ) {

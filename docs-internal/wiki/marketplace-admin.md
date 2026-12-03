@@ -1393,6 +1393,35 @@ asking for that article and ends by itself (`done_with_errors`, since a skipped 
 interface nothing changes (Ozon). A task still being built counts as open too; the batch runner already drops a link reset before
 the request.
 
+## A marketplace with its own poll cadence (#2100, `2.1.36`)
+
+Card AF4 of the Avito design (§10). A task is polled every minute for ten minutes, then every five; a marketplace whose results
+arrive over days would pay thousands of idle runs. The **optional** `Flows\Import_Poll_Schedule` on the `Card_Lifecycle` names
+one interval (`import_poll_interval()`) that replaces both periods, the first poll after the submit included (the shape of
+`Price_Task_Schedule`). Without it nothing changes.
+
+**Waking.** The adapter's plugin fires `woodev_{plugin id}_import_results_arrived( account_id )` when new results are stored.
+`Poll_Task_Runner::wake()` polls at once every accepted or finished import task of that account that still owns unfinished
+links. A task still being sent is skipped: its poll would expire it. A card already `created` that only lacks a late identifier
+owns no unfinished link and is not woken.
+
+**One pending poll per task.** A wake that merely added an action would start a second chain that never ends, and so would the
+recovery sweep once the interval exceeds its 30-minute window. With a cadence: a wake, a wait and a retry **replace** the
+pending poll; the first poll, a run's regular next poll and the sweep **leave** a pending one alone, so a signal that arrives
+during a run survives it. «Look, cancel, schedule» is not atomic in Action Scheduler, so each change runs under
+`GET_LOCK` per task (`Jobs\Poll_Queue_Lock`, waits 5 s; when it stays taken nothing is scheduled and the sweep recovers).
+
+**A wake never cuts a wait.** A failure, a throttle or an account pause stores `result.poll_hold` on the task row — failed polls
+in a row and «not before» (`Jobs\Poll_Hold`). A wake leaves a held task's queue alone, and a poll that runs early anyway (a
+signal that overlapped a failing run, a busy account, the sweep) reschedules itself to the end of the hold without a request,
+keeping the stored failure count. Only a successful poll clears it. So the backoff and the five-failure cap stand.
+A wake, a busy account and an early run never replace a pending **retry** (attempt above zero). If the hold cannot be stored,
+the wait is queued as a retry (a throttle or a pause then costs one rung of the ladder), so it still stands. A task that cannot be
+read under the claim is not polled. The ledger's read-and-merge writes of `result` throw `Persistence_Exception` when the read is
+refused (`Task_Ledger::get_or_fail()`): a refused read never means «nothing stored».
+
+**Limits.** Deadlines are checked at a poll, so one may pass up to an interval, or a wait, late.
+
 ## The run's claim handed to the export gateway (#2054, `2.1.29`)
 
 An optional interface on the `Export_Gateway`, `Flows\Receives_Export_Claim`, for an adapter whose own reads, waits or several
@@ -1589,6 +1618,8 @@ table, the order details box and the server read that declaration. Ozon Seller 2
 |---|---|---|
 | `Seller_Actions` | the adapter | no seller actions |
 | `Seller_Action_Options` | the adapter, for a list field read from stored data (a supply) | such a field lists nothing |
+| `Order_Action_Options` (`2.1.36`, [below](#choices-of-one-order-and-order-deadlines-2107)) | the adapter, for a list field whose choices belong to one order | every order gets the account's list |
+| `Order_Deadlines` (`2.1.36`) | the adapter whose orders wait for the seller until a date | no deadline anywhere |
 | `Reasonless_Canceller extends Order_Canceller` | the adapter whose cancellation takes no reason | the reason list is asked, an empty one means «try later» |
 
 **Declaration** (`Seller_Action`): id, label, targets, unit statuses it is offered in (empty = any), up to 10
@@ -1645,6 +1676,24 @@ which the records engine lets hold that one control character; every other field
 `cancel_warning()` and call `cancel()` with `0` and `''`; an empty returned `title` gives a note without a reason. A marketplace
 that cancels **per unit** (Wildberries) declares its cancellation as a seller action instead — `cancel()` answers for the whole
 posting only. Implementing both puts two cancel buttons on a row.
+
+## Choices of one order and order deadlines (#2107)
+
+Card AF10 of the [Avito design](../specs/2026-11-30-avito-plugin-design.md) §13.3 (`2.1.36`). Two optional interfaces in
+`Admin\Order`; an adapter without them behaves as before.
+
+**`Order_Action_Options::order_field_options( $account, $order, $action_id, $field_id, $search ): ?array`** — beside
+`Seller_Action_Options`, for a list field whose choices differ per order (courier time ranges). `null` = this field does not
+depend on the order, `Seller_Action_Options` is asked; `[]` = this order has no choices. Stored data only: opening a dialog calls
+nothing. The order comes from the dialog's row (`row_id`; a unit's row names its order) on «Заказы» and the shipments page, and
+from the order screen's request, each after the ownership and `edit_shop_order` checks. A **bulk** dialog has no single order and
+never asks it, so a per-order field belongs on `ORDER` / `UNIT` actions. The value that comes back is not checked against the list:
+`check_seller_input()` (which receives the order) or the marketplace's refusal turns down a stale one.
+
+**`Order_Deadlines::order_deadline( $order ): ?Order_Deadline`** — one deadline, the one the order waits for now
+(`new Order_Deadline( 'Подтвердить до', $unix_time )`); `null` = none. Shown as a line under the status badge in the «Заказы»
+table and as a row of the details box (label, then `d.m.Y H:i` in the site's timezone). The table asks for every row, so stored
+data only. The framework acts on nothing when it passes.
 
 ## Order units and partial cancellation (#2004)
 
@@ -2141,6 +2190,20 @@ Seller 2.0.x or delivery plugin on an older framework copy, sees no change; no c
   for its `Link_Notes` (WF12 above) from this method: the framework keeps no second store.
   The import note holds one sentence a line, and `Link_Note_Badge` says identical lines once, so the stored sentence is not repeated
   in the tooltip (#2141). A multi-sentence note stored before that fix is one line and stays repeated until the card is imported again.
+
+## A label refusal of one order (framework 2.1.36, #2149)
+
+Asked by Wildberries Seller (no sticker until the required customs declaration is there). **Optional**: without it nothing changes,
+and no released contract gained a method or an argument.
+
+`Admin\Shared\Posting_Label_Refusal::posting_label_refusal( \WC_Order ): ?string` on the adapter; null (or `''`) means no reason of
+the order's own. `Posting_Action_Gate::label_reason()` asks it for a posting that is not finished, **before** `Label_Readiness` and
+`Posting_Allowed_Actions`, so the most specific sentence wins. That one rule serves the «Этикетка» of the «Заказы» row (off, with the
+sentence as its reason), the table's `label` preview and apply (the order is skipped with the sentence, no marketplace call) and the
+order screen's button (the sentence as its title). A stored label is still downloaded, and the account's write refusal still goes
+first. It is asked for every listed row, so it reads stored data only. A throwing
+adapter is caught: the line goes to the plugin's debug log (only while «Логирование» is on) and counts as no reason. A refusal that
+appears after the order screen was drawn is shown beside its button (`order-label.js`), unless the label is already being made. The table has no bulk label action: `label` is a row action.
 
 ## Verification
 

@@ -100,4 +100,51 @@ describe( 'order label button', () => {
 		expect( status().querySelector( 'a' ) ).toBeNull();
 		expect( status().textContent ).toBe( 'No answer' );
 	} );
+
+	test( 'a refusal that came after the page was drawn shows its sentence and nothing is waited for', async () => {
+		document.body.innerHTML = BUTTON;
+		global.fetch = jest.fn( ( url ) =>
+			Promise.resolve( {
+				ok: true,
+				json: () =>
+					Promise.resolve(
+						url.endsWith( '/activity' )
+							? { rows: [] }
+							: { status: 'failed', groups: [ { kind: 'skipped', reason: 'Fill in the declaration.' } ] }
+					),
+			} )
+		);
+
+		jest.isolateModules( () => require( SCRIPT ) );
+		await settle();
+		document.querySelector( '.woodev-mp-label' ).click();
+		await settle();
+
+		expect( status().textContent ).toBe( 'Fill in the declaration.' );
+		expect( document.querySelector( '.woodev-mp-label' ).getAttribute( 'aria-disabled' ) ).toBe( 'false' );
+		expect( global.fetch.mock.calls.filter( ( [ url ] ) => url.endsWith( '/actions/label' ) ) ).toHaveLength( 1 );
+	} );
+
+	test( 'a request refused because the label is already being made waits for it', async () => {
+		document.body.innerHTML = BUTTON;
+		let made = false;
+		global.fetch = jest.fn( ( url ) => {
+			let answer = { status: 'failed', groups: [ { kind: 'skipped', reason: 'Already being made.' } ] };
+
+			if ( url.endsWith( '/activity' ) ) {
+				answer = { rows: made ? [ { activity: { blocked_actions: [ 'label' ], processes: [] } } ] : [] };
+			} else {
+				made = true;
+			}
+
+			return Promise.resolve( { ok: true, json: () => Promise.resolve( answer ) } );
+		} );
+
+		jest.isolateModules( () => require( SCRIPT ) );
+		await settle();
+		document.querySelector( '.woodev-mp-label' ).click();
+		await settle();
+
+		expect( status().textContent ).toBe( 'Preparing' );
+	} );
 } );

@@ -14,6 +14,8 @@ use Woodev\Framework\Marketplace\Account\Account;
 use Woodev\Framework\Marketplace\Admin\Order\Cancel_Modal;
 use Woodev\Framework\Marketplace\Admin\Order\Label_Button;
 use Woodev\Framework\Marketplace\Admin\Order\Order_Canceller;
+use Woodev\Framework\Marketplace\Admin\Order\Order_Deadline;
+use Woodev\Framework\Marketplace\Admin\Order\Order_Deadlines;
 use Woodev\Framework\Marketplace\Admin\Order\Order_Details_Box;
 use Woodev\Framework\Marketplace\Admin\Order\Seller_Action_Buttons;
 use Woodev\Framework\Marketplace\Admin\Order\Seller_Action_Runner;
@@ -349,6 +351,27 @@ final class OrderDetailsBoxTest extends TestCase {
 	 */
 	private function modal( Order_Canceller $canceller, ?callable $unavailable = null ): Cancel_Modal {
 		return new Cancel_Modal( new Screen_Names( 'fake', 'Fake' ), $canceller, 'https://example.test/assets/', '1.0', $unavailable );
+	}
+
+	public function test_the_deadline_the_adapter_reports_is_a_row_of_the_box(): void {
+		$deadline = new Order_Deadline( 'Подтвердить до', 1795170600 );
+
+		$html = $this->render( $this->box( $this->deadline_adapter( $deadline ) ), $this->order( 101 ) );
+
+		$this->assertStringContainsString( '<th>Подтвердить до:</th><td>' . gmdate( 'd.m.Y H:i', 1795170600 ) . '</td>', $html );
+		$this->assertStringNotContainsString( 'Подтвердить до', $this->render( $this->box( $this->deadline_adapter( null ) ), $this->order( 101 ) ), 'No deadline, no row.' );
+	}
+
+	/**
+	 * @param Order_Deadline|null $deadline What every order waits for.
+	 * @return Marketplace_Adapter&Order_Deadlines
+	 */
+	private function deadline_adapter( ?Order_Deadline $deadline ) {
+		$adapter = Mockery::mock( Marketplace_Adapter::class, Order_Deadlines::class );
+
+		$adapter->shouldReceive( 'order_deadline' )->andReturn( $deadline );
+
+		return $adapter;
 	}
 
 	/**

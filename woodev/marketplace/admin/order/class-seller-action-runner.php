@@ -241,25 +241,61 @@ final class Seller_Action_Runner {
 	 * Lists the choices of one of an action's list fields; empty when the adapter has none to give.
 	 *
 	 * @since 2.1.27
+	 * @since 2.1.36 Takes the order of the dialog.
 	 *
-	 * @param Account       $account  Account.
-	 * @param Seller_Action $action   The action.
-	 * @param string        $field_id Field id.
-	 * @param string        $search   What the merchant typed.
+	 * @param Account        $account  Account.
+	 * @param Seller_Action  $action   The action.
+	 * @param string         $field_id Field id.
+	 * @param string         $search   What the merchant typed.
+	 * @param \WC_Order|null $order    The order of the dialog; null when it has no single one.
 	 * @return array<int,array{value:string,label:string}>
 	 */
-	public function field_options( Account $account, Seller_Action $action, string $field_id, string $search ): array {
-		if ( ! $this->adapter instanceof Seller_Action_Options || '' !== $this->account_refusal( $account, $action ) ) {
+	public function field_options( Account $account, Seller_Action $action, string $field_id, string $search, ?\WC_Order $order = null ): array {
+		if ( '' !== $this->account_refusal( $account, $action ) || ! self::has_listed_field( $action, $field_id ) ) {
 			return [];
 		}
 
+		return array_slice( array_values( $this->listed_choices( $account, $action->id(), $field_id, $search, $order ) ), 0, 100 );
+	}
+
+	/**
+	 * @param Seller_Action $action   Action.
+	 * @param string        $field_id Field id.
+	 * @return bool Whether the action has a field of that id whose choices the adapter lists.
+	 */
+	private static function has_listed_field( Seller_Action $action, string $field_id ): bool {
 		foreach ( $action->fields() as $field ) {
 			if ( $field->id() === $field_id && $field->has_options_source() ) {
-				return array_slice( array_values( $this->adapter->seller_field_options( $account, $action->id(), $field_id, $search ) ), 0, 100 );
+				return true;
 			}
 		}
 
-		return [];
+		return false;
+	}
+
+	/**
+	 * The adapter's choices: those of the order when it gives them ({@see Order_Action_Options}), else the account's
+	 * ({@see Seller_Action_Options}).
+	 *
+	 * @param Account        $account   Account.
+	 * @param string         $action_id Action id.
+	 * @param string         $field_id  Field id.
+	 * @param string         $search    What the merchant typed.
+	 * @param \WC_Order|null $order     The order of the dialog; null when it has no single one.
+	 * @return array<int,array{value:string,label:string}>
+	 */
+	private function listed_choices( Account $account, string $action_id, string $field_id, string $search, ?\WC_Order $order ): array {
+		if ( null !== $order && $this->adapter instanceof Order_Action_Options ) {
+			$choices = $this->adapter->order_field_options( $account, $order, $action_id, $field_id, $search );
+
+			if ( null !== $choices ) {
+				return $choices;
+			}
+		}
+
+		return $this->adapter instanceof Seller_Action_Options
+			? $this->adapter->seller_field_options( $account, $action_id, $field_id, $search )
+			: [];
 	}
 
 	/**

@@ -34,6 +34,8 @@ use Woodev\Framework\Marketplace\Admin\Pages\Orders\Site_Orders_Provider;
 use Woodev\Framework\Marketplace\Admin\Pages\Orders\Site_Orders_Reader;
 use Woodev\Framework\Marketplace\Admin\Order\Cancel_Refused;
 use Woodev\Framework\Marketplace\Admin\Order\Order_Canceller;
+use Woodev\Framework\Marketplace\Admin\Order\Order_Deadline;
+use Woodev\Framework\Marketplace\Admin\Order\Order_Deadlines;
 use Woodev\Framework\Marketplace\Admin\Order\Seller_Action_Refused;
 use Woodev\Framework\Marketplace\Admin\Order\Seller_Action_Runner;
 use Woodev\Framework\Marketplace\Admin\Pages\Orders\Site_Orders_Rows;
@@ -53,6 +55,7 @@ use Woodev\Framework\Marketplace\Admin\Shared\Label_Availability;
 use Woodev\Framework\Marketplace\Admin\Shared\Posting_Action_Gate;
 use Woodev\Framework\Marketplace\Admin\Shared\Posting_Allowed_Actions;
 use Woodev\Framework\Marketplace\Admin\Shared\Label_Readiness;
+use Woodev\Framework\Marketplace\Admin\Shared\Posting_Label_Refusal;
 use Woodev\Framework\Marketplace\Data\Wpdb_Seller_Action_Store;
 use Woodev\Framework\Marketplace\Flows\Label_Answer;
 use Woodev\Framework\Marketplace\Flows\Label_File;
@@ -60,6 +63,7 @@ use Woodev\Framework\Marketplace\Jobs\Posting_Poll_Times;
 use Woodev\Framework\Marketplace\Ledger\Async_Task;
 use Woodev\Framework\Marketplace\Settings\Effective_Settings;
 use Woodev\Tests\Unit\Marketplace\Admin\Support\Fake_Order_Canceller;
+use Woodev\Tests\Unit\Marketplace\Admin\Support\Fake_Order_Choices_Adapter;
 use Woodev\Tests\Unit\Marketplace\Admin\Support\Fake_Reasonless_Canceller;
 use Woodev\Tests\Unit\Marketplace\Admin\Support\Fake_Seller_Adapter;
 use Woodev\Tests\Unit\Marketplace\Data\Support\Sqlite_Tables;
@@ -144,6 +148,13 @@ final class SiteOrdersProviderTest extends Label_Test_Case {
 	 * @var Site_Orders_Data_Status|null
 	 */
 	private $data_status;
+
+	/**
+	 * The adapter's refusal of an order's label the provider is built with; none by default.
+	 *
+	 * @var Posting_Label_Refusal|null
+	 */
+	private $label_refusal;
 
 	/**
 	 * The adapter's label readiness the provider is built with; none by default.
@@ -390,7 +401,7 @@ final class SiteOrdersProviderTest extends Label_Test_Case {
 		$can    = function ( int $order_id ): bool {
 			return ! in_array( $order_id, $this->forbidden, true );
 		};
-		$gate   = new Posting_Action_Gate( new Label_Availability( $this->readiness ), $this->allowed_actions(), $this->write_gate, null, $this->seller );
+		$gate   = new Posting_Action_Gate( new Label_Availability( $this->readiness ), $this->allowed_actions(), $this->write_gate, null, $this->seller, $this->label_refusal );
 		$seller = null === $this->seller ? null : new Site_Orders_Seller(
 			new Seller_Action_Runner(
 				$this->seller,
@@ -416,7 +427,9 @@ final class SiteOrdersProviderTest extends Label_Test_Case {
 				null,
 				$gate,
 				[],
-				$this->carrier
+				$this->carrier,
+				null,
+				$this->seller instanceof Order_Deadlines ? $this->seller : null
 			),
 			new Site_Orders_Activity( $this->clock() ),
 			$labels,
@@ -887,6 +900,55 @@ final class SiteOrdersProviderTest extends Label_Test_Case {
 		$this->assertSame( [ 'open', 'label' ], array_column( $rows[ $this->row_id( 103 ) ]['actions'], 'id' ), 'No disabled button and no sentence: the action is simply not there.' );
 		$this->assertSame( [ true, false ], array_column( $rows[ $this->row_id( 103 ) ]['actions'], 'enabled' ), 'A finished posting needs no label: the button is off, with the reason, like on the order screen.' );
 		$this->assertSame( 'Отправление завершено — этикетка не нужна.', $rows[ $this->row_id( 103 ) ]['actions'][1]['reason'] );
+	}
+
+	public function test_an_order_the_adapter_refuses_a_label_for_is_off_in_its_row_only_with_that_sentence(): void {
+		$this->stock( false );
+		$this->refuse_label( 104 );
+
+		$rows = $this->by_id( $this->list_body() );
+
+		$this->assertSame( [ true, false, true ], array_column( $rows[ $this->row_id( 104 ) ]['actions'], 'enabled' ) );
+		$this->assertSame( 'Сначала заполните таможенную декларацию.', $rows[ $this->row_id( 104 ) ]['actions'][1]['reason'] );
+		$this->assertSame( [ true, true, true ], array_column( $rows[ $this->row_id( 101 ) ]['actions'], 'enabled' ), 'The refusal is of one order.' );
+	}
+
+	public function test_a_label_request_for_a_refused_order_is_skipped_with_its_sentence_and_no_remote_call(): void {
+		$this->stock( false );
+		$this->refuse_label( 104 );
+		$provider = $this->provider();
+
+		$plan = Action_Response::preview( $this->definition()->get_action( 'label' ), $provider->preview( $this->context(), 'label', [ $this->row_id( 104 ) ], [] ) );
+		$body = Action_Response::apply( $this->definition(), $this->definition()->get_action( 'label' ), $provider->apply( $this->context(), 'label', [ $this->row_id( 104 ) ], [] ) );
+
+		$this->assertFalse( $plan['can_apply'] );
+		$this->assertSame( 'failed', $body['status'] );
+		$this->assertSame( 'Сначала заполните таможенную декларацию.', $body['groups'][0]['reason'] );
+		$this->assertSame( [], $this->provider_calls() );
+	}
+
+	public function test_a_stored_label_of_a_refused_order_is_still_handed_over(): void {
+		$this->stock( false );
+		$this->refuse_label( 104 );
+		$document = $this->document( [ 'P-104' ] );
+
+		$body = Action_Response::apply( $this->definition(), $this->definition()->get_action( 'label' ), $this->provider()->apply( $this->context(), 'label', [ $this->row_id( 104 ) ], [] ) );
+
+		$this->assertSame( $this->label_url( $document ), $body['download']['url'] );
+	}
+
+	/**
+	 * Gives the adapter a reason against the label of one order.
+	 *
+	 * @param int $refused Order id.
+	 */
+	private function refuse_label( int $refused ): void {
+		$this->label_refusal = Mockery::mock( Posting_Label_Refusal::class );
+		$this->label_refusal->shouldReceive( 'posting_label_refusal' )->andReturnUsing(
+			static function ( \WC_Order $order ) use ( $refused ): ?string {
+				return $refused === $order->get_id() ? 'Сначала заполните таможенную декларацию.' : null;
+			}
+		);
 	}
 
 	public function test_a_label_the_adapter_says_is_not_ready_is_off_in_the_row_with_its_reason(): void {
@@ -1896,6 +1958,92 @@ final class SiteOrdersProviderTest extends Label_Test_Case {
 	private function stock_with_units(): void {
 		$this->stock_with_seller_actions();
 		$this->keep_units();
+	}
+
+	public function test_the_choices_of_a_dialog_are_those_of_the_order_of_its_row(): void {
+		$adapter = $this->stock_with_order_choices();
+
+		$this->assertSame( [ '10:00', '14:00' ], $this->choices( 'act-courier', 'time', $this->row_id( 101 ) ) );
+		$this->assertSame( [ '18:00' ], $this->choices( 'act-courier', 'time', $this->row_id( 104 ) ) );
+		$this->assertSame( [ 101, 104 ], $adapter->asked );
+		$this->assertSame( [ [], [] ], [ $adapter->calls, $adapter->refreshed ], 'Opening a dialog calls nothing.' );
+	}
+
+	public function test_a_unit_row_gets_the_choices_of_its_order(): void {
+		$this->stock_with_order_choices();
+		$this->keep_units();
+
+		$this->assertSame( [ '10:00', '14:00' ], $this->choices( 'unit-courier', 'time', $this->unit_row_id( 101, 'u-1' ) ) );
+	}
+
+	public function test_a_field_that_does_not_depend_on_the_order_and_a_bulk_dialog_get_the_choices_of_the_account(): void {
+		$adapter = $this->stock_with_order_choices();
+
+		$this->assertSame( [ 'WB-1' ], $this->choices( 'act-courier', 'batch', $this->row_id( 101 ) ) );
+		$this->assertSame( [ 'WB-1' ], $this->choices( 'bulk-supply', 'batch', '' ) );
+		$this->assertSame( [], $adapter->asked );
+	}
+
+	public function test_the_choices_of_an_order_the_user_may_not_edit_are_not_asked_for(): void {
+		$adapter         = $this->stock_with_order_choices();
+		$this->forbidden = [ 101 ];
+
+		$this->choices( 'act-courier', 'time', $this->row_id( 101 ) );
+
+		$this->assertSame( [], $adapter->asked );
+	}
+
+	public function test_the_deadline_of_an_order_stands_under_its_status(): void {
+		$adapter                 = $this->stock_with_order_choices();
+		$adapter->deadlines[101] = new Order_Deadline( 'Подтвердить до', 1795170600 );
+
+		$rows = $this->by_id( $this->list_body() );
+
+		$this->assertSame( [ 'badge', 'text' ], array_column( $rows[ $this->row_id( 101 ) ]['cells']['status'], 'type' ) );
+		$this->assertSame( 'Подтвердить до 2026-11-15', $rows[ $this->row_id( 101 ) ]['cells']['status'][1]['value'] );
+		$this->assertSame( [ 'badge' ], array_column( $rows[ $this->row_id( 104 ) ]['cells']['status'], 'type' ), 'No deadline, no line.' );
+	}
+
+	public function test_an_adapter_that_reports_no_deadline_has_only_the_status(): void {
+		$this->stock_with_seller_actions();
+
+		$rows = $this->by_id( $this->list_body() );
+
+		$this->assertSame( [ 'badge' ], array_column( $rows[ $this->row_id( 101 ) ]['cells']['status'], 'type' ) );
+	}
+
+	/**
+	 * The seller action table over a marketplace whose orders 101 and 104 have courier times of their own.
+	 *
+	 * @return Fake_Order_Choices_Adapter
+	 */
+	private function stock_with_order_choices(): Fake_Order_Choices_Adapter {
+		$this->stock_with_seller_actions();
+
+		$adapter       = new Fake_Order_Choices_Adapter();
+		$adapter->times = [
+			101 => [ '10:00', '14:00' ],
+			104 => [ '18:00' ],
+		];
+		$this->seller  = $adapter;
+
+		return $adapter;
+	}
+
+	/**
+	 * @param string $action Engine action id.
+	 * @param string $field  Field id.
+	 * @param string $row_id Row of the dialog; empty for a bulk one.
+	 * @return string[] The values offered.
+	 */
+	private function choices( string $action, string $field, string $row_id ): array {
+		$query = [
+			'row_id' => $row_id,
+			'search' => '',
+			'cursor' => '',
+		];
+
+		return array_column( $this->provider()->get_field_options( $this->context(), $action, $field, $query )['options'], 'value' );
 	}
 
 	/**
