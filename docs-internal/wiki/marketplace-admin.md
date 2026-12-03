@@ -2129,6 +2129,18 @@ Seller 2.0.x or delivery plugin on an older framework copy, sees no change; no c
   The import note holds one sentence a line, and `Link_Note_Badge` says identical lines once, so the stored sentence is not repeated
   in the tooltip (#2141). A multi-sentence note stored before that fix is one line and stays repeated until the card is imported again.
 
+## A label refusal of one order (framework 2.1.36, #2149)
+
+Asked by Wildberries Seller (no sticker until the required customs declaration is there). **Optional**: without it nothing changes,
+and no released contract gained a method or an argument.
+
+`Admin\Shared\Posting_Label_Refusal::posting_label_refusal( \WC_Order ): ?string` on the adapter; null (or `''`) means no reason of
+the order's own. `Posting_Action_Gate::label_reason()` asks it for a posting that is not finished, **before** `Label_Readiness` and
+`Posting_Allowed_Actions`, so the most specific sentence wins. That one rule serves the «Этикетка» of the «Заказы» row (off, with the
+sentence as its reason), the table's `label` preview and apply (the order is skipped with the sentence, no marketplace call) and the
+order screen's button (the sentence as its title). A stored label is still downloaded, and the account's write refusal still goes
+first. It is asked for every listed row, so it reads stored data only. The table has no bulk label action: `label` is a row action.
+
 ## Verification
 
 Implementation evidence: PHP 7.4 syntax/static analysis, unit and contract tests, Jest

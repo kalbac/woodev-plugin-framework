@@ -15,6 +15,7 @@ use Woodev\Framework\Marketplace\Admin\Shared\Label_Availability;
 use Woodev\Framework\Marketplace\Admin\Shared\Label_Readiness;
 use Woodev\Framework\Marketplace\Admin\Shared\Posting_Action_Gate;
 use Woodev\Framework\Marketplace\Admin\Shared\Posting_Allowed_Actions;
+use Woodev\Framework\Marketplace\Admin\Shared\Posting_Label_Refusal;
 use Woodev\Tests\Unit\TestCase;
 
 /**
@@ -132,6 +133,16 @@ final class LabelButtonTest extends TestCase {
 		$this->assertStringContainsString( 'title="Ключ этого аккаунта не позволяет менять данные на маркетплейсе', $html );
 	}
 
+	public function test_an_order_the_adapter_refuses_a_label_for_has_the_button_off_with_its_sentence(): void {
+		$refusal = Mockery::mock( Posting_Label_Refusal::class );
+		$refusal->shouldReceive( 'posting_label_refusal' )->andReturn( 'Сначала заполните таможенную декларацию.' );
+
+		$html = $this->button( $this->posting( 3 ), null, null, null, null, $refusal )->button( $this->order( 700 ) );
+
+		$this->assertStringContainsString( 'aria-disabled="true"', $html );
+		$this->assertStringContainsString( 'title="Сначала заполните таможенную декларацию."', $html );
+	}
+
 	public function test_an_account_that_is_gone_is_not_judged_here_the_server_refuses_it_later(): void {
 		$button = new Label_Button(
 			'https://example.test/wp-json/woodev/v1/admin/records/fake/orders',
@@ -205,15 +216,16 @@ final class LabelButtonTest extends TestCase {
 	 * @param Posting_Allowed_Actions|null $allowed    The adapter's allowed actions.
 	 * @param callable|null                $write_gate The plugin's write gate.
 	 * @param callable|null                $label_stored `function ( int $account_id, string $key ): bool`, whether a label is stored.
+	 * @param Posting_Label_Refusal|null   $refusal    The adapter's refusal of an order's label.
 	 * @return Label_Button
 	 */
-	private function button( ?array $posting, ?Label_Readiness $readiness = null, ?Posting_Allowed_Actions $allowed = null, ?callable $write_gate = null, ?callable $label_stored = null ): Label_Button {
+	private function button( ?array $posting, ?Label_Readiness $readiness = null, ?Posting_Allowed_Actions $allowed = null, ?callable $write_gate = null, ?callable $label_stored = null, ?Posting_Label_Refusal $refusal = null ): Label_Button {
 		return new Label_Button(
 			'https://example.test/wp-json/woodev/v1/admin/records/fake/orders',
 			static function () use ( $posting ): ?array {
 				return $posting;
 			},
-			new Posting_Action_Gate( new Label_Availability( $readiness ), $allowed, $write_gate ),
+			new Posting_Action_Gate( new Label_Availability( $readiness ), $allowed, $write_gate, null, null, $refusal ),
 			static function ( int $account_id ): Account {
 				return new Account( $account_id, 'fake', 'Магазин', true );
 			},

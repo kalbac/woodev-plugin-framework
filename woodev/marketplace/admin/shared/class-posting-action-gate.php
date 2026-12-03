@@ -20,8 +20,8 @@ defined( 'ABSPATH' ) || exit;
  * The one rule behind «Отменить», «Этикетки» and the seller actions on both the «Заказы» table and the order screen: a write
  * action is offered only when the account can write ({@see \Woodev\Framework\Marketplace\Marketplace_Plugin::account_write_gate()},
  * the gate the write jobs ask too) and, for this posting, the marketplace allows it ({@see Posting_Allowed_Actions}); a label also
- * needs the posting to be ready for one ({@see Label_Availability}), and a seller action a unit in one of its statuses
- * ({@see Seller_Action}). Each answer is the sentence for the merchant, or an empty string when the action is on offer.
+ * needs the posting to be ready for one ({@see Label_Availability}) with no reason of the order's own against it
+ * ({@see Posting_Label_Refusal}), and a seller action a unit in one of its statuses ({@see Seller_Action}). Each answer is the sentence for the merchant, or an empty string when the action is on offer.
  *
  * Everything is decided from what the plugin has stored, so no answer costs a call to the marketplace. The server asks again before it
  * acts on a request: an action that is off in the interface is off for a hand-made request too.
@@ -65,28 +65,39 @@ final class Posting_Action_Gate {
 	private $seller;
 
 	/**
+	 * The adapter's own reason against the label of an order, when it has them.
+	 *
+	 * @var Posting_Label_Refusal|null
+	 */
+	private $label_refusal;
+
+	/**
 	 * Creates the rule.
 	 *
 	 * @since 2.1.17
 	 * @since 2.1.23 Takes the posting noun.
 	 * @since 2.1.27 Takes the seller actions.
+	 * @since 2.1.36 Takes the order's own label refusal.
 	 *
 	 * @param Label_Availability           $labels     The label rule.
 	 * @param Posting_Allowed_Actions|null $allowed    The adapter's allowed actions; null for an adapter that has none.
 	 * @param callable|null                $write_gate `function ( Account $account ): bool|string`, the plugin's write gate (`true` allows, `false` refuses with the generic sentence, a string refuses with that sentence); null for none.
 	 * @param Posting_Noun|null            $noun       The marketplace's word for a posting; null for «отправление».
 	 * @param Seller_Actions|null          $seller     The adapter's seller actions, asked for their refusals; null for an adapter that declares none.
+	 * @param Posting_Label_Refusal|null   $label_refusal The adapter's reason against the label of an order; null for an adapter that has none.
 	 */
-	public function __construct( Label_Availability $labels, ?Posting_Allowed_Actions $allowed = null, ?callable $write_gate = null, ?Posting_Noun $noun = null, ?Seller_Actions $seller = null ) {
-		$this->labels     = $labels;
-		$this->allowed    = $allowed;
-		$this->write_gate = $write_gate;
-		$this->noun       = $noun ?? Posting_Noun::shipment();
-		$this->seller     = $seller;
+	public function __construct( Label_Availability $labels, ?Posting_Allowed_Actions $allowed = null, ?callable $write_gate = null, ?Posting_Noun $noun = null, ?Seller_Actions $seller = null, ?Posting_Label_Refusal $label_refusal = null ) {
+		$this->labels        = $labels;
+		$this->allowed       = $allowed;
+		$this->write_gate    = $write_gate;
+		$this->noun          = $noun ?? Posting_Noun::shipment();
+		$this->seller        = $seller;
+		$this->label_refusal = $label_refusal;
 	}
 
 	/**
-	 * Builds the rule from what an adapter implements: {@see Label_Readiness} and {@see Posting_Allowed_Actions}, each optional.
+	 * Builds the rule from what an adapter implements: {@see Label_Readiness}, {@see Posting_Allowed_Actions} and
+	 * {@see Posting_Label_Refusal}, each optional.
 	 * An adapter's sentences use the noun of its settings descriptor.
 	 *
 	 * @since 2.1.17
@@ -103,7 +114,8 @@ final class Posting_Action_Gate {
 			$adapter instanceof Posting_Allowed_Actions ? $adapter : null,
 			$write_gate,
 			$noun,
-			$adapter instanceof Seller_Actions ? $adapter : null
+			$adapter instanceof Seller_Actions ? $adapter : null,
+			$adapter instanceof Posting_Label_Refusal ? $adapter : null
 		);
 	}
 
@@ -156,10 +168,11 @@ final class Posting_Action_Gate {
 	}
 
 	/**
-	 * Tells why a label cannot be asked for a posting: it is finished, the adapter says it is not ready, or the marketplace has not
-	 * allowed the labels.
+	 * Tells why a label cannot be asked for a posting: it is finished, the adapter has a reason against this order, it says the
+	 * status is not ready, or the marketplace has not allowed the labels.
 	 *
 	 * @since 2.1.17
+	 * @since 2.1.36 Asks the order's own reason ({@see Posting_Label_Refusal}).
 	 *
 	 * @param \WC_Order $order       The order of the posting.
 	 * @param string    $status      The marketplace's status of the posting, as stored.
@@ -167,6 +180,14 @@ final class Posting_Action_Gate {
 	 * @return string The sentence for the merchant; empty when the label can be asked for.
 	 */
 	public function label_reason( \WC_Order $order, string $status, bool $is_terminal ): string {
+		if ( ! $is_terminal && null !== $this->label_refusal ) {
+			$own = trim( (string) $this->label_refusal->posting_label_refusal( $order ) );
+
+			if ( '' !== $own ) {
+				return $own;
+			}
+		}
+
 		$reason = $this->labels->reason( $status, $is_terminal );
 
 		if ( '' !== $reason || $this->is_allowed( $order, Posting_Allowed_Actions::LABEL ) ) {
