@@ -7,6 +7,7 @@
 
 namespace Woodev\Framework\Marketplace\Admin\Pages\Products;
 
+use Woodev\Framework\Admin\Records\Activity_Normalizer;
 use Woodev\Framework\Marketplace\Account\Account;
 use Woodev\Framework\Marketplace\Account\Account_Part;
 use Woodev\Framework\Marketplace\Admin\Shared\Part_Text;
@@ -23,7 +24,7 @@ final class Product_Action_Parts {
 	/**
 	 * Longest account line the records engine accepts.
 	 */
-	private const MAX_LINE_LENGTH = 500;
+	private const MAX_LINE_LENGTH = Activity_Normalizer::MAX_TEXT_LENGTH;
 
 	/**
 	 * The part of each action that needs one.
@@ -62,7 +63,8 @@ final class Product_Action_Parts {
 	}
 
 	/**
-	 * The account line of a records table with the refused actions blocked and their reasons added.
+	 * The account line of a records table with the refused actions blocked. Each blocked action carries the whole reason of its
+	 * own part; the line's sentence adds every reason while they fit, and otherwise only names the closed parts.
 	 *
 	 * @since 2.1.36
 	 *
@@ -72,26 +74,48 @@ final class Product_Action_Parts {
 	 * @return array<string,mixed>
 	 */
 	public static function account_line( Account $account, array $line, array $declared ): array {
-		$blocked = [];
 		$reasons = [];
+		$parts   = [];
 
 		foreach ( $declared as $action ) {
 			$reason = self::refusal( $account, $action );
 
 			if ( null !== $reason ) {
-				$blocked[]          = $action;
-				$reasons[ $reason ] = $reason;
+				$reasons[ $action ]              = $reason;
+				$parts[ self::PARTS[ $action ] ] = Part_Text::label( self::PARTS[ $action ] );
 			}
 		}
 
-		if ( [] === $blocked ) {
+		if ( [] === $reasons ) {
 			return $line;
 		}
 
-		$line['blocked_actions'] = array_values( array_unique( array_merge( $line['blocked_actions'], $blocked ) ) );
-		$line['text']            = self::shortened( trim( $line['text'] . ' ' . implode( ' ', $reasons ) ) );
+		$line['blocked_actions'] = array_values( array_unique( array_merge( $line['blocked_actions'], array_keys( $reasons ) ) ) );
+		$line['blocked_reasons'] = $reasons;
+		$line['text']            = self::line_text( $line['text'], array_unique( array_values( $reasons ) ), array_values( $parts ) );
 
 		return $line;
+	}
+
+	/**
+	 * The sentence of the account line.
+	 *
+	 * @param string   $own     What the table already said.
+	 * @param string[] $reasons Reasons of the closed parts.
+	 * @param string[] $parts   Names of the closed parts.
+	 * @return string
+	 */
+	private static function line_text( string $own, array $reasons, array $parts ): string {
+		$full = trim( $own . ' ' . implode( ' ', $reasons ) );
+
+		if ( mb_strlen( $full ) <= self::MAX_LINE_LENGTH ) {
+			return $full;
+		}
+
+		/* translators: %s: names of the closed access parts. */
+		$short = sprintf( __( 'Закрыты разделы доступа: %s. Причина написана у каждой выключенной кнопки.', 'woodev-plugin-framework' ), implode( ', ', $parts ) );
+
+		return self::shortened( trim( $own . ' ' . $short ) );
 	}
 
 	/**

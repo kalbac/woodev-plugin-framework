@@ -11,6 +11,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import apiFetch from '@wordpress/api-fetch';
 import { RecordsTable, type RecordsExtensions, type RecordsTableProps } from '../../src/admin-records';
 import {
+	accountBlockedReason,
 	createActivityExtensions,
 	createOwnership,
 	type AccountActivity,
@@ -1137,5 +1138,25 @@ describe( 'pure rules', () => {
 
 		ownership.touch( [ 'b' ] );
 		expect( ownership.mayWrite( 'b', before ) ).toBe( false );
+	} );
+} );
+
+describe( 'accountBlockedReason', () => {
+	const health = {
+		account: {
+			active: false,
+			text: 'Two parts are closed.',
+			blocked_actions: [ 'import', 'refresh' ],
+			blocked_reasons: { import: 'Publication is closed.' },
+			observed_at: '2026-11-11T10:00:00Z',
+		},
+		stale: false,
+		failing: false,
+	};
+
+	it( 'prefers the own sentence of a blocked action to the account line', () => {
+		expect( accountBlockedReason( health, 'import' ) ).toBe( 'Publication is closed.' );
+		expect( accountBlockedReason( health, 'refresh' ) ).toBe( 'Two parts are closed.' );
+		expect( accountBlockedReason( health, 'export' ) ).toBe( '' );
 	} );
 } );

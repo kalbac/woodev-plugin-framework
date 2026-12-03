@@ -72,6 +72,12 @@ final class Check_Access_Tool {
 			return Tool_Result::failure( __( 'Аккаунт не найден или выключен.', 'woodev-plugin-framework' ) );
 		}
 
+		$held = $check->seconds_left( $account );
+
+		if ( $held > 0 ) {
+			return Tool_Result::failure( self::held_sentence( $held ) );
+		}
+
 		$stored = [] === $check->run( $account ) ? null : $accounts->get( $account_id );
 
 		if ( null === $stored ) {
@@ -79,6 +85,17 @@ final class Check_Access_Tool {
 		}
 
 		return Tool_Result::success( self::summary( $stored ) );
+	}
+
+	/**
+	 * Why nothing is asked yet, and when it may be.
+	 *
+	 * @param int $seconds Seconds the question is still held back.
+	 * @return string
+	 */
+	private static function held_sentence( int $seconds ): string {
+		/* translators: %d: minutes. */
+		return sprintf( __( 'Маркетплейс сейчас не отвечает на этот вопрос или просит подождать: прежние состояния разделов сохранены. Повторить можно через %d мин.', 'woodev-plugin-framework' ), (int) ceil( $seconds / MINUTE_IN_SECONDS ) );
 	}
 
 	/**

@@ -381,7 +381,7 @@ final class Site_Products_Module {
 		$importer = $adapter instanceof Card_Importer && $adapter->supports( Capability::IMPORT_PRODUCTS ) ? new Import_Scheduler( new Job_Names( $plugin->get_id() ) ) : null;
 		$units    = $adapter instanceof Sellable_Units ? $adapter : null;
 		$articles = new Article_Display( $units, self::card_store( $plugin, $adapter, $db ) );
-		$rows     = new Remote_Cards_Rows( [ $products, 'describe' ], Logging::for_plugin( $plugin ), null !== $importer, $adapter instanceof Remote_Card_Address ? [ $adapter, 'remote_card_url' ] : null, $articles );
+		$rows     = new Remote_Cards_Rows( [ $products, 'describe' ], Logging::for_plugin( $plugin ), null !== $importer, $adapter instanceof Remote_Card_Address ? [ $adapter, 'remote_card_url' ] : null, $articles, [ $accounts, 'get' ] );
 		$options  = Uninstaller::option_prefix( $plugin->get_id() );
 		$store    = self::card_store( $plugin, $adapter, $db );
 		$reports  = new Link_Report_Store( $options );

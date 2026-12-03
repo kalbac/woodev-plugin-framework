@@ -9,6 +9,8 @@ namespace Woodev\Framework\Marketplace\Jobs;
 
 use Woodev\Framework\Marketplace\Account\Account;
 use Woodev\Framework\Marketplace\Account\Account_Parts;
+use Woodev\Framework\Marketplace\Account\Part_Request;
+use Woodev\Framework\Marketplace\Account\Part_Request_Spent;
 use Woodev\Framework\Marketplace\Account\Part_State;
 use Woodev\Framework\Marketplace\Admin\Diagnostics\Report_Redactor;
 use Woodev\Framework\Marketplace\Capabilities\Marketplace_Adapter;
@@ -18,12 +20,18 @@ defined( 'ABSPATH' ) || exit;
 
 /**
  * The one way the parts of an account are learned: «Проверить подключение», the tool «Проверить доступ» and the daily job all
- * come here. The adapter reads ({@see Account_Parts}), secrets are taken out of the marketplace's sentences, and the states are
- * stored only while the account still has the credentials that were asked with.
+ * come here. The adapter reads ({@see Account_Parts}) within the bounds of a {@see Part_Request}, secrets are taken out of the
+ * marketplace's sentences, and the states are stored only while the account still has the credentials that were asked with.
+ *
+ * A question that could not be answered holds the next one back, whoever asks it: a throttle for the wait the marketplace named,
+ * a passing failure (a timeout, a 5xx, spent bounds, a part left unread) for the next step of the {@see Backoff} ladder. While
+ * the hold lasts nothing is sent. The hold is stored with the account's states, so new credentials start without it.
  *
  * @since 2.1.36
  */
 final class Part_Check {
+	private const THROTTLE_WAIT = 60;
+
 	/**
 	 * Accounts.
 	 *
@@ -61,7 +69,20 @@ final class Part_Check {
 	}
 
 	/**
-	 * Asks about an account's parts and stores the answers. Nothing happens for an adapter that does not split the access.
+	 * Returns how long the question about an account's parts is still held back.
+	 *
+	 * @since 2.1.36
+	 *
+	 * @param Account $account Account, with its credentials.
+	 * @return int Seconds; 0 when it may be asked now.
+	 */
+	public function seconds_left( Account $account ): int {
+		return max( 0, $this->accounts->part_hold( $account->id(), $account->credentials() )['until'] - $this->now() );
+	}
+
+	/**
+	 * Asks about an account's parts and stores the answers. Nothing happens for an adapter that does not split the access, and
+	 * nothing is sent while the question is held back.
 	 *
 	 * @since 2.1.36
 	 *
@@ -70,17 +91,115 @@ final class Part_Check {
 	 * @throws \Throwable Whatever the adapter throws for a failure that is not about one part.
 	 */
 	public function run( Account $account ): array {
-		if ( ! $this->adapter instanceof Account_Parts ) {
+		if ( ! $this->adapter instanceof Account_Parts || $this->seconds_left( $account ) > 0 ) {
 			return [];
 		}
 
-		$states = $this->learned( $account, $this->adapter->check_parts( $account ) );
+		$request = new Part_Request( $this->clock );
+
+		try {
+			$answers = $this->adapter->check_parts( $account, $request );
+		} catch ( Part_Request_Spent $spent ) {
+			$this->hold_after_failure( $account, 0 );
+			return [];
+		} catch ( \Throwable $thrown ) {
+			$this->hold_after( $account, $thrown );
+			throw $thrown;
+		}
+
+		if ( null === $request->retry_after() ) {
+			$this->release( $account );
+		} else {
+			$this->hold_after_failure( $account, $request->retry_after() );
+		}
+
+		return $this->store( $account, $answers );
+	}
+
+	/**
+	 * Stores the answers of one question.
+	 *
+	 * @param Account $account Account.
+	 * @param mixed[] $answers What the adapter returned.
+	 * @return Part_State[]
+	 */
+	private function store( Account $account, array $answers ): array {
+		$states = $this->learned( $account, $answers );
 
 		if ( [] === $states || ! $this->accounts->set_part_states_for_credentials( $account->id(), $account->credentials(), $states ) ) {
 			return [];
 		}
 
 		return $states;
+	}
+
+	/**
+	 * Holds the next question back after a thrown refusal that a later question may not meet.
+	 *
+	 * @param Account    $account Account.
+	 * @param \Throwable $thrown  The refusal.
+	 * @return void
+	 */
+	private function hold_after( Account $account, \Throwable $thrown ): void {
+		$error = $this->adapter->error_classifier()->classify( $thrown );
+
+		if ( null === $error ) {
+			return;
+		}
+
+		if ( $error->is( Remote_Error::THROTTLE ) ) {
+			// A wait is not a failed attempt.
+			$failures = $this->accounts->part_hold( $account->id(), $account->credentials() )['failures'];
+			$this->hold( $account, $failures, max( 1, (int) ( $error->retry_after() ?? self::THROTTLE_WAIT ) ) );
+		} elseif ( $error->is( Remote_Error::RETRY ) ) {
+			$this->hold_after_failure( $account, (int) $error->retry_after() );
+		}
+	}
+
+	/**
+	 * Counts a failed attempt and holds the next question back for its step of the ladder, or longer when asked to.
+	 *
+	 * @param Account $account Account.
+	 * @param int     $asked   Seconds the marketplace asked to wait; 0 when it named none.
+	 * @return void
+	 */
+	private function hold_after_failure( Account $account, int $asked ): void {
+		$failures = $this->accounts->part_hold( $account->id(), $account->credentials() )['failures'] + 1;
+
+		$this->hold( $account, $failures, max( $asked, Backoff::seconds_after( $failures ) ) );
+	}
+
+	/**
+	 * Stores a hold.
+	 *
+	 * @param Account $account  Account.
+	 * @param int     $failures Failed attempts in a row.
+	 * @param int     $seconds  Seconds the marketplace is left alone.
+	 * @return void
+	 */
+	private function hold( Account $account, int $failures, int $seconds ): void {
+		$this->accounts->set_part_hold_for_credentials( $account->id(), $account->credentials(), $failures, $this->now() + $seconds );
+	}
+
+	/**
+	 * Forgets the hold of an answered question.
+	 *
+	 * @param Account $account Account.
+	 * @return void
+	 */
+	private function release( Account $account ): void {
+		if ( $this->accounts->part_hold( $account->id(), $account->credentials() )['until'] > 0 ) {
+			$this->accounts->set_part_hold_for_credentials( $account->id(), $account->credentials(), 0, 0 );
+		}
+	}
+
+	/**
+	 * Returns the time.
+	 *
+	 * @return int
+	 */
+	private function now(): int {
+		return (int) call_user_func( $this->clock );
 	}
 
 	/**
@@ -91,7 +210,7 @@ final class Part_Check {
 	 * @return Part_State[]
 	 */
 	private function learned( Account $account, array $answers ): array {
-		$now     = new \DateTimeImmutable( '@' . (int) call_user_func( $this->clock ) );
+		$now     = new \DateTimeImmutable( '@' . $this->now() );
 		$names   = $this->adapter->credential_fields()->secrets();
 		$secrets = array_values( array_filter( array_intersect_key( $account->credentials(), array_flip( $names ) ), 'is_string' ) );
 		$states  = [];

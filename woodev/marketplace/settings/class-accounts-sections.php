@@ -606,30 +606,44 @@ final class Accounts_Sections implements Connection_Section_Provider, Table_Back
 	}
 
 	/**
-	 * Asks the marketplace about the parts of the account's access after a connection that passed. A failure of that question does
-	 * not undo the passed check: the stored states stay and the daily job asks again.
+	 * Asks the marketplace about the parts of the account's access after a connection that passed. A question that failed, said
+	 * nothing or is held back does not undo the passed check: the stored states stay and the daily job asks again.
 	 *
 	 * @param Account $probe The account as tested.
-	 * @return Account The stored account with the answers when they could be stored, else the tested one.
+	 * @return Account The stored account with the answers when they could be stored, else the tested one — with the stored states
+	 *                 when it was tested with the stored credentials.
 	 */
 	private function check_parts( Account $probe ): Account {
+		$tested = $this->with_stored_parts( $probe );
+
+		try {
+			if ( [] === ( new Part_Check( $this->store, $this->adapter ) )->run( $tested ) ) {
+				return $tested;
+			}
+		} catch ( \Throwable $e ) {
+			return $tested;
+		}
+
+		return $this->store->get( $probe->id() ) ?? $tested;
+	}
+
+	/**
+	 * Completes the tested account with what is stored about it. The part states describe one set of credentials, so another set
+	 * gets none of them.
+	 *
+	 * @param Account $probe The account as tested.
+	 * @return Account
+	 */
+	private function with_stored_parts( Account $probe ): Account {
 		$stored = $this->store->get( $probe->id() );
 
 		if ( null === $stored ) {
 			return $probe;
 		}
 
-		$tested = new Account( $probe->id(), $probe->adapter_id(), $probe->name(), $probe->is_enabled(), $probe->credentials(), $stored->expires_at(), $stored->settings() );
+		$states = $this->store->holds_credentials( $probe->id(), $probe->credentials() ) ? $stored->part_states() : [];
 
-		try {
-			if ( [] === ( new Part_Check( $this->store, $this->adapter ) )->run( $tested ) ) {
-				return $probe;
-			}
-		} catch ( \Throwable $e ) {
-			return $probe;
-		}
-
-		return $this->store->get( $probe->id() ) ?? $probe;
+		return new Account( $probe->id(), $probe->adapter_id(), $probe->name(), $probe->is_enabled(), $probe->credentials(), $stored->expires_at(), $stored->settings(), $states );
 	}
 
 	/**

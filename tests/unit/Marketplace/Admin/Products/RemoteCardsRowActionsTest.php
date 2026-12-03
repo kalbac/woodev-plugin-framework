@@ -9,6 +9,9 @@
 namespace Woodev\Tests\Unit\Marketplace\Admin\Products;
 
 use Brain\Monkey\Functions;
+use Woodev\Framework\Marketplace\Account\Account;
+use Woodev\Framework\Marketplace\Account\Account_Part;
+use Woodev\Framework\Marketplace\Account\Part_State;
 use Woodev\Framework\Marketplace\Admin\Pages\Products\Remote_Cards_Rows;
 use Woodev\Tests\Unit\TestCase;
 
@@ -54,6 +57,31 @@ final class RemoteCardsRowActionsTest extends TestCase {
 			'remote_ids'    => [ 'product_id' => 5001 ],
 			'wc_product_id' => $product_id,
 		];
+	}
+
+	public function test_import_is_off_with_the_reason_while_publication_is_refused(): void {
+		$account = new Account( 1, 'fake', 'Shop', true, [], null, [], [ Part_State::refused( Account_Part::PUBLICATION, 'Profile refused', 'Usual cause' ) ] );
+		$rows    = new Remote_Cards_Rows(
+			static function (): array {
+				return [
+					'title' => '',
+					'url'   => '',
+				];
+			},
+			null,
+			true,
+			null,
+			null,
+			static function () use ( $account ): Account {
+				return $account;
+			}
+		);
+
+		$import = array_column( $rows->row( 1, $this->card( 0 ) )['actions'], null, 'id' )['import'];
+
+		$this->assertFalse( $import['enabled'] );
+		$this->assertStringContainsString( 'Profile refused.', $import['reason'] );
+		$this->assertStringContainsString( 'Usual cause.', $import['reason'] );
 	}
 
 	public function test_a_card_a_product_carries_is_opened_on_the_marketplace_opened_as_a_product_or_unlinked(): void {

@@ -8,25 +8,37 @@
 namespace Woodev\Tests\Unit\Marketplace\Jobs;
 
 use Mockery;
+use Woodev\Framework\Admin\Records\Activity_Normalizer;
 use Woodev\Framework\Marketplace\Account\Account;
 use Woodev\Framework\Marketplace\Account\Account_Part;
 use Woodev\Framework\Marketplace\Account\Account_Parts;
+use Woodev\Framework\Marketplace\Account\Part_Request;
 use Woodev\Framework\Marketplace\Account\Credential_Fields;
 use Woodev\Framework\Marketplace\Account\Part_State;
 use Woodev\Framework\Marketplace\Admin\Pages\Products\Product_Action_Parts;
+use Woodev\Framework\Marketplace\Admin\Pages\Products\Remote_Cards_Definition;
+use Woodev\Framework\Marketplace\Admin\Pages\Tools\Check_Access_Tool;
+use Woodev\Framework\Marketplace\Admin\Pages\Tools\Tool_Registry;
+use Woodev\Framework\Marketplace\Admin\Pages\Tools\Tool_Runner;
 use Woodev\Framework\Marketplace\Admin\Pages\Products\Site_Products_Bulk;
 use Woodev\Framework\Marketplace\Admin\Shared\Label_Availability;
 use Woodev\Framework\Marketplace\Admin\Shared\Part_Text;
 use Woodev\Framework\Marketplace\Admin\Shared\Posting_Action_Gate;
 use Woodev\Framework\Marketplace\Admin\Shared\Sync_Reason_Text;
 use Woodev\Framework\Marketplace\Capabilities\Marketplace_Adapter;
+use Woodev\Framework\Marketplace\Diagnostics\Api_Error_Ring;
 use Woodev\Framework\Marketplace\Diagnostics\Sync_Reason;
 use Woodev\Framework\Marketplace\Diagnostics\Why_Not_Syncing;
+use Woodev\Framework\Marketplace\Jobs\Account_Job;
 use Woodev\Framework\Marketplace\Jobs\Check_Parts_Runner;
 use Woodev\Framework\Marketplace\Jobs\Job_Gate;
 use Woodev\Framework\Marketplace\Jobs\Part_Check;
+use Woodev\Framework\Marketplace\Jobs\Remote_Error;
 use Woodev\Framework\Marketplace\Links\Product_Link;
+use Woodev\Framework\Marketplace\Settings\Accounts_Sections;
 use Woodev\Tests\Unit\Marketplace\Data\Support\Sqlite_Tables;
+use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace\Fake_Remote_Exception;
+use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace\Fake_Settings_Descriptor;
 use Woodev\Tests\Unit\Marketplace\Support\Sync_Test_Case;
 
 /**
@@ -59,6 +71,196 @@ final class AccountPartsTest extends Sync_Test_Case {
 		$adapter->shouldReceive( 'check_parts' )->andReturn( $states );
 
 		return $adapter;
+	}
+
+	/**
+	 * An adapter whose answer about parts is made by a callback.
+	 *
+	 * @param callable $answer `function ( Account, Part_Request ): Part_State[]`.
+	 * @return Marketplace_Adapter
+	 */
+	private function adapter_answering( callable $answer ): Marketplace_Adapter {
+		$adapter = Mockery::mock( Marketplace_Adapter::class, Account_Parts::class );
+		$adapter->shouldReceive( 'credential_fields' )->andReturn( new Credential_Fields( 'cabinet_ref', [ 'api_token' ] ) );
+		$adapter->shouldReceive( 'error_classifier' )->andReturn( $this->classifier );
+		$adapter->shouldReceive( 'settings_descriptor' )->andReturn( new Fake_Settings_Descriptor( new Credential_Fields( 'cabinet_ref', [ 'api_token' ] ) ) );
+		$adapter->shouldReceive( 'check_parts' )->andReturnUsing( $answer );
+
+		return $adapter;
+	}
+
+	/**
+	 * The daily job over the test database.
+	 *
+	 * @param Marketplace_Adapter $adapter Adapter.
+	 * @return Check_Parts_Runner
+	 */
+	private function runner( Marketplace_Adapter $adapter ): Check_Parts_Runner {
+		$ring = new Api_Error_Ring( $this->db, Sqlite_Tables::table( 'api_errors' ), $this->clock() );
+		$job  = Check_Parts_Runner::job( $this->job_gate(), $this->classifier, $ring, [ $this, 'log_line' ] );
+
+		return new Check_Parts_Runner( $this->names(), $job, $this->accounts(), Sqlite_Tables::MARKETPLACE_ID, new Part_Check( $this->accounts(), $adapter, $this->clock() ), [ $this, 'log_line' ] );
+	}
+
+	/**
+	 * The questions the daily job scheduled again, as `[ delay, attempt, put-offs ]`.
+	 *
+	 * @return array<int,int[]>
+	 */
+	private function retries_scheduled(): array {
+		return array_values(
+			array_map(
+				static function ( array $action ): array {
+					return [ $action['delay'], $action['args'][1], $action['args'][2] ];
+				},
+				$this->scheduler->actions
+			)
+		);
+	}
+
+	public function test_a_passing_failure_of_the_daily_job_is_tried_again_on_the_ladder_and_then_given_up(): void {
+		$adapter = $this->adapter_answering(
+			static function (): array {
+				throw Fake_Remote_Exception::of( Remote_Error::RETRY, 'server unavailable' );
+			}
+		);
+
+		$this->runner( $adapter )->run( $this->account_id );
+
+		$this->assertSame( [ [ 60, 1, 0 ] ], $this->retries_scheduled() );
+
+		$this->scheduler->actions = [];
+		$this->now               += DAY_IN_SECONDS;
+		$this->runner( $adapter )->run( $this->account_id, Account_Job::MAX_ATTEMPTS - 1, 0 );
+
+		$this->assertSame( [], $this->retries_scheduled() );
+	}
+
+	public function test_a_throttle_holds_back_the_tool_and_the_job_until_the_named_wait_is_over(): void {
+		$calls   = 0;
+		$adapter = $this->adapter_answering(
+			static function () use ( &$calls ): array {
+				++$calls;
+				throw Fake_Remote_Exception::of( Remote_Error::THROTTLE, 'wait', 600 );
+			}
+		);
+		$tool    = Check_Access_Tool::create( $this->accounts(), $adapter );
+		$runner  = new Tool_Runner(
+			new Tool_Registry( [ $tool ] ),
+			static function () {
+				return null;
+			},
+			static function () {},
+			static function () {
+				return true;
+			},
+			[ $this, 'log_line' ]
+		);
+		$runner->run( Check_Access_Tool::ID, $this->account_id );
+		$second = $runner->run( Check_Access_Tool::ID, $this->account_id );
+
+		$this->assertSame( 1, $calls );
+		$this->assertFalse( $second->is_success() );
+		$this->assertStringContainsString( 'мин.', $second->get_message() );
+	}
+
+	public function test_the_daily_job_waits_out_a_hold_another_question_left(): void {
+		$this->accounts()->set_part_hold_for_credentials( $this->account_id, $this->account_now()->credentials(), 0, self::NOW + 600 );
+		$calls   = 0;
+		$adapter = $this->adapter_answering(
+			static function () use ( &$calls ): array {
+				++$calls;
+				return [];
+			}
+		);
+
+		$this->runner( $adapter )->run( $this->account_id );
+
+		$this->assertSame( 0, $calls );
+		$this->assertSame( [ [ 600, 0, 1 ] ], $this->retries_scheduled() );
+	}
+
+	public function test_a_question_cannot_send_more_than_its_requests(): void {
+		$sent    = 0;
+		$adapter = $this->adapter_answering(
+			static function ( Account $account, Part_Request $request ) use ( &$sent ): array {
+				while ( $sent < 100 ) {
+					$request->take();
+					++$sent;
+				}
+				return [];
+			}
+		);
+		$check   = new Part_Check( $this->accounts(), $adapter, $this->clock() );
+
+		$this->assertSame( [], $check->run( $this->account_now() ) );
+		$this->assertSame( Part_Request::MAX_CALLS, $sent );
+		$this->assertSame( 60, $check->seconds_left( $this->account_now() ) );
+	}
+
+	public function test_a_part_left_unread_keeps_the_others_and_is_asked_again(): void {
+		$adapter = $this->adapter_answering(
+			static function ( Account $account, Part_Request $request ): array {
+				$request->retry_later();
+				return [ Part_State::refused( Account_Part::ORDERS, self::REFUSAL ) ];
+			}
+		);
+
+		$this->runner( $adapter )->run( $this->account_id );
+
+		$this->assertFalse( $this->account_now()->allows_part( Account_Part::ORDERS ) );
+		$this->assertSame( [ [ 60, 1, 0 ] ], $this->retries_scheduled() );
+	}
+
+	public function test_a_recheck_that_reads_nothing_keeps_the_stored_refusal_of_the_tested_keys_only(): void {
+		$this->learn( [ Part_State::refused( Account_Part::PUBLICATION, self::REFUSAL, self::NOTE ) ] );
+		$adapter  = $this->adapter_with_parts( [] );
+		$accounts = $this->accounts();
+		$recheck  = \Closure::bind(
+			function ( Account $probe ) use ( $accounts, $adapter ): Account {
+				$this->store   = $accounts;
+				$this->adapter = $adapter;
+
+				return $this->check_parts( $probe );
+			},
+			( new \ReflectionClass( Accounts_Sections::class ) )->newInstanceWithoutConstructor(),
+			Accounts_Sections::class
+		);
+
+		$same  = $recheck( new Account( $this->account_id, Sqlite_Tables::MARKETPLACE_ID, 'Shop', true, $this->account_now()->credentials() ) );
+		$other = $recheck(
+			new Account(
+				$this->account_id,
+				Sqlite_Tables::MARKETPLACE_ID,
+				'Shop',
+				true,
+				[
+					'cabinet_ref' => 'cabinet-4417',
+					'api_token'   => 'tok-new-2222',
+				]
+			)
+		);
+
+		$this->assertFalse( $same->allows_part( Account_Part::PUBLICATION ) );
+		$this->assertSame( [], $other->part_states() );
+	}
+
+	public function test_each_blocked_action_carries_its_own_whole_reason(): void {
+		$this->learn(
+			[
+				Part_State::refused( Account_Part::PRICES, str_repeat( 'Marketplace sentence. ', 40 ), 'PRICE_NOTE' ),
+				Part_State::refused( Account_Part::PUBLICATION, 'Publication refused', 'PUBLICATION_NOTE' ),
+			]
+		);
+
+		$line = Product_Action_Parts::account_line( $this->account_now(), Activity_Normalizer::idle_account(), [ Remote_Cards_Definition::REFRESH, Remote_Cards_Definition::IMPORT ] );
+
+		$this->assertStringContainsString( 'PRICE_NOTE', $line['blocked_reasons'][ Remote_Cards_Definition::REFRESH ] );
+		$this->assertStringContainsString( 'PUBLICATION_NOTE', $line['blocked_reasons'][ Remote_Cards_Definition::IMPORT ] );
+		$this->assertStringNotContainsString( 'PRICE_NOTE', $line['blocked_reasons'][ Remote_Cards_Definition::IMPORT ] );
+		$this->assertLessThanOrEqual( Part_Text::MAX_LENGTH, mb_strlen( $line['blocked_reasons'][ Remote_Cards_Definition::REFRESH ] ) );
+		$this->assertStringContainsString( Part_Text::label( Account_Part::PUBLICATION ), $line['text'] );
+		$this->assertLessThanOrEqual( Part_Text::MAX_LENGTH, mb_strlen( $line['text'] ) );
 	}
 
 	public function test_a_part_never_asked_about_is_open_and_a_refused_one_is_not(): void {
@@ -141,9 +343,8 @@ final class AccountPartsTest extends Sync_Test_Case {
 
 	public function test_the_daily_job_asks_about_the_account(): void {
 		$adapter = $this->adapter_with_parts( [ Part_State::refused( Account_Part::ORDERS, self::REFUSAL ) ] );
-		$runner  = new Check_Parts_Runner( $this->names(), $this->job_gate(), $this->accounts(), Sqlite_Tables::MARKETPLACE_ID, new Part_Check( $this->accounts(), $adapter, $this->clock() ), $this->classifier, [ $this, 'log_line' ] );
 
-		$runner->run( $this->account_id );
+		$this->runner( $adapter )->run( $this->account_id );
 
 		$this->assertFalse( $this->account_now()->allows_part( Account_Part::ORDERS ) );
 	}

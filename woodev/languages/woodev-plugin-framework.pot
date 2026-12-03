@@ -14537,3 +14537,15 @@ msgstr ""
 #: marketplace/settings/class-part-fields.php:109
 msgid "Проверить доступ к этому разделу нельзя. Пока переключатель выключен, плагин с ним не работает."
 msgstr ""
+
+#. translators: %s: names of the closed access parts.
+#: marketplace/admin/pages/products/class-product-action-parts.php
+#, php-format
+msgid "Закрыты разделы доступа: %s. Причина написана у каждой выключенной кнопки."
+msgstr ""
+
+#. translators: %d: minutes.
+#: marketplace/admin/pages/tools/class-check-access-tool.php
+#, php-format
+msgid "Маркетплейс сейчас не отвечает на этот вопрос или просит подождать: прежние состояния разделов сохранены. Повторить можно через %d мин."
+msgstr ""

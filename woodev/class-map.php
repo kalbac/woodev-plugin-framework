@@ -68,6 +68,8 @@ return [
 	'Woodev\\Framework\\Marketplace\\Account\\Credential_Limits' => 'woodev/marketplace/account/interface-credential-limits.php',
 	'Woodev\\Framework\\Marketplace\\Account\\Health_Result' => 'woodev/marketplace/account/class-health-result.php',
 	'Woodev\\Framework\\Marketplace\\Account\\Key_Expiry' => 'woodev/marketplace/account/class-key-expiry.php',
+	'Woodev\\Framework\\Marketplace\\Account\\Part_Request' => 'woodev/marketplace/account/class-part-request.php',
+	'Woodev\\Framework\\Marketplace\\Account\\Part_Request_Spent' => 'woodev/marketplace/account/class-part-request-spent.php',
 	'Woodev\\Framework\\Marketplace\\Account\\Part_State' => 'woodev/marketplace/account/class-part-state.php',
 	'Woodev\\Framework\\Marketplace\\Account\\Secret_Cipher' => 'woodev/marketplace/account/class-secret-cipher.php',
 	'Woodev\\Framework\\Marketplace\\Admin\\Admin_Collector' => 'woodev/marketplace/admin/class-admin-collector.php',

@@ -8,7 +8,6 @@
 namespace Woodev\Framework\Marketplace\Jobs;
 
 use Woodev\Framework\Marketplace\Account\Account;
-use Woodev\Framework\Marketplace\Account\Account_Part;
 use Woodev\Framework\Marketplace\Data\Wpdb_Account_Store;
 use Woodev\Framework\Marketplace\Diagnostics\Api_Error_Ring;
 use Woodev\Framework\Marketplace\Flows\Catalog_Refresher;
@@ -177,7 +176,7 @@ final class Refresh_Catalog_Runner {
 		$wait     = 0;
 
 		if ( null !== $resolved ) {
-			list( $account, $wait ) = $this->gate->check( $resolved, Account_Part::PUBLICATION );
+			list( $account, $wait ) = $this->gate->check( $resolved );
 		}
 
 		if ( null === $account ) {
@@ -215,19 +214,12 @@ final class Refresh_Catalog_Runner {
 	}
 
 	/**
-	 * Finds the account that pays when the job names none: the first enabled one that may use the publication part, or the first
-	 * enabled one when none may (the gate then puts the job off).
+	 * Finds the account that pays when the job names none: the first enabled one.
 	 *
 	 * @return int|null Null when there is none; the job then has nothing to do.
 	 */
 	private function first_enabled(): ?int {
 		$enabled = $this->accounts->all( $this->marketplace_id, true );
-
-		foreach ( $enabled as $account ) {
-			if ( $account->allows_part( Account_Part::PUBLICATION ) ) {
-				return $account->id();
-			}
-		}
 
 		return isset( $enabled[0] ) ? $enabled[0]->id() : null;
 	}

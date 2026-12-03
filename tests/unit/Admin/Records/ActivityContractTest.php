@@ -183,6 +183,17 @@ class ActivityContractTest extends TestCase {
 		$this->assertSame( [ 'sync_all' ], $out['blocked_actions'] );
 	}
 
+	public function test_a_blocked_account_action_may_carry_its_own_reason(): void {
+		$line = [ 'text' => 'Часть закрыта.', 'blocked_actions' => [ 'sync_all' ] ];
+		$out  = Activity_Normalizer::account( $this->definition, $line + [ 'blocked_reasons' => [ 'sync_all' => 'Цены закрыты.' ] ] );
+
+		$this->assertSame( [ 'sync_all' => 'Цены закрыты.' ], $out['blocked_reasons'] );
+		$this->assertArrayNotHasKey( 'blocked_reasons', Activity_Normalizer::account( $this->definition, $line ) );
+
+		$this->expectException( \UnexpectedValueException::class );
+		Activity_Normalizer::account( $this->definition, [ 'text' => 'x', 'blocked_reasons' => [ 'sync_all' => 'Цены закрыты.' ] ] );
+	}
+
 	public function test_no_account_activity_is_idle_and_an_active_one_must_say_what_is_going_on(): void {
 		$this->assertFalse( Activity_Normalizer::account( $this->definition, null )['active'] );
 

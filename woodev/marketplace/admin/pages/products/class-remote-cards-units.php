@@ -108,7 +108,7 @@ final class Remote_Cards_Units {
 					],
 				],
 			],
-			'actions'      => $this->actions( $units, $busy ),
+			'actions'      => $this->rows->within_access( $account_id, $this->actions( $units, $busy ) ),
 			'selectable'   => $this->importable,
 			'has_children' => true,
 			'activity'     => $busy ? Remote_Cards_Rows::importing_activity() : Activity_Normalizer::idle(),

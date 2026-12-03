@@ -66,12 +66,18 @@ export function useActivityState( state: ActivityState ): ActivityHealth {
 }
 
 /**
- * Why an account action cannot run right now — the account line's sentence — or an empty string. For an action
- * part to call from its bulk toolbar.
+ * Why an account action cannot run right now — its own sentence, else the account line's — or an empty string. For an
+ * action part to call from its bulk toolbar.
  *
  * @param health   The state from {@link useActivityState}.
  * @param actionId The action's id.
  */
 export function accountBlockedReason( health: ActivityHealth, actionId: string ): string {
-	return health.account?.blocked_actions.includes( actionId ) ? health.account.text : '';
+	const account = health.account;
+
+	if ( ! account?.blocked_actions.includes( actionId ) ) {
+		return '';
+	}
+
+	return account.blocked_reasons?.[ actionId ] ?? account.text;
 }

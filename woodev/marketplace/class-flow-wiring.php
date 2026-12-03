@@ -787,7 +787,10 @@ if ( ! class_exists( '\\Woodev\\Framework\\Marketplace\\Flow_Wiring' ) ) :
 				return;
 			}
 
-			( new Check_Parts_Runner( $this->names, $this->gate, $this->accounts, $this->adapter->id(), new Part_Check( $this->accounts, $this->adapter ), $this->adapter->error_classifier(), $this->log_error ) )->register();
+			$job   = Check_Parts_Runner::job( $this->gate, $this->adapter->error_classifier(), $this->ring, $this->log_error );
+			$check = new Part_Check( $this->accounts, $this->adapter );
+
+			( new Check_Parts_Runner( $this->names, $job, $this->accounts, $this->adapter->id(), $check, $this->log_error ) )->register();
 		}
 
 		/**

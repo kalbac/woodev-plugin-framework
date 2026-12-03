@@ -112,6 +112,20 @@ final class Part_Fields {
 	}
 
 	/**
+	 * The settings of a part; the prices also own the account's price rule and the switch that shows it.
+	 *
+	 * @param string $part Part.
+	 * @return string[]
+	 */
+	private static function settings_of( string $part ): array {
+		if ( Account_Part::PRICES !== $part ) {
+			return self::SETTINGS[ $part ];
+		}
+
+		return array_merge( self::SETTINGS[ $part ], [ Accounts_Sections::OVERRIDE_PRICES ], array_keys( Shared_Fields::PRICE_RULE_FIELDS ) );
+	}
+
+	/**
 	 * Switches off the settings of a refused part, with the reason under each.
 	 *
 	 * @param Settings_Handler $handler Handler.
@@ -121,7 +135,7 @@ final class Part_Fields {
 	 * @return void
 	 */
 	private static function switch_off( Settings_Handler $handler, string $key, string $part, string $reason ): void {
-		foreach ( self::SETTINGS[ $part ] as $field ) {
+		foreach ( self::settings_of( $part ) as $field ) {
 			$setting = $handler->get_setting( Accounts_Sections::setting_id( $key, $field ) );
 			$control = null === $setting ? null : $setting->get_control();
 

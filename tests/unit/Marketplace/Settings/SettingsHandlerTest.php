@@ -985,6 +985,10 @@ final class SettingsHandlerTest extends TestCase {
 		$this->assertTrue( $price->is_disabled() );
 		$this->assertStringContainsString( 'Subscription is required.', $price->get_disabled_reason() );
 		$this->assertStringContainsString( 'Нужна подписка', $price->get_disabled_reason() );
+
+		foreach ( [ Accounts_Sections::OVERRIDE_PRICES, 'price_base', 'price_markup_kind', 'price_markup' ] as $rule ) {
+			$this->assertTrue( $handler->get_setting( "account_{$acc_id}_{$rule}" )->get_control()->is_disabled(), $rule );
+		}
 		$this->assertNotNull( $handler->get_setting( $switch ) );
 		$this->assertNull( $handler->get_setting( "account_{$acc_id}_" . Account_Part::switch_key( Account_Part::PRICES ) ) );
 

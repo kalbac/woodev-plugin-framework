@@ -7,6 +7,7 @@
 
 namespace Woodev\Framework\Marketplace\Admin\Shared;
 
+use Woodev\Framework\Admin\Records\Activity_Normalizer;
 use Woodev\Framework\Marketplace\Account\Account;
 use Woodev\Framework\Marketplace\Account\Account_Part;
 use Woodev\Framework\Marketplace\Account\Part_State;
@@ -20,6 +21,11 @@ defined( 'ABSPATH' ) || exit;
  * @since 2.1.36
  */
 final class Part_Text {
+	/**
+	 * Longest reason of one closed part: what the records engine takes beside a disabled control.
+	 */
+	public const MAX_LENGTH = Activity_Normalizer::MAX_TEXT_LENGTH;
+
 	/**
 	 * Name of a part.
 	 *
@@ -58,6 +64,7 @@ final class Part_Text {
 
 	/**
 	 * Why a part that is not open is held back: the marketplace refuses it, or the merchant has not switched an unknown one on.
+	 * No longer than {@see self::MAX_LENGTH}: a long sentence of the marketplace is cut, the plugin's one stays whole.
 	 *
 	 * @since 2.1.36
 	 *
@@ -73,7 +80,17 @@ final class Part_Text {
 		}
 
 		/* translators: 1: name of a part of the account's access, like «Остатки», 2: why it is closed. */
-		return trim( sprintf( __( 'Раздел «%1$s» для этого аккаунта закрыт. %2$s', 'woodev-plugin-framework' ), $label, self::reason( $state ) ) );
+		$frame = __( 'Раздел «%1$s» для этого аккаунта закрыт. %2$s', 'woodev-plugin-framework' );
+		$full  = trim( sprintf( $frame, $label, self::reason( $state->marketplace_message(), $state->note() ) ) );
+		$over  = mb_strlen( $full ) - self::MAX_LENGTH;
+
+		if ( $over <= 0 ) {
+			return $full;
+		}
+
+		$message = mb_substr( $state->marketplace_message(), 0, max( 0, mb_strlen( $state->marketplace_message() ) - $over - 2 ) ) . '…';
+
+		return mb_substr( trim( sprintf( $frame, $label, self::reason( $message, $state->note() ) ) ), 0, self::MAX_LENGTH );
 	}
 
 	/**
@@ -138,7 +155,7 @@ final class Part_Text {
 
 		if ( Part_State::REFUSED === $state->state() ) {
 			/* translators: %s: why the part is closed. */
-			return trim( sprintf( __( 'Закрыт. %s', 'woodev-plugin-framework' ), self::reason( $state ) ) );
+			return trim( sprintf( __( 'Закрыт. %s', 'woodev-plugin-framework' ), self::reason( $state->marketplace_message(), $state->note() ) ) );
 		}
 
 		$switch = $account->allows_part( $part )
@@ -151,11 +168,12 @@ final class Part_Text {
 	/**
 	 * The marketplace's sentence and the plugin's, in that order.
 	 *
-	 * @param Part_State $state State.
+	 * @param string $marketplace_message The marketplace's sentence.
+	 * @param string $note                The plugin's sentence.
 	 * @return string
 	 */
-	private static function reason( Part_State $state ): string {
-		return trim( self::sentence( $state->marketplace_message() ) . ' ' . self::sentence( $state->note() ) );
+	private static function reason( string $marketplace_message, string $note ): string {
+		return trim( self::sentence( $marketplace_message ) . ' ' . self::sentence( $note ) );
 	}
 
 	/**

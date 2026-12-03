@@ -715,6 +715,9 @@ variations are child rows read lazily through `get_children()`, each with its ow
 actions and activity. Selecting a parent selects its eligible children; the server normalises
 parent/child selection to distinct domain targets so a variation is never processed twice.
 
+The account line (`account_activity`) may carry `blocked_reasons` (action id → sentence, since `2.1.36`); a blocked account
+action without one is explained by the line's `text`.
+
 ```typescript
 type RowActivity = {
   locked: boolean;
@@ -2285,7 +2288,7 @@ B6.
 ## Parts of an account's access (#2102)
 
 Card AF6 of the [Avito design](../specs/2026-11-30-avito-plugin-design.md) (§6, D1; `2.1.36`). An **optional**
-`Account\Account_Parts` beside the adapter: `check_parts( Account ): Part_State[]` for `publication`, `stock`, `prices`,
+`Account\Account_Parts` beside the adapter: `check_parts( Account, Part_Request ): Part_State[]` for `publication`, `stock`, `prices`,
 `orders`. An adapter without it is unchanged.
 
 | State | What it is | Jobs of the part | Screens |
@@ -2296,6 +2299,12 @@ Card AF6 of the [Avito design](../specs/2026-11-30-avito-plugin-design.md) (§6,
 
 - A part never asked about is open. A part left out of the answer keeps its stored state; a failure that is not about one part
   is thrown. A part that turns available works at the next job, without reconnecting.
+- The question is bounded: `Part_Request` allows 8 remote requests in 20 s, the adapter calls `take()` before each one, and
+  reports a part left unread for a passing cause with `retry_later()`.
+- `Jobs\Part_Check` holds the next question back for every entry point: a throttle for the named wait, a passing failure,
+  spent bounds or an unread part for the next `Backoff` step. The hold lives in `accounts.parts`, so new keys start without it.
+- The daily job runs in `Account_Job` (claim, put-offs, up to 3 attempts); the tool answers when it may be repeated.
+- A recheck that reads nothing keeps the stored states in the connection answer, for the same keys only.
 - Learned by `Jobs\Part_Check` from «Проверить подключение», the tool «Проверить доступ» and the daily `check_parts` job —
   never from a write. Stored in `accounts.parts` (schema revision 10), fenced by the credentials; new credentials forget it.
 - A `401` of a refused part must not be classified as `PAUSE_ACCOUNT` by the plugin's classifier: it pauses nothing.
@@ -2304,10 +2313,16 @@ Card AF6 of the [Avito design](../specs/2026-11-30-avito-plugin-design.md) (§6,
 
 | Part | Jobs | Actions and settings |
 |---|---|---|
-| publication | export batch, task poll, offer id rename, import, catalogue refresh | export, archive, import; «import» setting |
-| prices | linking, price flush, refresh, poll | link by article, card list refresh, send and pull prices; price direction |
+| publication | export batch, task poll, offer id rename, import | export, archive, import; «import» setting |
+| prices | linking, price flush, refresh, poll | link by article, card list refresh, send and pull prices; price direction, the account's price rule and its switch |
 | stock | stock flush, reconcile | send stock; warehouse and stock mode |
 | orders | postings, shipments, labels, carrier news | every order write (`Posting_Action_Gate::write_refusal()`); orders settings |
+
+The catalogue refresh is **not** gated: category documents are readable without the subscription (spec §7.1).
+
+A disabled control carries its own part's reason: row actions in the row (card rows included), account actions in
+`account_activity.blocked_reasons`. `Part_Text` keeps one part's sentence within 500 characters by cutting only the
+marketplace's one; the account line names the closed parts when the full sentences do not fit.
 
 Local work (price recompute, stock recording) is not gated. Sentences come from `Admin\Shared\Part_Text` everywhere;
 diagnostics list every part, and «why not syncing» names a closed one.

@@ -22,14 +22,17 @@ interface Account_Parts {
 	 * Reads how the marketplace stands on each part of an account, with **read** requests the plugin makes anyway — never with a
 	 * write made to probe.
 	 *
-	 * A part the plugin could not read this time (a timeout, a throttle, a 5xx) is left out of the answer: the stored state
-	 * stays. A refusal of one method is the answer for its part, not an error. A failure that is not about one part (the keys are
-	 * not accepted) is thrown, and the adapter's error classifier judges it as it judges any other failure.
+	 * The question is bounded: ask `$request` before every remote request ({@see Part_Request::take()}) and send nothing when it
+	 * refuses. A part the plugin could not read this time (a timeout, a throttle, a 5xx) is left out of the answer, so the stored
+	 * state stays, and reported with {@see Part_Request::retry_later()}. A refusal of one method is the answer for its part, not
+	 * an error. A failure that is not about one part (the keys are not accepted, the whole marketplace is down or throttles) is
+	 * thrown, and the adapter's error classifier judges it as it judges any other failure.
 	 *
 	 * @since 2.1.36
 	 *
-	 * @param Account $account Account, with its credentials.
+	 * @param Account      $account Account, with its credentials.
+	 * @param Part_Request $request What this question may spend.
 	 * @return Part_State[] One state per part that could be read.
 	 */
-	public function check_parts( Account $account ): array;
+	public function check_parts( Account $account, Part_Request $request ): array;
 }

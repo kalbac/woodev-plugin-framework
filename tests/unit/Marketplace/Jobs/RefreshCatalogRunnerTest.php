@@ -7,6 +7,8 @@
 
 namespace Woodev\Tests\Unit\Marketplace\Jobs;
 
+use Woodev\Framework\Marketplace\Account\Account_Part;
+use Woodev\Framework\Marketplace\Account\Part_State;
 use Brain\Monkey\Actions;
 use Woodev\Framework\Marketplace\Account\Account;
 use Woodev\Framework\Marketplace\Flows\Refresh_Result;
@@ -130,6 +132,19 @@ final class RefreshCatalogRunnerTest extends Export_Test_Case {
 		$this->runner()->run( Refresh_Catalog_Runner::FIRST_ENABLED );
 
 		$this->assertSame( [ $second ], array_column( $this->refresher->calls, 0 ) );
+	}
+
+	/**
+	 * Category documents are readable without the subscription, so a refused publication part holds nothing back.
+	 *
+	 * @return void
+	 */
+	public function test_a_refused_publication_part_does_not_hold_the_catalogue_back(): void {
+		$this->accounts()->set_part_states_for_credentials( $this->account_id, $this->account_now()->credentials(), [ Part_State::refused( Account_Part::PUBLICATION, 'No subscription.' ) ] );
+
+		$this->runner()->run( $this->account_id, 0, 0 );
+
+		$this->assertSame( [ $this->account_id ], array_column( $this->refresher->calls, 0 ) );
 	}
 
 	/**
