@@ -17,7 +17,8 @@ defined( 'ABSPATH' ) || exit;
  *
  * When results arrive earlier, the adapter's plugin says so with
  * `do_action( 'woodev_{plugin id}_import_results_arrived', $account_id )` and the account's open tasks are polled at once.
- * A task has at most one pending poll.
+ * A task has at most one pending poll. A task waiting after a failure, a throttle or an account pause is not woken: the wait and
+ * the failure count stand ({@see \Woodev\Framework\Marketplace\Jobs\Poll_Hold}).
  *
  * Deadlines ({@see Import_Deadlines}) are checked when a task is polled, so one may pass up to one interval late.
  *

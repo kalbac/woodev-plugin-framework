@@ -1394,11 +1394,16 @@ owns no unfinished link and is not woken.
 
 **One pending poll per task.** A wake that merely added an action would start a second chain that never ends, and so would the
 recovery sweep once the interval exceeds its 30-minute window. With a cadence: a wake, a wait and a retry **replace** the
-pending poll; a run's regular next poll and the sweep **leave** a pending one alone, so a signal that arrives during a run
-survives it.
+pending poll; the first poll, a run's regular next poll and the sweep **leave** a pending one alone, so a signal that arrives
+during a run survives it. «Look, cancel, schedule» is not atomic in Action Scheduler, so each change runs under
+`GET_LOCK` per task (`Jobs\Poll_Queue_Lock`, waits 5 s; when it stays taken nothing is scheduled and the sweep recovers).
 
-**Limits.** Deadlines are checked at a poll, so one may pass up to an interval late. A wake restarts the failure ladder and does
-not wait out a pending retry or throttle delay (the request governor still applies).
+**A wake never cuts a wait.** A failure, a throttle or an account pause stores `result.poll_hold` on the task row — failed polls
+in a row and «not before» (`Jobs\Poll_Hold`). A wake leaves a held task's queue alone, and a poll that runs early anyway (a
+signal that overlapped a failing run, a busy account, the sweep) reschedules itself to the end of the hold without a request,
+keeping the stored failure count. Only a successful poll clears it. So the backoff and the five-failure cap stand.
+
+**Limits.** Deadlines are checked at a poll, so one may pass up to an interval, or a wait, late.
 
 ## The run's claim handed to the export gateway (#2054, `2.1.29`)
 

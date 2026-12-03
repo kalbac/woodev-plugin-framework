@@ -44,6 +44,13 @@ final class Fake_Action_Scheduler {
 	public $zero_after = [];
 
 	/**
+	 * Runs once just before the next action is stored, to interleave a second request.
+	 *
+	 * @var callable|null
+	 */
+	public $before_next_add;
+
+	/**
 	 * Replaces the Action Scheduler functions.
 	 *
 	 * @return self
@@ -209,6 +216,12 @@ final class Fake_Action_Scheduler {
 	 * @throws \RuntimeException When told to throw.
 	 */
 	public function add( string $hook, array $args, string $kind, int $delay = 0, string $group = '' ): int {
+		if ( null !== $this->before_next_add ) {
+			$interleaved           = $this->before_next_add;
+			$this->before_next_add = null;
+			$interleaved();
+		}
+
 		if ( isset( $this->throw_for[ $hook ] ) ) {
 			throw new \RuntimeException( 'Action Scheduler is not loaded' );
 		}

@@ -161,6 +161,13 @@ final class Poll_Task_Runner {
 	private $clock;
 
 	/**
+	 * The delays and failure counts the polls of an adapter with its own cadence keep.
+	 *
+	 * @var Poll_Hold
+	 */
+	private $holds;
+
+	/**
 	 * Creates the runner.
 	 *
 	 * @since 2.1.0
@@ -189,6 +196,7 @@ final class Poll_Task_Runner {
 		$this->ring       = $ring;
 		$this->log_error  = $log_error;
 		$this->clock      = $clock ?? 'time';
+		$this->holds      = new Poll_Hold( $ledger, $this->clock );
 	}
 
 	/**
@@ -207,7 +215,8 @@ final class Poll_Task_Runner {
 	}
 
 	/**
-	 * Polls the open import tasks of an account at once, instead of at their next turn. Does nothing for an adapter without
+	 * Polls the open import tasks of an account at once, instead of at their next turn. A task that waits after a failure, a
+	 * throttle or an account pause keeps its wait ({@see Poll_Hold}). Does nothing for an adapter without
 	 * {@see Import_Poll_Schedule}.
 	 *
 	 * @since 2.1.36
@@ -222,7 +231,9 @@ final class Poll_Task_Runner {
 
 		try {
 			foreach ( $this->tasks_to_wake( (int) $account_id ) as $task ) {
-				$this->poll_later( $task, 0, 0 );
+				if ( 0 === $this->holds->seconds_left( $task ) ) {
+					$this->poll_later( $task, 0, 0 );
+				}
 			}
 		} catch ( \Throwable $e ) {
 			$this->report( (int) $account_id, 'poll_task wake failed; the tasks keep their cadence: ' . $e->getMessage() );
@@ -316,7 +327,14 @@ final class Poll_Task_Runner {
 		}
 
 		try {
-			$this->execute( $account, $task, $attempt, $fence );
+			if ( null !== $this->poll_schedule() ) {
+				$task    = $this->ledger->get( (int) $task->task_id() ) ?? $task; // Read again under the claim: the hold may be new.
+				$attempt = max( $attempt, $this->holds->failures( $task ) );
+			}
+
+			if ( ! $this->wait_out_hold( $task, $attempt ) ) {
+				$this->execute( $account, $task, $attempt, $fence );
+			}
 		} catch ( \Throwable $e ) {
 			$this->unexpected( $account, $task, $attempt, $fence, $e );
 		} finally {
@@ -344,6 +362,10 @@ final class Poll_Task_Runner {
 
 		if ( self::PHASE_HANDLED === $cards ) {
 			return;
+		}
+
+		if ( null !== $this->poll_schedule() ) {
+			$this->holds->clear( $task );
 		}
 
 		if ( self::PHASE_OPEN === $import || self::PHASE_OPEN === $cards ) {
@@ -784,20 +806,20 @@ final class Poll_Task_Runner {
 
 		if ( $error->is( Remote_Error::PAUSE_ACCOUNT ) ) {
 			$this->gate->pause()->apply( $account, $error );
-			$this->poll_later( $task, $attempt, Account_Pause::SECONDS );
+			$this->retry_later( $task, $attempt, Account_Pause::SECONDS );
 
 			return self::PHASE_HANDLED;
 		}
 
 		if ( $error->is( Remote_Error::THROTTLE ) ) {
 			// A wait is not a failed poll; the 24 h / 3 h deadlines still bound the task.
-			$this->poll_later( $task, $attempt, max( 1, (int) ( $error->retry_after() ?? Backoff::seconds_after( 1 ) ) ) );
+			$this->retry_later( $task, $attempt, max( 1, (int) ( $error->retry_after() ?? Backoff::seconds_after( 1 ) ) ) );
 
 			return self::PHASE_HANDLED;
 		}
 
 		if ( $attempt + 1 < self::MAX_ATTEMPTS ) {
-			$this->poll_later( $task, $attempt + 1, Backoff::seconds_after( $attempt + 1 ) );
+			$this->retry_later( $task, $attempt + 1, Backoff::seconds_after( $attempt + 1 ) );
 
 			return self::PHASE_HANDLED;
 		}
@@ -825,7 +847,7 @@ final class Poll_Task_Runner {
 		}
 
 		if ( $attempt + 1 < self::MAX_ATTEMPTS ) {
-			$this->poll_later( $task, $attempt + 1, Backoff::seconds_after( $attempt + 1 ) );
+			$this->retry_later( $task, $attempt + 1, Backoff::seconds_after( $attempt + 1 ) );
 
 			return;
 		}
@@ -1144,6 +1166,46 @@ final class Poll_Task_Runner {
 	}
 
 	/**
+	 * Puts a poll that came early back to the end of its hold, without asking the marketplace anything.
+	 *
+	 * @param Async_Task $task    Task.
+	 * @param int        $attempt Failed polls in a row.
+	 * @return bool False when nothing holds the task.
+	 */
+	private function wait_out_hold( Async_Task $task, int $attempt ): bool {
+		$left = null === $this->poll_schedule() ? 0 : $this->holds->seconds_left( $task );
+
+		if ( 0 === $left ) {
+			return false;
+		}
+
+		$this->poll_later( $task, $attempt, $left );
+
+		return true;
+	}
+
+	/**
+	 * Schedules a poll the marketplace or a failure made wait. With an adapter's own cadence the wait is stored first, so that no
+	 * poll brought forward cuts it short.
+	 *
+	 * @param Async_Task $task    Task.
+	 * @param int        $attempt Failed polls in a row.
+	 * @param int        $delay   Seconds to wait.
+	 * @return void
+	 */
+	private function retry_later( Async_Task $task, int $attempt, int $delay ): void {
+		if ( null !== $this->poll_schedule() ) {
+			try {
+				$this->holds->keep( (int) $task->task_id(), $attempt, $delay );
+			} catch ( \Throwable $e ) {
+				$this->report( $task->account_id(), 'poll_task ' . $task->task_id() . ' could not store its wait: ' . $e->getMessage() );
+			}
+		}
+
+		$this->poll_later( $task, $attempt, $delay );
+	}
+
+	/**
 	 * Schedules the task's regular next poll, or the sweep's. With an adapter's own cadence a poll already waiting stands
 	 * instead: it was queued by «results arrived» or by a run that had to wait, and is due no later.
 	 *
@@ -1152,16 +1214,21 @@ final class Poll_Task_Runner {
 	 * @return void
 	 */
 	private function poll_next( Async_Task $task, int $delay ): void {
-		if ( null !== $this->poll_schedule() && $this->scheduler->has_pending_poll( (int) $task->task_id() ) ) {
+		if ( null === $this->poll_schedule() ) {
+			$this->poll_later( $task, 0, $delay );
+
 			return;
 		}
 
-		$this->poll_later( $task, 0, $delay );
+		try {
+			$this->scheduler->poll_unless_pending( (int) $task->task_id(), $delay );
+		} catch ( \Throwable $e ) {
+			$this->report_unscheduled( $task, $e );
+		}
 	}
 
 	/**
-	 * Schedules a poll; a refusal by Action Scheduler is recorded, and the sweep picks the task up again. With an adapter's own
-	 * cadence it replaces the waiting one, so a task never runs on two chains of polls.
+	 * Schedules a poll. With an adapter's own cadence it replaces the waiting one.
 	 *
 	 * @param Async_Task $task    Task.
 	 * @param int        $attempt Failed polls in a row.
@@ -1170,14 +1237,25 @@ final class Poll_Task_Runner {
 	 */
 	private function poll_later( Async_Task $task, int $attempt, int $delay ): void {
 		try {
-			if ( null !== $this->poll_schedule() ) {
-				$this->scheduler->cancel_pending_polls( (int) $task->task_id() );
+			if ( null === $this->poll_schedule() ) {
+				$this->scheduler->poll_later( (int) $task->task_id(), $attempt, $delay );
+			} else {
+				$this->scheduler->replace_poll( (int) $task->task_id(), $attempt, $delay );
 			}
-
-			$this->scheduler->poll_later( (int) $task->task_id(), $attempt, $delay );
 		} catch ( \Throwable $e ) {
-			$this->report( $task->account_id(), 'poll_task ' . $task->task_id() . ' could not be rescheduled; the sweep picks it up: ' . $e->getMessage() );
+			$this->report_unscheduled( $task, $e );
 		}
+	}
+
+	/**
+	 * Records a poll that could not be scheduled; the sweep picks the task up again.
+	 *
+	 * @param Async_Task $task Task.
+	 * @param \Throwable $e    Why.
+	 * @return void
+	 */
+	private function report_unscheduled( Async_Task $task, \Throwable $e ): void {
+		$this->report( $task->account_id(), 'poll_task ' . $task->task_id() . ' could not be rescheduled; the sweep picks it up: ' . $e->getMessage() );
 	}
 
 	/**

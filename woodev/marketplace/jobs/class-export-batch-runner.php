@@ -484,13 +484,21 @@ final class Export_Batch_Runner {
 	}
 
 	/**
-	 * Returns how long after the submit a task is first polled: the adapter's own cadence ({@see Import_Poll_Schedule}), else
-	 * a minute.
+	 * Queues the first poll: in a minute, or after the adapter's own interval ({@see Import_Poll_Schedule}) unless
+	 * «results arrived» already queued one.
 	 *
-	 * @return int Seconds.
+	 * @param int $task_id Task id.
+	 * @return void
+	 * @throws \RuntimeException When the poll could not be queued.
 	 */
-	private function first_poll_delay(): int {
-		return null === $this->poll_schedule ? self::FIRST_POLL : $this->poll_schedule->import_poll_interval();
+	private function queue_first_poll( int $task_id ): void {
+		if ( null === $this->poll_schedule ) {
+			$this->scheduler->poll_later( $task_id, 0, self::FIRST_POLL );
+
+			return;
+		}
+
+		$this->scheduler->poll_unless_pending( $task_id, $this->poll_schedule->import_poll_interval() );
 	}
 
 	/**
@@ -502,7 +510,7 @@ final class Export_Batch_Runner {
 	 */
 	private function schedule_first_poll( int $account_id, int $task_id ): void {
 		try {
-			$this->scheduler->poll_later( $task_id, 0, $this->first_poll_delay() );
+			$this->queue_first_poll( $task_id );
 		} catch ( \Throwable $e ) {
 			$this->report( $account_id, 'export_batch: the poll of task ' . $task_id . ' could not be scheduled; the poll sweep picks it up: ' . $e->getMessage() );
 		}

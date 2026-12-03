@@ -44,14 +44,25 @@ final class Export_Scheduler {
 	private $names;
 
 	/**
+	 * Lock of a task's poll queue, or null when nothing replaces polls.
+	 *
+	 * @var Poll_Queue_Locking|null
+	 */
+	private $lock;
+
+	/**
 	 * Creates the scheduler.
 	 *
 	 * @since 2.1.0
+	 * @since 2.1.36 `$lock`.
 	 *
-	 * @param Job_Names $names Job names of the plugin.
+	 * @param Job_Names               $names Job names of the plugin.
+	 * @param Poll_Queue_Locking|null $lock  Lock taken around {@see self::replace_poll()} and
+	 *                                       {@see self::poll_unless_pending()}.
 	 */
-	public function __construct( Job_Names $names ) {
+	public function __construct( Job_Names $names, ?Poll_Queue_Locking $lock = null ) {
 		$this->names = $names;
+		$this->lock  = $lock;
 	}
 
 	/**
@@ -222,14 +233,80 @@ final class Export_Scheduler {
 	}
 
 	/**
-	 * Tells whether a poll of the task waits in the queue; a running one does not count.
+	 * Schedules a poll in place of any that waits, so the task never runs on two chains of polls.
 	 *
 	 * @since 2.1.36
 	 *
 	 * @param int $task_id Task id.
+	 * @param int $attempt Failed polls in a row.
+	 * @param int $delay   Seconds to wait.
+	 * @return void
+	 * @throws \RuntimeException When the queue stayed locked or Action Scheduler refuses the action.
+	 */
+	public function replace_poll( int $task_id, int $attempt, int $delay ): void {
+		$this->locked(
+			$task_id,
+			function () use ( $task_id, $attempt, $delay ): void {
+				$this->cancel_pending_polls( $task_id );
+				$this->poll_later( $task_id, $attempt, $delay );
+			}
+		);
+	}
+
+	/**
+	 * Schedules a poll only when none waits; a running one does not count.
+	 *
+	 * @since 2.1.36
+	 *
+	 * @param int $task_id Task id.
+	 * @param int $delay   Seconds to wait.
+	 * @return void
+	 * @throws \RuntimeException When the queue stayed locked or Action Scheduler refuses the action.
+	 */
+	public function poll_unless_pending( int $task_id, int $delay ): void {
+		$this->locked(
+			$task_id,
+			function () use ( $task_id, $delay ): void {
+				if ( ! $this->has_pending_poll( $task_id ) ) {
+					$this->poll_later( $task_id, 0, $delay );
+				}
+			}
+		);
+	}
+
+	/**
+	 * Runs a change of the task's poll queue while no other request changes it.
+	 *
+	 * @param int      $task_id Task id.
+	 * @param callable $change  `function (): void`.
+	 * @return void
+	 * @throws \RuntimeException When the queue stayed locked.
+	 */
+	private function locked( int $task_id, callable $change ): void {
+		if ( null === $this->lock ) {
+			$change();
+
+			return;
+		}
+
+		if ( ! $this->lock->acquire( $task_id ) ) {
+			throw new \RuntimeException( 'The poll queue of task ' . $task_id . ' is locked by another request.' ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
+		}
+
+		try {
+			$change();
+		} finally {
+			$this->lock->release( $task_id );
+		}
+	}
+
+	/**
+	 * Tells whether a poll of the task waits in the queue.
+	 *
+	 * @param int $task_id Task id.
 	 * @return bool
 	 */
-	public function has_pending_poll( int $task_id ): bool {
+	private function has_pending_poll( int $task_id ): bool {
 		foreach ( $this->poll_arguments( $task_id ) as $args ) {
 			$pending = as_get_scheduled_actions(
 				[
@@ -253,12 +330,10 @@ final class Export_Scheduler {
 	/**
 	 * Removes the polls of the task that wait in the queue.
 	 *
-	 * @since 2.1.36
-	 *
 	 * @param int $task_id Task id.
 	 * @return void
 	 */
-	public function cancel_pending_polls( int $task_id ): void {
+	private function cancel_pending_polls( int $task_id ): void {
 		foreach ( $this->poll_arguments( $task_id ) as $args ) {
 			as_unschedule_all_actions( $this->poll_hook(), $args, $this->names->group() );
 		}

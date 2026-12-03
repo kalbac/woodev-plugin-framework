@@ -86,6 +86,7 @@ use Woodev\Framework\Marketplace\Jobs\Label_Jobs;
 use Woodev\Framework\Marketplace\Jobs\License_Gate;
 use Woodev\Framework\Marketplace\Jobs\Link_Jobs;
 use Woodev\Framework\Marketplace\Jobs\Link_Scheduler;
+use Woodev\Framework\Marketplace\Jobs\Poll_Queue_Lock;
 use Woodev\Framework\Marketplace\Jobs\Poll_Task_Runner;
 use Woodev\Framework\Marketplace\Jobs\Posting_History_Cutoffs;
 use Woodev\Framework\Marketplace\Jobs\Posting_Jobs;
@@ -550,7 +551,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Marketplace\\Flow_Wiring' ) ) :
 			$adapter    = $this->adapter;
 			$classifier = $adapter->error_classifier();
 			$ledger     = new Wpdb_Task_Ledger( $this->db, $this->table( 'tasks' ), $this->table( 'task_items' ) );
-			$scheduler  = new Export_Scheduler( $this->names );
+			$scheduler  = new Export_Scheduler( $this->names, new Poll_Queue_Lock( $this->db, $this->table( 'tasks' ) ) );
 			$seeder     = new Card_Created_Seeder( $store, $this->contexts, $adapter->stock_policy() );
 			$names      = $this->names;
 			$lifecycle  = $adapter->card_lifecycle();

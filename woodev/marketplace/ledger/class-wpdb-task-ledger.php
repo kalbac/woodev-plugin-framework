@@ -677,7 +677,7 @@ final class Wpdb_Task_Ledger implements Task_Ledger {
 
 		if ( null !== $result ) {
 			$stored = $this->get( $task_id );
-			$kept   = null === $stored ? [] : array_intersect_key( $stored->result(), array_flip( [ 'sent_links', Async_Task::RESULT_BY_ARTICLES, Async_Task::RESULT_REFUSAL ] ) );
+			$kept   = null === $stored ? [] : array_intersect_key( $stored->result(), array_flip( [ 'sent_links', Async_Task::RESULT_BY_ARTICLES, Async_Task::RESULT_REFUSAL, Async_Task::RESULT_POLL_HOLD ] ) );
 			$result = array_merge( $result, $kept ); // What was sent, and how it was accepted, stay known whatever the outcome.
 
 			$columns['result'] = (string) json_encode( $result ); // phpcs:ignore WordPress.WP.AlternativeFunctions.json_encode_json_encode -- The marketplace layer calls no WordPress function.

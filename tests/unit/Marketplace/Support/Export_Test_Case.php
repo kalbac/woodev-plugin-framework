@@ -102,6 +102,13 @@ abstract class Export_Test_Case extends Sync_Test_Case {
 	protected $seed_failure;
 
 	/**
+	 * Lock of the poll queues, one for every scheduler of a test.
+	 *
+	 * @var Scripted_Poll_Queue_Lock
+	 */
+	protected $poll_lock;
+
+	/**
 	 * Links the seeding saw: link ids.
 	 *
 	 * @var int[]
@@ -133,6 +140,7 @@ abstract class Export_Test_Case extends Sync_Test_Case {
 		$this->seeded         = [];
 		$this->seeded_oversize = [];
 		$this->seed_failure = null;
+		$this->poll_lock    = new Scripted_Poll_Queue_Lock();
 		$this->mapping_id   = $this->mappings()->create( 'Блокноты', null, [ 'category_ref' => 'c-1' ], null, [] );
 		$this->mappings()->link_term_if_absent( self::TERM, $this->mapping_id );
 
@@ -278,7 +286,7 @@ abstract class Export_Test_Case extends Sync_Test_Case {
 	 * @return Export_Scheduler
 	 */
 	protected function export_scheduler(): Export_Scheduler {
-		return new Export_Scheduler( $this->names() );
+		return new Export_Scheduler( $this->names(), $this->poll_lock );
 	}
 
 	/**

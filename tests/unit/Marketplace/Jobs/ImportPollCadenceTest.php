@@ -9,10 +9,13 @@ namespace Woodev\Tests\Unit\Marketplace\Jobs;
 
 use Brain\Monkey\Actions;
 use Woodev\Framework\Marketplace\Data\Link_Record;
+use Woodev\Framework\Marketplace\Jobs\Backoff;
 use Woodev\Framework\Marketplace\Jobs\Job_Gate;
 use Woodev\Framework\Marketplace\Jobs\Poll_Task_Runner;
+use Woodev\Framework\Marketplace\Jobs\Remote_Error;
 use Woodev\Framework\Marketplace\Ledger\Async_Task;
 use Woodev\Tests\Unit\Marketplace\Support\Export_Test_Case;
+use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace\Fake_Remote_Exception;
 use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace\Scripted_Card_Lifecycle;
 use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace\Scripted_Scheduled_Lifecycle;
 
@@ -76,18 +79,109 @@ final class ImportPollCadenceTest extends Export_Test_Case {
 	}
 
 	/**
-	 * A poll waiting on the failure ladder is replaced too, not joined by a second one.
+	 * Signals repeated while the calls fail neither bring a retry forward nor restart the ladder: the fifth failure gives up.
 	 *
 	 * @return void
 	 */
-	public function test_waking_replaces_a_retry(): void {
+	public function test_repeated_signals_keep_the_backoff_and_the_failure_cap(): void {
 		$this->sent();
+
+		for ( $attempt = 1; $attempt < Poll_Task_Runner::MAX_ATTEMPTS; $attempt++ ) {
+			$this->fail_next_read();
+			$this->run_due_poll();
+			$this->poll_runner()->wake( $this->account_id );
+
+			$this->assertSame( [ Backoff::seconds_after( $attempt ) ], $this->delays() );
+			$this->assertSame( [ $this->task_id, $attempt ], $this->scheduler->of( self::POLL )[0]['args'] );
+
+			$this->now += Backoff::seconds_after( $attempt );
+		}
+
+		$this->fail_next_read();
+		$this->run_due_poll();
+
+		$this->assertSame( Async_Task::STATUS_FAILED, $this->ledger()->get( $this->task_id )->status() );
+		$this->assertCount( Poll_Task_Runner::MAX_ATTEMPTS, $this->lifecycle->reads );
+	}
+
+	/**
+	 * A throttle wait stands against a signal, and against a poll that comes early: nothing is asked before it ends.
+	 *
+	 * @return void
+	 */
+	public function test_a_throttle_wait_is_not_cut_short(): void {
+		$this->sent();
+		$this->lifecycle->failure = Fake_Remote_Exception::of( Remote_Error::THROTTLE, 'slow down', 600 );
+		$this->run_due_poll();
+		$this->now += 100;
+
+		$this->poll_runner()->wake( $this->account_id );
+		$this->assertSame( [ 600 ], $this->delays(), 'the retry still waits' );
+
+		$this->lifecycle->reads = [];
+		$this->run_due_poll();
+
+		$this->assertSame( [], $this->lifecycle->reads );
+		$this->assertSame( [ 500 ], $this->delays() );
+	}
+
+	/**
+	 * A signal during a run that then fails leaves the failure's retry, and a woken run that was already under way keeps it.
+	 *
+	 * @return void
+	 */
+	public function test_a_signal_during_a_failing_run_keeps_the_ladder(): void {
+		$this->sent();
+		$this->scheduler->start_running( self::POLL );
+		$this->poll_runner()->wake( $this->account_id );
+		$this->forget_running();
+		$this->fail_next_read();
+
+		$this->poll_runner()->run( $this->task_id, 0 );
+		$this->assertSame( [ Backoff::seconds_after( 1 ) ], $this->delays() );
+
+		$this->lifecycle->reads   = [];
 		$this->scheduler->actions = [];
-		$this->export_scheduler()->poll_later( $this->task_id, 3, 900 );
+		$this->poll_runner()->run( $this->task_id, 0 );
+
+		$this->assertSame( [], $this->lifecycle->reads );
+		$this->assertSame( [ $this->task_id, 1 ], $this->scheduler->of( self::POLL )[0]['args'] );
+	}
+
+	/**
+	 * A poll that succeeds ends the hold: the next signal wakes the task, and its failures count from one.
+	 *
+	 * @return void
+	 */
+	public function test_a_successful_poll_ends_the_hold(): void {
+		$this->sent();
+		$this->fail_next_read();
+		$this->run_due_poll();
+		$this->now += Backoff::seconds_after( 1 );
+		$this->run_due_poll();
 
 		$this->poll_runner()->wake( $this->account_id );
 
 		$this->assertSame( [ 0 ], $this->delays() );
+		$this->assertArrayNotHasKey( Async_Task::RESULT_POLL_HOLD, array_filter( $this->ledger()->get( $this->task_id )->result() ) );
+	}
+
+	/**
+	 * Two requests signalling at once leave one poll: the second cannot change the queue between the first one's cancel and
+	 * its insert.
+	 *
+	 * @return void
+	 */
+	public function test_concurrent_signals_leave_one_pending_poll(): void {
+		$this->sent();
+		$this->scheduler->before_next_add = function (): void {
+			$this->poll_runner()->wake( $this->account_id );
+		};
+
+		$this->poll_runner()->wake( $this->account_id );
+
+		$this->assertSame( [ 0 ], $this->delays() );
+		$this->assertSame( [], $this->poll_lock->held );
 	}
 
 	/**
@@ -196,6 +290,15 @@ final class ImportPollCadenceTest extends Export_Test_Case {
 		$this->task_id = (int) $this->task_of( $link );
 
 		return $link;
+	}
+
+	/**
+	 * Makes the marketplace refuse the next read.
+	 *
+	 * @return void
+	 */
+	private function fail_next_read(): void {
+		$this->lifecycle->failure = Fake_Remote_Exception::of( Remote_Error::FAIL, 'HTTP 502' );
 	}
 
 	/**
