@@ -66,6 +66,13 @@ final class Panel_View {
 	private $read_only_article;
 
 	/**
+	 * Whether the marketplace has warehouses.
+	 *
+	 * @var bool
+	 */
+	private $warehouses;
+
+	/**
 	 * Creates the view.
 	 *
 	 * @since 2.1.2
@@ -75,13 +82,15 @@ final class Panel_View {
 	 * @param bool         $prices   Whether the marketplace takes prices; false hides the price fields.
 	 * @param bool         $renames  Whether the adapter changes the article of a sent card ({@see \Woodev\Framework\Marketplace\Flows\Offer_Id_Renamer}).
 	 * @param string       $read_only_article The adapter's sentence for an article that is not typed at the product ({@see Read_Only_Article}), '' for an editable one.
+	 * @param bool         $warehouses Whether the marketplace has warehouses; false speaks of none. Added in 2.1.36.
 	 */
-	public function __construct( Screen_Names $names, bool $oversize = false, bool $prices = true, bool $renames = false, string $read_only_article = '' ) {
+	public function __construct( Screen_Names $names, bool $oversize = false, bool $prices = true, bool $renames = false, string $read_only_article = '', bool $warehouses = true ) {
 		$this->names             = $names;
 		$this->oversize          = $oversize;
 		$this->prices            = $prices;
 		$this->renames           = $renames;
 		$this->read_only_article = $read_only_article;
+		$this->warehouses        = $warehouses;
 	}
 
 	/**
@@ -779,7 +788,9 @@ final class Panel_View {
 			__( 'Что сайт отправляет на маркетплейс для этого товара. Выключите, если остатки или цены этого товара вы ведёте на маркетплейсе сами.', 'woodev-plugin-framework' )
 		);
 
-		$this->warehouse_field( $block['warehouse'], $base, $id );
+		if ( null !== $block['warehouse'] ) {
+			$this->warehouse_field( $block['warehouse'], $base, $id );
+		}
 		if ( $this->prices ) {
 			$this->price_fields( $block['price'], $base, $id );
 		}
@@ -1164,6 +1175,17 @@ final class Panel_View {
 	}
 
 	/**
+	 * What the panel of a variable product says about where its settings are.
+	 *
+	 * @return string
+	 */
+	private function parent_hint(): string {
+		return $this->warehouses
+			? __( 'Это вариативный товар: на маркетплейс уходит каждый вариант отдельной карточкой. Остатки, цены, склад и проверка товара — у каждого варианта.', 'woodev-plugin-framework' )
+			: __( 'Это вариативный товар: на маркетплейс уходит каждый вариант отдельной карточкой. Остатки, цены и проверка товара — у каждого варианта.', 'woodev-plugin-framework' );
+	}
+
+	/**
 	 * Prints the «?» in the top-right corner of the block. It opens a dialog with the help: that the buttons work with the saved product, what
 	 * each button does, and the category-wide «Связать по артикулу» as a text button with what it works on (a search over the whole category,
 	 * not over this one product). A variable product's help starts with how its variants are sent.
@@ -1177,7 +1199,7 @@ final class Panel_View {
 		$hints  = [];
 
 		if ( 'parent' === $block['kind'] ) {
-			$hints[] = __( 'Это вариативный товар: на маркетплейс уходит каждый вариант отдельной карточкой. Остатки, цены, склад и проверка товара — у каждого варианта.', 'woodev-plugin-framework' );
+			$hints[] = $this->parent_hint();
 
 			if ( isset( $labels['export'] ) ) {
 				$hints[] = __( 'Кнопка «Экспортировать» проверит все варианты сразу и покажет, что мешает.', 'woodev-plugin-framework' );

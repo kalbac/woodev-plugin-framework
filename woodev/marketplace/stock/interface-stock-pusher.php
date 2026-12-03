@@ -17,6 +17,9 @@ defined( 'ABSPATH' ) || exit;
  * Sends absolute stock quantities to a marketplace warehouse and reads them back. The adapter resolves the marketplace
  * key from each link's `remote_ids` (Ozon `offer_id` / `product_id`; Wildberries `chrtID`) and does the batching.
  *
+ * An adapter that reports {@see \Woodev\Framework\Marketplace\Capabilities\Capability::NO_WAREHOUSES} is always handed warehouse
+ * `0`, the listing itself (2.1.36).
+ *
  * @since 2.0.29
  */
 interface Stock_Pusher {

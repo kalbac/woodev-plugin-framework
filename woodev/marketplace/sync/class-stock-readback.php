@@ -98,6 +98,13 @@ final class Stock_Readback {
 	private $clock;
 
 	/**
+	 * How the marketplace holds stock.
+	 *
+	 * @var Stock_Model
+	 */
+	private $model;
+
+	/**
 	 * Creates the readback.
 	 *
 	 * @since 2.1.0
@@ -113,8 +120,9 @@ final class Stock_Readback {
 	 *                                        equal to it; `$read_started_at` is the moment before the read request, `$warehouse_id`
 	 *                                        the warehouse it was read in. Added in 2.1.8.
 	 * @param callable|null       $clock      `function (): int`; the system clock when null. Added in 2.1.8.
+	 * @param Stock_Model|null    $model      How the marketplace holds stock ({@see Stock_Model::of()}); warehouses when null. Added in 2.1.36.
 	 */
-	public function __construct( Wpdb_Link_Store $links, Stock_Pusher $pusher, Sync_State_Store $intents, Sync_State_Queue $queue, Mirror_Stock_Writer $mirror, Stock_Policy $policy, ?callable $on_applied = null, ?callable $clock = null ) {
+	public function __construct( Wpdb_Link_Store $links, Stock_Pusher $pusher, Sync_State_Store $intents, Sync_State_Queue $queue, Mirror_Stock_Writer $mirror, Stock_Policy $policy, ?callable $on_applied = null, ?callable $clock = null, ?Stock_Model $model = null ) {
 		$this->links      = $links;
 		$this->pusher     = $pusher;
 		$this->intents    = $intents;
@@ -123,6 +131,7 @@ final class Stock_Readback {
 		$this->policy     = $policy;
 		$this->on_applied = $on_applied;
 		$this->clock      = $clock ?? 'time';
+		$this->model      = $model ?? new Stock_Model();
 	}
 
 	/**
@@ -216,7 +225,7 @@ final class Stock_Readback {
 		$groups = [];
 
 		foreach ( $links as $link ) {
-			$warehouse = Stock_Warehouse::for_link( $account, $link );
+			$warehouse = $this->model->warehouse_for_link( $account, $link );
 			$product   = $this->links->by_product( $account->id(), $link->wc_product_id() );
 
 			if ( null !== $warehouse && null !== $product && $link->sync_stock() && Link_Record::STATE_CREATED === $link->card_state() ) {
@@ -257,11 +266,15 @@ final class Stock_Readback {
 		$product       = wc_get_product( $wc_product_id );
 		$row           = $this->queue->get( $key );
 
-		if ( ! $product instanceof \WC_Product || ! $product->managing_stock() || 'trash' === get_post_status( $wc_product_id ) || self::archive_pending( $row ) ) {
+		if ( ! $product instanceof \WC_Product || 'trash' === get_post_status( $wc_product_id ) || self::archive_pending( $row ) ) {
 			return null; // A removed product is the archive flow's: its stock is not «drift» and its archive must stay pending.
 		}
 
-		$wc_stock = (int) $product->get_stock_quantity();
+		$wc_stock = $this->shop_quantity( $run->account(), $product, $mode );
+
+		if ( null === $wc_stock ) {
+			return null;
+		}
 		$expected = self::DRIFT === $mode ? $this->policy->pushed_quantity( $wc_stock, $remote['reserved'] ) : Stock_Policy::mirrored_quantity( $remote['present'], $remote['reserved'] );
 		$entry    = [
 			'link_id'  => $link_id,
@@ -303,6 +316,23 @@ final class Stock_Readback {
 		$run->write( $this->queue->remember_remote( $key, $remote['present'], $remote['reserved'], $run->token() ) );
 
 		return $entry;
+	}
+
+	/**
+	 * The shop's number the readback is compared with. A product without stock management has one only where the marketplace
+	 * sends it ({@see Stock_Model}), and never in `marketplace` mode: there is no shop count to write into.
+	 *
+	 * @param Account     $account Account.
+	 * @param \WC_Product $product Product or variation.
+	 * @param string      $mode    {@see self::DRIFT}, {@see self::MIRROR} or {@see self::REFRESH}.
+	 * @return int|null
+	 */
+	private function shop_quantity( Account $account, \WC_Product $product, string $mode ): ?int {
+		if ( $product->managing_stock() ) {
+			return (int) $product->get_stock_quantity();
+		}
+
+		return self::MIRROR === $mode ? null : $this->model->unmanaged_quantity( $account, $product );
 	}
 
 	/**

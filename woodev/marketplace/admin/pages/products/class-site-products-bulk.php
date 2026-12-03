@@ -27,7 +27,7 @@ use Woodev\Framework\Marketplace\Sync\Price_Context;
 use Woodev\Framework\Marketplace\Sync\Price_Intents;
 use Woodev\Framework\Marketplace\Sync\Stock_Intents;
 use Woodev\Framework\Marketplace\Sync\Stock_Mode;
-use Woodev\Framework\Marketplace\Sync\Stock_Warehouse;
+use Woodev\Framework\Marketplace\Sync\Stock_Model;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -204,6 +204,13 @@ final class Site_Products_Bulk {
 	private $pull_prices;
 
 	/**
+	 * How the marketplace holds stock.
+	 *
+	 * @var Stock_Model
+	 */
+	private $model;
+
+	/**
 	 * Creates the planner.
 	 *
 	 * @since 2.1.4
@@ -216,8 +223,9 @@ final class Site_Products_Bulk {
 	 * @param Link_Detacher       $detacher        Detaches cards.
 	 * @param Link_Scheduler      $scheduler       Queues the linking job.
 	 * @param array<string,mixed> $callbacks       `link_candidates`, `can_edit`, `describe` (see the properties), `fix_urls` (FIX_* => address) and, optionally, `link_effect` and `pull_prices`.
+	 * @param Stock_Model|null    $model           How the marketplace holds stock ({@see Stock_Model::of()}); warehouses when null. Added in 2.1.36.
 	 */
-	public function __construct( Export_Service $export, Wpdb_Link_Store $links, Stock_Intents $stock, Price_Intents $prices, Price_Context $contexts, Link_Detacher $detacher, Link_Scheduler $scheduler, Task_Ledger $ledger, array $callbacks ) {
+	public function __construct( Export_Service $export, Wpdb_Link_Store $links, Stock_Intents $stock, Price_Intents $prices, Price_Context $contexts, Link_Detacher $detacher, Link_Scheduler $scheduler, Task_Ledger $ledger, array $callbacks, ?Stock_Model $model = null ) {
 		$this->export          = $export;
 		$this->links           = $links;
 		$this->stock           = $stock;
@@ -226,6 +234,7 @@ final class Site_Products_Bulk {
 		$this->detacher        = $detacher;
 		$this->scheduler       = $scheduler;
 		$this->ledger          = $ledger;
+		$this->model           = $model ?? new Stock_Model();
 		$this->link_candidates = $callbacks['link_candidates'];
 		$this->link_effect     = $callbacks['link_effect'] ?? static function ( Account $account, string $unchanged ): string {
 			return $unchanged;
@@ -898,8 +907,8 @@ final class Site_Products_Bulk {
 	 * @return string|null
 	 */
 	private function reason_without_stock( Account $account, Link_Record $record ): ?string {
-		if ( null === Stock_Warehouse::for_link( $account, $record ) ) {
-			return null === Stock_Warehouse::chosen( $account, $record )
+		if ( null === $this->model->warehouse_for_link( $account, $record ) ) {
+			return null === $this->model->chosen_warehouse( $account, $record )
 				? __( 'не выбран склад', 'woodev-plugin-framework' )
 				: __( 'выбранный склад отключён в маркетплейсе', 'woodev-plugin-framework' );
 		}
@@ -910,9 +919,11 @@ final class Site_Products_Bulk {
 			return __( 'товар не найден в магазине', 'woodev-plugin-framework' );
 		}
 
-		$managed = $product->managing_stock() || (int) $product->get_stock_managed_by_id() !== $product->get_id();
+		if ( null !== $this->model->unmanaged_quantity( $account, $product ) ) {
+			return null;
+		}
 
-		return $managed && null !== $product->get_stock_quantity() ? null : __( 'для товара не ведётся учёт остатков', 'woodev-plugin-framework' );
+		return Stock_Model::is_managed( $product ) && null !== $product->get_stock_quantity() ? null : __( 'для товара не ведётся учёт остатков', 'woodev-plugin-framework' );
 	}
 
 	/**

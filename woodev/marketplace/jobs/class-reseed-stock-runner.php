@@ -17,7 +17,7 @@ defined( 'ABSPATH' ) || exit;
  * `woodev_{plugin id}_reseed_stock( account_id, after_link_id )`: after an account's default or oversize warehouse changed
  * (`woodev_{plugin id}_account_warehouse_changed( account_id )`), every created card of the account has its stock recorded again
  * ({@see Stock_Intents::record_stock()}): the new warehouse gets the stock and the left one gets zero, without waiting for the
- * product's stock to change. A trashed product is left to its archive. One page per run, then the job schedules itself with the
+ * product's stock to change (since 2.1.36 the same follows a changed number for products without stock management). A trashed product is left to its archive. One page per run, then the job schedules itself with the
  * cursor. Nothing is sent here: the flush sends the pairs whose payload really changed. So the job takes no job gate — like a WooCommerce stock change, it only writes
  * down what the shop wants, also for an account that is switched off at the moment.
  *

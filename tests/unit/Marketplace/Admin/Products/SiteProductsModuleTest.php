@@ -251,7 +251,7 @@ final class SiteProductsModuleTest extends TestCase {
 
 		$capable = Mockery::mock( Marketplace_Adapter::class );
 
-		$capable->shouldReceive( 'supports' )->andReturn( true );
+		$capable->shouldReceive( 'supports' )->andReturnUsing( [ self::class, 'every_capability_with_warehouses' ] );
 		$capable->shouldReceive( 'price_reader' )->andReturn( Mockery::mock( \Woodev\Framework\Marketplace\Sync\Price_Reader::class ) );
 		$capable->shouldReceive( 'price_pusher' )->andReturn( Mockery::mock( \Woodev\Framework\Marketplace\Price\Price_Pusher::class ) );
 		$capable->shouldReceive( 'stock_rules' )->andReturn( Mockery::mock( Stock_Rules::class ) );
@@ -259,10 +259,31 @@ final class SiteProductsModuleTest extends TestCase {
 		$this->assertSame( [], Site_Products_Module::withheld_actions( $capable ) );
 	}
 
-	public function test_a_marketplace_without_an_archive_is_offered_none(): void {
+	public function test_a_marketplace_without_warehouses_is_offered_no_warehouse_action(): void {
 		$adapter = Mockery::mock( Marketplace_Adapter::class );
 
 		$adapter->shouldReceive( 'supports' )->andReturn( true );
+		$adapter->shouldReceive( 'price_reader' )->andReturn( Mockery::mock( \Woodev\Framework\Marketplace\Sync\Price_Reader::class ) );
+		$adapter->shouldReceive( 'price_pusher' )->andReturn( Mockery::mock( \Woodev\Framework\Marketplace\Price\Price_Pusher::class ) );
+		$adapter->shouldReceive( 'stock_rules' )->andReturn( Mockery::mock( Stock_Rules::class ) );
+
+		$this->assertSame( [ Site_Products_Bulk::SET_WAREHOUSE ], Site_Products_Module::withheld_actions( $adapter ) );
+	}
+
+	/**
+	 * A marketplace that can do everything and holds stock in warehouses.
+	 *
+	 * @param string $capability Capability asked.
+	 * @return bool
+	 */
+	public static function every_capability_with_warehouses( string $capability ): bool {
+		return Capability::NO_WAREHOUSES !== $capability;
+	}
+
+	public function test_a_marketplace_without_an_archive_is_offered_none(): void {
+		$adapter = Mockery::mock( Marketplace_Adapter::class );
+
+		$adapter->shouldReceive( 'supports' )->andReturnUsing( [ self::class, 'every_capability_with_warehouses' ] );
 		$adapter->shouldReceive( 'price_reader' )->andReturn( Mockery::mock( \Woodev\Framework\Marketplace\Sync\Price_Reader::class ) );
 		$adapter->shouldReceive( 'price_pusher' )->andReturn( Mockery::mock( \Woodev\Framework\Marketplace\Price\Price_Pusher::class ) );
 		$adapter->shouldReceive( 'stock_rules' )->andReturn( Mockery::mock( Archiveless_Stock_Rules::class ) );

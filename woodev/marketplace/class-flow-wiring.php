@@ -121,6 +121,7 @@ use Woodev\Framework\Marketplace\Sync\Price_Refresher;
 use Woodev\Framework\Marketplace\Sync\Shop_Price_Writer;
 use Woodev\Framework\Marketplace\Sync\Stock_Flusher;
 use Woodev\Framework\Marketplace\Sync\Stock_Intents;
+use Woodev\Framework\Marketplace\Sync\Stock_Model;
 use Woodev\Framework\Marketplace\Sync\Stock_Readback;
 use Woodev\Framework\Shipping\Admin\Orders\Orders_Registry;
 
@@ -382,7 +383,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Marketplace\\Flow_Wiring' ) ) :
 		private function card_linker( Sync_State_Store $store ): Card_Linker {
 			$adapter = $this->adapter;
 			$queue   = new Sync_State_Queue( $this->db, $this->table( 'sync_state' ), $this->table( 'accounts' ), $adapter->stock_cadence() );
-			$stock   = new Stock_Intents( [ $this->accounts, 'get' ], $this->links, $store, $queue, $adapter->stock_policy() );
+			$stock   = new Stock_Intents( [ $this->accounts, 'get' ], $this->links, $store, $queue, $adapter->stock_policy(), Stock_Model::of( $adapter ) );
 			$price   = null === $adapter->price_pusher() ? null : new Price_Intents( $this->accounts, $adapter->id(), $this->links, $this->contexts, $store, $this->log_error );
 
 			$linker  = Card_Linker::syncing( $this->links, Effective_Settings::for_adapter( $adapter->id() ), [ $this->accounts, 'get' ], $stock, $price );
@@ -406,13 +407,13 @@ if ( ! class_exists( '\\Woodev\\Framework\\Marketplace\\Flow_Wiring' ) ) :
 			$limits      = $adapter->sync_limits();
 			$queue       = new Sync_State_Queue( $this->db, $this->table( 'sync_state' ), $this->table( 'accounts' ), $adapter->stock_cadence() );
 			$releaser    = $this->deleted_product_releaser( $queue );
-			$flusher     = new Stock_Flusher( $queue, $store, $this->links, $adapter->stock_pusher(), $adapter->stock_rules(), $limits, $classifier, $this->gate->pause(), [ $releaser, 'release_settled' ] );
+			$flusher     = new Stock_Flusher( $queue, $store, $this->links, $adapter->stock_pusher(), $adapter->stock_rules(), $limits, $classifier, $this->gate->pause(), [ $releaser, 'release_settled' ], Stock_Model::of( $adapter ) );
 			$pusher      = $adapter->price_pusher();
 			$price_half  = null;
 			$price_queue = null;
 			$scheduler   = new Price_Scheduler( $this->names );
 
-			$stock = new Stock_Intents( [ $this->accounts, 'get' ], $this->links, $store, $queue, $adapter->stock_policy() );
+			$stock = new Stock_Intents( [ $this->accounts, 'get' ], $this->links, $store, $queue, $adapter->stock_policy(), Stock_Model::of( $adapter ) );
 			$stock->register();
 			( new Retry_Stock_Runner( $this->names, $stock, $this->log_error ) )->register();
 			( new Reseed_Stock_Runner( $this->names, $this->links, $stock, $this->log_error ) )->register();
@@ -501,7 +502,9 @@ if ( ! class_exists( '\\Woodev\\Framework\\Marketplace\\Flow_Wiring' ) ) :
 					} catch ( \Throwable $e ) {
 						call_user_func( $log, 'stock_readback_applied listener failed: ' . get_class( $e ) . ': ' . $e->getMessage() ); // A listener's failure must not stop the reconcile.
 					}
-				}
+				},
+				null,
+				Stock_Model::of( $adapter )
 			);
 
 			( new Reconcile_Stock_Runner( $this->gate, $this->accounts, $adapter->id(), $this->links, $readback, new Reconcile_Stock_Scheduler( $this->names ), $adapter->error_classifier(), $this->ring, $this->log_error ) )->register();
@@ -550,7 +553,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Marketplace\\Flow_Wiring' ) ) :
 			$classifier = $adapter->error_classifier();
 			$ledger     = new Wpdb_Task_Ledger( $this->db, $this->table( 'tasks' ), $this->table( 'task_items' ) );
 			$scheduler  = new Export_Scheduler( $this->names );
-			$seeder     = new Card_Created_Seeder( $store, $this->contexts, $adapter->stock_policy() );
+			$seeder     = new Card_Created_Seeder( $store, $this->contexts, $adapter->stock_policy(), Stock_Model::of( $adapter ) );
 			$names      = $this->names;
 			$lifecycle  = $adapter->card_lifecycle();
 			$by_article = $lifecycle instanceof Article_Keyed_Lifecycle ? $lifecycle : null;

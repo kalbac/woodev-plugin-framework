@@ -518,6 +518,17 @@ What the code settled, where the text above left it open:
   warehouse is listed again. Nothing has to notice the switch-on: the adapter writes the warehouse list, the framework only reads
   it. A waiting zero is not shown in the products table until it fails. A warehouse flag the marketplace
   itself flips (oversize, from the card poll) is followed only at the product's next stock record.
+- **No warehouses, and products without stock management (2.1.36, #2101; Avito spec §8).** `Sync\Stock_Model::of( $adapter )`
+  is the one place both differences live; every stock consumer takes it as an optional last constructor argument (default:
+  warehouses, unmanaged products send nothing). An adapter reporting `Capability::NO_WAREHOUSES` gets warehouse `0`, «the listing
+  itself»: intents, the seeder, the flusher and the readback use it as a real destination (the zero before an archive IS sent),
+  and the account settings, the product panel, the bulk actions and `Why_Not_Syncing` show no warehouse control or reason. An
+  adapter that also implements `Sync\Unmanaged_Stock` (open to marketplaces with warehouses too) makes a product without stock
+  management a source: in stock → the account setting `unmanaged_stock_quantity` («Количество для товаров без учёта остатков»,
+  default from the adapter), out of stock → 0; backorder counts as in stock. Such a product changes no quantity, so
+  `Stock_Intents` then also hooks `woocommerce_{product,variation}_set_stock_status`; stock mode «from the marketplace» never
+  mirrors into it. A changed number fires `account_warehouse_changed`, so the cards are reseeded. Not covered here: the
+  module-wide «склад» wording outside these controls (AF11).
 - **Notification types are switches.** The adapter declares them in `Push_Protocol::webhook_types()` (`Webhook_Type`: id = the
   decoder's event type, label, purpose, cabinet location, default). The framework registers one toggle per type
   (`woodev_{plugin id}_webhook_{type id}`), explains them in the first card, and `Notification_Intake` stores a switched-off type
