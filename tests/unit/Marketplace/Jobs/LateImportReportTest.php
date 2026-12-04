@@ -11,6 +11,7 @@ use Woodev\Framework\Marketplace\Data\Link_Record;
 use Woodev\Framework\Marketplace\Flows\Card_Outcome;
 use Woodev\Framework\Marketplace\Flows\Import_Outcome;
 use Woodev\Framework\Marketplace\Jobs\Backoff;
+use Woodev\Framework\Marketplace\Jobs\Late_Reads;
 use Woodev\Framework\Marketplace\Jobs\Poll_Task_Runner;
 use Woodev\Framework\Marketplace\Jobs\Remote_Error;
 use Woodev\Framework\Marketplace\Ledger\Async_Task;
@@ -23,6 +24,7 @@ use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace\Scripted_Scheduled_Li
 
 /**
  * @covers \Woodev\Framework\Marketplace\Jobs\Poll_Task_Runner
+ * @covers \Woodev\Framework\Marketplace\Jobs\Late_Reads
  * @covers \Woodev\Framework\Marketplace\Data\Wpdb_Link_Store
  */
 final class LateImportReportTest extends Export_Test_Case {
@@ -99,8 +101,8 @@ final class LateImportReportTest extends Export_Test_Case {
 		$this->assertSame( 'task_expired', $this->error_of( $link ) );
 		$this->assertSame( [], $this->scheduler->of( self::POLL ) );
 
-		$this->poll_runner()->wake( $this->account_id );
-		$this->assertCount( 1, $this->scheduler->of( self::POLL ) );
+		$this->results_arrive();
+		$this->assertCount( 2, $this->lifecycle->reads );
 	}
 
 	/**
@@ -186,6 +188,111 @@ final class LateImportReportTest extends Export_Test_Case {
 	}
 
 	/**
+	 * A signal soon after a late read waits for the end of the quiet time, and a poll that runs early asks nothing.
+	 *
+	 * @return void
+	 */
+	public function test_a_task_asked_lately_is_left_alone(): void {
+		$this->expired();
+		$this->now += 100;
+
+		$this->signal();
+		$this->assertSame( [ Late_Reads::QUIET - 100 ], $this->delays() );
+
+		$this->run_due_poll();
+
+		$this->assertSame( [], $this->lifecycle->reads );
+		$this->assertSame( [ Late_Reads::QUIET - 100 ], $this->delays() );
+	}
+
+	/**
+	 * The fifth failed late read in a row ends them: later signals queue nothing and ask nothing.
+	 *
+	 * @return void
+	 */
+	public function test_the_fifth_failed_late_read_stops_for_good(): void {
+		$link = $this->expired();
+		$this->now += Late_Reads::QUIET;
+
+		for ( $attempt = 1; $attempt <= Poll_Task_Runner::MAX_ATTEMPTS; $attempt++ ) {
+			$this->lifecycle->failure = Fake_Remote_Exception::of( Remote_Error::FAIL, 'HTTP 502' );
+			$this->signal();
+			$this->run_due_poll();
+			$this->now += Backoff::seconds_after( $attempt );
+		}
+
+		$this->assertSame( [], $this->delays(), 'no sixth try' );
+		$this->assertCount( Poll_Task_Runner::MAX_ATTEMPTS, $this->lifecycle->reads );
+
+		$this->now += 10 * Late_Reads::QUIET;
+		$this->signal();
+		$this->assertSame( [], $this->delays() );
+
+		$this->poll_runner()->run( $this->task_id, 0 );
+		$this->assertCount( Poll_Task_Runner::MAX_ATTEMPTS, $this->lifecycle->reads );
+		$this->assertSame( 'task_expired', $this->error_of( $link ) );
+		$this->assertSame( Async_Task::STATUS_EXPIRED, $this->ledger()->get( $this->task_id )->status() );
+	}
+
+	/**
+	 * A throttle is a wait, not one of the five failures.
+	 *
+	 * @return void
+	 */
+	public function test_a_throttled_late_read_waits_and_does_not_count(): void {
+		$this->expired();
+		$this->now += Late_Reads::QUIET;
+
+		for ( $round = 0; $round <= Poll_Task_Runner::MAX_ATTEMPTS; $round++ ) {
+			$this->lifecycle->failure = Fake_Remote_Exception::of( Remote_Error::THROTTLE, 'slow down', 600 );
+			$this->signal();
+			$this->run_due_poll();
+			$this->assertSame( [ 600 ], $this->delays() );
+			$this->now += 600;
+		}
+	}
+
+	/**
+	 * One signal takes a bounded share of the tasks, and the next one the tasks that were left: none is shut out.
+	 *
+	 * @return void
+	 */
+	public function test_every_task_gets_its_turn(): void {
+		$tasks = [];
+
+		for ( $number = 1; $number <= Poll_Task_Runner::LATE_WAKE_LIMIT + 2; $number++ ) {
+			$this->expired( 'NB-' . $number );
+			$tasks[] = $this->task_id;
+		}
+
+		$this->now += Late_Reads::QUIET;
+		$this->signal();
+		$first = $this->woken();
+
+		$this->now += 1;
+		$this->signal();
+		$second = $this->woken();
+
+		$this->assertCount( Poll_Task_Runner::LATE_WAKE_LIMIT, $first );
+		$this->assertCount( Poll_Task_Runner::LATE_WAKE_LIMIT, $second );
+		$this->assertSame( [], array_diff( $tasks, $first, $second ) );
+	}
+
+	/**
+	 * The tasks the waiting polls are for.
+	 *
+	 * @return int[]
+	 */
+	private function woken(): array {
+		return array_map(
+			static function ( array $action ): int {
+				return (int) $action['args'][0];
+			},
+			$this->scheduler->of( self::POLL )
+		);
+	}
+
+	/**
 	 * A link reset after its task expired is not the task's any more: nothing is asked about it.
 	 *
 	 * @return void
@@ -236,10 +343,11 @@ final class LateImportReportTest extends Export_Test_Case {
 	/**
 	 * Sends a link, so it is `submitted` and owns a task.
 	 *
+	 * @param string $sku Article.
 	 * @return Link_Record
 	 */
-	private function sent(): Link_Record {
-		$product = $this->add_product( [ 'sku' => 'NB-1' ] );
+	private function sent( string $sku = 'NB-1' ): Link_Record {
+		$product = $this->add_product( [ 'sku' => $sku ] );
 		$this->service()->enqueue( $this->account_now(), [ $product->get_id() ] );
 		$link_id = (int) $this->link_of( (int) $product->get_id() )->link_id();
 
@@ -256,10 +364,11 @@ final class LateImportReportTest extends Export_Test_Case {
 	/**
 	 * Sends a link and lets its task expire without a result.
 	 *
+	 * @param string $sku Article.
 	 * @return Link_Record
 	 */
-	private function expired(): Link_Record {
-		$link = $this->sent();
+	private function expired( string $sku = 'NB-1' ): Link_Record {
+		$link = $this->sent( $sku );
 
 		$this->now += Poll_Task_Runner::TASK_DEADLINE + 1;
 		$this->poll_runner()->run( $this->task_id, 0 );
@@ -302,11 +411,30 @@ final class LateImportReportTest extends Export_Test_Case {
 	 * @return void
 	 */
 	private function results_arrive(): void {
+		$this->now += Late_Reads::QUIET;
+
+		$this->signal();
+		$this->assertSame( [ 0 ], $this->delays(), 'the task is woken' );
+
+		$this->run_due_poll();
+	}
+
+	/**
+	 * Signals new results with an empty queue.
+	 *
+	 * @return void
+	 */
+	private function signal(): void {
 		$this->scheduler->actions = [];
 		$this->poll_runner()->wake( $this->account_id );
+	}
 
-		$this->assertCount( 1, $this->scheduler->of( self::POLL ), 'the task is woken' );
-
+	/**
+	 * Runs the waiting poll as the queue would.
+	 *
+	 * @return void
+	 */
+	private function run_due_poll(): void {
 		$this->scheduler->start_running( self::POLL );
 		$this->poll_runner()->run( $this->task_id, 0 );
 		$this->scheduler->actions = array_values(
@@ -317,6 +445,15 @@ final class LateImportReportTest extends Export_Test_Case {
 				}
 			)
 		);
+	}
+
+	/**
+	 * The delays of the waiting polls.
+	 *
+	 * @return int[]
+	 */
+	private function delays(): array {
+		return array_column( $this->scheduler->of( self::POLL ), 'delay' );
 	}
 
 	/**

@@ -1436,15 +1436,21 @@ part of the cadence above — no new interface and no new call: an adapter with 
 
 - **What counts as late.** A link of the task still `failed` with `task_expired` (no import result in time) or `card_not_created`
   (no card in time). A reset, re-exported or unlinked row is not the task's any more; any other error stays.
-- **Wake.** `wake()` also polls the finished tasks that own such links (`Wpdb_Link_Store::failed_task_ids()`, newest 1000).
+- **Wake.** `wake()` also takes at most `LATE_WAKE_LIMIT` (50) finished tasks that own such links, the longest untouched first, and
+  stamps each (`mark_polled()`), so the next signal takes others: every task has its turn, with no age cut-off.
+- **Limits** (`Jobs\Late_Reads`, `result.late_reads` on the task row). A task is read at most once in 3600 s; a signal that
+  comes earlier queues the read for the end of that time. Failed reads in a row wait on the `Backoff` ladder and the fifth ends
+  the late reads of the task for good (the links keep the deadline's error). An attempt is stored before the request leaves. A
+  throttle or an account pause is a wait, not a failure. The ordinary ladder (`give_up()`) is not used: the task is finished.
 - **Read.** After the import phase is over, `Poll_Task_Runner::poll_late_results()` asks about those links only: by task number
   or by articles (`find_cards()` for a task that waits after a refused re-send), and `read_cards()` for the overdue cards. The
   poll that expires a task reads at once, so an answer already stored is not lost.
 - **Apply.** A final import answer moves the link and its ledger item; the task keeps its final status. A card moves only when it
   is created (seeded, callback fired) or declined; one still on its way leaves the link failed. No answer changes nothing and
   schedules nothing: the next signal asks again.
-- **Cost.** A link the marketplace never reports is asked about at every signal. For a marketplace that answers from its own
-  store (Avito) that is no remote request.
+- **Cost.** Per signal: one read over the account's failed rows (`account_state` index) and at most 50 task polls. A late poll
+  reads the task's own items and their links by primary key. Per task: at most 24 successful reads a day, only when signals ask;
+  a link the marketplace never reports stays in the rotation.
 
 ## The run's claim handed to the export gateway (#2054, `2.1.29`)
 

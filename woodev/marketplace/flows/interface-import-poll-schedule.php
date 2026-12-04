@@ -22,7 +22,9 @@ defined( 'ABSPATH' ) || exit;
  *
  * Deadlines ({@see Import_Deadlines}) are checked when a task is polled, so one may pass up to one interval late. A result that
  * arrives after a deadline is not lost: «results arrived» also wakes the finished tasks whose links a deadline failed, and their
- * poll asks the lifecycle about those links only. A final answer moves the link; no answer leaves it failed.
+ * poll asks the lifecycle about those links only. A final answer moves the link; no answer leaves it failed. One signal wakes at
+ * most {@see \Woodev\Framework\Marketplace\Jobs\Poll_Task_Runner::LATE_WAKE_LIMIT} such tasks in turn, a task is read at most once
+ * in {@see \Woodev\Framework\Marketplace\Jobs\Late_Reads::QUIET} seconds, and five failed reads in a row end its late reads.
  *
  * @since 2.1.36
  */
