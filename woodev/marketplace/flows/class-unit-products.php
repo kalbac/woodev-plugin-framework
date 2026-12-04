@@ -186,18 +186,10 @@ final class Unit_Products {
 	 *                                                       find — one is the card's, several are a conflict.
 	 */
 	public function find( int $account_id, array $cards ): array {
-		$values = [];
-		$offers = [];
-
-		foreach ( $cards as $card ) {
-			$offers[] = (string) $card['offer_id'];
-
-			foreach ( $this->units->match_keys( $card ) as $key ) {
-				$values = array_merge( $values, $key->values() );
-			}
-		}
-
-		$products = [] === $offers ? [] : $this->source->matching( $account_id, $values, $offers );
+		$offers   = array_map( 'strval', array_column( $cards, 'offer_id' ) );
+		$values   = $this->key_values( $cards, [ Match_Key::SKU, Match_Key::BARCODE ] );
+		$ids      = $this->key_values( $cards, [ Match_Key::PRODUCT_ID ] );
+		$products = [] === $offers ? [] : $this->source->matching( $account_id, $values, $offers, $ids );
 		$linked   = [] === $products ? [] : $this->links->identity_map( $account_id );
 		$free     = array_values(
 			array_filter(
@@ -228,6 +220,27 @@ final class Unit_Products {
 		}
 
 		return $found;
+	}
+
+	/**
+	 * Gathers the values of the cards' match keys of some kinds.
+	 *
+	 * @param array<int,array<string,mixed>> $cards Unit cards.
+	 * @param string[]                       $kinds Kinds of {@see Match_Key}.
+	 * @return string[]
+	 */
+	private function key_values( array $cards, array $kinds ): array {
+		$values = [];
+
+		foreach ( $cards as $card ) {
+			foreach ( $this->units->match_keys( $card ) as $key ) {
+				if ( in_array( $key->kind(), $kinds, true ) ) {
+					$values = array_merge( $values, $key->values() );
+				}
+			}
+		}
+
+		return $values;
 	}
 
 	/**

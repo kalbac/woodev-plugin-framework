@@ -371,6 +371,7 @@ return [
 	'Woodev\\Framework\\Marketplace\\Flows\\Order_Query' => 'woodev/marketplace/flows/class-order-query.php',
 	'Woodev\\Framework\\Marketplace\\Flows\\Order_Unit' => 'woodev/marketplace/flows/class-order-unit.php',
 	'Woodev\\Framework\\Marketplace\\Flows\\Order_Units' => 'woodev/marketplace/flows/class-order-units.php',
+	'Woodev\\Framework\\Marketplace\\Flows\\Product_Id_Matching' => 'woodev/marketplace/flows/interface-product-id-matching.php',
 	'Woodev\\Framework\\Marketplace\\Flows\\Product_Writer' => 'woodev/marketplace/flows/class-product-writer.php',
 	'Woodev\\Framework\\Marketplace\\Flows\\Receives_Export_Claim' => 'woodev/marketplace/flows/interface-receives-export-claim.php',
 	'Woodev\\Framework\\Marketplace\\Flows\\Refresh_Result' => 'woodev/marketplace/flows/class-refresh-result.php',

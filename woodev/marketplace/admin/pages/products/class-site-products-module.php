@@ -35,6 +35,7 @@ use Woodev\Framework\Marketplace\Flows\Export_Service;
 use Woodev\Framework\Marketplace\Flows\Group_Assembler;
 use Woodev\Framework\Marketplace\Flows\Link_Context_Resolver;
 use Woodev\Framework\Marketplace\Flows\Link_Detacher;
+use Woodev\Framework\Marketplace\Flows\Product_Id_Matching;
 use Woodev\Framework\Marketplace\Flows\Product_Writer;
 use Woodev\Framework\Marketplace\Flows\Releases_Reset_Imports;
 use Woodev\Framework\Marketplace\Flows\Unit_Products;
@@ -432,7 +433,9 @@ final class Site_Products_Module {
 	 * @return Unit_Product_Source
 	 */
 	private static function unit_product_source( Marketplace_Adapter $adapter, \wpdb $db, callable $table ): Unit_Product_Source {
-		return new Unit_Product_Source( $db, new Wpdb_Profile_Store( $db, $table( 'profiles' ), Wpdb_Profile_Store::price_changed_action( $adapter->id() ) ), $adapter->id() );
+		$profiles = new Wpdb_Profile_Store( $db, $table( 'profiles' ), Wpdb_Profile_Store::price_changed_action( $adapter->id() ) );
+
+		return new Unit_Product_Source( $db, $profiles, $adapter->id(), $adapter instanceof Product_Id_Matching ? $adapter : null );
 	}
 
 	/**
