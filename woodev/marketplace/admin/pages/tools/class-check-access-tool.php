@@ -21,7 +21,7 @@ defined( 'ABSPATH' ) || exit;
  * Asks the marketplace now which parts of the account's access it serves, and answers with the state of every part. The page
  * offers it only for an adapter that answers about parts.
  *
- * @since 2.1.36
+ * @since 2.1.37
  */
 final class Check_Access_Tool {
 	/**
@@ -32,7 +32,7 @@ final class Check_Access_Tool {
 	/**
 	 * Builds the tool.
 	 *
-	 * @since 2.1.36
+	 * @since 2.1.37
 	 *
 	 * @param Wpdb_Account_Store  $accounts Accounts.
 	 * @param Marketplace_Adapter $adapter  Adapter.

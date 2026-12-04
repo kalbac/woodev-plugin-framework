@@ -76,7 +76,7 @@ final class Account {
 	 * Creates an account.
 	 *
 	 * @since 2.0.29
-	 * @since 2.1.36 Takes the stored part states.
+	 * @since 2.1.37 Takes the stored part states.
 	 *
 	 * @param int                     $id          Account id, 0 when new.
 	 * @param string                  $adapter_id  Adapter id.
@@ -194,7 +194,7 @@ final class Account {
 	/**
 	 * Returns the stored states of the access parts, in the order of {@see Account_Part::all()}.
 	 *
-	 * @since 2.1.36
+	 * @since 2.1.37
 	 *
 	 * @return Part_State[]
 	 */
@@ -205,7 +205,7 @@ final class Account {
 	/**
 	 * Returns the stored state of one part, or null when the marketplace was never asked about it.
 	 *
-	 * @since 2.1.36
+	 * @since 2.1.37
 	 *
 	 * @param string $part One of {@see Account_Part}.
 	 * @return Part_State|null
@@ -218,7 +218,7 @@ final class Account {
 	 * Tells whether the work of a part may run: a part never asked about and an available one may; a refused one may not; one
 	 * whose access is unknown runs only while the merchant's switch of it is on.
 	 *
-	 * @since 2.1.36
+	 * @since 2.1.37
 	 *
 	 * @param string $part One of {@see Account_Part}.
 	 * @return bool

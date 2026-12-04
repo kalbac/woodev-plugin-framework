@@ -368,7 +368,7 @@ final class Wpdb_Account_Store implements Account_Store {
 	 * Returns how the question about the parts is held back for these credentials: failed attempts in a row and the time until
 	 * which the marketplace is left alone.
 	 *
-	 * @since 2.1.36
+	 * @since 2.1.37
 	 *
 	 * @param int                 $id          Account id.
 	 * @param array<string,mixed> $credentials The credentials the question would be asked with.
@@ -389,7 +389,7 @@ final class Wpdb_Account_Store implements Account_Store {
 	 * Stores or, with both zero, forgets the hold of the question about the parts. Kept with the states, so new credentials
 	 * forget it with them.
 	 *
-	 * @since 2.1.36
+	 * @since 2.1.37
 	 *
 	 * @param int                 $id          Account id.
 	 * @param array<string,mixed> $credentials The credentials the marketplace was asked with.
@@ -406,7 +406,7 @@ final class Wpdb_Account_Store implements Account_Store {
 	/**
 	 * Whether the account holds exactly these credentials.
 	 *
-	 * @since 2.1.36
+	 * @since 2.1.37
 	 *
 	 * @param int                 $id          Account id.
 	 * @param array<string,mixed> $credentials Credentials.

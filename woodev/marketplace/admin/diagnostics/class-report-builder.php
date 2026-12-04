@@ -155,7 +155,7 @@ final class Report_Builder {
 	 * @param Last_Notification_Reader|null    $last_notifications    Latest notification reader (when push is supported).
 	 * @param callable|null                    $clock                 `function (): int`, defaults to `time`.
 	 * @param callable|null                    $notifications_url     `function (): string`, the settings tab where the full notification address can be copied; none = no link.
-	 * @param callable|null                    $tools_url             `function (): string` with the address of the tools page (2.1.36).
+	 * @param callable|null                    $tools_url             `function (): string` with the address of the tools page (2.1.37).
 	 */
 	public function __construct(
 		Marketplace_Adapter $adapter,

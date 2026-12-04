@@ -465,6 +465,7 @@ return [
 	'Woodev\\Framework\\Marketplace\\Jobs\\Link_Scheduler' => 'woodev/marketplace/jobs/class-link-scheduler.php',
 	'Woodev\\Framework\\Marketplace\\Jobs\\Noop_Event_Handler' => 'woodev/marketplace/jobs/class-noop-event-handler.php',
 	'Woodev\\Framework\\Marketplace\\Jobs\\Part_Check' => 'woodev/marketplace/jobs/class-part-check.php',
+	'Woodev\\Framework\\Marketplace\\Jobs\\Part_Request_Guard' => 'woodev/marketplace/jobs/class-part-request-guard.php',
 	'Woodev\\Framework\\Marketplace\\Jobs\\Poll_Hold' => 'woodev/marketplace/jobs/class-poll-hold.php',
 	'Woodev\\Framework\\Marketplace\\Jobs\\Poll_Queue_Lock' => 'woodev/marketplace/jobs/class-poll-queue-lock.php',
 	'Woodev\\Framework\\Marketplace\\Jobs\\Poll_Queue_Locking' => 'woodev/marketplace/jobs/interface-poll-queue-locking.php',

@@ -128,7 +128,7 @@ final class Activity_Normalizer {
 	 *
 	 * The optional `blocked_reasons` maps a blocked action to its own sentence.
 	 *
-	 * @since 2.1.0 `actions` since 2.1.8, `blocked_reasons` since 2.1.36.
+	 * @since 2.1.0 `actions` since 2.1.8, `blocked_reasons` since 2.1.37.
 	 *
 	 * @param Records_Definition $definition Definition the action ids are checked against.
 	 * @param mixed              $raw        Provider value; null or absent = nothing going on.

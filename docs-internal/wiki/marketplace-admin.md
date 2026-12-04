@@ -715,7 +715,7 @@ variations are child rows read lazily through `get_children()`, each with its ow
 actions and activity. Selecting a parent selects its eligible children; the server normalises
 parent/child selection to distinct domain targets so a variation is never processed twice.
 
-The account line (`account_activity`) may carry `blocked_reasons` (action id → sentence, since `2.1.36`); a blocked account
+The account line (`account_activity`) may carry `blocked_reasons` (action id → sentence, since `2.1.37`); a blocked account
 action without one is explained by the line's `text`.
 
 ```typescript
@@ -2333,7 +2333,7 @@ B6.
 
 ## Parts of an account's access (#2102)
 
-Card AF6 of the [Avito design](../specs/2026-11-30-avito-plugin-design.md) (§6, D1; `2.1.36`). An **optional**
+Card AF6 of the [Avito design](../specs/2026-11-30-avito-plugin-design.md) (§6, D1; `2.1.37`). An **optional**
 `Account\Account_Parts` beside the adapter: `check_parts( Account, Part_Request ): Part_State[]` for `publication`, `stock`, `prices`,
 `orders`. An adapter without it is unchanged.
 
@@ -2345,8 +2345,10 @@ Card AF6 of the [Avito design](../specs/2026-11-30-avito-plugin-design.md) (§6,
 
 - A part never asked about is open. A part left out of the answer keeps its stored state; a failure that is not about one part
   is thrown. A part that turns available works at the next job, without reconnecting.
-- The question is bounded: `Part_Request` allows 8 remote requests in 20 s, the adapter calls `take()` before each one, and
-  reports a part left unread for a passing cause with `retry_later()`.
+- The question is bounded (`Part_Request`: 8 requests, 20 s) and the framework enforces it at the WordPress HTTP API
+  (`Jobs\Part_Request_Guard`): each request is counted, gets at most the time left and follows no redirect itself; one over
+  the bounds is not sent and answers `WP_Error`. The adapter counts nothing, must not use another transport, and reports a
+  part left unread for a passing cause with `retry_later()`.
 - `Jobs\Part_Check` holds the next question back for every entry point: a throttle for the named wait, a passing failure,
   spent bounds or an unread part for the next `Backoff` step. The hold lives in `accounts.parts`, so new keys start without it.
 - The daily job runs in `Account_Job` (claim, put-offs, up to 3 attempts); the tool answers when it may be repeated.

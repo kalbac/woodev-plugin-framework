@@ -10,7 +10,6 @@ namespace Woodev\Framework\Marketplace\Jobs;
 use Woodev\Framework\Marketplace\Account\Account;
 use Woodev\Framework\Marketplace\Account\Account_Parts;
 use Woodev\Framework\Marketplace\Account\Part_Request;
-use Woodev\Framework\Marketplace\Account\Part_Request_Spent;
 use Woodev\Framework\Marketplace\Account\Part_State;
 use Woodev\Framework\Marketplace\Admin\Diagnostics\Report_Redactor;
 use Woodev\Framework\Marketplace\Capabilities\Marketplace_Adapter;
@@ -27,7 +26,7 @@ defined( 'ABSPATH' ) || exit;
  * a passing failure (a timeout, a 5xx, spent bounds, a part left unread) for the next step of the {@see Backoff} ladder. While
  * the hold lasts nothing is sent. The hold is stored with the account's states, so new credentials start without it.
  *
- * @since 2.1.36
+ * @since 2.1.37
  */
 final class Part_Check {
 	private const THROTTLE_WAIT = 60;
@@ -56,7 +55,7 @@ final class Part_Check {
 	/**
 	 * Creates the check.
 	 *
-	 * @since 2.1.36
+	 * @since 2.1.37
 	 *
 	 * @param Wpdb_Account_Store  $accounts Accounts.
 	 * @param Marketplace_Adapter $adapter  The adapter.
@@ -71,7 +70,7 @@ final class Part_Check {
 	/**
 	 * Returns how long the question about an account's parts is still held back.
 	 *
-	 * @since 2.1.36
+	 * @since 2.1.37
 	 *
 	 * @param Account $account Account, with its credentials.
 	 * @return int Seconds; 0 when it may be asked now.
@@ -84,7 +83,7 @@ final class Part_Check {
 	 * Asks about an account's parts and stores the answers. Nothing happens for an adapter that does not split the access, and
 	 * nothing is sent while the question is held back.
 	 *
-	 * @since 2.1.36
+	 * @since 2.1.37
 	 *
 	 * @param Account $account Account, with its credentials.
 	 * @return Part_State[] The states that were read, as stored; empty when none could be.
@@ -95,19 +94,29 @@ final class Part_Check {
 			return [];
 		}
 
+		$adapter = $this->adapter;
 		$request = new Part_Request( $this->clock );
 
 		try {
-			$answers = $this->adapter->check_parts( $account, $request );
-		} catch ( Part_Request_Spent $spent ) {
-			$this->hold_after_failure( $account, 0 );
-			return [];
+			$answers = Part_Request_Guard::run(
+				$request,
+				static function () use ( $adapter, $account, $request ): array {
+					return $adapter->check_parts( $account, $request );
+				}
+			);
 		} catch ( \Throwable $thrown ) {
+			if ( $request->is_spent() ) {
+				$this->hold_after_failure( $account, 0 );
+				return [];
+			}
+
 			$this->hold_after( $account, $thrown );
 			throw $thrown;
 		}
 
-		if ( null === $request->retry_after() ) {
+		if ( $request->is_spent() ) {
+			$this->hold_after_failure( $account, (int) $request->retry_after() );
+		} elseif ( null === $request->retry_after() ) {
 			$this->release( $account );
 		} else {
 			$this->hold_after_failure( $account, $request->retry_after() );

@@ -18,7 +18,7 @@ defined( 'ABSPATH' ) || exit;
  * The actions of the product table, the card list and the product screen that reach a part of the account's access. While the
  * part is closed the action stays on screen, switched off, with the reason.
  *
- * @since 2.1.36
+ * @since 2.1.37
  */
 final class Product_Action_Parts {
 	/**
@@ -44,7 +44,7 @@ final class Product_Action_Parts {
 	/**
 	 * Why the action cannot run on this account because of its part.
 	 *
-	 * @since 2.1.36
+	 * @since 2.1.37
 	 *
 	 * @param Account $account Account.
 	 * @param string  $action  Action id.
@@ -66,7 +66,7 @@ final class Product_Action_Parts {
 	 * The account line of a records table with the refused actions blocked. Each blocked action carries the whole reason of its
 	 * own part; the line's sentence adds every reason while they fit, and otherwise only names the closed parts.
 	 *
-	 * @since 2.1.36
+	 * @since 2.1.37
 	 *
 	 * @param Account             $account  Account.
 	 * @param array<string,mixed> $line     Account activity of the table.

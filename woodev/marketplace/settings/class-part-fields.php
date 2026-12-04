@@ -20,7 +20,7 @@ defined( 'ABSPATH' ) || exit;
  * cannot be read gets a switch of its own, with the requirement under it, in the group «Доступ». An account without stored parts
  * gets nothing.
  *
- * @since 2.1.36
+ * @since 2.1.37
  */
 final class Part_Fields {
 	/**
@@ -36,7 +36,7 @@ final class Part_Fields {
 	/**
 	 * The part whose switch a field is.
 	 *
-	 * @since 2.1.36
+	 * @since 2.1.37
 	 *
 	 * @param string $field Field name.
 	 * @return string|null Null when the field is no switch of a part.
@@ -55,7 +55,7 @@ final class Part_Fields {
 	 * Adds the switches of an account's unknown parts and switches off the settings of its refused ones. Called after the
 	 * account's other settings are registered.
 	 *
-	 * @since 2.1.36
+	 * @since 2.1.37
 	 *
 	 * @param Settings_Handler $handler Handler.
 	 * @param string           $key     Account block key.
@@ -75,7 +75,7 @@ final class Part_Fields {
 	/**
 	 * Ids of the switches of an account's unknown parts.
 	 *
-	 * @since 2.1.36
+	 * @since 2.1.37
 	 *
 	 * @param string  $key     Account block key.
 	 * @param Account $account Account.

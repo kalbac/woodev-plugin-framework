@@ -159,7 +159,7 @@ final class Account_Status {
 	 * which and why.
 	 *
 	 * @since 2.1.28
-	 * @since 2.1.36 A refused part makes the line a warning.
+	 * @since 2.1.37 A refused part makes the line a warning.
 	 *
 	 * @param Account $account Account, with the credentials that passed.
 	 * @param string  $message The line the merchant reads.

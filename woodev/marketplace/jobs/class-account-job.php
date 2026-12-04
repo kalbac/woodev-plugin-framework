@@ -129,7 +129,7 @@ final class Account_Job {
 	 * @param string           $failure_code The ring's failure code.
 	 * @param string[]         $give_up_on   Exception classes the work throws to give the run up with their message.
 	 * @param int              $max_put_offs Put-offs a job takes before it gives up; a job that legitimately waits longer passes its own.
-	 * @param string           $part         The part of the account's access the job works with ({@see \Woodev\Framework\Marketplace\Account\Account_Part}); empty for none (@since 2.1.36).
+	 * @param string           $part         The part of the account's access the job works with ({@see \Woodev\Framework\Marketplace\Account\Account_Part}); empty for none (@since 2.1.37).
 	 */
 	public function __construct( Job_Gate $gate, Error_Classifier $classifier, Api_Error_Ring $ring, callable $log_error, string $path, string $failure_code, array $give_up_on = [], int $max_put_offs = self::MAX_PUT_OFFS, string $part = '' ) {
 		$this->part         = $part;

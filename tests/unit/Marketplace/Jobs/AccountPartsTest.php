@@ -7,8 +7,11 @@
 
 namespace Woodev\Tests\Unit\Marketplace\Jobs;
 
+use Brain\Monkey\Filters;
+use Brain\Monkey\Functions;
 use Mockery;
 use Woodev\Framework\Admin\Records\Activity_Normalizer;
+use Woodev\Framework\Admin\Records\Records_Definition;
 use Woodev\Framework\Marketplace\Account\Account;
 use Woodev\Framework\Marketplace\Account\Account_Part;
 use Woodev\Framework\Marketplace\Account\Account_Parts;
@@ -180,22 +183,105 @@ final class AccountPartsTest extends Sync_Test_Case {
 		$this->assertSame( [ [ 600, 0, 1 ] ], $this->retries_scheduled() );
 	}
 
-	public function test_a_question_cannot_send_more_than_its_requests(): void {
-		$sent    = 0;
-		$adapter = $this->adapter_answering(
-			static function ( Account $account, Part_Request $request ) use ( &$sent ): array {
-				while ( $sent < 100 ) {
-					$request->take();
-					++$sent;
+	/**
+	 * Stands in for the WordPress HTTP API under the framework's guard: it runs the two filters as `WP_Http::request()` does and
+	 * keeps what was really sent.
+	 *
+	 * @param array<int,array<string,mixed>> $sent    Arguments of the sent requests.
+	 * @param array<string,callable>         $filters Filters in place, by hook.
+	 * @return callable `function (): mixed`, one request with a 60 second timeout.
+	 */
+	private function http_api( array &$sent, array &$filters ): callable {
+		foreach ( [ 'http_request_args', 'pre_http_request' ] as $hook ) {
+			Filters\expectAdded( $hook )->once()->whenHappen(
+				static function ( callable $filter ) use ( $hook, &$filters ): void {
+					$filters[ $hook ] = $filter;
 				}
-				return [];
+			);
+			Filters\expectRemoved( $hook )->once()->whenHappen(
+				static function () use ( $hook, &$filters ): void {
+					unset( $filters[ $hook ] );
+				}
+			);
+		}
+
+		return static function () use ( &$sent, &$filters ) {
+			$args     = $filters['http_request_args']( [ 'timeout' => 60 ] );
+			$response = $filters['pre_http_request']( false, $args );
+
+			if ( false === $response ) {
+				$sent[] = $args;
 			}
+
+			return $response;
+		};
+	}
+
+	public function test_the_framework_holds_a_question_to_its_requests_at_the_http_api(): void {
+		$sent    = [];
+		$filters = [];
+		$send    = $this->http_api( $sent, $filters );
+		$last    = null;
+		$check   = new Part_Check(
+			$this->accounts(),
+			$this->adapter_answering(
+				static function () use ( $send, &$last ): array {
+					for ( $call = 0; $call <= Part_Request::MAX_CALLS; ++$call ) {
+						$last = $send();
+					}
+					return [];
+				}
+			),
+			$this->clock()
 		);
-		$check   = new Part_Check( $this->accounts(), $adapter, $this->clock() );
+
+		$check->run( $this->account_now() );
+
+		$this->assertCount( Part_Request::MAX_CALLS, $sent );
+		$this->assertInstanceOf( \WP_Error::class, $last );
+		$this->assertSame( (float) Part_Request::SECONDS, (float) $sent[0]['timeout'] );
+		$this->assertSame( 0, $sent[0]['redirection'] );
+		$this->assertSame( [], $filters, 'the guard is gone after the question' );
+		$this->assertSame( 60, $check->seconds_left( $this->account_now() ) );
+	}
+
+	public function test_no_request_starts_after_the_deadline_and_the_guard_leaves_with_an_exception(): void {
+		$sent    = [];
+		$filters = [];
+		$send    = $this->http_api( $sent, $filters );
+		$check   = new Part_Check(
+			$this->accounts(),
+			$this->adapter_answering(
+				function () use ( $send ): array {
+					$this->now += Part_Request::SECONDS - 5;
+					$send();
+					$this->now += 5;
+					$send();
+					throw new \RuntimeException( 'the client gave up' );
+				}
+			),
+			$this->clock()
+		);
 
 		$this->assertSame( [], $check->run( $this->account_now() ) );
-		$this->assertSame( Part_Request::MAX_CALLS, $sent );
+		$this->assertCount( 1, $sent );
+		$this->assertSame( 5.0, (float) $sent[0]['timeout'] );
+		$this->assertSame( [], $filters );
 		$this->assertSame( 60, $check->seconds_left( $this->account_now() ) );
+	}
+
+	public function test_a_long_requirement_of_an_unknown_part_does_not_break_the_records_response(): void {
+		Functions\when( 'wp_strip_all_tags' )->returnArg();
+		$this->learn( [ Part_State::unknown( Account_Part::PRICES, str_repeat( 'Requirement sentence. ', 30 ) ) ] );
+		$definition = Records_Definition::from_array( Remote_Cards_Definition::build( [], 'Fake' ) );
+
+		$line = Activity_Normalizer::account(
+			$definition,
+			Product_Action_Parts::account_line( $this->account_now(), Activity_Normalizer::idle_account(), [ Remote_Cards_Definition::REFRESH ] )
+		);
+
+		$this->assertLessThanOrEqual( Part_Text::MAX_LENGTH, mb_strlen( $line['blocked_reasons'][ Remote_Cards_Definition::REFRESH ] ) );
+		$this->assertStringContainsString( '…', $line['blocked_reasons'][ Remote_Cards_Definition::REFRESH ] );
 	}
 
 	public function test_a_part_left_unread_keeps_the_others_and_is_asked_again(): void {

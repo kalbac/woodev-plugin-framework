@@ -18,7 +18,7 @@ defined( 'ABSPATH' ) || exit;
  * Every screen that holds something back because of a part says it with these sentences: the marketplace's own one and the
  * plugin's ({@see Part_State}), so the settings, the tables, the order screens and the diagnostics read the same.
  *
- * @since 2.1.36
+ * @since 2.1.37
  */
 final class Part_Text {
 	/**
@@ -29,7 +29,7 @@ final class Part_Text {
 	/**
 	 * Name of a part.
 	 *
-	 * @since 2.1.36
+	 * @since 2.1.37
 	 *
 	 * @param string $part One of {@see Account_Part}.
 	 * @return string
@@ -48,7 +48,7 @@ final class Part_Text {
 	/**
 	 * Why the account may not use a part now.
 	 *
-	 * @since 2.1.36
+	 * @since 2.1.37
 	 *
 	 * @param Account $account Account.
 	 * @param string  $part    One of {@see Account_Part}; empty for work that belongs to no part.
@@ -64,9 +64,10 @@ final class Part_Text {
 
 	/**
 	 * Why a part that is not open is held back: the marketplace refuses it, or the merchant has not switched an unknown one on.
-	 * No longer than {@see self::MAX_LENGTH}: a long sentence of the marketplace is cut, the plugin's one stays whole.
+	 * No longer than {@see self::MAX_LENGTH}: a long sentence of the marketplace is cut and the plugin's note stays whole; a long
+	 * requirement of an unknown part is cut itself (the settings and the diagnostics show it whole).
 	 *
-	 * @since 2.1.36
+	 * @since 2.1.37
 	 *
 	 * @param Part_State $state State of a closed part.
 	 * @return string
@@ -75,28 +76,46 @@ final class Part_Text {
 		$label = self::label( $state->part() );
 
 		if ( Part_State::UNKNOWN === $state->state() ) {
-			/* translators: 1: name of a part of the account's access, like «Остатки», 2: what the seller needs for it. */
-			return sprintf( __( 'Раздел «%1$s» выключен: проверить доступ к нему нельзя. %2$s Если условие выполнено, включите раздел в настройках аккаунта.', 'woodev-plugin-framework' ), $label, self::sentence( $state->note() ) );
+			return self::fitted(
+				$state->note(),
+				static function ( string $requirement ) use ( $label ): string {
+					/* translators: 1: name of a part of the account's access, like «Остатки», 2: what the seller needs for it. */
+					return sprintf( __( 'Раздел «%1$s» выключен: проверить доступ к нему нельзя. %2$s Если условие выполнено, включите раздел в настройках аккаунта.', 'woodev-plugin-framework' ), $label, self::sentence( $requirement ) );
+				}
+			);
 		}
 
-		/* translators: 1: name of a part of the account's access, like «Остатки», 2: why it is closed. */
-		$frame = __( 'Раздел «%1$s» для этого аккаунта закрыт. %2$s', 'woodev-plugin-framework' );
-		$full  = trim( sprintf( $frame, $label, self::reason( $state->marketplace_message(), $state->note() ) ) );
-		$over  = mb_strlen( $full ) - self::MAX_LENGTH;
+		return self::fitted(
+			$state->marketplace_message(),
+			static function ( string $message ) use ( $label, $state ): string {
+				/* translators: 1: name of a part of the account's access, like «Остатки», 2: why it is closed. */
+				return trim( sprintf( __( 'Раздел «%1$s» для этого аккаунта закрыт. %2$s', 'woodev-plugin-framework' ), $label, self::reason( $message, $state->note() ) ) );
+			}
+		);
+	}
+
+	/**
+	 * Composes a reason no longer than {@see self::MAX_LENGTH}, cutting the one text of it that has no bound of its own.
+	 *
+	 * @param string   $text    That text.
+	 * @param callable $compose `function ( string $text ): string`, the whole reason around it.
+	 * @return string
+	 */
+	private static function fitted( string $text, callable $compose ): string {
+		$full = $compose( $text );
+		$over = mb_strlen( $full ) - self::MAX_LENGTH;
 
 		if ( $over <= 0 ) {
 			return $full;
 		}
 
-		$message = mb_substr( $state->marketplace_message(), 0, max( 0, mb_strlen( $state->marketplace_message() ) - $over - 2 ) ) . '…';
-
-		return mb_substr( trim( sprintf( $frame, $label, self::reason( $message, $state->note() ) ) ), 0, self::MAX_LENGTH );
+		return mb_substr( $compose( mb_substr( $text, 0, max( 0, mb_strlen( $text ) - $over - 2 ) ) . '…' ), 0, self::MAX_LENGTH );
 	}
 
 	/**
 	 * Why any of several parts is not open, one sentence per part.
 	 *
-	 * @since 2.1.36
+	 * @since 2.1.37
 	 *
 	 * @param Account  $account Account.
 	 * @param string[] $parts   Part names.
@@ -116,7 +135,7 @@ final class Part_Text {
 	 * Why the marketplace refuses the parts it refuses, for the connection line; the parts the merchant switches himself are not
 	 * refusals.
 	 *
-	 * @since 2.1.36
+	 * @since 2.1.37
 	 *
 	 * @param Account $account Account.
 	 * @return string Empty when the marketplace refuses nothing.
@@ -136,7 +155,7 @@ final class Part_Text {
 	/**
 	 * What the diagnostics say about a part.
 	 *
-	 * @since 2.1.36
+	 * @since 2.1.37
 	 *
 	 * @param Account $account Account.
 	 * @param string  $part    One of {@see Account_Part}.

@@ -59,7 +59,7 @@ final class Sync_Reason {
 	public const PRICE_GROUP_DIFFERS = 'price_group_differs';
 
 	/**
-	 * A part of the account's access the link needs is closed (2.1.36).
+	 * A part of the account's access the link needs is closed (2.1.37).
 	 */
 	public const PART_CLOSED = 'part_closed';
 

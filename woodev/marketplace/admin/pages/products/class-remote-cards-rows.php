@@ -93,7 +93,7 @@ final class Remote_Cards_Rows {
 	 *
 	 * @since 2.1.5
 	 * @since 2.1.23 `$articles`.
-	 * @since 2.1.36 `$accounts`.
+	 * @since 2.1.37 `$accounts`.
 	 *
 	 * @param callable             $describe   `function ( int $product_id ): array{title:string,url:string}`.
 	 * @param Logging|null         $logging    The «Логирование» switch, read when a row is built, so the technical tail of an import note follows it as it is now.
@@ -147,7 +147,7 @@ final class Remote_Cards_Rows {
 	/**
 	 * Switches off, with the reason, the row actions that need a part of the account's access which is closed.
 	 *
-	 * @since 2.1.36
+	 * @since 2.1.37
 	 *
 	 * @param int                            $account_id Account id.
 	 * @param array<int,array<string,mixed>> $actions    Row actions.
