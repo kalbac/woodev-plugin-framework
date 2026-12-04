@@ -10,6 +10,7 @@ namespace Woodev\Tests\Unit\Marketplace\Flows;
 use PHPUnit\Framework\TestCase;
 use Woodev\Framework\Marketplace\Flows\Unit_Matcher;
 use Woodev\Framework\Marketplace\Links\Unit_Key;
+use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace\Fake_Id_Units;
 use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace\Fake_Sellable_Units;
 
 /**
@@ -236,5 +237,43 @@ final class UnitMatcherTest extends TestCase {
 		$this->assertSame( [ 3 ], Unit_Matcher::products_of( $card, $products, new Fake_Sellable_Units() ) );
 		$this->assertSame( [ 9 ], Unit_Matcher::products_of( $card, array_merge( $products, [ $this->product( 9, '777' ) ] ), new Fake_Sellable_Units() ) );
 		$this->assertSame( [], Unit_Matcher::products_of( $card, [], new Fake_Sellable_Units() ) );
+	}
+
+	/**
+	 * Product 42 with SKU `BLUE` and product 17 with SKU `42`: the article `42` is read as one kind only.
+	 *
+	 * @return void
+	 */
+	public function test_a_product_id_key_and_a_sku_key_never_try_each_other(): void {
+		$cards    = [ Fake_Id_Units::card( '42' ) ];
+		$products = [ $this->product( 17, '42' ), $this->product( 42, 'BLUE' ) ];
+
+		$by_id  = Unit_Matcher::match( $cards, $products, [], new Fake_Id_Units( true ) );
+		$by_sku = Unit_Matcher::match( $cards, $products, [], new Fake_Id_Units( false ) );
+
+		$this->assertSame( [ 'shop-42' => 42 ], $this->pairs( $by_id ) );
+		$this->assertSame( [ 'shop-42' => 17 ], $this->pairs( $by_sku ) );
+		$this->assertSame( [], $by_id['conflicts'] );
+		$this->assertSame( [], $by_sku['conflicts'] );
+	}
+
+	/**
+	 * A variation's id finds the variation; an id of no candidate (a variable parent is none) finds nothing, whatever SKU says it.
+	 *
+	 * @return void
+	 */
+	public function test_a_product_id_key_links_a_variation_and_nothing_for_an_unknown_id(): void {
+		$variation              = $this->product( 51, '' );
+		$variation['parent_id'] = 50;
+
+		$result = Unit_Matcher::match(
+			[ Fake_Id_Units::card( '51' ), Fake_Id_Units::card( '50' ), Fake_Id_Units::card( '051' ) ],
+			[ $variation, $this->product( 60, '50' ) ],
+			[],
+			new Fake_Id_Units( true )
+		);
+
+		$this->assertSame( [ 'shop-51' => 51 ], $this->pairs( $result ) );
+		$this->assertSame( [], $result['conflicts'] );
 	}
 }

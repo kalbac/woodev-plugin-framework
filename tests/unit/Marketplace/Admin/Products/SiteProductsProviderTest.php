@@ -277,6 +277,13 @@ final class SiteProductsProviderTest extends Products_Test_Case {
 		$this->assertNotContains( 'Связи и архив', array_column( $actions, 'group' ) );
 	}
 
+	public function test_a_table_without_the_archive_offers_no_empty_archive_view(): void {
+		$this->withheld = [ Site_Products_Bulk::ARCHIVE ];
+
+		$this->assertArrayNotHasKey( State_Groups::ARCHIVED, $this->state_facets() );
+		$this->assertArrayHasKey( State_Groups::ARCHIVED, $this->state_facets( [ 'filters' => [ 'state' => State_Groups::ARCHIVED ] ] ), 'A chosen view stays.' );
+	}
+
 	public function test_the_list_is_sorted_over_the_whole_table_and_each_row_is_account_scoped(): void {
 		$body = $this->list_body( [ 'sort' => 'price', 'direction' => 'desc' ] );
 

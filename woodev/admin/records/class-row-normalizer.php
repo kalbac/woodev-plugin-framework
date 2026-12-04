@@ -422,7 +422,8 @@ final class Row_Normalizer {
 	}
 
 	/**
-	 * A short vertical list of simple cells: `[ [ 'type' => 'text', 'value' => … ], … ]`.
+	 * A short vertical list of simple cells: `[ [ 'type' => 'text', 'value' => … ], … ]`. A text item may add `'full' => true`: the
+	 * table then wraps it instead of clipping it.
 	 *
 	 * @param mixed $value Provider value.
 	 * @return array<int,array{type:string,value:mixed}>
@@ -438,10 +439,17 @@ final class Row_Normalizer {
 			if ( ! in_array( $type, [ 'text', 'badge', 'link', 'image' ], true ) ) {
 				throw new \UnexpectedValueException( 'a stack item is a text, badge, link or image.' );
 			}
-			$out[] = [
+			$line = [
 				'type'  => $type,
 				'value' => self::cell( $type, $item['value'] ?? null ),
 			];
+
+			// A line the table must never clip (what tells one size of a card from another).
+			if ( 'text' === $type && true === ( $item['full'] ?? null ) ) {
+				$line['full'] = true;
+			}
+
+			$out[] = $line;
 		}
 
 		return $out;

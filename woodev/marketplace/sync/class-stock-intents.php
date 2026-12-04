@@ -31,7 +31,9 @@ defined( 'ABSPATH' ) || exit;
  * - **A switched-off warehouse** keeps its intents like any other; the sender holds them until the marketplace lists it again.
  * - **A product trashed or deleted** with a `created` link records `{stock: 0, archive: true}`; the flusher archives the card
  *   once the marketplace has accepted the zero. A pair without a warehouse is archived without the zero. Taking the product out
- *   of the trash records its stock again, which cancels an archive not yet done.
+ *   of the trash records its stock again, which cancels an archive not yet done. Where the marketplace has no archive
+ *   ({@see Archiveless_Stock_Rules}) the zero is all that happens and the link keeps its state. A product in the trash records
+ *   no stock number.
  *
  * Accounts in `marketplace` mode get nothing: the marketplace's stock is the truth there, and the plugin's own mirror write
  * must not echo back.
@@ -297,6 +299,11 @@ final class Stock_Intents {
 		$account = $this->account( $link->account_id() );
 
 		if ( null === $account || null === $link->link_id() || ! $link->sync_stock() || ! Stock_Mode::is_site( $account ) ) {
+			return false;
+		}
+
+		// A product in the trash sells nowhere: a number recorded now (a cancelled unit) would replace its removal.
+		if ( 'trash' === get_post_status( $link->wc_product_id() ) ) {
 			return false;
 		}
 

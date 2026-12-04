@@ -130,7 +130,7 @@ final class Remote_Cards_Rows {
 			'revision'     => '',
 			'cells'        => [
 				'image'    => $this->cells->image( $card ),
-				'name'     => $this->cells->name( $card ),
+				'name'     => $this->unit_name( $card, $offer_id, $card ),
 				'offer_id' => $this->articles->text( $offer_id, $card ),
 				'state'    => $this->state( $card, $this->note_lines( $note ) ),
 				'price'    => $this->cells->price( $card ),
@@ -170,6 +170,23 @@ final class Remote_Cards_Rows {
 		}
 
 		return $actions;
+	}
+
+	/**
+	 * The name cell of a unit's row: the card's name and, under it, what tells this unit from the card's others — their names are the same.
+	 *
+	 * @param array<string,mixed> $card     Card.
+	 * @param string              $offer_id The unit's article.
+	 * @param array<string,mixed> $stored   The card the article is read from, [] to read it from the article alone.
+	 * @return array<int,array<string,mixed>>|null Null when there is neither.
+	 */
+	private function unit_name( array $card, string $offer_id, array $stored = [] ): ?array {
+		$lines = array_merge(
+			$this->cells->name( $card ) ?? [],
+			Remote_Cards_Cells::unit_lines( $this->articles->shown( $offer_id, $stored )->unit() )
+		);
+
+		return [] === $lines ? null : $lines;
 	}
 
 	/**
@@ -213,7 +230,7 @@ final class Remote_Cards_Rows {
 			'revision'     => '',
 			'cells'        => [
 				'image'    => $this->cells->image( $card ),
-				'name'     => $this->cells->name( $card ),
+				'name'     => $this->unit_name( $card, $offer_id ),
 				'offer_id' => $this->articles->text( $offer_id ),
 				'state'    => $this->state( array_merge( $card, [ 'details_ok' => true ] ) ),
 				'price'    => $this->cells->price( $card ),

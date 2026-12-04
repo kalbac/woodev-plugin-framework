@@ -158,7 +158,8 @@ final class Label_Download {
 	}
 
 	/**
-	 * Builds the download address of a document, with its nonce.
+	 * Builds the download address of a document, with its nonce. The address is not escaped for HTML: it goes into a JSON
+	 * answer the browser opens as it is, so escape it where it is printed.
 	 *
 	 * @since 2.1.0
 	 *
@@ -166,16 +167,16 @@ final class Label_Download {
 	 * @return string
 	 */
 	public function url( int $document_id ): string {
-		return wp_nonce_url(
-			add_query_arg(
-				[
-					'action'      => $this->action(),
-					'document_id' => $document_id,
-				],
-				admin_url( 'admin-post.php' )
-			),
-			$this->nonce_action( $document_id )
+		$address = add_query_arg(
+			[
+				'action'      => $this->action(),
+				'document_id' => $document_id,
+			],
+			admin_url( 'admin-post.php' )
 		);
+
+		// `wp_nonce_url()` escapes the address for HTML, and `&amp;_wpnonce` is then not the nonce argument: a 403.
+		return add_query_arg( '_wpnonce', wp_create_nonce( $this->nonce_action( $document_id ) ), $address );
 	}
 
 	/**

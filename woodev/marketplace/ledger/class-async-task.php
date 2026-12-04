@@ -46,6 +46,12 @@ final class Async_Task {
 	public const RESULT_POLL_HOLD = 'poll_hold';
 
 	/**
+	 * Key of the result payload that holds the failed late reads of a finished task and when it may be read again
+	 * ({@see \Woodev\Framework\Marketplace\Jobs\Late_Reads}).
+	 */
+	public const RESULT_LATE_READS = 'late_reads';
+
+	/**
 	 * Local id, null before the task is stored.
 	 *
 	 * @var int|null

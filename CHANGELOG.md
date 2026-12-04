@@ -1,6 +1,30 @@
 # Changelog
 
 All notable changes to Woodev Plugin Framework are documented here.
+## [2.1.36] — 2026-12-04
+### Bug Fixes
+- **marketplace**: Do not HTML-escape the label download address (#2153) (#2154)
+
+- **marketplace**: The size of a card's unit is never clipped in the marketplace tables (#2029) (#2159)
+
+
+### CI/CD
+- Run the reverse-order unit gate in its own job (#2124) (#2145)
+
+
+### Features
+- **marketplace**: No warehouses and unmanaged stock (#2101) (#2146)
+
+- **marketplace**: Choices of one order and order deadlines (AF10) (#2107) (#2152)
+
+- **marketplace**: A label refusal of one order, said by the adapter (#2149) (#2150)
+
+- **marketplace**: Own import poll cadence and «results arrived» wake (AF4) (#2144)
+
+- **marketplace**: Match existing listings by WooCommerce product id (AF13) (#2155)
+
+
+
 ## [2.1.35] — 2026-12-02
 ### Bug Fixes
 - **marketplace**: State badge tooltip says an import note sentence once (#2141) (#2142)

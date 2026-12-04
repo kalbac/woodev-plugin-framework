@@ -560,8 +560,8 @@ What the code settled, where the text above left it open:
   `woodev_{plugin id}_account_price_rules_changed`; `Flow_Wiring` listens and queues the recompute of that account.
 - **Logging.** `Marketplace_Plugin` follows `Shipping_Plugin`: `log_error()` writes at ERROR whatever «Логирование» says,
   `log_debug()` and `log_api_request()` only while it is on. The text goes through `Report_Redactor::redact_text()`, which
-  hands `name=value` pairs to `Woodev_API_Base::redact_secret_log_text()` and adds the shapes that scan does not read (JSON
-  pairs, `Bearer` schemes, header lines, `print_r()` dumps, the webhook token path).
+  hands the text to `Woodev_API_Base::redact_secret_log_text()` (`name=value` pairs, credential header lines, scheme tokens)
+  and adds its own passes (JSON pairs, `Bearer` schemes, adapter secret fields, `print_r()` dumps, the webhook token path).
 - **Queue health** asks Action Scheduler through its public API (`as_get_scheduled_actions()`, the store's
   `query_actions()`), scoped to the plugin's group; the report counts offers (`kind = offer`) by their real card states.
 - **Two ways to compose a settings tab.** Shipping composes its tab from `Woodev_Abstract_Settings` children with
@@ -961,6 +961,12 @@ What the UI audit of 18.11.2026 changed in the records shell and the two pages (
   The scrolling card always draws its scrollbar, and WooCommerce's edge fade over the last column is off (it made «Изменить товар» look disabled).
   Dates are `d.m.Y H:i` in the site's timezone.
 - **«Товары сайта».** Article: the site SKU, plus the marketplace offer id only when it differs (one clipped line each, full value in the line's `title`). The table is laid out as «Tables in the style of «Заказы доставки» (#1861)» below.
+- **What tells one size of a card from another has a line of its own (2.1.36, #2029).** For a `Sellable_Units` marketplace the size
+  ends the article («WOODEV-TEST-B-BLACK · S»), exactly where a 14ch column cuts. So «Карточки» put «Вариант: S» under the name of a
+  unit row (the names of a card's units are the same), and «Товары сайта» show the article without the unit in «Артикул» with
+  «Вариант: S» under it. Such a line is a `text` stack item with `'full' => true` (`Remote_Cards_Cells::unit_lines()`): the table
+  wraps it and never clips it (`.woodev-records__text.is-full`). The cards' «Артикул» cell stays one string (it labels the row).
+  Measured on the rig (injected rows, WP menu collapsed, 1280 and 1024px): no size line clipped, no table scrolls sideways.
 - **Bulk select.** An action descriptor may declare `group`; `BulkActionSelect` draws one `<optgroup>` per group («Выгрузка», «Синхронизация»,
   «Связи и архив») and «Выбрано: N» (`selected_count`) beside the button; its place is kept (the element is drawn empty) while nothing is
   ticked, so the buttons after it do not jump. The account-wide buttons («Связать по артикулу», «Обновить список»)
@@ -1425,6 +1431,30 @@ refused (`Task_Ledger::get_or_fail()`): a refused read never means «nothing sto
 
 **Limits.** Deadlines are checked at a poll, so one may pass up to an interval, or a wait, late.
 
+## Late reports (#2097, `2.1.36`)
+
+Card AF2d of the Avito design (§10): a result that arrives after a task's deadline still moves the link to its real state. It is
+part of the cadence above — no new interface and no new call: an adapter with `Import_Poll_Schedule` that already fires
+`import_results_arrived` gets it; without the interface nothing changes (Ozon, Wildberries).
+
+- **What counts as late.** A link of the task still `failed` with `task_expired` (no import result in time) or `card_not_created`
+  (no card in time). A reset, re-exported or unlinked row is not the task's any more; any other error stays.
+- **Wake.** `wake()` also takes at most `LATE_WAKE_LIMIT` (50) finished tasks that own such links, the longest untouched first, and
+  stamps each (`mark_polled()`), so the next signal takes others: every task has its turn, with no age cut-off.
+- **Limits** (`Jobs\Late_Reads`, `result.late_reads` on the task row). A task is read at most once in 3600 s; a signal that
+  comes earlier queues the read for the end of that time. Failed reads in a row wait on the `Backoff` ladder and the fifth ends
+  the late reads of the task for good (the links keep the deadline's error). An attempt is stored before the request leaves. A
+  throttle or an account pause is a wait, not a failure. The ordinary ladder (`give_up()`) is not used: the task is finished.
+- **Read.** After the import phase is over, `Poll_Task_Runner::poll_late_results()` asks about those links only: by task number
+  or by articles (`find_cards()` for a task that waits after a refused re-send), and `read_cards()` for the overdue cards. The
+  poll that expires a task reads at once, so an answer already stored is not lost.
+- **Apply.** A final import answer moves the link and its ledger item; the task keeps its final status. A card moves only when it
+  is created (seeded, callback fired) or declined; one still on its way leaves the link failed. No answer changes nothing and
+  schedules nothing: the next signal asks again.
+- **Cost.** Per signal: one read over the account's failed rows (`account_state` index) and at most 50 task polls. A late poll
+  reads the task's own items and their links by primary key. Per task: at most 24 successful reads a day, only when signals ask;
+  a link the marketplace never reports stays in the rotation.
+
 ## The run's claim handed to the export gateway (#2054, `2.1.29`)
 
 An optional interface on the `Export_Gateway`, `Flows\Receives_Export_Claim`, for an adapter whose own reads, waits or several
@@ -1448,7 +1478,7 @@ Separate interface for the same reason as above
 
 | Method | Contract |
 |---|---|
-| `match_keys( $card )` | ordered `Match_Key::barcode()` / `Match_Key::sku()`; the same keys in the same order for every card, empty values where one does not apply. Values are compared as raw strings |
+| `match_keys( $card )` | ordered `Match_Key::barcode()` / `Match_Key::sku()` / `Match_Key::product_id()` (below); the same keys in the same order for every card, empty values where one does not apply. Values are compared as raw strings |
 | `shown_article( $offer_id, $card = [] )` | what «Артикул» shows: the **current** article and the unit beside it (`Shown_Article`); `$card` is the stored list's row, `[]` when there is none |
 | `import_sku( $card )` | the SKU candidate the import writes, `''` for none |
 
@@ -1463,6 +1493,14 @@ refused before any write. A renamed article keeps the key: the adapter resolves 
 **Matching** (`Unit_Matcher`): the first rank at which any product matches decides. One product → pair; several, or one product
 claimed by two cards → a conflict stored per link run (`Link_Report_Store::conflicts()`) and said at the card. Products with a
 link, and products the importer is making for another unit, are no candidates. No near matches.
+
+**By WooCommerce id** (`2.1.36`, #2110, Avito spec §11.1). `Match_Key::product_id()` holds decimal strings and is compared with
+the id of a simple product or a variation (never a variable parent), byte for byte; no kind is ever read as another. An adapter
+that declares it also implements the optional `Product_Id_Matching`: `matches_by_product_id( $account_id )` makes
+`Unit_Product_Source` list that account's products that have no SKU and no barcode, both for the link run and for the candidate
+count of «Связать по артикулу» (the count is asked before any card is read, so the keys cannot tell it). Without the interface
+the id key finds only products the source lists anyway. Which key carries a card's old identifier is the adapter's choice per
+account: give the other kind with no values.
 
 **Import** (`Unit_Products`): the unit's product is the one carrying the pending mark `_woodev_{id}_import_unit` (first save →
 link); else the one the importer made for it (`_woodev_{id}_unit`, kept for good, so «Снять связь» + import does not make a
@@ -2068,6 +2106,14 @@ Planned `2.1.28`. Ozon Seller 2.0.0 declares neither interface and keeps its scr
   `Capability` would take the button from it. `Site_Products_Module::withheld_actions()` stays the one list: the table, the
   variation panel and the product tab (`Embedded_Screens::withheld_ops()`) read it. Without the archive the bulk group
   «Связи и архив» is «Связи».
+- **Nothing reads «В архиве» there (#2030, 2.1.36).** A removed product still records `{stock: 0, archive: true}` and
+  `archive()` is still asked, but `Stock_Flusher::settle_removal()` leaves the link as it was and spends the intent
+  (`Sync_State_Queue::spend()`: nothing pending, nothing counted as sent). So an untrashed product sends its stock again,
+  and a later permanent deletion or a second trashing records a due intent again, zero included — a plain `acknowledge()`
+  would leave the same intent «already sent» and the link behind. `Stock_Intents::record_stock()` records nothing for a
+  trashed product, whoever calls it (a cancelled unit). The «В архиве» view of «Товары сайта» is dropped while it is empty;
+  a card the marketplace itself reports archived still fills it. In `marketplace` stock mode a product restored from the
+  trash takes the cabinet's 0 until the merchant sets stock in the cabinet.
 - **A limited connection** is `Woodev_Connection_Result::warning()` (`success` true plus `warning` in the REST payload), live
   (`Accounts_Sections::test_connection()`) and stored (`Account_Status::connected()`).
 - **Check on save.** After «Сохранить» (and after an account is switched on) the page runs the ordinary verify route, with no

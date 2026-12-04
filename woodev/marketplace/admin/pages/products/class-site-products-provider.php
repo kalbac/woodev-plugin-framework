@@ -24,6 +24,7 @@ use Woodev\Framework\Marketplace\Jobs\Bulk_Run_Runner;
 use Woodev\Framework\Marketplace\Jobs\License_Gate;
 use Woodev\Framework\Marketplace\Settings\Warehouse_Options;
 use Woodev\Framework\Marketplace\Flows\Article_Display;
+use Woodev\Framework\Marketplace\Flows\Shown_Article;
 use Woodev\Framework\Marketplace\Flows\Unit_Products;
 
 defined( 'ABSPATH' ) || exit;
@@ -258,14 +259,34 @@ final class Site_Products_Provider implements Records_Provider, Provides_Field_O
 		];
 
 		foreach ( State_Groups::labels() as $group => $label ) {
+			$count = $counts[ $group ] ?? 0;
+
+			if ( 0 === $count && $this->is_unreachable_view( $group, $filter ) ) {
+				continue;
+			}
+
 			$facets[] = [
 				'value' => $group,
 				'label' => $label,
-				'count' => $counts[ $group ] ?? 0,
+				'count' => $count,
 			];
 		}
 
 		return $facets;
+	}
+
+	/**
+	 * Tells whether an empty view is one the shop cannot fill: «В архиве» where the marketplace has no archive (the archive
+	 * action is withheld). A view the merchant has chosen stays, so there is a way back.
+	 *
+	 * @param string               $group  State group.
+	 * @param Site_Products_Filter $filter The filters of the read.
+	 * @return bool
+	 */
+	private function is_unreachable_view( string $group, Site_Products_Filter $filter ): bool {
+		return State_Groups::ARCHIVED === $group
+			&& State_Groups::ARCHIVED !== $filter->state()
+			&& in_array( Site_Products_Bulk::ARCHIVE, $this->config['withheld'], true );
 	}
 
 	/**
@@ -933,8 +954,8 @@ final class Site_Products_Provider implements Records_Provider, Provides_Field_O
 
 				return is_string( $photo ) && '' !== $photo ? $photo : wc_placeholder_img_src( 'thumbnail' );
 			},
-			null === $articles ? null : static function ( string $offer_id ) use ( $articles, $account_id ): string {
-				return $articles->of_link( $account_id, $offer_id );
+			null === $articles ? null : static function ( string $offer_id ) use ( $articles, $account_id ): Shown_Article {
+				return $articles->shown_of_link( $account_id, $offer_id );
 			},
 			null === $articles ? null : static function ( int $product_id ) use ( $adapter_id ): string {
 				$product = wc_get_product( $product_id );

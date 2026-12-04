@@ -61,19 +61,29 @@ final class Unit_Product_Source {
 	private $made_for_key;
 
 	/**
+	 * Which accounts match by product id; null when the adapter never does.
+	 *
+	 * @var Product_Id_Matching|null
+	 */
+	private $by_id;
+
+	/**
 	 * Creates the source.
 	 *
 	 * @since 2.1.23
+	 * @since 2.1.36 `$by_id`.
 	 *
-	 * @param \wpdb              $db             Database.
-	 * @param Wpdb_Profile_Store $profiles       Export profiles.
-	 * @param string             $marketplace_id The adapter's id.
+	 * @param \wpdb                    $db             Database.
+	 * @param Wpdb_Profile_Store       $profiles       Export profiles.
+	 * @param string                   $marketplace_id The adapter's id.
+	 * @param Product_Id_Matching|null $by_id          The adapter, when it matches by product id.
 	 */
-	public function __construct( \wpdb $db, Wpdb_Profile_Store $profiles, string $marketplace_id ) {
+	public function __construct( \wpdb $db, Wpdb_Profile_Store $profiles, string $marketplace_id, ?Product_Id_Matching $by_id = null ) {
 		$this->db           = $db;
 		$this->profiles     = $profiles;
 		$this->pending_key  = Unit_Products::pending_key( $marketplace_id );
 		$this->made_for_key = Unit_Products::made_for_key( $marketplace_id );
+		$this->by_id        = $by_id;
 	}
 
 	/**
@@ -90,17 +100,20 @@ final class Unit_Product_Source {
 	}
 
 	/**
-	 * Lists the products that carry one of the values as a SKU or a barcode, or that the importer makes or made for one of the units.
+	 * Lists the products that carry one of the values as a SKU or a barcode, that one of the ids names, or that the importer makes
+	 * or made for one of the units.
 	 *
 	 * @since 2.1.23
+	 * @since 2.1.36 `$product_ids`.
 	 *
-	 * @param int      $account_id Account.
-	 * @param string[] $values     Values of the cards' match keys.
-	 * @param string[] $offer_ids  Unit keys of the cards.
+	 * @param int      $account_id  Account.
+	 * @param string[] $values      Values of the cards' SKU and barcode keys.
+	 * @param string[] $offer_ids   Unit keys of the cards.
+	 * @param string[] $product_ids Values of the cards' product-id keys.
 	 * @return array<int,array{id:int,parent_id:int,sku:string,barcodes:string[],importing:string,made_for:string}>
 	 */
-	public function matching( int $account_id, array $values, array $offer_ids ): array {
-		$ids  = [];
+	public function matching( int $account_id, array $values, array $offer_ids, array $product_ids = [] ): array {
+		$ids  = array_filter( $product_ids, 'ctype_digit' );
 		$keys = $this->barcode_keys();
 
 		foreach ( array_chunk( array_values( array_unique( array_filter( $values, 'strlen' ) ) ), self::CHUNK ) as $chunk ) {
@@ -151,9 +164,10 @@ final class Unit_Product_Source {
 			$args = array_merge( $args, $ids );
 		}
 
-		$rows = $this->rows( $sql . ' ORDER BY p.ID ASC', $args );
-		$meta = $this->meta( null === $ids && null === $category_id ? null : array_map( 'intval', array_column( $rows, 'id' ) ) );
-		$list = [];
+		$rows  = $this->rows( $sql . ' ORDER BY p.ID ASC', $args );
+		$meta  = $this->meta( null === $ids && null === $category_id ? null : array_map( 'intval', array_column( $rows, 'id' ) ) );
+		$by_id = null !== $this->by_id && $this->by_id->matches_by_product_id( $account_id );
+		$list  = [];
 
 		foreach ( $rows as $row ) {
 			$id        = (int) $row['id'];
@@ -167,7 +181,7 @@ final class Unit_Product_Source {
 				continue; // Another account's import is still making it.
 			}
 
-			if ( '' === $sku && [] === $barcodes && '' === $importing && '' === $made_for ) {
+			if ( ! $by_id && '' === $sku && [] === $barcodes && '' === $importing && '' === $made_for ) {
 				continue;
 			}
 
