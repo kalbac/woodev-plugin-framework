@@ -512,7 +512,7 @@ namespace Woodev\Tests\Integration\Shipping {
 			$this->next_request();
 
 			$shown = $this->selected();
-			$this->assert_placed_with( $this->place_classic_order( $shown ), $shown );
+			$this->assert_placed_with( $shown, $this->place_classic_order( $shown ) );
 		}
 
 		public function test_a_new_billing_city_offering_another_delivery_only_is_never_ordered_unasked(): void {
@@ -546,7 +546,7 @@ namespace Woodev\Tests\Integration\Shipping {
 				$this->next_request();
 
 				// the one delivery left, shown on the refreshed form and posted by it
-				$this->assert_placed_with( $this->place_classic_order( $new_pickup, 'bacs', $moved ), $new_pickup );
+				$this->assert_placed_with( $new_pickup, $this->place_classic_order( $new_pickup, 'bacs', $moved ) );
 			} finally {
 				$pickup_only->delete( true );
 				delete_option( 'woocommerce_ship_to_destination' );
