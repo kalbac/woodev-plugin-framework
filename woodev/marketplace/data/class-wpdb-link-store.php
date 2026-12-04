@@ -761,7 +761,7 @@ final class Wpdb_Link_Store implements Link_Store {
 	 * Lists which of the given rows a task still owns and failed with one error. Read by primary key: the caller names the task's
 	 * own items.
 	 *
-	 * @since 2.1.36
+	 * @since 2.1.37
 	 *
 	 * @param int    $task_id    Task id.
 	 * @param int[]  $link_ids   Link ids.
@@ -786,7 +786,7 @@ final class Wpdb_Link_Store implements Link_Store {
 	 * Lists the tasks that own failed offer rows of an account with one of the given errors. One read over the account's failed
 	 * rows (the `account_state` index); the caller takes its share of the tasks.
 	 *
-	 * @since 2.1.36
+	 * @since 2.1.37
 	 *
 	 * @param int      $account_id  Account id.
 	 * @param string[] $error_codes Stored error codes.

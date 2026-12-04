@@ -22,7 +22,7 @@ defined( 'ABSPATH' ) || exit;
  * An attempt is stored before the request leaves, so a run that dies in it counts, and a row that cannot be written asks nothing.
  * A throttle and an account pause are waits, not failures.
  *
- * @since 2.1.36
+ * @since 2.1.37
  */
 final class Late_Reads {
 	public const QUIET = 3600;
@@ -37,7 +37,7 @@ final class Late_Reads {
 	/**
 	 * Creates the limits of a ledger's tasks.
 	 *
-	 * @since 2.1.36
+	 * @since 2.1.37
 	 *
 	 * @param Task_Ledger $ledger Task ledger.
 	 * @param callable    $clock  `function (): int`.
@@ -49,7 +49,7 @@ final class Late_Reads {
 	/**
 	 * Tells whether the late reads of a task failed too often to go on.
 	 *
-	 * @since 2.1.36
+	 * @since 2.1.37
 	 *
 	 * @param Async_Task $task Task.
 	 * @return bool
@@ -61,7 +61,7 @@ final class Late_Reads {
 	/**
 	 * Returns how long the task is still to be left alone.
 	 *
-	 * @since 2.1.36
+	 * @since 2.1.37
 	 *
 	 * @param Async_Task $task Task.
 	 * @return int Seconds; 0 when it may be read now.
@@ -73,7 +73,7 @@ final class Late_Reads {
 	/**
 	 * Counts a read that is about to leave, as failed until {@see self::succeeded()} or {@see self::wait()} says otherwise.
 	 *
-	 * @since 2.1.36
+	 * @since 2.1.37
 	 *
 	 * @param Async_Task $task Task.
 	 * @return int The number of this attempt among the failed reads in a row.
@@ -90,7 +90,7 @@ final class Late_Reads {
 	/**
 	 * Forgets the failures and starts the quiet time.
 	 *
-	 * @since 2.1.36
+	 * @since 2.1.37
 	 *
 	 * @param int $task_id Task id.
 	 * @return void
@@ -103,7 +103,7 @@ final class Late_Reads {
 	/**
 	 * Takes an attempt back from the failures: the marketplace only asked to wait.
 	 *
-	 * @since 2.1.36
+	 * @since 2.1.37
 	 *
 	 * @param int $task_id Task id.
 	 * @param int $attempt What {@see self::begin()} returned.

@@ -55,7 +55,7 @@ interface Stock_Rules {
 	 * Archives the cards of some links, after their stock was set to zero (a removed product).
 	 *
 	 * A marketplace that has no archive answers true: the zero stock is all it can do. Its rules implement
-	 * {@see Archiveless_Stock_Rules} too, so the screens offer no «Архивировать» and (since 2.1.36) the links keep their state
+	 * {@see Archiveless_Stock_Rules} too, so the screens offer no «Архивировать» and (since 2.1.37) the links keep their state
 	 * instead of reading «В архиве».
 	 *
 	 * @since 2.1.0

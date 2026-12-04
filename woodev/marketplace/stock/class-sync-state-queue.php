@@ -226,7 +226,7 @@ final class Sync_State_Queue {
 	 * newer value recorded meanwhile stays pending. For a removal on a marketplace with no archive: the same intent recorded
 	 * again is a new one, its zero included, because the marketplace may hold stock again by then.
 	 *
-	 * @since 2.1.36
+	 * @since 2.1.37
 	 *
 	 * @param array<string,mixed> $key   Row key.
 	 * @param int                 $rev   The in-flight revision.
