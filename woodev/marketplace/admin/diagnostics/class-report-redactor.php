@@ -17,9 +17,8 @@ defined( 'ABSPATH' ) || exit;
  * secret values out of diagnostics sections and free-form log/report text.
  *
  * Complements {@see Support_Report}: `Support_Report` masks secret-labelled lines in the pure domain layer, while
- * `Report_Redactor` additionally scrubs live account secrets, webhook URL tokens and the credential shapes
- * {@see \Woodev_API_Base::redact_secret_log_text()} does not read (JSON pairs, `Bearer` schemes, header lines, `print_r()`
- * dumps). `name=value` pairs and `<name>…</name>` go through that framework redactor, so its secret-name list (and the
+ * `Report_Redactor` additionally scrubs live account secrets, webhook URL tokens and, for the adapter's own secret
+ * fields too, JSON pairs, `Bearer` schemes, header lines and `print_r()` dumps. `name=value` pairs and `<name>…</name>` go through that framework redactor, so its secret-name list (and the
  * `woodev_api_log_text_secret_param_names` filter) is the single one.
  *
  * @since 2.1.2

@@ -319,22 +319,56 @@ final class ApiBaseLogTextRedactionTest extends TestCase {
 	}
 
 	// -------------------------------------------------------------------------
+	// Credential headers and scheme tokens embedded in a transport error
+	// (#1906): redacted by header name or by the scheme word in front.
+	// -------------------------------------------------------------------------
+
+	/**
+	 * @dataProvider header_credential_cases
+	 * @param string $text Input text.
+	 * @param string $expected Expected redacted text.
+	 * @return void
+	 */
+	public function test_credential_headers_and_scheme_tokens_are_redacted( string $text, string $expected ): void {
+		$this->assertSame( $expected, \Woodev_API_Base::redact_secret_log_text( $text ) );
+	}
+
+	/**
+	 * @return array<string, array{string, string}>
+	 */
+	public static function header_credential_cases(): array {
+		return [
+			'token header'         => [ 'failed; Authorization: Token abc123def456', 'failed; Authorization: Token [REDACTED]' ],
+			'bearer header'        => [ 'Authorization: Bearer xyz', 'Authorization: Bearer [REDACTED]' ],
+			'two headers'          => [ 'Authorization: Token abc123def456, X-Secret: s3cr3tvalue', 'Authorization: Token [REDACTED], X-Secret: [REDACTED]' ],
+			'no scheme'            => [ 'X-Secret: s3cr3t value', 'X-Secret: [REDACTED]' ],
+			'unknown scheme'       => [ 'Authorization: Custom s3cr3tvalue', 'Authorization: [REDACTED]' ],
+			'lower case'           => [ 'authorization: token abc123def456.', 'authorization: token [REDACTED].' ],
+			'json pair'            => [ '{"Authorization":"Token abc123def456","q":"a"}', '{"Authorization":"Token [REDACTED]","q":"a"}' ],
+			'print_r entry'        => [ "[Authorization] => Bearer abc123def456\n[q] => a", "[Authorization] => Bearer [REDACTED]\n[q] => a" ],
+			'cookie'               => [ 'Cookie: a=1; session=2', 'Cookie: [REDACTED]' ],
+			'bare bearer'          => [ 'rejected Bearer eyJhbGciOiJIUzI1NiJ9.e30.sig', 'rejected Bearer [REDACTED]' ],
+			'bare token'           => [ 'rejected Token abc123def456, retry', 'rejected Token [REDACTED], retry' ],
+			'already masked'       => [ 'Authorization: Bearer [REDACTED]', 'Authorization: Bearer [REDACTED]' ],
+			'already masked value' => [ 'X-Secret: [REDACTED]', 'X-Secret: [REDACTED]' ],
+			'prose after scheme'   => [ 'token authentication-required for Basic access', 'token authentication-required for Basic access' ],
+		];
+	}
+
+	public function test_a_header_credential_is_partially_masked_only_for_a_log(): void {
+		$this->assertSame(
+			'Authorization: Token ab****op',
+			\Woodev_API_Base::redact_secret_log_text( 'Authorization: Token abcdefghijklmnop', [], true )
+		);
+	}
+
+	// -------------------------------------------------------------------------
 	// Pinned LIMITATION — these carry a real secret and are NOT redacted,
 	// because the scan is a NAME-based `name=value` / `<name>value</name>`
 	// scan, not a shape-based one — see the method's own docblock. Pinned
 	// here so a future strengthening of the routine has a test telling it
 	// exactly what changed, per the critic's explicit ask.
 	// -------------------------------------------------------------------------
-
-	public function test_a_bearer_token_with_no_name_prefix_is_not_redacted(): void {
-		$text = 'Bearer eyJhbGciOi...';
-		$this->assertSame( $text, \Woodev_API_Base::redact_secret_log_text( $text ) );
-	}
-
-	public function test_an_authorization_header_line_is_not_redacted(): void {
-		$text = 'Authorization: Bearer xyz';
-		$this->assertSame( $text, \Woodev_API_Base::redact_secret_log_text( $text ) );
-	}
 
 	public function test_a_json_shaped_secret_using_a_colon_is_not_redacted(): void {
 		$text = '{"api_key":"LIVE"}';

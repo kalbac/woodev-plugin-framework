@@ -1196,6 +1196,47 @@ final class LocationControllerTest extends TestCase {
 	}
 
 	/**
+	 * A transport error may carry the request headers, and the line now logs
+	 * inner messages (#1906).
+	 */
+	public function test_suggest_provider_failure_redacts_authorization_headers_in_an_inner_message(): void {
+		Functions\when( 'apply_filters' )->returnArg( 2 );
+
+		$captured = null;
+		Functions\expect( 'error_log' )
+			->once()
+			->with(
+				\Mockery::on(
+					static function ( $message ) use ( &$captured ) {
+						$captured = $message;
+						return true;
+					}
+				)
+			);
+
+		$provider = new Location_Controller_Fake_Provider(
+			static function () {
+				$bearer = new \RuntimeException( 'proxy refused; Authorization: Bearer BEARERSECRET0001' );
+				$token  = new \RuntimeException( 'cURL error 28; Authorization: Token TOKENSECRET00001', 0, $bearer );
+
+				throw new \RuntimeException( 'Suggest request failed.', 0, $token );
+			}
+		);
+		$service = new Location_Controller_Fake_Service( true, $provider );
+		$ctrl    = new Location_Controller_Probe( $service );
+
+		$request = new WP_REST_Request( [ 'q' => 'Мос', 'level' => Location_Record::LEVEL_SETTLEMENT, 'country' => 'RU' ] );
+		$ctrl->handle_suggest_request( $request );
+
+		$this->assertSame(
+			'[woodev] location suggest (fake) failed: Suggest request failed.'
+				. ' <- RuntimeException (0): cURL error 28; Authorization: Token ' . \Woodev_API_Base::mask_secret( 'TOKENSECRET00001', true )
+				. ' <- RuntimeException (0): proxy refused; Authorization: Bearer ' . \Woodev_API_Base::mask_secret( 'BEARERSECRET0001', true ),
+			$captured
+		);
+	}
+
+	/**
 	 * The do_action() fired alongside error_log() must still hand the
 	 * consumer the RAW, unredacted exception — the docblock's own contract:
 	 * that action is not itself a log boundary, and a consumer may need the
