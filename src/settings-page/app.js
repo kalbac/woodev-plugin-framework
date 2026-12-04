@@ -166,6 +166,26 @@ export function accountsToCheck( before, after, savedSectionId ) {
 }
 
 /**
+ * The tabs with one field's list of options replaced — the answer of a field's own button. Staged edits live beside the
+ * schema, so they are untouched.
+ *
+ * @since 2.1.38
+ * @param {Object[]} tabs      the tab schemas.
+ * @param {string}   tabId     the tab the field belongs to.
+ * @param {string}   settingId the field.
+ * @param {Object[]} options   the new [{ value, label }] list.
+ * @return {Object[]} new tabs; the input is not changed.
+ */
+export function withFieldOptions( tabs, tabId, settingId, options ) {
+	const patchSection = ( section ) => {
+		const field = ( section.fields || {} )[ settingId ];
+		return field ? { ...section, fields: { ...section.fields, [ settingId ]: { ...field, options } } } : section;
+	};
+
+	return tabs.map( ( tab ) => ( tab.id === tabId ? { ...tab, sections: tab.sections.map( patchSection ) } : tab ) );
+}
+
+/**
  * The settings body.
  *
  * Mounted by `index.js` on Woodev → Настройки with no props. Embedded in a marketplace plugin's own page it receives
@@ -555,6 +575,9 @@ export default function App( { bootstrap = null } ) {
 						}
 						onFieldRevert={ ( settingId ) =>
 							onFieldRevert( tab.id, settingId )
+						}
+						onFieldOptions={ ( settingId, options ) =>
+							setTabs( ( prev ) => withFieldOptions( prev, tab.id, settingId, options ) )
 						}
 						showErrors={ !! showErrors[ tab.id ] }
 						serverErrors={ fieldErrors[ tab.id ] || {} }

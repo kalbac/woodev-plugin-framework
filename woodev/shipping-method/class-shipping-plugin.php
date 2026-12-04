@@ -1728,9 +1728,14 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Plugin' ) ) :
 		 * or that an earlier carrier card already holds, is reported with `_doing_it_wrong()` and left out of the group. The
 		 * carrier's cards follow the framework's, in the order they are returned.
 		 *
-		 * @since 2.0.2
+		 * A `field_actions` entry puts a button beside one of the carrier's fields («Обновить список» beside a select of pickup
+		 * points): `setting id => Shipping_Tool`, as in {@see \Woodev\Framework\Settings\Settings_Section::with_field_actions()}.
+		 * The setting must be one of {@see self::get_export_section_setting_ids()}, and the tool id must not repeat an action's.
 		 *
-		 * @return array{actions?: \Woodev\Framework\Shipping\Settings\Shipping_Tool[], groups?: \Woodev\Framework\Settings\Settings_Group[], description?: string}
+		 * @since 2.0.2
+		 * @since 2.1.38 Takes `field_actions`.
+		 *
+		 * @return array{actions?: \Woodev\Framework\Shipping\Settings\Shipping_Tool[], groups?: \Woodev\Framework\Settings\Settings_Group[], description?: string, field_actions?: array<string, \Woodev\Framework\Shipping\Settings\Shipping_Tool>}
 		 */
 		protected function get_export_section_extension(): array {
 			return [];
@@ -1748,7 +1753,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Plugin' ) ) :
 			$ids = [];
 
 			foreach ( $sections as $section ) {
-				foreach ( $section->is_tools() ? $section->get_tools() : $section->get_actions() as $action ) {
+				foreach ( $section->get_runnable_tools() as $action ) {
 					$ids[] = $action->get_id();
 				}
 			}
@@ -1766,15 +1771,16 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Plugin' ) ) :
 		 *
 		 * @param string[] $reserved_action_ids ids of the actions the tab's other sections (and the framework's own button) already carry.
 		 * @param string[] $extra_ids           the carrier's accepted export-section fields.
-		 * @return array{actions: \Woodev\Framework\Shipping\Settings\Shipping_Tool[], groups: \Woodev\Framework\Settings\Settings_Group[], description: string}
+		 * @return array{actions: \Woodev\Framework\Shipping\Settings\Shipping_Tool[], groups: \Woodev\Framework\Settings\Settings_Group[], description: string, field_actions: array<string, \Woodev\Framework\Shipping\Settings\Shipping_Tool>}
 		 */
 		private function resolve_export_section_extension( array $reserved_action_ids, array $extra_ids ): array {
 
 			$claimed   = [];
 			$resolved  = [
-				'actions'     => [],
-				'groups'      => [],
-				'description' => '',
+				'actions'       => [],
+				'groups'        => [],
+				'description'   => '',
+				'field_actions' => [],
 			];
 			$extension = $this->get_export_section_extension();
 			$report    = function ( string $what ): void {
@@ -1793,6 +1799,11 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Plugin' ) ) :
 					} else {
 						$report( 'description is not a string' );
 					}
+					continue;
+				}
+
+				// resolved after the loop: its ids must also avoid every action's, wherever the two keys sit
+				if ( 'field_actions' === $key ) {
 					continue;
 				}
 
@@ -1840,6 +1851,57 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Plugin' ) ) :
 					$taken[]            = $item->get_id();
 					$resolved[ $key ][] = $item;
 				}
+			}
+
+			$taken_ids = $reserved_action_ids;
+
+			foreach ( $resolved['actions'] as $action ) {
+				$taken_ids[] = $action->get_id();
+			}
+
+			$resolved['field_actions'] = $this->resolve_export_field_actions( $extension['field_actions'] ?? [], $extra_ids, $taken_ids, $report );
+
+			return $resolved;
+		}
+
+		/**
+		 * The valid entries of the extension's `field_actions`: a `Shipping_Tool` beside one of the carrier's own fields, with an
+		 * id no other button of the tab uses. Everything else is reported and dropped.
+		 *
+		 * @param mixed    $field_actions the raw entry.
+		 * @param string[] $extra_ids     the carrier's accepted export-section fields.
+		 * @param string[] $taken_ids     tool ids the tab already uses.
+		 * @param \Closure $report        reports what was ignored.
+		 * @return array<string, \Woodev\Framework\Shipping\Settings\Shipping_Tool> setting id => button.
+		 */
+		private function resolve_export_field_actions( $field_actions, array $extra_ids, array $taken_ids, \Closure $report ): array {
+
+			if ( ! is_array( $field_actions ) ) {
+				$report( '"field_actions" is not an array' );
+
+				return [];
+			}
+
+			$resolved = [];
+
+			foreach ( $field_actions as $setting_id => $tool ) {
+				if ( ! $tool instanceof \Woodev\Framework\Shipping\Settings\Shipping_Tool ) {
+					$report( sprintf( 'has a "field_actions" entry that is not a %s', \Woodev\Framework\Shipping\Settings\Shipping_Tool::class ) );
+					continue;
+				}
+
+				if ( ! in_array( $setting_id, $extra_ids, true ) ) {
+					$report( sprintf( 'has a "field_actions" entry for "%s", which is not in get_export_section_setting_ids()', $setting_id ) );
+					continue;
+				}
+
+				if ( in_array( $tool->get_id(), $taken_ids, true ) ) {
+					$report( sprintf( 'has a "field_actions" entry whose id "%s" is already used by the framework or another entry', $tool->get_id() ) );
+					continue;
+				}
+
+				$taken_ids[]             = $tool->get_id();
+				$resolved[ $setting_id ] = $tool;
 			}
 
 			return $resolved;
@@ -1921,6 +1983,10 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Plugin' ) ) :
 
 			if ( [] !== $actions ) {
 				$section = $section->with_actions( $actions );
+			}
+
+			if ( [] !== $extension['field_actions'] ) {
+				$section = $section->with_field_actions( $extension['field_actions'] );
 			}
 
 			return $section->with_groups( array_merge( $cards, $extension['groups'] ) );

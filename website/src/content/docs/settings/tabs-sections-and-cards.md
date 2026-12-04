@@ -153,6 +153,41 @@ The check works like a connection section's button: the settings handler impleme
 
 The arguments are, in order: an id (unique within the tab), a title, a description, the button label and the callback. Two optional arguments follow: `$disabled` to show the button but refuse the action, and `$status_text` for the reason or a live status.
 
+### A button beside one field
+
+`with_field_actions()` puts a button to the right of a single field, for a job that belongs to that field — typically «refresh the list» beside a select. Available since framework `%%FRAMEWORK_VERSION%%`. It takes a map of `setting id => Shipping_Tool`:
+
+```php
+<?php
+use Woodev\Framework\Shipping\Settings\Shipping_Tool;
+use Woodev\Framework\Shipping\Settings\Tool_Result;
+
+$refresh = Shipping_Tool::create(
+	'refresh_points',
+	__( 'Pickup points', 'my-carrier' ),
+	__( 'Loads the list of pickup points again.', 'my-carrier' ),
+	__( 'Refresh list', 'my-carrier' ),
+	function ( array $input ): Tool_Result {
+		// Fetch and store the new list first: the next request must offer the same options, or saving one is refused.
+		$points = $this->reload_points(); // value => label, or a list of [ 'value' => …, 'label' => … ].
+
+		return Tool_Result::success( __( 'The list is up to date.', 'my-carrier' ) )->with_options( $points );
+	}
+);
+
+Settings_Section::create( 'orders', __( 'Orders', 'my-carrier' ), [ 'drop_off_point' ] )
+	->with_field_actions( [ 'drop_off_point' => $refresh ] );
+```
+
+- `Tool_Result::with_options()` replaces the field's list on the page at once, without a reload. The list must be complete. It is applied after a successful run only.
+- The field's value and every unsaved edit on the page stay as they were.
+- The callback works with the **saved** settings, not with what is typed on the page. If it needs credentials that are not saved yet, create the tool disabled and say why in `$status_text`.
+- The button is drawn for a field that has a label beside its control. A toggle, a [fields table](#fields-table) and a connection section draw none, and a tool with a selector is refused.
+- The message of the result is shown under the field; the tool's description is the button's accessible description, and its title is not shown.
+- Tool ids must be unique within the tab, across `with_actions()` and `with_field_actions()`.
+
+A field of a card works the same way: declare the action on the section and name the field in the card.
+
 ## Help links
 
 Any field, section, card or marketplace page can end with a «Learn more…» link to an article in your documentation. Available since framework `%%FRAMEWORK_VERSION%%`. The code names a **topic**; the address lives in **one table** on your plugin class, so moving an article is a one-line edit.

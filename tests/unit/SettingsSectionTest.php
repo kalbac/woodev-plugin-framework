@@ -307,4 +307,56 @@ class SettingsSectionTest extends TestCase {
 		$this->assertTrue( $tab->is_stacked(), 'never a page sub-tab' );
 		$this->assertSame( '', $tab->get_subtitle() );
 	}
+
+	public function test_with_field_actions_keys_buttons_by_setting_and_drops_what_cannot_be_drawn(): void {
+		$refresh  = $this->make_tool( 'refresh' );
+		$selector = Shipping_Tool::create( 'pick', 'P', '', 'P', static fn() => null, false, '', [ 'name' => 'provider', 'options' => [] ] );
+
+		Functions\expect( '_doing_it_wrong' )->twice();
+
+		$plain   = Settings_Section::create( 'a', 'A', [ 'point' ] );
+		$section = $plain->with_field_actions( [ 'point' => $refresh, 'other' => $selector, 'third' => 'junk' ] );
+
+		$this->assertSame( [ 'point' => $refresh ], $section->get_field_actions() );
+		$this->assertSame( [], $plain->get_field_actions(), 'immutable: the original has none' );
+	}
+
+	public function test_with_field_actions_is_refused_by_a_tools_block(): void {
+		$tools = Settings_Section::create_tools( 'tools', 'T', [ $this->make_tool( 'a' ) ] );
+
+		Functions\expect( '_doing_it_wrong' )->once();
+
+		$this->assertSame( $tools, $tools->with_field_actions( [ 'point' => $this->make_tool( 'b' ) ] ) );
+	}
+
+	public function test_runnable_tools_are_the_actions_and_the_field_actions(): void {
+		$sync    = $this->make_tool( 'sync' );
+		$refresh = $this->make_tool( 'refresh' );
+		$section = Settings_Section::create( 'a', 'A', [ 'point' ] )->with_actions( [ $sync ] )->with_field_actions( [ 'point' => $refresh ] );
+
+		$this->assertSame( [ $sync, $refresh ], $section->get_runnable_tools() );
+		$this->assertSame( [ $sync ], Settings_Section::create_tools( 't', 'T', [ $sync ] )->get_runnable_tools() );
+	}
+
+	public function test_a_result_carries_options_only_when_asked_to(): void {
+		$plain = Tool_Result::success( 'ok' );
+		$pairs = $plain->with_options( [ [ 'value' => 190000, 'label' => 'Пункт' ] ] );
+
+		$this->assertSame( [ 'success' => true, 'message' => 'ok' ], $plain->to_array() );
+		$this->assertSame( [ [ 'value' => '190000', 'label' => 'Пункт' ] ], $pairs->to_array()['options'] );
+		$this->assertSame(
+			[ [ 'value' => '101000', 'label' => 'Старый' ], [ 'value' => '', 'label' => 'Не выбран' ] ],
+			$plain->with_options( [ 101000 => 'Старый', '' => 'Не выбран' ] )->get_options()
+		);
+		$this->assertSame( [], $plain->with_options( [] )->to_array()['options'], 'an emptied list is an answer too' );
+	}
+
+	public function test_malformed_options_are_reported_and_left_out(): void {
+		Functions\expect( '_doing_it_wrong' )->once();
+
+		$result = Tool_Result::success()->with_options( [ [ 'value' => '1' ] ] );
+
+		$this->assertNull( $result->get_options() );
+		$this->assertArrayNotHasKey( 'options', $result->to_array() );
+	}
 }

@@ -29,7 +29,7 @@ class SettingsRestControllerTest extends TestCase {
 	private function tools_section( array $tools ) {
 		$section = Mockery::mock();
 		$section->shouldReceive( 'is_tools' )->andReturn( true );
-		$section->shouldReceive( 'get_tools' )->andReturn( $tools );
+		$section->shouldReceive( 'get_runnable_tools' )->andReturn( $tools );
 
 		return $section;
 	}
@@ -797,7 +797,7 @@ class SettingsRestControllerTest extends TestCase {
 
 		$section = Mockery::mock();
 		$section->shouldReceive( 'is_tools' )->andReturn( false );
-		$section->shouldReceive( 'get_actions' )->andReturn( [ $tool ] );
+		$section->shouldReceive( 'get_runnable_tools' )->andReturn( [ $tool ] );
 
 		$provider = Mockery::mock();
 		$provider->shouldReceive( 'get_sections' )->andReturn( [ $section ] );
@@ -812,5 +812,31 @@ class SettingsRestControllerTest extends TestCase {
 		$this->assertTrue( $ran );
 		$this->assertTrue( $response['success'] );
 		$this->assertSame( 'Статусы обновлены.', $response['message'] );
+	}
+
+	public function test_run_tool_runs_a_field_action_and_answers_with_the_new_options(): void {
+		Functions\when( 'rest_ensure_response' )->returnArg( 1 );
+
+		$tool = Shipping_Tool::create(
+			'refresh',
+			'Список',
+			'',
+			'Обновить список',
+			static fn( array $args ): Tool_Result => Tool_Result::success( 'Загружено.' )->with_options( [ '190000' => 'Пункт' ] )
+		);
+
+		$provider = Mockery::mock();
+		$provider->shouldReceive( 'get_sections' )->andReturn(
+			[ \Woodev\Framework\Settings\Settings_Section::create( 'export', 'Выгрузка', [ 'point' ] )->with_field_actions( [ 'point' => $tool ] ) ]
+		);
+
+		$registry = Mockery::mock();
+		$registry->shouldReceive( 'get_provider' )->with( 'post' )->andReturn( $provider );
+
+		$response = ( new \Woodev_REST_API_Settings_Page( $registry ) )->run_tool(
+			$this->request( [ 'provider_id' => 'post', 'tool_id' => 'refresh', 'args' => [] ] )
+		);
+
+		$this->assertSame( [ [ 'value' => '190000', 'label' => 'Пункт' ] ], $response['options'] );
 	}
 }
