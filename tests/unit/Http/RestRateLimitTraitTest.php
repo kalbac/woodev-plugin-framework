@@ -46,8 +46,8 @@ if ( ! class_exists( '\\WC_Geolocation' ) ) {
 final class Rest_Rate_Limit_Trait_Fixture {
 	use \Woodev\Framework\Http\Rest_Rate_Limit_Trait;
 
-	/** @var int|null frozen clock, or null to use the real one. */
-	public ?int $now = null;
+	/** @var int frozen clock: on the wall clock a counting loop could cross a window boundary. */
+	public int $now = 1_000_000;
 
 	/**
 	 * @param string $key_prefix transient key prefix.
@@ -78,7 +78,7 @@ final class Rest_Rate_Limit_Trait_Fixture {
 	 * @return int
 	 */
 	protected function rate_limit_now(): int {
-		return null === $this->now ? time() : $this->now;
+		return $this->now;
 	}
 }
 
