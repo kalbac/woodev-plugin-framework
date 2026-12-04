@@ -269,7 +269,7 @@ parts» (#2058). Both interfaces exist from framework 2.1.28 — require it befo
   variations then offer no «Архивировать». `archive()` still answers true: it runs after the zero stock of a removed product.
   From 2.1.36 the link is then left as it was (not «В архиве»): a product restored from the trash sells again, a permanently
   deleted one lets go of its link, and «Товары сайта» offers no empty «В архиве» view (#2030). Where the marketplace is
-  the stock master, no zero is mirrored into such a product's WC stock until the shop has sent its stock again.
+  the stock master, a restored product takes the cabinet's zero until stock is set in the cabinet.
 - **A key with part of its rights:** your `Credential_Health` implements `Account\Credential_Limits`
   (`woodev/marketplace/account/interface-credential-limits.php`). `has_limits()` reads the stored credentials only — no remote
   call, the settings screen asks on every load. Say what does not work in the `ok` result's message; the line is then a warning.

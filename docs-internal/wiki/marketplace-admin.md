@@ -2066,17 +2066,13 @@ Planned `2.1.28`. Ozon Seller 2.0.0 declares neither interface and keeps its scr
   variation panel and the product tab (`Embedded_Screens::withheld_ops()`) read it. Without the archive the bulk group
   «Связи и архив» is «Связи».
 - **Nothing reads «В архиве» there (#2030, 2.1.36).** A removed product still records `{stock: 0, archive: true}` and
-  `archive()` is still asked, but `Stock_Flusher::settle_removal()` leaves the link as it was and settles the removal
-  (`Sync_State_Queue::settle_removal_zero()`: nothing pending, `Sync_State_Store::REMOVAL_PAYLOAD` as the sent value). So an
-  untrashed product sends its stock again, and a later permanent deletion or a second trashing records a due intent again,
-  zero included — a plain `acknowledge()` would leave the same intent «already sent» and the link behind.
-  `Stock_Intents::record_stock()` records nothing for a trashed product, whoever calls it (a cancelled unit). The «В архиве»
-  view of «Товары сайта» is dropped while it is empty; a card the marketplace itself reports archived still fills it.
-- **The removal zero never reaches the shop (#2030, 2.1.36).** While a pair carries `REMOVAL_PAYLOAD`, the `marketplace`
-  mode readback writes no zero into the product's WC stock; units the cabinet shows are still mirrored. **No read ends the
-  mark**: `Stock_Pusher::read()` returns no timestamp, so a lagging read of the pre-removal units cannot be told from a
-  restock. Only an accepted send of the shop's stock replaces it (`request_resend()` and `require_resend()` keep it), so in
-  `marketplace` mode a later sell-out to zero in the cabinet does not reach such a product's WC stock.
+  `archive()` is still asked, but `Stock_Flusher::settle_removal()` leaves the link as it was and spends the intent
+  (`Sync_State_Queue::spend()`: nothing pending, nothing counted as sent). So an untrashed product sends its stock again,
+  and a later permanent deletion or a second trashing records a due intent again, zero included — a plain `acknowledge()`
+  would leave the same intent «already sent» and the link behind. `Stock_Intents::record_stock()` records nothing for a
+  trashed product, whoever calls it (a cancelled unit). The «В архиве» view of «Товары сайта» is dropped while it is empty;
+  a card the marketplace itself reports archived still fills it. In `marketplace` stock mode a product restored from the
+  trash takes the cabinet's 0 until the merchant sets stock in the cabinet.
 - **A limited connection** is `Woodev_Connection_Result::warning()` (`success` true plus `warning` in the REST payload), live
   (`Accounts_Sections::test_connection()`) and stored (`Account_Status::connected()`).
 - **Check on save.** After «Сохранить» (and after an account is switched on) the page runs the ordinary verify route, with no

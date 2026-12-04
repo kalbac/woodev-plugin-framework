@@ -27,9 +27,7 @@ defined( 'ABSPATH' ) || exit;
  *
  * - `site`: the marketplace should hold what the policy pushes for the current WC stock. A pair where it does not is **drift**:
  *   the WC value becomes pending again and is sent by the next flush even when it equals the last sent one;
- * - `marketplace`: WC stock takes `max(0, present − reserved)` through {@see Mirror_Stock_Writer}. A pair that was zeroed
- *   because its product was removed, on a marketplace with no archive, never takes a zero until the shop sends its stock
- *   again: a read has no time of its own, so no read, in any order, can show that the zero is no longer the removal's.
+ * - `marketplace`: WC stock takes `max(0, present − reserved)` through {@see Mirror_Stock_Writer}.
  *
  * The runner, its cursor across runs and its schedule belong to the reconcile job; this class is the comparison it calls inside
  * an {@see Account_Run}: the claim is renewed before every read and again right before every WooCommerce or intent write, so a
@@ -297,10 +295,6 @@ final class Stock_Readback {
 		if ( self::MIRROR === $mode ) {
 			$this->remember( $run, $key, $remote );
 
-			if ( 0 === $expected && self::removal_zeroed( $row ) ) {
-				return null;
-			}
-
 			if ( $wc_stock !== $expected ) {
 				$this->mirror->mirror( $product, $remote['present'], $remote['reserved'] );
 			}
@@ -368,17 +362,6 @@ final class Stock_Readback {
 	 */
 	private function remember( Account_Run $run, array $key, array $remote ): void {
 		$run->write( $this->queue->record_remote( $key, $remote['present'], $remote['reserved'], $run->token() ) );
-	}
-
-	/**
-	 * Tells whether the pair was zeroed because its product was removed and the shop has sent no stock since
-	 * ({@see Sync_State_Store::REMOVAL_PAYLOAD}). Only an accepted send replaces that mark; a read never does.
-	 *
-	 * @param array<string,mixed>|null $row Row.
-	 * @return bool
-	 */
-	private static function removal_zeroed( ?array $row ): bool {
-		return isset( $row['sent_payload'][ Sync_State_Store::REMOVAL_FLAG ] );
 	}
 
 	/**

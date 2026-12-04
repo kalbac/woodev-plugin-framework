@@ -222,9 +222,9 @@ final class Sync_State_Queue {
 	}
 
 	/**
-	 * Ends the in-flight revision of a removal on a marketplace with no archive: nothing of it stays pending, and the row
-	 * remembers that the zero there is the removal's ({@see Sync_State_Store::REMOVAL_PAYLOAD}). A newer value recorded
-	 * meanwhile stays pending, and the same removal recorded again is a new intent, its zero included.
+	 * Ends the in-flight revision and forgets what was sent: nothing of it stays pending, and nothing counts as accepted. A
+	 * newer value recorded meanwhile stays pending. For a removal on a marketplace with no archive: the same intent recorded
+	 * again is a new one, its zero included, because the marketplace may hold stock again by then.
 	 *
 	 * @since 2.1.36
 	 *
@@ -233,23 +233,14 @@ final class Sync_State_Queue {
 	 * @param string              $token The flusher's account claim.
 	 * @return bool False when the claim was lost or another revision is in flight.
 	 */
-	public function settle_removal_zero( array $key, int $rev, string $token ): bool {
+	public function spend( array $key, int $rev, string $token ): bool {
 		return $this->fenced(
 			$key,
 			$token,
-			'pending_payload = CASE WHEN pending_rev = %d THEN NULL ELSE pending_payload END, sent_payload = %s, attempts = 0, next_attempt_at = NULL, last_error = NULL, in_flight_payload = NULL, in_flight_rev = NULL',
-			[ $rev, self::removal_json() ],
+			'pending_payload = CASE WHEN pending_rev = %d THEN NULL ELSE pending_payload END, sent_payload = NULL, attempts = 0, next_attempt_at = NULL, last_error = NULL, in_flight_payload = NULL, in_flight_rev = NULL',
+			[ $rev ],
 			$this->db->prepare( ' AND in_flight_rev = %d', $rev )
 		);
-	}
-
-	/**
-	 * The sent column of a removal's zero.
-	 *
-	 * @return string
-	 */
-	private static function removal_json(): string {
-		return (string) json_encode( Sync_State_Store::REMOVAL_PAYLOAD ); // phpcs:ignore WordPress.WP.AlternativeFunctions.json_encode_json_encode -- The marketplace layer calls no WordPress function.
 	}
 
 	/**
@@ -366,8 +357,7 @@ final class Sync_State_Queue {
 
 	/**
 	 * Makes a row due again although its pending payload equals the sent one: the readback found the marketplace holding another
-	 * value, so the value must be sent again. The mark of a removal's zero stays until that send is accepted: it differs from
-	 * any value to send, so the row is due with it.
+	 * value, so the value must be sent again.
 	 *
 	 * @since 2.0.29
 	 *
@@ -376,7 +366,7 @@ final class Sync_State_Queue {
 	 * @return bool False when the claim was lost or the row does not exist.
 	 */
 	public function require_resend( array $key, string $token ): bool {
-		return $this->fenced( $key, $token, 'sent_payload = CASE WHEN sent_payload = %s THEN sent_payload ELSE NULL END, next_attempt_at = NULL', [ self::removal_json() ] );
+		return $this->fenced( $key, $token, 'sent_payload = NULL, next_attempt_at = NULL', [] );
 	}
 
 	/**

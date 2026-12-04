@@ -772,7 +772,7 @@ final class Stock_Flusher {
 	 */
 	private function settle_removal( Account_Run $run, array $pair, Stock_Flush_Result $result ): void {
 		if ( $this->rules instanceof Archiveless_Stock_Rules ) {
-			$run->write( $this->queue->settle_removal_zero( $pair['key'], (int) $pair['rev'], $run->token() ) );
+			$run->write( $this->queue->spend( $pair['key'], (int) $pair['rev'], $run->token() ) );
 
 			return;
 		}
@@ -867,15 +867,13 @@ final class Stock_Flusher {
 	}
 
 	/**
-	 * Tells whether the zero of an archive intent was already accepted. The zero of an earlier, settled removal is not it: the
-	 * marketplace may hold stock again since.
+	 * Tells whether the zero of an archive intent was already accepted.
 	 *
 	 * @param mixed $sent Sent payload.
 	 * @return bool
 	 */
 	private static function zero_sent( $sent ): bool {
-		return is_array( $sent ) && ! self::archives( $sent ) && ! isset( $sent[ Sync_State_Store::REMOVAL_FLAG ] )
-			&& array_key_exists( 'stock', $sent ) && 0 === (int) $sent['stock'];
+		return is_array( $sent ) && ! self::archives( $sent ) && array_key_exists( 'stock', $sent ) && 0 === (int) $sent['stock'];
 	}
 
 	/**
