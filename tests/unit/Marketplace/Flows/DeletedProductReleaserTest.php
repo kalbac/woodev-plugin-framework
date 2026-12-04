@@ -48,7 +48,7 @@ final class DeletedProductReleaserTest extends Export_Test_Case {
 	 * @return Stock_Flusher
 	 */
 	protected function flusher(): Stock_Flusher {
-		return new Stock_Flusher( $this->queue(), $this->intents(), $this->links(), $this->market, $this->market, $this->limits(), $this->classifier, $this->pause(), [ $this->releaser(), 'release_settled' ] );
+		return new Stock_Flusher( $this->queue(), $this->intents(), $this->links(), $this->market, $this->stock_rules(), $this->limits(), $this->classifier, $this->pause(), [ $this->releaser(), 'release_settled' ] );
 	}
 
 	/**
@@ -264,6 +264,30 @@ final class DeletedProductReleaserTest extends Export_Test_Case {
 		$this->flush();
 
 		$this->assertSame( Link_Record::STATE_ARCHIVED, $this->link_of( $product )->card_state() );
+	}
+
+	/**
+	 * Without an archive the link of a trashed product stays as it was; deleting the product for good afterwards still releases it.
+	 *
+	 * @return void
+	 */
+	public function test_without_an_archive_a_product_deleted_after_the_trash_releases_its_link(): void {
+		$this->without_archive();
+
+		$product = $this->stock_product( 'later', 1151, 5 );
+		$link_id = $this->link_id( $product );
+
+		$this->hook_stock();
+		$this->trash( $product );
+		$this->flush();
+
+		$this->assertSame( Link_Record::STATE_CREATED, $this->link_of( $product )->card_state() );
+
+		$this->delete_for_good( $product );
+		$this->flush();
+
+		$this->assertNull( $this->links()->get( $link_id ) );
+		$this->assertSame( 0, (int) $this->db->get_var( 'SELECT COUNT(*) FROM ' . Sqlite_Tables::table( 'sync_state' ) . ' WHERE link_id = ' . $link_id ) );
 	}
 
 	/**

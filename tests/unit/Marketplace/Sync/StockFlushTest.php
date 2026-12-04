@@ -433,6 +433,220 @@ final class StockFlushTest extends Sync_Test_Case {
 	}
 
 	/**
+	 * A marketplace with no archive gets the zero and nothing is called archived: the card is as it was, so is the link.
+	 *
+	 * @return void
+	 */
+	public function test_without_an_archive_a_trashed_product_is_zeroed_and_its_link_stays(): void {
+		$this->without_archive();
+
+		$product = $this->stock_product( 'kept', 1111, 5 );
+		$this->hook_stock();
+		$this->trash( $product );
+
+		$result = $this->flush();
+
+		$this->assertSame( [ [ 'kept' => 0 ] ], $this->market->sent( Scripted_Stock_Pusher::PUSH ) );
+		$this->assertSame( [ [ 'kept' ] ], $this->market->sent( Scripted_Stock_Pusher::ARCHIVE ), 'the adapter is still asked' );
+		$this->assertSame( 0, $result->archived );
+		$this->assertSame( Link_Record::STATE_CREATED, $this->link_of( $product )->card_state() );
+		$this->assertNull( $this->stock_row( $product )['pending_payload'], 'the removal is settled' );
+		$this->assertSame( 0, $this->flush()->requests );
+	}
+
+	/**
+	 * A product restored after its zero was sent sells again, because its link was never retired.
+	 *
+	 * @return void
+	 */
+	public function test_without_an_archive_a_restored_product_sells_again(): void {
+		$this->without_archive();
+
+		$product = $this->stock_product( 'again', 1121, 5 );
+		$this->hook_stock();
+		$this->trash( $product );
+		$this->flush();
+
+		$this->untrash( $product );
+		$this->flush();
+
+		$this->assertSame( [ [ 'again' => 0 ], [ 'again' => 5 ] ], $this->market->sent( Scripted_Stock_Pusher::PUSH ) );
+	}
+
+	/**
+	 * A product restored while the adapter answers keeps the newer stock pending.
+	 *
+	 * @return void
+	 */
+	public function test_without_an_archive_a_restore_during_the_answer_is_not_lost(): void {
+		$this->without_archive();
+
+		$product = $this->stock_product( 'race', 1131, 5 );
+		$this->hook_stock();
+		$this->trash( $product );
+
+		$this->market->script[] = static function () {
+			return null;
+		};
+		$this->market->script[] = function (): bool {
+			$this->untrash( $this->product_of( 'race' ) );
+
+			return true;
+		};
+		$this->flush();
+		$this->flush();
+
+		$this->assertSame( [ [ 'race' => 0 ], [ 'race' => 5 ] ], $this->market->sent( Scripted_Stock_Pusher::PUSH ) );
+	}
+
+	/**
+	 * Where the marketplace holds the truth, a restored product shows the cabinet's zero, and the shop sends nothing back.
+	 *
+	 * @return void
+	 */
+	public function test_without_an_archive_a_restored_product_takes_the_cabinets_zero_in_marketplace_mode(): void {
+		$product = $this->removed_and_restored_in_marketplace_mode( 'mirrored', 1161 );
+		$intents = $this->hook_stock();
+
+		$intents->resend_stock( $this->link_of( $product ) );
+		$this->set_stock( $product, 6 );
+		$this->flush();
+		$this->reconcile();
+
+		$this->assertSame( [ [ 'mirrored' => 0 ] ], $this->market->sent( Scripted_Stock_Pusher::PUSH ) );
+		$this->assertSame( 0, $this->wc_stock( $product ) );
+	}
+
+	/**
+	 * A sell-out in the cabinet reaches the restored product.
+	 *
+	 * @return void
+	 */
+	public function test_without_an_archive_a_cabinet_sellout_reaches_a_restored_product(): void {
+		$product = $this->restored_with_cabinet_units( 'sold', 1181, 4 );
+
+		$this->market->present['sold'] = 0;
+		$this->reconcile();
+
+		$this->assertSame( 0, $this->wc_stock( $product ) );
+	}
+
+	/**
+	 * Units that are all reserved leave the restored product nothing to sell.
+	 *
+	 * @return void
+	 */
+	public function test_without_an_archive_a_full_reservation_reaches_a_restored_product(): void {
+		$product = $this->restored_with_cabinet_units( 'reserved', 1211, 4 );
+
+		$this->market->reserved['reserved'] = 4;
+		$this->reconcile();
+
+		$this->assertSame( 0, $this->wc_stock( $product ) );
+	}
+
+	/**
+	 * A lagging read of the units from before the removal is corrected by the next read.
+	 *
+	 * @return void
+	 */
+	public function test_without_an_archive_a_fresh_zero_corrects_a_lagging_read(): void {
+		$product = $this->restored_with_cabinet_units( 'lagging', 1221, 2 );
+		$link_id = $this->link_id( $product );
+
+		$this->market->present['lagging'] = 0;
+		$this->market->script[]           = static function () use ( $link_id ): array {
+			return [
+				$link_id => [
+					'present'  => 7,
+					'reserved' => 0,
+				],
+			];
+		};
+		$this->reconcile();
+
+		$this->assertSame( 7, $this->wc_stock( $product ) );
+
+		$this->reconcile();
+
+		$this->assertSame( 0, $this->wc_stock( $product ) );
+	}
+
+	/**
+	 * A second removal sends its own zero: the cabinet may have got stock since the first one.
+	 *
+	 * @return void
+	 */
+	public function test_without_an_archive_a_second_removal_sends_zero_again(): void {
+		$product                        = $this->removed_and_restored_in_marketplace_mode( 'twice', 1191 );
+		$this->market->present['twice'] = 4;
+
+		$this->trash( $product );
+		$this->flush();
+
+		$this->assertSame( [ [ 'twice' => 0 ], [ 'twice' => 0 ] ], $this->market->sent( Scripted_Stock_Pusher::PUSH ) );
+		$this->assertSame( 0, $this->market->present['twice'] );
+	}
+
+	/**
+	 * A product of a marketplace with no archive and the cabinet as stock master: trashed, zeroed, restored; the shop holds 7.
+	 *
+	 * @param string $offer     Article.
+	 * @param int    $remote_id The marketplace's item id.
+	 * @return int Product id.
+	 */
+	private function removed_and_restored_in_marketplace_mode( string $offer, int $remote_id ): int {
+		$this->without_archive();
+		$this->set_account( [ 'stock_mode' => 'marketplace' ] );
+		$product = $this->stock_product( $offer, $remote_id, 7 );
+		$this->hook_stock();
+		$this->trash( $product );
+		$this->flush();
+		$this->untrash( $product );
+
+		return $product;
+	}
+
+	/**
+	 * The same product after a reconcile, with units then set in the cabinet and mirrored into the shop.
+	 *
+	 * @param string $offer     Article.
+	 * @param int    $remote_id The marketplace's item id.
+	 * @param int    $units     Units in the cabinet.
+	 * @return int Product id.
+	 */
+	private function restored_with_cabinet_units( string $offer, int $remote_id, int $units ): int {
+		$product = $this->removed_and_restored_in_marketplace_mode( $offer, $remote_id );
+
+		$this->market->present[ $offer ] = $units;
+		$this->reconcile();
+		$this->assertSame( $units, $this->wc_stock( $product ) );
+
+		return $product;
+	}
+
+	/**
+	 * A cancelled unit of a trashed product does not replace the removal with the shop's stock.
+	 *
+	 * @return void
+	 */
+	public function test_a_trashed_product_sends_no_stock_for_a_cancelled_unit(): void {
+		$product = $this->stock_product( 'cancelled', 1141, 5 );
+		$intents = $this->hook_stock();
+		$this->trash( $product );
+
+		$intents->on_units_cancelled( $this->account_id, [ 'cancelled' ] );
+
+		$this->assertSame(
+			[
+				'stock'   => 0,
+				'archive' => true,
+			],
+			$this->stock_row( $product )['pending_payload']
+		);
+	}
+
+	/**
 	 * The real price half runs inside this runner's claim, after stock, with what is left of the request budget: with a budget of
 	 * one the stock request spends it and the price waits; with two, both go out in the same run, and the price request leaves
 	 * while the account claim is held.
