@@ -91,6 +91,14 @@ describe( 'the columns of the products and mappings tables', () => {
 		expect( clamp ).toMatch( /white-space: normal;/ );
 	} );
 
+	test( 'a line marked whole is never clipped, in the article column or in the name column (#2029)', () => {
+		const whole = block( scss, '.woodev-records__col .woodev-records__stack .woodev-records__text.is-full {' );
+
+		expect( whole ).toMatch( /white-space: normal;/ );
+		expect( whole ).toMatch( /overflow: visible;/ );
+		expect( whole ).toMatch( /line-clamp: none;/ );
+	} );
+
 	test( 'only the products table\'s article widens, and only in a card of 1100px and more', () => {
 		const wide = block( scss, '@container woodev-records-table (min-width: 1100px)' );
 

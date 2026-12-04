@@ -8,6 +8,7 @@
 namespace Woodev\Tests\Unit\Marketplace\Admin\Products;
 
 use Woodev\Framework\Marketplace\Admin\Pages\Products\Site_Products_Rows;
+use Woodev\Framework\Marketplace\Flows\Shown_Article;
 use Woodev\Tests\Unit\TestCase;
 
 /**
@@ -67,6 +68,41 @@ final class SiteProductsRowsCellsTest extends TestCase {
 		$this->assertSame( [ 'P-10' ], array_column( $this->cells( [] )['sku'], 'value' ) );
 		$this->assertSame( [ 'P-10', 'OZ-10' ], array_column( $this->cells( [ 'offer_id' => 'OZ-10' ] )['sku'], 'value' ) );
 		$this->assertSame( [ 'OZ-10' ], array_column( $this->cells( [ 'sku' => '', 'offer_id' => 'OZ-10' ] )['sku'], 'value' ) );
+	}
+
+	/**
+	 * The size ends the article, where a narrow column cuts it (#2029): it takes a line of its own.
+	 */
+	public function test_what_tells_a_unit_apart_has_a_line_of_its_own_under_the_article(): void {
+		$rows  = new Site_Products_Rows(
+			'Тестмаркет',
+			[],
+			static fn( int $id ): string => '',
+			null,
+			static fn( string $offer_id ): Shown_Article => new Shown_Article( 'WOODEV-TEST-B-BLACK', 'M' )
+		);
+		$offer = [
+			'product_id'   => 11,
+			'label'        => '',
+			'link_id'      => 5,
+			'group'        => 'created',
+			'sku'          => 'WOODEV-TEST-B-BLACK',
+			'offer_id'     => 'key',
+			'site_stock'   => 5,
+			'remote_stock' => null,
+			'site_price'   => '100',
+			'remote_price' => null,
+			'sync_stock'   => true,
+			'sync_price'   => true,
+			'warehouse_id' => null,
+			'error'        => '',
+			'stock_pool'   => null,
+		];
+
+		$cell = $rows->child( 1, 10, $offer, [] )['cells']['sku'];
+
+		$this->assertSame( [ 'WOODEV-TEST-B-BLACK', 'Вариант: M' ], array_column( $cell, 'value' ) );
+		$this->assertTrue( $cell[1]['full'] );
 	}
 
 	/**
