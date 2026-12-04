@@ -716,7 +716,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Plugin' ) ) :
 		 *
 		 * @internal
 		 *
-		 * @since 2.1.37
+		 * @since 2.1.38
 		 *
 		 * @param string $rate_id a rate id, `method_id` or `method_id:instance_id`.
 		 * @return bool

@@ -4411,7 +4411,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Pickup\\Pickup_Handler' ) )
 		 * @internal
 		 *
 		 * @since 2.0.2
-		 * @since 2.1.37 Hooked on `woocommerce_after_checkout_validation` instead of
+		 * @since 2.1.38 Hooked on `woocommerce_after_checkout_validation` instead of
 		 *              `woocommerce_checkout_process`, and checks against the method the order is
 		 *              placed with (#1825).
 		 *

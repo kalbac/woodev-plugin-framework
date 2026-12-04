@@ -292,7 +292,7 @@ if ( ! class_exists( __NAMESPACE__ . '\Rate_Failure_Recovery' ) ) :
 		 *
 		 * @internal Hooked on `woocommerce_checkout_process`; not for direct calls.
 		 *
-		 * @since 2.1.37
+		 * @since 2.1.38
 		 *
 		 * @return void
 		 */
