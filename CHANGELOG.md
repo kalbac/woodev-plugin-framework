@@ -1,6 +1,18 @@
 # Changelog
 
 All notable changes to Woodev Plugin Framework are documented here.
+## [2.1.37] — 2026-12-04
+### Bug Fixes
+- **marketplace**: A marketplace with no archive retires no link as «В архиве» (#2030) (#2160)
+
+- **shipping**: Location failure log names every cause of a provider error (#2157)
+
+
+### Features
+- **marketplace**: Late task reports move links to their real state (AF2d) (#2156)
+
+
+
 ## [2.1.36] — 2026-12-04
 ### Bug Fixes
 - **marketplace**: Do not HTML-escape the label download address (#2153) (#2154)
