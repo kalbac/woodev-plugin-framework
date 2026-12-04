@@ -244,19 +244,6 @@ final class Sync_State_Queue {
 	}
 
 	/**
-	 * Forgets a removal's zero: the marketplace holds stock of its own again, so its numbers count from now on.
-	 *
-	 * @since 2.1.36
-	 *
-	 * @param array<string,mixed> $key   Row key.
-	 * @param string              $token The account claim of the run.
-	 * @return bool True when the mark was forgotten.
-	 */
-	public function forget_removal_zero( array $key, string $token ): bool {
-		return $this->fenced( $key, $token, 'sent_payload = NULL', [], $this->db->prepare( ' AND sent_payload = %s', self::removal_json() ) );
-	}
-
-	/**
 	 * The sent column of a removal's zero.
 	 *
 	 * @return string
@@ -379,7 +366,8 @@ final class Sync_State_Queue {
 
 	/**
 	 * Makes a row due again although its pending payload equals the sent one: the readback found the marketplace holding another
-	 * value, so the value must be sent again.
+	 * value, so the value must be sent again. The mark of a removal's zero stays until that send is accepted: it differs from
+	 * any value to send, so the row is due with it.
 	 *
 	 * @since 2.0.29
 	 *
@@ -388,7 +376,7 @@ final class Sync_State_Queue {
 	 * @return bool False when the claim was lost or the row does not exist.
 	 */
 	public function require_resend( array $key, string $token ): bool {
-		return $this->fenced( $key, $token, 'sent_payload = NULL, next_attempt_at = NULL', [] );
+		return $this->fenced( $key, $token, 'sent_payload = CASE WHEN sent_payload = %s THEN sent_payload ELSE NULL END, next_attempt_at = NULL', [ self::removal_json() ] );
 	}
 
 	/**

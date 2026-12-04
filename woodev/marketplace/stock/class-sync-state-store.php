@@ -51,8 +51,8 @@ final class Sync_State_Store {
 	public const REMOVAL_FLAG = 'removed';
 
 	/**
-	 * The sent payload of such a pair. The zero hid a removed listing and counts nothing: the readback never copies it into the
-	 * shop's stock.
+	 * The sent payload of such a pair, until a send of the shop's stock is accepted. The zero hid a removed listing and counts
+	 * nothing: the readback writes no zero into the shop's stock while the mark is there.
 	 *
 	 * @since 2.1.36
 	 */

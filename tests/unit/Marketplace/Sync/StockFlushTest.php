@@ -536,23 +536,81 @@ final class StockFlushTest extends Sync_Test_Case {
 	}
 
 	/**
-	 * Stock set in the cabinet afterwards is the marketplace's again, a later zero of the cabinet included.
+	 * A read has no time of its own: one that still shows the units from before the removal does not make the next zero count.
 	 *
 	 * @return void
 	 */
-	public function test_without_an_archive_the_mirror_resumes_with_the_cabinets_own_stock(): void {
-		$product = $this->removed_and_restored_in_marketplace_mode( 'resumed', 1181 );
-		$this->reconcile();
+	public function test_without_an_archive_a_lagging_read_does_not_let_the_removal_zero_into_the_shop(): void {
+		$product = $this->removed_and_restored_in_marketplace_mode( 'lagging', 1211 );
+		$link_id = $this->link_id( $product );
 
-		$this->market->present['resumed'] = 4;
+		$this->market->script[] = static function () use ( $link_id ): array {
+			return [
+				$link_id => [
+					'present'  => 7,
+					'reserved' => 0,
+				],
+			];
+		};
+
+		$this->reconcile(); // The stale read from before the removal.
+		$this->reconcile(); // The read that has caught up.
+
+		$this->assertSame( 0, $this->market->present['lagging'] );
+		$this->assertSame( 7, $this->wc_stock( $product ) );
+	}
+
+	/**
+	 * Units the cabinet shows are mirrored, but a zero after them is still not written: only the shop's own send ends that.
+	 *
+	 * @return void
+	 */
+	public function test_without_an_archive_the_cabinets_units_are_mirrored_and_no_zero_follows_them(): void {
+		$product = $this->removed_and_restored_in_marketplace_mode( 'refilled', 1181 );
+
+		$this->market->present['refilled'] = 4;
 		$this->reconcile();
 
 		$this->assertSame( 4, $this->wc_stock( $product ) );
 
+		$this->market->present['refilled'] = 0;
+		$this->reconcile();
+
+		$this->assertSame( 4, $this->wc_stock( $product ) );
+	}
+
+	/**
+	 * Once the shop has sent its own stock for the product, the cabinet's zero counts again.
+	 *
+	 * @return void
+	 */
+	public function test_without_an_archive_the_cabinets_zero_counts_after_the_shop_sent_stock(): void {
+		$product = $this->removed_and_restored_in_marketplace_mode( 'resumed', 1221 );
+
+		$this->set_account( [ 'stock_mode' => 'site' ] );
+		$this->set_stock( $product, 5 );
+		$this->flush();
+		$this->set_account( [ 'stock_mode' => 'marketplace' ] );
 		$this->market->present['resumed'] = 0;
 		$this->reconcile();
 
 		$this->assertSame( 0, $this->wc_stock( $product ) );
+	}
+
+	/**
+	 * A drift found where the shop is the stock master asks for a send; until that send is accepted the removal zero stays apart.
+	 *
+	 * @return void
+	 */
+	public function test_without_an_archive_an_unsent_drift_repair_keeps_the_removal_zero_apart(): void {
+		$product = $this->removed_and_restored_in_marketplace_mode( 'drifted', 1231 );
+
+		$this->set_account( [ 'stock_mode' => 'site' ] );
+		$this->reconcile();
+		$this->set_account( [ 'stock_mode' => 'marketplace' ] );
+		$this->reconcile();
+
+		$this->assertSame( 7, $this->wc_stock( $product ) );
 	}
 
 	/**
