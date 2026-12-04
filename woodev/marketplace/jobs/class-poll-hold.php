@@ -38,16 +38,25 @@ final class Poll_Hold {
 	private $clock;
 
 	/**
+	 * The name the hold has in the task's result.
+	 *
+	 * @var string
+	 */
+	private $key;
+
+	/**
 	 * Creates the holds of a ledger's tasks.
 	 *
 	 * @since 2.1.36
 	 *
 	 * @param Task_Ledger $ledger Task ledger.
 	 * @param callable    $clock  `function (): int`.
+	 * @param string      $key    The `Async_Task::RESULT_*` name the hold is stored under.
 	 */
-	public function __construct( Task_Ledger $ledger, callable $clock ) {
+	public function __construct( Task_Ledger $ledger, callable $clock, string $key = Async_Task::RESULT_POLL_HOLD ) {
 		$this->ledger = $ledger;
 		$this->clock  = $clock;
+		$this->key    = $key;
 	}
 
 	/**
@@ -59,7 +68,7 @@ final class Poll_Hold {
 	 * @return int
 	 */
 	public function failures( Async_Task $task ): int {
-		return (int) ( self::entry( $task )[ self::FAILURES ] ?? 0 );
+		return (int) ( $this->entry( $task )[ self::FAILURES ] ?? 0 );
 	}
 
 	/**
@@ -71,7 +80,7 @@ final class Poll_Hold {
 	 * @return int Seconds; 0 when a poll may run now.
 	 */
 	public function seconds_left( Async_Task $task ): int {
-		return max( 0, (int) ( self::entry( $task )[ self::UNTIL ] ?? 0 ) - (int) call_user_func( $this->clock ) );
+		return max( 0, (int) ( $this->entry( $task )[ self::UNTIL ] ?? 0 ) - (int) call_user_func( $this->clock ) );
 	}
 
 	/**
@@ -89,7 +98,7 @@ final class Poll_Hold {
 		$this->ledger->merge_result(
 			$task_id,
 			[
-				Async_Task::RESULT_POLL_HOLD => [
+				$this->key => [
 					self::FAILURES => $failures,
 					self::UNTIL    => (int) call_user_func( $this->clock ) + $delay,
 				],
@@ -107,8 +116,8 @@ final class Poll_Hold {
 	 * @throws \RuntimeException When the database refuses the write.
 	 */
 	public function clear( Async_Task $task ): void {
-		if ( [] !== self::entry( $task ) ) {
-			$this->ledger->merge_result( (int) $task->task_id(), [ Async_Task::RESULT_POLL_HOLD => null ] );
+		if ( [] !== $this->entry( $task ) ) {
+			$this->ledger->merge_result( (int) $task->task_id(), [ $this->key => null ] );
 		}
 	}
 
@@ -118,7 +127,7 @@ final class Poll_Hold {
 	 * @param Async_Task $task Task.
 	 * @return array<string,int>
 	 */
-	private static function entry( Async_Task $task ): array {
-		return (array) ( $task->result()[ Async_Task::RESULT_POLL_HOLD ] ?? [] );
+	private function entry( Async_Task $task ): array {
+		return (array) ( $task->result()[ $this->key ] ?? [] );
 	}
 }

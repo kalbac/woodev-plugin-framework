@@ -450,6 +450,7 @@ return [
 	'Woodev\\Framework\\Marketplace\\Jobs\\Job_Gate' => 'woodev/marketplace/jobs/class-job-gate.php',
 	'Woodev\\Framework\\Marketplace\\Jobs\\Job_Names' => 'woodev/marketplace/jobs/class-job-names.php',
 	'Woodev\\Framework\\Marketplace\\Jobs\\Label_Jobs' => 'woodev/marketplace/jobs/class-label-jobs.php',
+	'Woodev\\Framework\\Marketplace\\Jobs\\Late_Reads' => 'woodev/marketplace/jobs/class-late-reads.php',
 	'Woodev\\Framework\\Marketplace\\Jobs\\License_Gate' => 'woodev/marketplace/jobs/class-license-gate.php',
 	'Woodev\\Framework\\Marketplace\\Jobs\\Link_Jobs' => 'woodev/marketplace/jobs/class-link-jobs.php',
 	'Woodev\\Framework\\Marketplace\\Jobs\\Link_Scheduler' => 'woodev/marketplace/jobs/class-link-scheduler.php',

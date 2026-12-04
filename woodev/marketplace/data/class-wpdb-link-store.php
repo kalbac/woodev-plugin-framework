@@ -758,6 +758,55 @@ final class Wpdb_Link_Store implements Link_Store {
 	}
 
 	/**
+	 * Lists which of the given rows a task still owns and failed with one error. Read by primary key: the caller names the task's
+	 * own items.
+	 *
+	 * @since 2.1.36
+	 *
+	 * @param int    $task_id    Task id.
+	 * @param int[]  $link_ids   Link ids.
+	 * @param string $error_code Stored error code.
+	 * @return Link_Record[]
+	 * @throws Persistence_Exception When the database refused a read.
+	 */
+	public function failed_among( int $task_id, array $link_ids, string $error_code ): array {
+		if ( [] === $link_ids ) {
+			return [];
+		}
+
+		$sql = $this->db->prepare(
+			'SELECT * FROM %i WHERE link_id IN (' . implode( ', ', array_fill( 0, count( $link_ids ), '%d' ) ) . ') AND last_task_id = %d AND card_state = %s AND last_error_code = %s ORDER BY link_id ASC', // phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- Only placeholders are concatenated.
+			array_merge( [ $this->table ], array_values( $link_ids ), [ $task_id, Link_Record::STATE_FAILED, $error_code ] )
+		);
+
+		return $this->records( $sql );
+	}
+
+	/**
+	 * Lists the tasks that own failed offer rows of an account with one of the given errors. One read over the account's failed
+	 * rows (the `account_state` index); the caller takes its share of the tasks.
+	 *
+	 * @since 2.1.36
+	 *
+	 * @param int      $account_id  Account id.
+	 * @param string[] $error_codes Stored error codes.
+	 * @return int[]
+	 * @throws Persistence_Exception When the database refused a read.
+	 */
+	public function failed_task_ids( int $account_id, array $error_codes ): array {
+		if ( [] === $error_codes ) {
+			return [];
+		}
+
+		$sql = $this->db->prepare(
+			'SELECT DISTINCT last_task_id FROM %i WHERE account_id = %d AND card_state = %s AND kind = %s AND last_task_id IS NOT NULL AND last_error_code IN (' . implode( ', ', array_fill( 0, count( $error_codes ), '%s' ) ) . ')', // phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- Only placeholders are concatenated.
+			array_merge( [ $this->table, $account_id, Link_Record::STATE_FAILED, Link_Record::KIND_OFFER ], array_values( $error_codes ) )
+		);
+
+		return array_map( 'intval', array_column( $this->rows( $sql ), 'last_task_id' ) );
+	}
+
+	/**
 	 * Lists the offer rows of a product in every account: the product's own and, for a variable product, its variations'.
 	 *
 	 * Answers an empty list when the database refuses a read, so it is for output that may simply show nothing, such as a button on

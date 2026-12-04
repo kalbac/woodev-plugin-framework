@@ -164,7 +164,10 @@ public function posting_noun(): Posting_Noun {
   every five. Let your `Card_Lifecycle` implement `Flows\Import_Poll_Schedule`
   (`woodev/marketplace/flows/interface-import-poll-schedule.php`, framework 2.1.36) to name one slow interval, and fire
   `do_action( 'woodev_{plugin id}_import_results_arrived', $account_id )` once new results are stored. The signal does not cut
-  short a task's wait after a failure or a throttle.
+  short a task's wait after a failure or a throttle. Fire it for results of finished tasks too: a link a deadline failed
+  (`task_expired`, `card_not_created`) is then asked about again and moves to its real state, so your `read_import*()` and
+  `read_cards()` must answer for such a link after the deadline (#2097). One signal reaches 50 finished tasks at most, so
+  keep signalling as results keep arriving; a task is read at most hourly, and five failed reads in a row end its late reads.
 
 ## A marketplace adapter: a send that may outlast the account claim
 
