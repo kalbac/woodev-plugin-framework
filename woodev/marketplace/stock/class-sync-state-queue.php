@@ -222,6 +222,28 @@ final class Sync_State_Queue {
 	}
 
 	/**
+	 * Ends the in-flight revision without calling it sent: nothing of it stays pending, and what the marketplace last accepted
+	 * stays as it was. A newer value recorded meanwhile stays pending. For an intent that asked for something the marketplace
+	 * has not, so the same intent recorded again is a new one.
+	 *
+	 * @since 2.1.36
+	 *
+	 * @param array<string,mixed> $key   Row key.
+	 * @param int                 $rev   The in-flight revision.
+	 * @param string              $token The flusher's account claim.
+	 * @return bool False when the claim was lost or another revision is in flight.
+	 */
+	public function spend( array $key, int $rev, string $token ): bool {
+		return $this->fenced(
+			$key,
+			$token,
+			'pending_payload = CASE WHEN pending_rev = %d THEN NULL ELSE pending_payload END, attempts = 0, next_attempt_at = NULL, last_error = NULL, in_flight_payload = NULL, in_flight_rev = NULL',
+			[ $rev ],
+			$this->db->prepare( ' AND in_flight_rev = %d', $rev )
+		);
+	}
+
+	/**
 	 * Arms a failed pair again (an explicit retry from the merchant or support): its counted failures and its wait are cleared.
 	 *
 	 * @since 2.0.29

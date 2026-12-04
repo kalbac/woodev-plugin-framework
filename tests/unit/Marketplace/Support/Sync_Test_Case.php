@@ -199,6 +199,13 @@ abstract class Sync_Test_Case extends TestCase {
 	protected $stock_hook;
 
 	/**
+	 * The flusher's rules when they are not the marketplace double itself.
+	 *
+	 * @var \Woodev\Framework\Marketplace\Sync\Stock_Rules|null
+	 */
+	protected $stock_rules;
+
+	/**
 	 * Next product id.
 	 *
 	 * @var int
@@ -231,6 +238,7 @@ abstract class Sync_Test_Case extends TestCase {
 		$this->policy        = new Stock_Policy( Stock_Policy::FORMULA_WC_ONLY );
 		$this->stock_cadence = new Sync_Cadence( 0, 5 );
 		$this->market        = new Scripted_Stock_Pusher();
+		$this->stock_rules   = null;
 		$this->classifier    = new Fake_Error_Classifier();
 		$this->scheduler     = Fake_Action_Scheduler::install();
 
@@ -603,7 +611,25 @@ abstract class Sync_Test_Case extends TestCase {
 	 * @return Stock_Flusher
 	 */
 	protected function flusher(): Stock_Flusher {
-		return new Stock_Flusher( $this->queue(), $this->intents(), $this->links(), $this->market, $this->market, $this->limits(), $this->classifier, $this->pause() );
+		return new Stock_Flusher( $this->queue(), $this->intents(), $this->links(), $this->market, $this->stock_rules(), $this->limits(), $this->classifier, $this->pause() );
+	}
+
+	/**
+	 * The rules of a stock send: the marketplace double, unless the test set others.
+	 *
+	 * @return \Woodev\Framework\Marketplace\Sync\Stock_Rules
+	 */
+	protected function stock_rules(): \Woodev\Framework\Marketplace\Sync\Stock_Rules {
+		return $this->stock_rules ?? $this->market;
+	}
+
+	/**
+	 * Gives the flusher the rules of a marketplace with no archive.
+	 *
+	 * @return void
+	 */
+	protected function without_archive(): void {
+		$this->stock_rules = new Fake_Marketplace\Archiveless_Scripted_Rules( $this->market );
 	}
 
 	/**

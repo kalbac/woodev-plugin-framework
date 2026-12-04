@@ -433,6 +433,94 @@ final class StockFlushTest extends Sync_Test_Case {
 	}
 
 	/**
+	 * A marketplace with no archive gets the zero and nothing is called archived: the card is as it was, so is the link.
+	 *
+	 * @return void
+	 */
+	public function test_without_an_archive_a_trashed_product_is_zeroed_and_its_link_stays(): void {
+		$this->without_archive();
+
+		$product = $this->stock_product( 'kept', 1111, 5 );
+		$this->hook_stock();
+		$this->trash( $product );
+
+		$result = $this->flush();
+
+		$this->assertSame( [ [ 'kept' => 0 ] ], $this->market->sent( Scripted_Stock_Pusher::PUSH ) );
+		$this->assertSame( [ [ 'kept' ] ], $this->market->sent( Scripted_Stock_Pusher::ARCHIVE ), 'the adapter is still asked' );
+		$this->assertSame( 0, $result->archived );
+		$this->assertSame( Link_Record::STATE_CREATED, $this->link_of( $product )->card_state() );
+		$this->assertNull( $this->stock_row( $product )['pending_payload'], 'the removal is settled' );
+		$this->assertSame( 0, $this->flush()->requests );
+	}
+
+	/**
+	 * A product restored after its zero was sent sells again, because its link was never retired.
+	 *
+	 * @return void
+	 */
+	public function test_without_an_archive_a_restored_product_sells_again(): void {
+		$this->without_archive();
+
+		$product = $this->stock_product( 'again', 1121, 5 );
+		$this->hook_stock();
+		$this->trash( $product );
+		$this->flush();
+
+		$this->untrash( $product );
+		$this->flush();
+
+		$this->assertSame( [ [ 'again' => 0 ], [ 'again' => 5 ] ], $this->market->sent( Scripted_Stock_Pusher::PUSH ) );
+	}
+
+	/**
+	 * A product restored while the adapter answers keeps the newer stock pending.
+	 *
+	 * @return void
+	 */
+	public function test_without_an_archive_a_restore_during_the_answer_is_not_lost(): void {
+		$this->without_archive();
+
+		$product = $this->stock_product( 'race', 1131, 5 );
+		$this->hook_stock();
+		$this->trash( $product );
+
+		$this->market->script[] = static function () {
+			return null;
+		};
+		$this->market->script[] = function (): bool {
+			$this->untrash( $this->product_of( 'race' ) );
+
+			return true;
+		};
+		$this->flush();
+		$this->flush();
+
+		$this->assertSame( [ [ 'race' => 0 ], [ 'race' => 5 ] ], $this->market->sent( Scripted_Stock_Pusher::PUSH ) );
+	}
+
+	/**
+	 * A cancelled unit of a trashed product does not replace the removal with the shop's stock.
+	 *
+	 * @return void
+	 */
+	public function test_a_trashed_product_sends_no_stock_for_a_cancelled_unit(): void {
+		$product = $this->stock_product( 'cancelled', 1141, 5 );
+		$intents = $this->hook_stock();
+		$this->trash( $product );
+
+		$intents->on_units_cancelled( $this->account_id, [ 'cancelled' ] );
+
+		$this->assertSame(
+			[
+				'stock'   => 0,
+				'archive' => true,
+			],
+			$this->stock_row( $product )['pending_payload']
+		);
+	}
+
+	/**
 	 * The real price half runs inside this runner's claim, after stock, with what is left of the request budget: with a budget of
 	 * one the stock request spends it and the price waits; with two, both go out in the same run, and the price request leaves
 	 * while the account claim is held.

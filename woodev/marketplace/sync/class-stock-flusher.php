@@ -57,6 +57,7 @@ defined( 'ABSPATH' ) || exit;
  * allows, else the next) settles it and marks the link `archived`. A pair without a warehouse is archived without the zero (on a marketplace
  * without warehouses, {@see Stock_Model}, warehouse 0 is the listing and takes the zero first). A
  * refused archive is retried, without sending the zero again, and counts as a failure.
+ * Rules that have no archive ({@see Archiveless_Stock_Rules}) are asked the same way, but the link is not marked archived.
  *
  * @since 2.1.0
  */
@@ -753,11 +754,32 @@ final class Stock_Flusher {
 				continue;
 			}
 
-			$run->write( $this->links->mark_archived( (int) $pair['link']->link_id(), null, $run->fence() ) );
-			$run->write( $this->queue->acknowledge( $pair['key'], (int) $pair['rev'], $run->token() ) );
+			$this->settle_removal( $run, $pair, $result );
 			$this->release_settled( $run, $pair['link'] );
-			++$result->archived;
 		}
+	}
+
+	/**
+	 * Settles an archive intent the rules answered. Where the marketplace has no archive ({@see Archiveless_Stock_Rules}) the
+	 * card is as it was, only without stock: the link keeps its state, so a restored product sells again, and the intent is
+	 * spent, so a later permanent deletion is a new one.
+	 *
+	 * @param Account_Run         $run    The run.
+	 * @param array<string,mixed> $pair   Pair: `key`, `link`, `rev`.
+	 * @param Stock_Flush_Result  $result Result.
+	 * @return void
+	 * @throws Claim_Lost When the claim was taken over.
+	 */
+	private function settle_removal( Account_Run $run, array $pair, Stock_Flush_Result $result ): void {
+		if ( $this->rules instanceof Archiveless_Stock_Rules ) {
+			$run->write( $this->queue->spend( $pair['key'], (int) $pair['rev'], $run->token() ) );
+
+			return;
+		}
+
+		$run->write( $this->links->mark_archived( (int) $pair['link']->link_id(), null, $run->fence() ) );
+		$run->write( $this->queue->acknowledge( $pair['key'], (int) $pair['rev'], $run->token() ) );
+		++$result->archived;
 	}
 
 	/**

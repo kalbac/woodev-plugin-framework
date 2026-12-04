@@ -2065,6 +2065,14 @@ Planned `2.1.28`. Ozon Seller 2.0.0 declares neither interface and keeps its scr
   `Capability` would take the button from it. `Site_Products_Module::withheld_actions()` stays the one list: the table, the
   variation panel and the product tab (`Embedded_Screens::withheld_ops()`) read it. Without the archive the bulk group
   «Связи и архив» is «Связи».
+- **Nothing reads «В архиве» there (#2030, 2.1.36).** A removed product still records `{stock: 0, archive: true}` and
+  `archive()` is still asked, but `Stock_Flusher::settle_removal()` leaves the link as it was and spends the intent
+  (`Sync_State_Queue::spend()`: nothing pending, the accepted zero stays the sent value). So an untrashed product sends its
+  stock again, and a later permanent deletion records a due intent again, which releases the link — a plain `acknowledge()`
+  would leave the same intent «already sent» and the link behind. `Stock_Intents::record_stock()` records nothing for a
+  trashed product, whoever calls it (a cancelled unit). The «В архиве» view of «Товары сайта» is dropped while it is empty; a
+  card the marketplace itself reports archived still fills it. In `marketplace` stock mode the next readback copies the
+  marketplace's zero into a restored product, as for any other link.
 - **A limited connection** is `Woodev_Connection_Result::warning()` (`success` true plus `warning` in the REST payload), live
   (`Accounts_Sections::test_connection()`) and stored (`Account_Status::connected()`).
 - **Check on save.** After «Сохранить» (and after an account is switched on) the page runs the ordinary verify route, with no
