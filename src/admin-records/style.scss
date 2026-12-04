@@ -506,6 +506,17 @@ $cell-padding: 8px;
 		}
 	}
 
+	// A line PHP marked `full` (what tells one size of a card from another) wraps and is never cut, whatever its column does to
+	// the lines around it (#2029).
+	.woodev-records__col .woodev-records__stack .woodev-records__text.is-full {
+		display: block;
+		line-clamp: none;
+		-webkit-line-clamp: none;
+		overflow: visible;
+		overflow-wrap: anywhere;
+		white-space: normal;
+	}
+
 	// The products table's cell with two articles has one line for each. A card with room to spare (1280px and wider, the WordPress menu
 	// collapsed) gives it more of that room: the name column, which has no width of its own, is the one that shrinks. A narrower card
 	// keeps 14ch, or the table would scroll sideways. The width asked about is the table's own card.

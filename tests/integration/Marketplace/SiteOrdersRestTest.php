@@ -19,12 +19,18 @@ use Woodev\Framework\Admin\Records\Records_Registry;
 use Woodev\Framework\Marketplace\Account\Account;
 use Woodev\Framework\Marketplace\Account\Credential_Fields;
 use Woodev\Framework\Marketplace\Account\Secret_Cipher;
+use Woodev\Framework\Marketplace\Admin\Pages\Orders\Site_Orders_Ids;
 use Woodev\Framework\Marketplace\Admin\Pages\Orders\Site_Orders_Module;
 use Woodev\Framework\Marketplace\Data\Lifecycle;
 use Woodev\Framework\Marketplace\Data\Schema;
 use Woodev\Framework\Marketplace\Data\Wpdb_Account_Store;
+use Woodev\Framework\Marketplace\Data\Wpdb_Label_Store;
+use Woodev\Framework\Marketplace\Flows\Label_Download;
+use Woodev\Framework\Marketplace\Jobs\Job_Names;
+use Woodev\Framework\Marketplace\Jobs\License_Gate;
 use Woodev\Tests\Integration\TestCase;
 use Woodev\Tests\Unit\Marketplace\Admin\Test_Marketplace_Plugin;
+use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace\Fake_Order_Meta;
 
 require_once dirname( __DIR__, 2 ) . '/unit/Marketplace/Admin/Test_Marketplace_Plugin.php';
 
@@ -202,6 +208,118 @@ class SiteOrdersRestTest extends TestCase {
 		$this->assertSame( [ true, false ], array_column( $read_actions, 'enabled' ), 'Open stays on; the label is off for a key that cannot write.' );
 		$this->assertStringContainsString( 'не позволяет менять данные на маркетплейсе', $read_actions[1]['reason'] );
 		$this->assertSame( [ true, true ], array_column( $write_actions, 'enabled' ) );
+	}
+
+	/**
+	 * The label address the apply route answers in JSON is the one the browser opens: a request made of it passes WordPress's own
+	 * nonce and capability checks of the download. An address escaped for HTML ended in 403 (#2153).
+	 *
+	 * @return void
+	 */
+	public function test_the_label_address_of_the_json_answer_passes_the_download_checks(): void {
+		global $wpdb;
+
+		$this->use_datastore( true );
+
+		$accounts = new Wpdb_Account_Store(
+			$wpdb,
+			$this->schema->table_name( 'accounts', $wpdb->prefix ),
+			new Secret_Cipher( 'integration-salt' ),
+			self::ADAPTER,
+			new Credential_Fields( 'cabinet', [ 'token', 'cabinet_ref' ] )
+		);
+		$account  = $accounts->save(
+			new Account(
+				0,
+				self::ADAPTER,
+				'Кабинет',
+				true,
+				[
+					'cabinet'     => 'cab-label',
+					'token'       => 'integration-secret-token-0000',
+					'cabinet_ref' => 'ref-label',
+				]
+			)
+		);
+		$owner    = 'itest-label';
+		$order_id = $this->order( 'processing' );
+		$order    = wc_get_order( $order_id );
+
+		$order->update_meta_data( Fake_Order_Meta::CABINET, 'ref-label' );
+		$order->save();
+		$this->posting( $this->schema->table_name( 'postings', $wpdb->prefix ), $account, 'L-1', $order_id );
+
+		$store    = new Wpdb_Label_Store( $wpdb, $this->schema->table_name( 'tasks', $wpdb->prefix ), $this->schema->table_name( 'documents', $wpdb->prefix ) );
+		$document = $store->add_document( $account, null, [ 'L-1' ], 'application/pdf', '%PDF-1.4' );
+		$plugin   = new Test_Marketplace_Plugin(
+			$owner,
+			[
+				'id'       => $owner,
+				'title'    => 'Тест',
+				'icon'     => 'https://example.test/icon.svg',
+				'position' => '55.65',
+			]
+		);
+
+		$this->assertTrue( Site_Orders_Module::register_provider( $plugin, $accounts, $wpdb ) );
+
+		wp_set_current_user( self::factory()->user->create( [ 'role' => 'administrator' ] ) );
+
+		$GLOBALS['wp_rest_server'] = null;
+		rest_get_server();
+
+		$request = new WP_REST_Request( 'POST', '/woodev/v1/admin/records/' . $owner . '/orders/actions/label' );
+		$request->set_header( 'Content-Type', 'application/json' );
+		$request->set_body(
+			(string) wp_json_encode(
+				[
+					'context'   => [ 'account_id' => (string) $account ],
+					'ids'       => [ Site_Orders_Ids::row_id( $account, $order_id ) ],
+					'confirmed' => true,
+				]
+			)
+		);
+
+		$response = rest_get_server()->dispatch( $request );
+
+		$this->assertSame( 200, $response->get_status(), (string) wp_json_encode( $response->get_data() ) );
+
+		$data = json_decode( (string) wp_json_encode( $response->get_data() ), true );
+		$url  = (string) $data['download']['url'];
+
+		$this->assertStringNotContainsString( '&amp;', $url );
+
+		parse_str( (string) wp_parse_url( $url, PHP_URL_QUERY ), $query );
+
+		$download = new Label_Download(
+			$store,
+			$accounts,
+			static function () use ( $order_id ): int {
+				return $order_id;
+			},
+			new Fake_Order_Meta(),
+			new License_Gate(
+				static function (): bool {
+					return true;
+				}
+			),
+			new Job_Names( $owner ),
+			self::ADAPTER
+		);
+
+		$this->assertSame( $download->action(), $query['action'] );
+
+		$_GET     = $query;
+		$_REQUEST = $query;
+
+		try {
+			// A refusal of the nonce or of a capability is an exception here, not a document.
+			$this->assertSame( '%PDF-1.4', $download->authorise( (int) $query['document_id'] )['body'] );
+			$this->assertSame( $document, (int) $query['document_id'] );
+		} finally {
+			$_GET     = [];
+			$_REQUEST = [];
+		}
 	}
 
 	/**

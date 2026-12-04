@@ -24,6 +24,7 @@ use Woodev\Framework\Marketplace\Jobs\Bulk_Run_Runner;
 use Woodev\Framework\Marketplace\Jobs\License_Gate;
 use Woodev\Framework\Marketplace\Settings\Warehouse_Options;
 use Woodev\Framework\Marketplace\Flows\Article_Display;
+use Woodev\Framework\Marketplace\Flows\Shown_Article;
 use Woodev\Framework\Marketplace\Flows\Unit_Products;
 
 defined( 'ABSPATH' ) || exit;
@@ -909,8 +910,8 @@ final class Site_Products_Provider implements Records_Provider, Provides_Field_O
 
 				return is_string( $photo ) && '' !== $photo ? $photo : wc_placeholder_img_src( 'thumbnail' );
 			},
-			null === $articles ? null : static function ( string $offer_id ) use ( $articles, $account_id ): string {
-				return $articles->of_link( $account_id, $offer_id );
+			null === $articles ? null : static function ( string $offer_id ) use ( $articles, $account_id ): Shown_Article {
+				return $articles->shown_of_link( $account_id, $offer_id );
 			},
 			null === $articles ? null : static function ( int $product_id ) use ( $adapter_id ): string {
 				$product = wc_get_product( $product_id );

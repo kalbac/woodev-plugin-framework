@@ -123,3 +123,19 @@ describe( 'a stack text line', () => {
 		expect( screen.getByText( sku ) ).toHaveAttribute( 'title', sku );
 	} );
 } );
+
+describe( 'a stack line that must be read whole (#2029)', () => {
+	test( 'is marked, so the stylesheet never clips it', () => {
+		render(
+			<div>
+				{ renderCell( 'stack', [
+					{ type: 'text', value: 'WOODEV-TEST-B-BLACK' },
+					{ type: 'text', value: 'Вариант: M', full: true },
+				] ) }
+			</div>
+		);
+
+		expect( screen.getByText( 'Вариант: M' ).classList.contains( 'is-full' ) ).toBe( true );
+		expect( screen.getByText( 'WOODEV-TEST-B-BLACK' ).classList.contains( 'is-full' ) ).toBe( false );
+	} );
+} );

@@ -958,6 +958,12 @@ What the UI audit of 18.11.2026 changed in the records shell and the two pages (
   The scrolling card always draws its scrollbar, and WooCommerce's edge fade over the last column is off (it made «Изменить товар» look disabled).
   Dates are `d.m.Y H:i` in the site's timezone.
 - **«Товары сайта».** Article: the site SKU, plus the marketplace offer id only when it differs (one clipped line each, full value in the line's `title`). The table is laid out as «Tables in the style of «Заказы доставки» (#1861)» below.
+- **What tells one size of a card from another has a line of its own (2.1.36, #2029).** For a `Sellable_Units` marketplace the size
+  ends the article («WOODEV-TEST-B-BLACK · S»), exactly where a 14ch column cuts. So «Карточки» put «Вариант: S» under the name of a
+  unit row (the names of a card's units are the same), and «Товары сайта» show the article without the unit in «Артикул» with
+  «Вариант: S» under it. Such a line is a `text` stack item with `'full' => true` (`Remote_Cards_Cells::unit_lines()`): the table
+  wraps it and never clips it (`.woodev-records__text.is-full`). The cards' «Артикул» cell stays one string (it labels the row).
+  Measured on the rig (injected rows, WP menu collapsed, 1280 and 1024px): no size line clipped, no table scrolls sideways.
 - **Bulk select.** An action descriptor may declare `group`; `BulkActionSelect` draws one `<optgroup>` per group («Выгрузка», «Синхронизация»,
   «Связи и архив») and «Выбрано: N» (`selected_count`) beside the button; its place is kept (the element is drawn empty) while nothing is
   ticked, so the buttons after it do not jump. The account-wide buttons («Связать по артикулу», «Обновить список»)
@@ -1463,7 +1469,7 @@ Separate interface for the same reason as above
 
 | Method | Contract |
 |---|---|
-| `match_keys( $card )` | ordered `Match_Key::barcode()` / `Match_Key::sku()`; the same keys in the same order for every card, empty values where one does not apply. Values are compared as raw strings |
+| `match_keys( $card )` | ordered `Match_Key::barcode()` / `Match_Key::sku()` / `Match_Key::product_id()` (below); the same keys in the same order for every card, empty values where one does not apply. Values are compared as raw strings |
 | `shown_article( $offer_id, $card = [] )` | what «Артикул» shows: the **current** article and the unit beside it (`Shown_Article`); `$card` is the stored list's row, `[]` when there is none |
 | `import_sku( $card )` | the SKU candidate the import writes, `''` for none |
 
@@ -1478,6 +1484,14 @@ refused before any write. A renamed article keeps the key: the adapter resolves 
 **Matching** (`Unit_Matcher`): the first rank at which any product matches decides. One product → pair; several, or one product
 claimed by two cards → a conflict stored per link run (`Link_Report_Store::conflicts()`) and said at the card. Products with a
 link, and products the importer is making for another unit, are no candidates. No near matches.
+
+**By WooCommerce id** (`2.1.36`, #2110, Avito spec §11.1). `Match_Key::product_id()` holds decimal strings and is compared with
+the id of a simple product or a variation (never a variable parent), byte for byte; no kind is ever read as another. An adapter
+that declares it also implements the optional `Product_Id_Matching`: `matches_by_product_id( $account_id )` makes
+`Unit_Product_Source` list that account's products that have no SKU and no barcode, both for the link run and for the candidate
+count of «Связать по артикулу» (the count is asked before any card is read, so the keys cannot tell it). Without the interface
+the id key finds only products the source lists anyway. Which key carries a card's old identifier is the adapter's choice per
+account: give the other kind with no values.
 
 **Import** (`Unit_Products`): the unit's product is the one carrying the pending mark `_woodev_{id}_import_unit` (first save →
 link); else the one the importer made for it (`_woodev_{id}_unit`, kept for good, so «Снять связь» + import does not make a

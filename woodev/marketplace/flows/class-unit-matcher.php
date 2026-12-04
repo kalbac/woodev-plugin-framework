@@ -170,13 +170,16 @@ final class Unit_Matcher {
 	 */
 	private static function index( array $products ): array {
 		$index = [
-			Match_Key::SKU     => [],
-			Match_Key::BARCODE => [],
+			Match_Key::SKU        => [],
+			Match_Key::BARCODE    => [],
+			Match_Key::PRODUCT_ID => [],
 		];
 
 		foreach ( $products as $id => $product ) {
 			$sku       = (string) $product['sku'];
 			$importing = (string) ( $product['importing'] ?? '' );
+
+			$index[ Match_Key::PRODUCT_ID ][ (string) $id ][ $id ] = $importing;
 
 			if ( '' !== $sku ) {
 				$index[ Match_Key::SKU ][ $sku ][ $id ] = $importing;

@@ -34,9 +34,9 @@ final class Article_Display {
 	private $cards;
 
 	/**
-	 * Texts already worked out from the stored list, by `{account id}:{offer id}`.
+	 * Articles already worked out from the stored list, by `{account id}:{offer id}`.
 	 *
-	 * @var array<string,string>
+	 * @var array<string,Shown_Article>
 	 */
 	private $looked_up = [];
 
@@ -74,11 +74,25 @@ final class Article_Display {
 	 * @return string '' for no article.
 	 */
 	public function text( string $offer_id, array $card = [] ): string {
+		return $this->shown( $offer_id, $card )->text();
+	}
+
+	/**
+	 * Returns the parts of an article whose card the caller holds, or of the key alone: for a screen that gives what tells the unit
+	 * apart a line of its own.
+	 *
+	 * @since 2.1.36
+	 *
+	 * @param string              $offer_id The link's article.
+	 * @param array<string,mixed> $card     The card, [] when there is none at hand.
+	 * @return Shown_Article The key as it is, without a unit, for a marketplace that sells no units.
+	 */
+	public function shown( string $offer_id, array $card = [] ): Shown_Article {
 		if ( null === $this->units || '' === $offer_id ) {
-			return $offer_id;
+			return new Shown_Article( $offer_id );
 		}
 
-		return $this->units->shown_article( $offer_id, $card )->text();
+		return $this->units->shown_article( $offer_id, $card );
 	}
 
 	/**
@@ -91,14 +105,27 @@ final class Article_Display {
 	 * @return string
 	 */
 	public function of_link( int $account_id, string $offer_id ): string {
+		return $this->shown_of_link( $account_id, $offer_id )->text();
+	}
+
+	/**
+	 * Returns the parts of a link's article, looking its card up in the stored list. A local read, one per article.
+	 *
+	 * @since 2.1.36
+	 *
+	 * @param int    $account_id Account id.
+	 * @param string $offer_id   The link's article.
+	 * @return Shown_Article
+	 */
+	public function shown_of_link( int $account_id, string $offer_id ): Shown_Article {
 		if ( null === $this->units || null === $this->cards || '' === $offer_id ) {
-			return $this->text( $offer_id );
+			return $this->shown( $offer_id );
 		}
 
 		$name = $account_id . ':' . $offer_id;
 
 		if ( ! isset( $this->looked_up[ $name ] ) ) {
-			$this->looked_up[ $name ] = $this->text( $offer_id, $this->stored_card( $account_id, $offer_id ) );
+			$this->looked_up[ $name ] = $this->shown( $offer_id, $this->stored_card( $account_id, $offer_id ) );
 		}
 
 		return $this->looked_up[ $name ];

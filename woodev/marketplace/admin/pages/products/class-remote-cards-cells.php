@@ -117,6 +117,30 @@ final class Remote_Cards_Cells {
 	}
 
 	/**
+	 * What tells one unit of a card from another (a size), as a line of a stack cell that the table never clips: at the end of the
+	 * article it is the first thing a narrow column cuts off.
+	 *
+	 * @since 2.1.36
+	 *
+	 * @param string $unit {@see \Woodev\Framework\Marketplace\Flows\Shown_Article::unit()}.
+	 * @return array<int,array{type:string,value:string,full:bool}> No line for a unit without a name.
+	 */
+	public static function unit_lines( string $unit ): array {
+		if ( '' === $unit ) {
+			return [];
+		}
+
+		return [
+			[
+				'type'  => 'text',
+				/* translators: %s: what tells the variant apart from the others of its card, usually a size. */
+				'value' => mb_substr( sprintf( __( 'Вариант: %s', 'woodev-plugin-framework' ), $unit ), 0, self::CLIP ),
+				'full'  => true,
+			],
+		];
+	}
+
+	/**
 	 * Where the card is in the seller's cabinet.
 	 *
 	 * @since 2.1.13

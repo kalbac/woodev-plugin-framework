@@ -55,6 +55,7 @@ use Woodev\Framework\Marketplace\Flows\Link_Context_Resolver;
 use Woodev\Framework\Marketplace\Flows\Offer_Id_Renamer;
 use Woodev\Framework\Marketplace\Flows\Offer_Id_Renames;
 use Woodev\Framework\Marketplace\Flows\Link_Detacher;
+use Woodev\Framework\Marketplace\Flows\Product_Id_Matching;
 use Woodev\Framework\Marketplace\Flows\Product_Writer;
 use Woodev\Framework\Marketplace\Flows\Sellable_Units;
 use Woodev\Framework\Marketplace\Flows\Shipment_Snapshot;
@@ -658,7 +659,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Marketplace\\Flow_Wiring' ) ) :
 		private function unit_product_source(): Unit_Product_Source {
 			$profiles = new Wpdb_Profile_Store( $this->db, $this->table( 'profiles' ), Wpdb_Profile_Store::price_changed_action( $this->adapter->id() ) );
 
-			return new Unit_Product_Source( $this->db, $profiles, $this->adapter->id() );
+			return new Unit_Product_Source( $this->db, $profiles, $this->adapter->id(), $this->adapter instanceof Product_Id_Matching ? $this->adapter : null );
 		}
 
 		/**

@@ -182,6 +182,8 @@ export interface ImageCell {
 export interface StackItem {
 	type: 'text' | 'badge' | 'link' | 'image';
 	value: unknown;
+	/** A text line the table wraps instead of clipping. */
+	full?: boolean;
 }
 
 export interface ProgressCell {

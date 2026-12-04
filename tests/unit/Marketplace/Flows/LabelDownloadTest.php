@@ -142,23 +142,94 @@ final class LabelDownloadTest extends Label_Test_Case {
 	 * @return void
 	 */
 	public function test_the_action_and_the_url_are_named_after_the_plugin(): void {
-		Functions\when( 'add_query_arg' )->alias(
-			static function ( array $args, string $url ): string {
-				return $url . '?' . http_build_query( $args );
-			}
-		);
-		Functions\when( 'wp_nonce_url' )->alias(
-			static function ( string $url, string $action ): string {
-				return $url . '&_wpnonce=' . $action;
-			}
-		);
+		$this->address_functions();
 
 		$download = $this->download( [] );
 
 		$this->assertSame( 'woodev_fake_seller_label', $download->action() );
 		$this->assertSame(
-			'https://shop.test/wp-admin/admin-post.php?action=woodev_fake_seller_label&document_id=7&_wpnonce=woodev_fake_seller_label_7',
+			'https://shop.test/wp-admin/admin-post.php?action=woodev_fake_seller_label&document_id=7&_wpnonce=nonce-woodev_fake_seller_label_7',
 			$download->url( 7 )
+		);
+	}
+
+	/**
+	 * The address travels to the browser inside JSON, so it is not escaped for HTML: a request made of it carries `_wpnonce`
+	 * and passes the default nonce check, which `&amp;_wpnonce` never did (#2153).
+	 *
+	 * @return void
+	 */
+	public function test_a_request_made_of_the_json_address_passes_the_nonce_check(): void {
+		$this->address_functions();
+		Functions\when( 'check_admin_referer' )->alias(
+			static function ( string $action ): int {
+				if ( ( $_REQUEST['_wpnonce'] ?? '' ) !== 'nonce-' . $action ) { // phpcs:ignore WordPress.Security -- The double of the check itself.
+					throw new \RuntimeException( '403' );
+				}
+
+				return 1;
+			}
+		);
+		$document_id = $this->document( [ '0001-1' ] );
+		$meta        = new Fake_Order_Meta();
+
+		$meta->owners[11] = self::OWNER;
+
+		$download = new Label_Download(
+			$this->labels,
+			$this->accounts(),
+			static function (): int {
+				return 11;
+			},
+			$meta,
+			$this->license(),
+			$this->names(),
+			'fake',
+			'__return_true',
+			null,
+			'__return_true'
+		);
+
+		$json = (string) json_encode( [ 'url' => $download->url( $document_id ) ] ); // phpcs:ignore WordPress.WP.AlternativeFunctions -- No WordPress here.
+		$url  = (string) json_decode( $json, true )['url'];
+
+		$this->assertStringNotContainsString( '&amp;', $url );
+		$this->assertStringNotContainsString( '&#038;', $url );
+
+		parse_str( (string) parse_url( $url, PHP_URL_QUERY ), $query ); // phpcs:ignore WordPress.WP.AlternativeFunctions -- No WordPress here.
+		$_REQUEST = $query;
+
+		try {
+			$this->assertSame( (string) $document_id, $query['document_id'] );
+			$this->assertSame( self::PDF, $download->authorise( (int) $query['document_id'] )['body'] );
+		} finally {
+			$_REQUEST = [];
+		}
+	}
+
+	/**
+	 * Doubles of the WordPress functions an address is built with. `wp_nonce_url()` escapes for HTML, as the real one does.
+	 *
+	 * @return void
+	 */
+	private function address_functions(): void {
+		Functions\when( 'add_query_arg' )->alias(
+			static function ( ...$args ): string {
+				$url  = (string) array_pop( $args );
+				$more = is_array( $args[0] ) ? $args[0] : [ $args[0] => $args[1] ];
+
+				return $url . ( false === strpos( $url, '?' ) ? '?' : '&' ) . http_build_query( $more, '', '&' );
+			}
+		);
+		Functions\when( 'wp_create_nonce' )->alias(
+			static function ( string $action ): string {
+				return 'nonce-' . $action;
+			}
+		);
+		Functions\when( 'wp_nonce_url' )->alias(
+			static function ( string $url, string $action ): string {
+				return str_replace( '&', '&amp;', $url . '&_wpnonce=nonce-' . $action );
+			}
 		);
 	}
 
