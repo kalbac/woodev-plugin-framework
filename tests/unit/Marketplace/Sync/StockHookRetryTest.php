@@ -170,7 +170,7 @@ final class StockHookRetryTest extends Sync_Test_Case {
 		$this->set_stock( $product, 7 );
 		$this->flush();
 
-		$this->refuse_the_next_write( 'SET sent_payload = NULL' );
+		$this->refuse_the_next_write( 'SET sent_payload = CASE' );
 
 		try {
 			$this->stock->on_units_cancelled( $this->account_id, [ 'a' ] );
@@ -182,7 +182,7 @@ final class StockHookRetryTest extends Sync_Test_Case {
 
 		$accounting->on_order( $this->member( Status_Map::AWAITING_SHIPMENT ), $this->account_now() );
 		$this->flush();
-		$this->refuse_the_next_write( 'SET sent_payload = NULL' );
+		$this->refuse_the_next_write( 'SET sent_payload = CASE' );
 		$accounting->on_order( $this->member( Status_Map::CANCELLED ), $this->account_now() );
 
 		$this->assertCount( 1, $this->retries );

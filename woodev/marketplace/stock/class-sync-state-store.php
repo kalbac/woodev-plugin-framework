@@ -43,6 +43,25 @@ final class Sync_State_Store {
 	];
 
 	/**
+	 * Key of a sent stock payload that marks the zero of a removed product on a marketplace with no archive
+	 * ({@see \Woodev\Framework\Marketplace\Sync\Archiveless_Stock_Rules}).
+	 *
+	 * @since 2.1.36
+	 */
+	public const REMOVAL_FLAG = 'removed';
+
+	/**
+	 * The sent payload of such a pair. The zero hid a removed listing and counts nothing: the readback never copies it into the
+	 * shop's stock.
+	 *
+	 * @since 2.1.36
+	 */
+	public const REMOVAL_PAYLOAD = [
+		'stock'            => 0,
+		self::REMOVAL_FLAG => true,
+	];
+
+	/**
 	 * Database.
 	 *
 	 * @var \wpdb
@@ -200,7 +219,7 @@ final class Sync_State_Store {
 	 */
 	public function request_resend( int $account_id, int $link_id, int $warehouse_id ): void {
 		$changed = $this->db->query( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Own table.
-			$this->db->prepare( 'UPDATE %i SET sent_payload = NULL, in_flight_payload = NULL, attempts = 0 WHERE account_id = %d AND link_id = %d AND warehouse_id = %d AND kind = %s', $this->table, $account_id, $link_id, $warehouse_id, self::KIND_STOCK )
+			$this->db->prepare( 'UPDATE %i SET sent_payload = CASE WHEN sent_payload = %s THEN sent_payload ELSE NULL END, in_flight_payload = NULL, attempts = 0 WHERE account_id = %d AND link_id = %d AND warehouse_id = %d AND kind = %s', $this->table, (string) json_encode( self::REMOVAL_PAYLOAD ), $account_id, $link_id, $warehouse_id, self::KIND_STOCK ) // phpcs:ignore WordPress.WP.AlternativeFunctions.json_encode_json_encode -- The marketplace layer calls no WordPress function.
 		);
 
 		if ( false === $changed ) {

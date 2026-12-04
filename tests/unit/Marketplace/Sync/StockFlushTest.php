@@ -469,6 +469,7 @@ final class StockFlushTest extends Sync_Test_Case {
 
 		$this->untrash( $product );
 		$this->flush();
+		$this->reconcile();
 
 		$this->assertSame( [ [ 'again' => 0 ], [ 'again' => 5 ] ], $this->market->sent( Scripted_Stock_Pusher::PUSH ) );
 	}
@@ -497,6 +498,116 @@ final class StockFlushTest extends Sync_Test_Case {
 		$this->flush();
 
 		$this->assertSame( [ [ 'race' => 0 ], [ 'race' => 5 ] ], $this->market->sent( Scripted_Stock_Pusher::PUSH ) );
+	}
+
+	/**
+	 * Where the marketplace holds the truth, the zero sent for a removed product is not its stock: a restored product keeps the
+	 * shop's number.
+	 *
+	 * @return void
+	 */
+	public function test_without_an_archive_the_removal_zero_is_not_mirrored_into_a_restored_product(): void {
+		$product = $this->removed_and_restored_in_marketplace_mode( 'mirrored', 1161 );
+
+		$this->reconcile();
+		$this->reconcile();
+
+		$this->assertSame( 7, $this->wc_stock( $product ) );
+	}
+
+	/**
+	 * The same for a product restored before the adapter was asked: the zero goes out afterwards and stays out of the shop.
+	 *
+	 * @return void
+	 */
+	public function test_without_an_archive_a_removal_zero_sent_after_the_restore_is_not_mirrored(): void {
+		$this->without_archive();
+		$this->set_account( [ 'stock_mode' => 'marketplace' ] );
+		$product = $this->stock_product( 'early', 1171, 7 );
+		$this->hook_stock();
+		$this->trash( $product );
+		$this->untrash( $product );
+
+		$this->flush();
+		$this->reconcile();
+
+		$this->assertSame( 0, $this->market->present['early'] );
+		$this->assertSame( 7, $this->wc_stock( $product ) );
+	}
+
+	/**
+	 * Stock set in the cabinet afterwards is the marketplace's again, a later zero of the cabinet included.
+	 *
+	 * @return void
+	 */
+	public function test_without_an_archive_the_mirror_resumes_with_the_cabinets_own_stock(): void {
+		$product = $this->removed_and_restored_in_marketplace_mode( 'resumed', 1181 );
+		$this->reconcile();
+
+		$this->market->present['resumed'] = 4;
+		$this->reconcile();
+
+		$this->assertSame( 4, $this->wc_stock( $product ) );
+
+		$this->market->present['resumed'] = 0;
+		$this->reconcile();
+
+		$this->assertSame( 0, $this->wc_stock( $product ) );
+	}
+
+	/**
+	 * A second removal sends its own zero: the cabinet may have got stock since the first one.
+	 *
+	 * @return void
+	 */
+	public function test_without_an_archive_a_second_removal_sends_zero_again(): void {
+		$product                          = $this->removed_and_restored_in_marketplace_mode( 'twice', 1191 );
+		$this->market->present['twice']   = 4;
+
+		$this->trash( $product );
+		$this->flush();
+
+		$this->assertSame( [ [ 'twice' => 0 ], [ 'twice' => 0 ] ], $this->market->sent( Scripted_Stock_Pusher::PUSH ) );
+		$this->assertSame( 0, $this->market->present['twice'] );
+	}
+
+	/**
+	 * A unit cancelled while the product was in the trash does not make the removal zero count as the cabinet's stock.
+	 *
+	 * @return void
+	 */
+	public function test_without_an_archive_a_resend_request_keeps_the_removal_zero_apart(): void {
+		$this->without_archive();
+		$product = $this->stock_product( 'asked', 1201, 7 );
+		$intents = $this->hook_stock();
+		$this->trash( $product );
+		$this->flush();
+		$intents->on_units_cancelled( $this->account_id, [ 'asked' ] );
+
+		$this->set_account( [ 'stock_mode' => 'marketplace' ] );
+		$this->untrash( $product );
+		$this->reconcile();
+
+		$this->assertSame( 7, $this->wc_stock( $product ) );
+	}
+
+	/**
+	 * A product of a marketplace with no archive and the cabinet as stock master: trashed, zeroed, restored; the shop holds 7.
+	 *
+	 * @param string $offer     Article.
+	 * @param int    $remote_id The marketplace's item id.
+	 * @return int Product id.
+	 */
+	private function removed_and_restored_in_marketplace_mode( string $offer, int $remote_id ): int {
+		$this->without_archive();
+		$this->set_account( [ 'stock_mode' => 'marketplace' ] );
+		$product = $this->stock_product( $offer, $remote_id, 7 );
+		$this->hook_stock();
+		$this->trash( $product );
+		$this->flush();
+		$this->untrash( $product );
+
+		return $product;
 	}
 
 	/**

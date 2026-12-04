@@ -222,9 +222,9 @@ final class Sync_State_Queue {
 	}
 
 	/**
-	 * Ends the in-flight revision without calling it sent: nothing of it stays pending, and what the marketplace last accepted
-	 * stays as it was. A newer value recorded meanwhile stays pending. For an intent that asked for something the marketplace
-	 * has not, so the same intent recorded again is a new one.
+	 * Ends the in-flight revision of a removal on a marketplace with no archive: nothing of it stays pending, and the row
+	 * remembers that the zero there is the removal's ({@see Sync_State_Store::REMOVAL_PAYLOAD}). A newer value recorded
+	 * meanwhile stays pending, and the same removal recorded again is a new intent, its zero included.
 	 *
 	 * @since 2.1.36
 	 *
@@ -233,14 +233,36 @@ final class Sync_State_Queue {
 	 * @param string              $token The flusher's account claim.
 	 * @return bool False when the claim was lost or another revision is in flight.
 	 */
-	public function spend( array $key, int $rev, string $token ): bool {
+	public function settle_removal_zero( array $key, int $rev, string $token ): bool {
 		return $this->fenced(
 			$key,
 			$token,
-			'pending_payload = CASE WHEN pending_rev = %d THEN NULL ELSE pending_payload END, attempts = 0, next_attempt_at = NULL, last_error = NULL, in_flight_payload = NULL, in_flight_rev = NULL',
-			[ $rev ],
+			'pending_payload = CASE WHEN pending_rev = %d THEN NULL ELSE pending_payload END, sent_payload = %s, attempts = 0, next_attempt_at = NULL, last_error = NULL, in_flight_payload = NULL, in_flight_rev = NULL',
+			[ $rev, self::removal_json() ],
 			$this->db->prepare( ' AND in_flight_rev = %d', $rev )
 		);
+	}
+
+	/**
+	 * Forgets a removal's zero: the marketplace holds stock of its own again, so its numbers count from now on.
+	 *
+	 * @since 2.1.36
+	 *
+	 * @param array<string,mixed> $key   Row key.
+	 * @param string              $token The account claim of the run.
+	 * @return bool True when the mark was forgotten.
+	 */
+	public function forget_removal_zero( array $key, string $token ): bool {
+		return $this->fenced( $key, $token, 'sent_payload = NULL', [], $this->db->prepare( ' AND sent_payload = %s', self::removal_json() ) );
+	}
+
+	/**
+	 * The sent column of a removal's zero.
+	 *
+	 * @return string
+	 */
+	private static function removal_json(): string {
+		return (string) json_encode( Sync_State_Store::REMOVAL_PAYLOAD ); // phpcs:ignore WordPress.WP.AlternativeFunctions.json_encode_json_encode -- The marketplace layer calls no WordPress function.
 	}
 
 	/**
