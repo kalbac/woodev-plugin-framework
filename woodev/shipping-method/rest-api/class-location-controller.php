@@ -2318,7 +2318,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Rest_Api\\Location_Controll
 		 * the real reason (HTTP status, transport error) in `getPrevious()`
 		 * (#1906).
 		 *
-		 * @since 2.1.36
+		 * @since 2.1.37
 		 *
 		 * @param \Throwable $exception The caught failure.
 		 *
