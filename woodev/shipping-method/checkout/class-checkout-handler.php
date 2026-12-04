@@ -2298,7 +2298,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Checkout\\Checkout_Handler'
 		 * @since 2.0.2 Also runs {@see self::guard_custom_settlement()} — the server-side
 		 *              backstop for the #528 custom-settlement opt-in (issue #531), fed the
 		 *              country of the active section ({@see self::posted_country_for_section()}).
-		 * @since 2.1.36 Hooked on `woocommerce_after_checkout_validation` instead of
+		 * @since 2.1.37 Hooked on `woocommerce_after_checkout_validation` instead of
 		 *              `woocommerce_checkout_process`, and validates against the method the order
 		 *              is placed with ({@see self::placed_method_id()}, #1825).
 		 *
@@ -4452,7 +4452,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Checkout\\Checkout_Handler'
 		 *
 		 * @internal
 		 *
-		 * @since 2.1.36
+		 * @since 2.1.37
 		 *
 		 * @return string bare method id (no `:instance_id`), or empty string
 		 */

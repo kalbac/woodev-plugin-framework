@@ -52,8 +52,12 @@ if ( ! class_exists( __NAMESPACE__ . '\Rate_Failure_Recovery' ) ) :
 	 *
 	 * A CLASSIC SUBMIT NEVER SWAPS THE DELIVERY, WHATEVER THE CAUSE (#1825). When WooCommerce's recalculation for
 	 * the posted address leaves another rate selected than the one submitted (the posted one, or the session's
-	 * when the form posted none), the submit is refused and the lost choice held the same way. Only where a
-	 * framework carrier's rate is on either side: a swap between two foreign rates is not ours to judge.
+	 * when the form posted none), the submit is refused and the lost choice held. Only where a framework carrier's
+	 * rate is on either side: a swap between two foreign rates is not ours to judge. The refusal says the
+	 * delivery changed, so unlike a failed carrier's hold THIS one is also ended by the next submit that posts a
+	 * delivery other than the lost one, offered and selected — a lone rate included, which no pick on the form
+	 * could express. Posting nothing, the lost rate or one not on offer is refused again. A carrier failure
+	 * during the hold turns it into a failed carrier's one.
 	 *
 	 * SCOPE: THE GUARANTEE HOLDS FOR A CART OF ONE PACKAGE. No Woodev carrier splits a cart, so that is every
 	 * Woodev shop; a third-party package splitter is not covered. Three gaps are known and left open
@@ -64,8 +68,9 @@ if ( ! class_exists( __NAMESPACE__ . '\Rate_Failure_Recovery' ) ) :
 	 *
 	 * ONLY A CHOICE BETWEEN RATES IS A PICK. A form posts its selection with every refresh, and WooCommerce renders
 	 * a lone rate as a hidden input, so a posted value counts when other rates were listed beside it and it is
-	 * not what the buyer already had in front of them. A buyer left with a single rate cannot pick it: they wait
-	 * for the lost one to return, or empty the cart. The refusal says so.
+	 * not what the buyer already had in front of them. After a failed carrier a buyer left with a single rate
+	 * cannot pick it: they wait for the lost one to return, or empty the cart. The refusal says so. A swapped
+	 * delivery's hold also accepts the new one when the next classic submit posts it (see above).
 	 *
 	 * Static and fleet-wide: every shipping plugin calls {@see self::register()}, WordPress keeps one copy of a
 	 * static callback, and the per-request state is shared.
@@ -87,9 +92,13 @@ if ( ! class_exists( __NAMESPACE__ . '\Rate_Failure_Recovery' ) ) :
 		/**
 		 * The session key of the cart's hold: `intended` (the deliveries the buyer had chosen, per package key),
 		 * `snapshot` (the ones they were left with), `shown` (the ones last put in front of them: by a refusal, or
-		 * by the classic order form), `lines` (the cart item keys of the cart).
+		 * by the classic order form), `lines` (the cart item keys of the cart), `swapped` (a recalculation, not a
+		 * failed carrier, took the delivery).
 		 */
 		private const HELD_SESSION_KEY = 'woodev_shipping_lost_choices';
+
+		/** A refusal reason: the recalculation swapped the submitted delivery. */
+		private const REASON_CHANGED = 'changed';
 
 		/** A refusal reason: the submitted delivery failed in this very request. */
 		private const REASON_FAILED = 'failed';
@@ -283,7 +292,7 @@ if ( ! class_exists( __NAMESPACE__ . '\Rate_Failure_Recovery' ) ) :
 		 *
 		 * @internal Hooked on `woocommerce_checkout_process`; not for direct calls.
 		 *
-		 * @since 2.1.36
+		 * @since 2.1.37
 		 *
 		 * @return void
 		 */
@@ -313,7 +322,11 @@ if ( ! class_exists( __NAMESPACE__ . '\Rate_Failure_Recovery' ) ) :
 				return;
 			}
 
-			$submitted = self::submitted_choices( (array) ( $data['shipping_method'] ?? [] ) );
+			$posted = (array) ( $data['shipping_method'] ?? [] );
+
+			self::end_a_swap_hold_when_the_new_delivery_is_submitted( $posted );
+
+			$submitted = self::submitted_choices( $posted );
 			$reason    = self::refusal( $submitted, $submitted );
 
 			if ( null === $reason ) {
@@ -661,6 +674,38 @@ if ( ! class_exists( __NAMESPACE__ . '\Rate_Failure_Recovery' ) ) :
 		}
 
 		/**
+		 * Ends the hold of a swapped delivery when the classic submit posts, for every package that lost one,
+		 * another delivery that is offered and selected: the buyer was told it changed and orders it knowingly.
+		 *
+		 * @param array<int|string, mixed> $posted the posted deliveries, per package key.
+		 * @return void
+		 */
+		private static function end_a_swap_hold_when_the_new_delivery_is_submitted( array $posted ): void {
+
+			$hold = self::held();
+
+			if ( null === $hold || ! $hold['swapped'] ) {
+				return;
+			}
+
+			$packages = (array) WC()->shipping()->get_packages();
+			$chosen   = self::selection( $packages );
+			$lost     = array_diff_assoc( $hold['intended'], $hold['snapshot'] );
+
+			foreach ( $lost as $key => $lost_rate ) {
+				$pick = $posted[ $key ] ?? '';
+
+				if ( $pick === $lost_rate || ( $chosen[ $key ] ?? null ) !== $pick || ! isset( $packages[ $key ]['rates'][ $pick ] ) ) {
+					return;
+				}
+			}
+
+			if ( [] !== $lost ) {
+				self::hold( null );
+			}
+		}
+
+		/**
 		 * Whether `$rate_id` was listed with at least one other rate: only then could the buyer choose it.
 		 *
 		 * @param mixed $rate_id a rate id.
@@ -721,11 +766,17 @@ if ( ! class_exists( __NAMESPACE__ . '\Rate_Failure_Recovery' ) ) :
 			}
 
 			if ( [] !== $lost ) {
+				// A failed carrier's hold is the stricter one: it takes over from a swapped delivery's.
+				if ( null !== $hold && $hold['swapped'] ) {
+					$hold = null;
+				}
+
 				// A hold already set stays: the substitute failing in its turn was never the buyer's pick.
 				$hold          = $hold ?? [
 					'intended' => array_replace( $chosen, $lost ),
 					'snapshot' => $chosen,
 					'lines'    => $lines,
+					'swapped'  => false,
 				];
 				$hold['shown'] = $chosen;
 
@@ -742,6 +793,7 @@ if ( ! class_exists( __NAMESPACE__ . '\Rate_Failure_Recovery' ) ) :
 					'intended' => array_replace( $chosen, $replaced ),
 					'snapshot' => $chosen,
 					'lines'    => $lines,
+					'swapped'  => true,
 				];
 			}
 
@@ -769,6 +821,8 @@ if ( ! class_exists( __NAMESPACE__ . '\Rate_Failure_Recovery' ) ) :
 					$chosen = $restored;
 					$session->set( 'chosen_shipping_methods', array_replace( (array) $session->get( 'chosen_shipping_methods' ), $restored ) );
 					$reason = self::REASON_RESTORED;
+				} elseif ( $hold['swapped'] ) {
+					$reason = self::REASON_CHANGED;
 				} else {
 					$reason = self::has_alternative( $packages ) ? self::REASON_UNAVAILABLE : self::REASON_NO_ALTERNATIVE;
 				}
@@ -905,7 +959,7 @@ if ( ! class_exists( __NAMESPACE__ . '\Rate_Failure_Recovery' ) ) :
 		/**
 		 * The cart's hold, `null` when there is none.
 		 *
-		 * @return array{intended: array<int|string, string>, snapshot: array<int|string, string>, shown: array<int|string, string>, lines: string[]}|null
+		 * @return array{intended: array<int|string, string>, snapshot: array<int|string, string>, shown: array<int|string, string>, lines: string[], swapped: bool}|null
 		 */
 		private static function held(): ?array {
 
@@ -916,6 +970,7 @@ if ( ! class_exists( __NAMESPACE__ . '\Rate_Failure_Recovery' ) ) :
 				'snapshot' => [],
 				'shown'    => [],
 				'lines'    => [],
+				'swapped'  => false,
 			] : null;
 		}
 
@@ -1018,6 +1073,10 @@ if ( ! class_exists( __NAMESPACE__ . '\Rate_Failure_Recovery' ) ) :
 
 			if ( self::REASON_FAILED === $reason ) {
 				return __( 'The cost of the chosen delivery method could not be recalculated. Please check the delivery and payment methods and place the order again.', 'woodev-plugin-framework' );
+			}
+
+			if ( self::REASON_CHANGED === $reason ) {
+				return __( 'Your chosen delivery method is no longer the one selected for this order. Please check the delivery and payment methods and place the order again.', 'woodev-plugin-framework' );
 			}
 
 			if ( self::REASON_RESTORED === $reason ) {

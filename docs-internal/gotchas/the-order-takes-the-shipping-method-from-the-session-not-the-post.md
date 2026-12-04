@@ -30,9 +30,16 @@ $method = Checkout_Handler::placed_method_id();                       // the ses
 
 A swapped delivery is also refused, not accepted: `Rate_Failure_Recovery` records the selection at
 `woocommerce_checkout_process`, compares it (or the posted rate) with the final one and holds the
-lost choice, so repeating the click places nothing until the buyer picks (#2126). It judges only
-swaps with a framework carrier's rate on one side. A buyer left with a single rate cannot pick:
-they wait for the lost one (for an address change — restore the address) or empty the cart.
+lost choice. It judges only swaps with a framework carrier's rate on one side.
+
+## A refusal must leave a way to order
+
+WooCommerce renders a lone rate as a hidden input, so «wait for a pick» strands a buyer who was left
+with one replacement. For a swap hold, the next classic submit that posts a rate other than the lost
+one, listed and selected, is the buyer's pick (they were told the delivery changed): accept it, with
+normal pickup validation. An unchanged repeat, an empty value or an unlisted rate stays refused. The
+hold of a FAILED carrier (#2126) keeps its stricter rule: it ends on a pick on the form, the lost
+rate returning, or an emptied cart.
 
 ## Related
 

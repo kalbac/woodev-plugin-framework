@@ -508,7 +508,11 @@ namespace Woodev\Tests\Integration\Shipping {
 			$this->assert_refused_by_the_framework_alone( $answer );
 			$this->next_request();
 
-			$this->assert_refused_by_the_framework_alone( $this->place_classic_order( $this->selected() ) );
+			$this->assert_refused_by_the_framework_alone( $this->place_classic_order( \Woodev_Test_Shipping_Method::METHOD_ID . ':999' ) );
+			$this->next_request();
+
+			$shown = $this->selected();
+			$this->assert_placed_with( $this->place_classic_order( $shown ), $shown );
 		}
 
 		public function test_a_new_billing_city_offering_another_delivery_only_is_never_ordered_unasked(): void {
@@ -538,7 +542,11 @@ namespace Woodev\Tests\Integration\Shipping {
 				$this->assertSame( $new_pickup, $this->selected() );
 				$this->next_request();
 
-				$this->assert_refused_by_the_framework_alone( $this->place_classic_order( $new_pickup, 'bacs', $moved ) );
+				$this->assert_refused_by_the_framework_alone( $this->place_classic_order( [], 'bacs', $moved ) );
+				$this->next_request();
+
+				// the one delivery left, shown on the refreshed form and posted by it
+				$this->assert_placed_with( $this->place_classic_order( $new_pickup, 'bacs', $moved ), $new_pickup );
 			} finally {
 				$pickup_only->delete( true );
 				delete_option( 'woocommerce_ship_to_destination' );
