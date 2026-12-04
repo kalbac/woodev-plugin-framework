@@ -1816,13 +1816,14 @@ if ( ! class_exists( 'Woodev_API_Base' ) ) :
 		 * codebase, never a second one duplicated for exception text. Two
 		 * consequences worth knowing before reading a redacted line:
 		 *
-		 * - It is a NAME-based scan, not a shape-based one: `api_key=VALUE`
-		 *   and `<api_key>VALUE</api_key>` are caught; `Authorization: Bearer
-		 *   VALUE`, a JSON `"api_key":"VALUE"` pair (colon, not `=`), a
-		 *   sentence like "the key VALUE was rejected", and a bare token with
-		 *   no name attached at all are NOT — there is no name for the scan
-		 *   to match against. Pinned both directions by
-		 *   ApiBaseLogTextRedactionTest.
+		 * - It is mostly a NAME-based scan: `api_key=VALUE` and
+		 *   `<api_key>VALUE</api_key>` are caught, and so are credential header
+		 *   lines ({@see self::redact_secret_header_lines()}) and a token after
+		 *   `Bearer`/`Basic`/`Token`/`OAuth`
+		 *   ({@see self::redact_bare_scheme_credentials()}). A JSON
+		 *   `"api_key":"VALUE"` pair (colon, not `=`), a sentence like "the key
+		 *   VALUE was rejected", and a bare token with no name or scheme are
+		 *   NOT. Pinned both directions by ApiBaseLogTextRedactionTest.
 		 * - It runs over the WHOLE message, not just an isolated parameter:
 		 *   harmless prose that happens to contain `name=value` shape is
 		 *   masked too (`the retry token=next is enabled`). An unquoted match ends
@@ -1911,7 +1912,86 @@ if ( ! class_exists( 'Woodev_API_Base' ) ) :
 				$secret_names = self::get_default_secret_param_names();
 			}
 
-			return self::redact_secret_query_params( $text, array_unique( $secret_names ), $for_log );
+			$text = self::redact_secret_query_params( $text, array_unique( $secret_names ), $for_log );
+			$text = self::redact_secret_header_lines( $text, $for_log );
+
+			return self::redact_bare_scheme_credentials( $text, $for_log );
+		}
+
+		/**
+		 * Masks the value of every credential header written into free text:
+		 * `Authorization: Token VALUE`, `X-Secret: VALUE`, a JSON
+		 * `"Authorization":"VALUE"` pair or a `print_r()` `[Authorization] => VALUE`
+		 * entry. A transport error may carry the request headers (#1906).
+		 *
+		 * A known scheme word stays readable and only its token is masked;
+		 * any other value is masked up to the closing quote or the end of line.
+		 *
+		 * @since 2.1.36
+		 *
+		 * @param string $text    Free-form text.
+		 * @param bool   $for_log Whether this text goes only to a log sink.
+		 *
+		 * @return string
+		 */
+		private static function redact_secret_header_lines( string $text, bool $for_log ): string {
+			$names  = implode( '|', array_map( 'preg_quote', self::get_default_secret_header_names() ) );
+			$scheme = '(?:Bearer|Basic|Token|OAuth)[ \t]';
+			$masked = '\[(?:REDACTED|скрыто)\]';
+
+			$pattern = '~(?<![\w-])((?:' . $names . ')["\'\]]*[ \t]*(?:=>|:)[ \t]*["\']?)'
+				. '(?!["\' \t]|' . $masked . ')'
+				. '(' . $scheme . '++(?!' . $masked . ')[^\s"\']+|(?!' . $scheme . ')[^\r\n"\']+)~i';
+
+			return (string) preg_replace_callback(
+				$pattern,
+				static function ( array $matches ) use ( $for_log ): string {
+					preg_match( '~^((?:Bearer|Basic|Token|OAuth)[ \t]+)?(.*)$~i', $matches[2], $parts );
+
+					return $matches[1] . $parts[1] . self::mask_credential( $parts[2], $for_log );
+				},
+				$text
+			);
+		}
+
+		/**
+		 * Masks a credential that follows a scheme word with no header name in
+		 * front of it (`Bearer eyJ0…`). Only a value of at least eight token
+		 * characters with a digit counts, so prose such as «token authentication»
+		 * stays readable.
+		 *
+		 * @since 2.1.36
+		 *
+		 * @param string $text    Free-form text.
+		 * @param bool   $for_log Whether this text goes only to a log sink.
+		 *
+		 * @return string
+		 */
+		private static function redact_bare_scheme_credentials( string $text, bool $for_log ): string {
+			return (string) preg_replace_callback(
+				'~\b((?:Bearer|Basic|Token|OAuth)[ \t]+)(?=[A-Za-z._\~+/=-]*\d)([A-Za-z0-9._\~+/=-]{8,})~i',
+				static function ( array $matches ) use ( $for_log ): string {
+					return $matches[1] . self::mask_credential( $matches[2], $for_log );
+				},
+				$text
+			);
+		}
+
+		/**
+		 * Masks a credential found in prose, leaving the punctuation that ends
+		 * the sentence around it outside the mask.
+		 *
+		 * @since 2.1.36
+		 *
+		 * @param string $value   The credential with any trailing punctuation.
+		 * @param bool   $for_log Whether this text goes only to a log sink.
+		 *
+		 * @return string
+		 */
+		private static function mask_credential( string $value, bool $for_log ): string {
+			$credential = rtrim( $value, ' ,;.)]}>' );
+
+			return self::mask_secret( $credential, $for_log ) . substr( $value, strlen( $credential ) );
 		}
 
 		/**
@@ -2675,6 +2755,19 @@ if ( ! class_exists( 'Woodev_API_Base' ) ) :
 		 * @return array<int, string>
 		 */
 		protected function get_secret_header_names(): array {
+			return self::get_default_secret_header_names();
+		}
+
+		/**
+		 * The default credential header list, shared by
+		 * {@see self::get_secret_header_names()} and the free-text scan in
+		 * {@see self::redact_secret_log_text()}, which has no client instance.
+		 *
+		 * @since 2.1.36
+		 *
+		 * @return array<int, string>
+		 */
+		public static function get_default_secret_header_names(): array {
 			return [
 				'Authorization',
 				'Proxy-Authorization',

@@ -412,7 +412,7 @@ When you log a message that comes from outside, such as an exception thrown by a
 $plugin->log( 'Export failed: ' . \Woodev_API_Base::redact_secret_log_text( $e->getMessage() ) );
 ```
 
-The method has the signature `redact_secret_log_text( string $text, array $extra_secret_names = [], bool $for_log = false ): string`. It masks `name=value` pairs and `<name>value</name>` elements for the default names plus any you pass. Pass `true` as the third argument only when the result goes straight to a log and nowhere else, so that long values are shown partially.
+The method has the signature `redact_secret_log_text( string $text, array $extra_secret_names = [], bool $for_log = false ): string`. It masks `name=value` pairs and `<name>value</name>` elements for the default names plus any you pass. It also masks the value of a credential header written into the text (`Authorization: …`, `X-Secret: …` and the other names in `get_default_secret_header_names()`) and a token that follows `Bearer`, `Basic`, `Token` or `OAuth`. A secret with no name, header or scheme word in front of it is not recognised. Pass `true` as the third argument only when the result goes straight to a log and nowhere else, so that long values are shown partially.
 
 To add a credential name once for every call site, filter the list:
 
