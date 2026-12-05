@@ -40,7 +40,16 @@
 			.then( read );
 	}
 
-	// An answer that is neither a success nor explains itself was replaced on the way: its status is all there is to show.
+	// WordPress's own bare refusal (`0`, `-1`) means a stale session. Any other answer that is neither a success nor explains
+	// itself was replaced on the way: its status is all there is to show.
+	function unexplained( answer, status ) {
+		if ( answer === 0 || answer === -1 ) {
+			return dialog.getAttribute( 'data-stale' );
+		}
+
+		return dialog.getAttribute( 'data-foreign' ).replace( '%d', status );
+	}
+
 	function read( response ) {
 		return response.json().catch( function () {
 			return null;
@@ -49,7 +58,7 @@
 				return answer;
 			}
 
-			return { success: false, data: { message: dialog.getAttribute( 'data-foreign' ).replace( '%d', response.status ) } };
+			return { success: false, data: { message: unexplained( answer, response.status ) } };
 		} );
 	}
 

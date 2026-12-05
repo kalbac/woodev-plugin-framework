@@ -11,7 +11,7 @@ const PREFIX = 'woodev_fake_bulk_';
 global.jQuery = require( 'jquery' );
 global.$ = global.jQuery;
 window.jQuery = global.jQuery;
-window.woodevMarketplaceVariationBulk = [ { prefix: PREFIX, failed: 'The page did not answer.', foreign: 'Replaced (HTTP %d)', dismiss: 'Dismiss this notice.' } ];
+window.woodevMarketplaceVariationBulk = [ { prefix: PREFIX, failed: 'The page did not answer.', foreign: 'Replaced (HTTP %d)', stale: 'Stale', dismiss: 'Dismiss this notice.' } ];
 
 // The script attaches its handlers to `document` once, when it loads.
 require( SCRIPT );
@@ -118,6 +118,15 @@ describe( 'variation bulk notice', () => {
 		fire( 'ajaxError', PREFIX + '1_export', '<html></html>', 503 );
 
 		expect( document.querySelector( '.woodev-mp-variation-notice p' ).textContent ).toBe( 'Replaced (HTTP 503)' );
+	} );
+
+	test.each( [
+		[ 'a signed-out session', '0', 400 ],
+		[ 'an expired nonce', '-1', 403 ],
+	] )( 'asks to reload on the bare WordPress refusal of %s', ( name, body, status ) => {
+		fire( 'ajaxError', PREFIX + '1_export', body, status );
+
+		expect( document.querySelector( '.woodev-mp-variation-notice p' ).textContent ).toBe( 'Stale' );
 	} );
 
 	test( 'the dismiss button removes the notice', () => {

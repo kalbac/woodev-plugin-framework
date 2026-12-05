@@ -308,6 +308,7 @@ final class Variation_Bulk_Actions {
 			'prefix'  => $this->prefix(),
 			'failed'  => __( 'Не получилось: страница не ответила. Обновите её и повторите.', 'woodev-plugin-framework' ),
 			'foreign' => Foreign_Answer_Text::template(),
+			'stale'   => Foreign_Answer_Text::stale_session(),
 			'dismiss' => __( 'Скрыть это уведомление.', 'woodev-plugin-framework' ),
 		];
 

@@ -9,7 +9,8 @@ const SCRIPT = path.join( __dirname, '../../woodev/marketplace/assets/js/admin/o
 
 const DIALOG = `
 	<dialog id="woodev-mp-cancel-dialog" data-url="https://x.test/ajax" data-button=".woodev-mp-cancel" data-reasonless="0"
-		data-loading="Loading" data-sending="Sending" data-failed="No answer" data-foreign="Replaced (HTTP %d)">
+		data-loading="Loading" data-sending="Sending" data-failed="No answer" data-foreign="Replaced (HTTP %d)"
+		data-stale="Stale">
 		<select id="woodev-mp-cancel-reason"></select>
 		<p id="woodev-mp-cancel-message-row"><textarea id="woodev-mp-cancel-message"></textarea></p>
 		<p id="woodev-mp-cancel-status"></p>
@@ -51,11 +52,19 @@ describe( 'cancel window', () => {
 	test.each( [
 		[ 'a page of its own', 502, () => Promise.reject( new SyntaxError( 'Unexpected token <' ) ) ],
 		[ 'a JSON body without a message', 503, () => Promise.resolve( { error: 'blocked' } ) ],
-		[ 'a bare WordPress refusal', 400, () => Promise.resolve( 0 ) ],
 	] )( 'names the status of an answer replaced by %s', async ( name, code, json ) => {
 		await open( { status: code, json } );
 
 		expect( status() ).toBe( `Replaced (HTTP ${ code })` );
+	} );
+
+	test.each( [
+		[ 'a signed-out session', 400, 0 ],
+		[ 'an expired nonce', 403, -1 ],
+	] )( 'asks to reload on the bare WordPress refusal of %s', async ( name, code, body ) => {
+		await open( { status: code, json: () => Promise.resolve( body ) } );
+
+		expect( status() ).toBe( 'Stale' );
 	} );
 
 	test( 'a request that got no answer keeps the connection sentence', async () => {

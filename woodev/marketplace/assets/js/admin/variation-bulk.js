@@ -12,6 +12,8 @@
 	// The server's tones, drawn with WordPress' own notice classes: done is informational, nothing changed a warning.
 	var TONES = { success: 'info', warning: 'warning', error: 'error' };
 	var ROW = 'woodev-mp-variation-notice';
+	// The whole body of WordPress's own refusal in `admin-ajax.php`: a signed-out session or an expired nonce.
+	var BARE_REFUSAL = /^\s*(0|-1)\s*$/;
 
 	/**
 	 * Finds the marketplace whose action the request was: one entry of `woodevMarketplaceVariationBulk` per plugin.
@@ -100,12 +102,27 @@
 		}
 	} );
 
+	/**
+	 * The sentence of a failed bulk request, which carried no notice of ours: a stale session for WordPress's bare `0`/`-1`;
+	 * the status of any other answer, because it was replaced on the way; or that the page did not answer at all.
+	 *
+	 * @param {Object} config The entry of the marketplace the request belongs to.
+	 * @param {Object} xhr    The failed request.
+	 * @return {string}
+	 */
+	function failureText( config, xhr ) {
+		if ( BARE_REFUSAL.test( xhr.responseText ) ) {
+			return config.stale;
+		}
+
+		return xhr.status ? config.foreign.replace( '%d', xhr.status ) : config.failed;
+	}
+
 	$( document ).on( 'ajaxError', function ( event, xhr, settings ) {
 		var config = configOf( settings );
 
 		if ( config ) {
-			// A status without our notice: the answer was not the plugin's. No status: the page did not answer.
-			show( 'error', xhr.status ? config.foreign.replace( '%d', xhr.status ) : config.failed, '', '' );
+			show( 'error', failureText( config, xhr ), '', '' );
 		}
 	} );
 }( window.jQuery ) );

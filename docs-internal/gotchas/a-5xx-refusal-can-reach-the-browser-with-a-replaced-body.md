@@ -32,6 +32,14 @@ On the client, read an action's answer raw and name the status when there is no 
 (`actionRequest()` in `src/shipping-orders-page/rest.ts`). On `rest_cookie_invalid_nonce` it repeats the request with
 the default parsing, so `apiFetch` can renew the nonce.
 
+## Not every answer without a message was replaced (#2076)
+
+`admin-ajax.php` refuses with a bare body of its own: `0` (nobody is signed in, or the action is not registered; HTTP 400)
+and `-1` (`check_ajax_referer()` refused the nonce; HTTP 403, or `wp_die( -1 )`). A script on `admin-ajax.php` must tell
+these apart before it blames a proxy: the marketplace scripts write `Foreign_Answer_Text::stale_session()` for them and
+`Foreign_Answer_Text::template()` for everything else. REST routes never answer so (an expired nonce is a REST error with
+a message), so `foreign-answer.ts` and `rest.ts` need no such branch.
+
 ## Related
 
 - [a-carrier-refusal-is-not-an-api-exception](a-carrier-refusal-is-not-an-api-exception.md) — where a refusal is told from a failure on the carrier side

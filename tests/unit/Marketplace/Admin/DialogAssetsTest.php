@@ -105,6 +105,7 @@ final class DialogAssetsTest extends TestCase {
 		$this->assertLessThan( strpos( $html, 'woodev-dialog__footer' ), strpos( $html, 'woodev-dialog__body' ) );
 		$this->assertStringContainsString( 'class="woodev-dialog__close" data-woodev-dialog-close', $html );
 		$this->assertStringContainsString( 'id="woodev-mp-cancel-close" data-woodev-dialog-close', $html );
+		$this->assertStringContainsString( 'data-stale="Сессия или ссылка устарели', $html );
 	}
 
 	/**

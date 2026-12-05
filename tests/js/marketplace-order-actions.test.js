@@ -9,7 +9,8 @@ const SCRIPT = path.join( __dirname, '../../woodev/marketplace/assets/js/admin/o
 
 const DIALOG = `
 	<dialog id="woodev-mp-action-dialog" data-url="https://x.test/ajax" data-button=".woodev-mp-action" data-sending="Sending"
-		data-loading="Loading" data-choose="Choose" data-close="Close" data-failed="No answer" data-foreign="Replaced (HTTP %d)">
+		data-loading="Loading" data-choose="Choose" data-close="Close" data-failed="No answer" data-foreign="Replaced (HTTP %d)"
+		data-stale="Stale">
 		<h2 id="woodev-mp-action-title"></h2>
 		<p id="woodev-mp-action-text"></p>
 		<div id="woodev-mp-action-fields"></div>
@@ -109,6 +110,16 @@ describe( 'seller action dialog', () => {
 
 		expect( document.getElementById( 'woodev-mp-action-status' ).textContent ).toBe( 'Replaced (HTTP 502)' );
 		expect( document.getElementById( 'woodev-mp-action-confirm' ).disabled ).toBe( false );
+	} );
+
+	test( 'asks to reload on the bare WordPress refusal of an expired nonce', async () => {
+		button( CONFIG ).click();
+		global.fetch.mockImplementationOnce( () => Promise.resolve( { status: 403, json: () => Promise.resolve( -1 ) } ) );
+		document.querySelector( '[data-field="sgtin"]' ).value = 'code';
+		document.getElementById( 'woodev-mp-action-confirm' ).click();
+		await settle();
+
+		expect( document.getElementById( 'woodev-mp-action-status' ).textContent ).toBe( 'Stale' );
 	} );
 
 	test( 'every unit that was not done is listed as plain text, and the action cannot be sent again', async () => {

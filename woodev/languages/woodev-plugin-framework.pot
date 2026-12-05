@@ -9848,6 +9848,10 @@ msgstr ""
 msgid "Ответ пришёл не от плагина (HTTP %d) — возможно, его подменила защита или другой сервис перед сайтом."
 msgstr ""
 
+#: marketplace/admin/shared/class-foreign-answer-text.php:41
+msgid "Сессия или ссылка устарели — обновите страницу и повторите. Если не поможет, войдите на сайт заново."
+msgstr ""
+
 #: assets/build/shipping-orders-page/index.js:1
 msgid "Найти заказ по номеру или городу"
 msgstr ""
