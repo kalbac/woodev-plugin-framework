@@ -7535,6 +7535,282 @@ namespace Woodev\Tests\Unit\Shipping\Pickup {
 			$this->assertSame( [ 'own_full_point' ], $captured );
 		}
 
+		// -------------------------------------------------------------------
+		// #2230: the chosen point's address reaches the order's own address fields.
+		// -------------------------------------------------------------------
+
+		/**
+		 * A mock order keeping its address fields in `$state`, placed with `$method_id`.
+		 *
+		 * @param array<string, string> $state     `{billing|shipping}_{field}` => value.
+		 * @param string                $method_id the shipping line's method.
+		 */
+		private function addressed_order( array &$state, string $method_id = 'own_pickup' ): \WC_Order {
+			$order = $this->order_shipped_with( $method_id );
+
+			foreach ( [ 'billing', 'shipping' ] as $type ) {
+				foreach ( [ 'country', 'state', 'city', 'postcode', 'address_1', 'address_2' ] as $field ) {
+					$key = $type . '_' . $field;
+
+					$state[ $key ] = $state[ $key ] ?? ( 'country' === $field ? 'RU' : '' );
+
+					$order->shouldReceive( 'get_' . $key )->andReturnUsing(
+						static function () use ( &$state, $key ) {
+							return $state[ $key ];
+						}
+					);
+					$order->shouldReceive( 'set_' . $key )->andReturnUsing(
+						static function ( $value ) use ( &$state, $key ): void {
+							$state[ $key ] = $value;
+						}
+					);
+				}
+			}
+
+			$order->shouldReceive( 'save' )->andReturnUsing(
+				static function () use ( &$state ): void {
+					$state['saves'] = ( $state['saves'] ?? 0 ) + 1;
+				}
+			);
+
+			return $order;
+		}
+
+		private function destination_point(): Pickup_Point {
+			return $this->point(
+				[
+					'address'       => '190000, Санкт-Петербург, Невский пр., 1',
+					'short_address' => 'Невский пр., 1',
+					'locality'      => 'Санкт-Петербург, Ленинградская обл.',
+					'postal_code'   => '190000',
+				]
+			);
+		}
+
+		private function stub_destination_functions( bool $billing_only ): void {
+			Functions\when( 'apply_filters' )->returnArg( 2 );
+			Functions\when( 'wc_ship_to_billing_address_only' )->justReturn( $billing_only );
+			Functions\when( 'wc_format_postcode' )->returnArg();
+		}
+
+		private function destination_handler( ?Pickup_Point $point = null, array $overrides = [] ): Pickup_Handler {
+			return $this->make_handler(
+				$overrides + [
+					'field_id'        => 'pickup_point',
+					'source'          => $this->source_returning( $point ?? $this->destination_point() ),
+					'selection_scope' => $this->own_pickup_scope(),
+				]
+			);
+		}
+
+		public function test_classic_billing_only_order_moves_both_addresses_to_the_point(): void {
+			$this->stub_destination_functions( true );
+
+			$state = [
+				'billing_city'      => 'Москва',
+				'shipping_city'     => 'Москва',
+				'billing_address_1' => 'ул. Ленина, 5',
+				'shipping_address_1' => 'ул. Ленина, 5',
+			];
+			$_POST = [ 'pickup_point' => 'P1' ];
+
+			$this->destination_handler()->handle_checkout_order_processed( 1, [], $this->addressed_order( $state ) );
+
+			foreach ( [ 'billing', 'shipping' ] as $type ) {
+				$this->assertSame( 'Невский пр., 1', $state[ $type . '_address_1' ] );
+				$this->assertSame( '190000', $state[ $type . '_postcode' ] );
+				$this->assertSame( 'Санкт-Петербург', $state[ $type . '_city' ], 'the town alone, without the region' );
+			}
+			$this->assertSame( 1, $state['saves'] );
+		}
+
+		public function test_classic_order_with_empty_addresses_gets_the_point_address(): void {
+			$this->stub_destination_functions( false );
+
+			$state = [];
+			$_POST = [ 'pickup_point' => 'P1' ];
+
+			$this->destination_handler()->handle_checkout_order_processed( 1, [], $this->addressed_order( $state ) );
+
+			$this->assertSame( 'Невский пр., 1', $state['shipping_address_1'] );
+			$this->assertSame( 'Невский пр., 1', $state['billing_address_1'] );
+		}
+
+		public function test_classic_order_keeps_a_distinct_billing_address(): void {
+			$this->stub_destination_functions( true );
+
+			$state = [
+				'billing_address_1'  => 'Юридический адрес, 7',
+				'shipping_address_1' => 'ул. Ленина, 5',
+			];
+			$_POST = [ 'pickup_point' => 'P1' ];
+
+			$this->destination_handler()->handle_checkout_order_processed( 1, [], $this->addressed_order( $state ) );
+
+			$this->assertSame( 'Невский пр., 1', $state['shipping_address_1'] );
+			$this->assertSame( 'Юридический адрес, 7', $state['billing_address_1'] );
+			$this->assertSame( '', $state['billing_postcode'] );
+		}
+
+		public function test_classic_order_shipped_to_a_different_address_leaves_billing_alone(): void {
+			$this->stub_destination_functions( false );
+
+			$state = [];
+			$_POST = [ 'pickup_point' => 'P1' ];
+
+			$this->destination_handler()->handle_checkout_order_processed(
+				1,
+				[ 'ship_to_different_address' => true ],
+				$this->addressed_order( $state )
+			);
+
+			$this->assertSame( 'Невский пр., 1', $state['shipping_address_1'] );
+			$this->assertSame( '', $state['billing_address_1'] );
+		}
+
+		public function test_order_already_holding_the_point_values_is_not_saved_again(): void {
+			$this->stub_destination_functions( true );
+
+			$state = [];
+			foreach ( [ 'billing', 'shipping' ] as $type ) {
+				$state[ $type . '_address_1' ] = 'Невский пр., 1';
+				$state[ $type . '_postcode' ]  = '190000';
+				$state[ $type . '_city' ]      = 'Санкт-Петербург';
+			}
+			$_POST = [ 'pickup_point' => 'P1' ];
+
+			$this->destination_handler()->handle_checkout_order_processed( 1, [], $this->addressed_order( $state ) );
+
+			$this->assertArrayNotHasKey( 'saves', $state );
+		}
+
+		public function test_a_point_without_postcode_or_locality_keeps_the_buyers_own(): void {
+			$this->stub_destination_functions( true );
+
+			$state = [
+				'shipping_city'     => 'Москва',
+				'shipping_postcode' => '101000',
+			];
+			$_POST = [ 'pickup_point' => 'P1' ];
+
+			$this->destination_handler( $this->point( [ 'address' => 'Тверская, 1' ] ) )
+				->handle_checkout_order_processed( 1, [], $this->addressed_order( $state ) );
+
+			$this->assertSame( 'Тверская, 1', $state['shipping_address_1'] );
+			$this->assertSame( 'Москва', $state['shipping_city'] );
+			$this->assertSame( '101000', $state['shipping_postcode'] );
+		}
+
+		public function test_a_guarded_settlement_keeps_the_buyers_city(): void {
+			$this->stub_destination_functions( true );
+
+			$service = \Mockery::mock( Location_Service::class );
+			$service->shouldReceive( 'is_active' )->andReturn( true );
+			$service->shouldReceive( 'has_settlement_choices_for' )->with( 'RU' )->andReturn( true );
+
+			$plugin                        = $this->location_plugin( null );
+			$plugin->fake_location_service = $service;
+
+			$state = [ 'shipping_city' => 'Москва' ];
+			$_POST = [ 'pickup_point' => 'P1' ];
+
+			$this->destination_handler( null, [ 'plugin' => $plugin ] )
+				->handle_checkout_order_processed( 1, [], $this->addressed_order( $state ) );
+
+			$this->assertSame( 'Невский пр., 1', $state['shipping_address_1'] );
+			$this->assertSame( 'Москва', $state['shipping_city'] );
+		}
+
+		public function test_an_order_of_another_method_keeps_its_address(): void {
+			$this->stub_destination_functions( true );
+
+			$state = [ 'shipping_address_1' => 'ул. Ленина, 5' ];
+			$_POST = [ 'pickup_point' => 'P1' ];
+
+			$this->destination_handler()->handle_checkout_order_processed( 1, [], $this->addressed_order( $state, 'courier' ) );
+
+			$this->assertSame( 'ул. Ленина, 5', $state['shipping_address_1'] );
+			$this->assertArrayNotHasKey( 'saves', $state );
+		}
+
+		public function test_block_order_gets_the_point_street_and_postcode_but_keeps_its_city(): void {
+			$this->stub_destination_functions( true );
+
+			$scope     = $this->own_pickup_scope();
+			$selection = new Pickup_Handler_Selection_Probe( $scope, new Pickup_Handler_Fake_Session() );
+			$selection->remember( 'msk', 'pvz', 'P1' );
+
+			$handler = new Pickup_Handler_With_Selection_Probe(
+				'p',
+				'pickup_point',
+				$this->source_returning( $this->destination_point() ),
+				$this->yandex_provider(),
+				$this->default_location(),
+				$scope,
+				$selection
+			);
+
+			$state = [
+				'billing_city'  => 'Москва',
+				'shipping_city' => 'Москва',
+			];
+
+			$handler->handle_store_api_order_processed( $this->addressed_order( $state ) );
+
+			foreach ( [ 'billing', 'shipping' ] as $type ) {
+				$this->assertSame( 'Невский пр., 1', $state[ $type . '_address_1' ] );
+				$this->assertSame( '190000', $state[ $type . '_postcode' ] );
+				$this->assertSame( 'Москва', $state[ $type . '_city' ] );
+			}
+		}
+
+		public function test_block_order_outside_billing_only_leaves_billing_alone(): void {
+			$this->stub_destination_functions( false );
+
+			$scope     = $this->own_pickup_scope();
+			$selection = new Pickup_Handler_Selection_Probe( $scope, new Pickup_Handler_Fake_Session() );
+			$selection->remember( 'msk', 'pvz', 'P1' );
+
+			$handler = new Pickup_Handler_With_Selection_Probe(
+				'p',
+				'pickup_point',
+				$this->source_returning( $this->destination_point() ),
+				$this->yandex_provider(),
+				$this->default_location(),
+				$scope,
+				$selection
+			);
+
+			$state = [];
+
+			$handler->handle_store_api_order_processed( $this->addressed_order( $state ) );
+
+			$this->assertSame( 'Невский пр., 1', $state['shipping_address_1'] );
+			$this->assertSame( '', $state['billing_address_1'] );
+		}
+
+		public function test_block_payment_retry_writes_the_point_the_order_already_carries(): void {
+			$this->stub_destination_functions( false );
+			Functions\when( 'get_post_meta' )->justReturn( 'P1' );
+
+			$scope   = $this->own_pickup_scope();
+			$handler = new Pickup_Handler_With_Selection_Probe(
+				'p',
+				'pickup_point',
+				$this->source_returning( $this->destination_point() ),
+				$this->yandex_provider(),
+				$this->default_location(),
+				$scope,
+				new Pickup_Handler_Selection_Probe( $scope, new Pickup_Handler_Fake_Session() )
+			);
+
+			$state = [ 'shipping_address_1' => 'ул. Ленина, 5' ];
+
+			$handler->handle_store_api_order_processed( $this->addressed_order( $state ) );
+
+			$this->assertSame( 'Невский пр., 1', $state['shipping_address_1'] );
+		}
+
 		public function test_checkout_process_does_not_check_a_point_posted_for_another_carriers_method(): void {
 			Functions\when( 'apply_filters' )->returnArg( 2 );
 			Functions\expect( 'wc_add_notice' )->never();

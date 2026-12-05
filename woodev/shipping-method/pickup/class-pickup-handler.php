@@ -78,7 +78,7 @@
 namespace Woodev\Framework\Shipping\Pickup;
 
 use Woodev\Framework\Shipping\Checkout\Checkout_Handler;
-use Woodev\Framework\Shipping\Location\{Location_Record, Location_Service};
+use Woodev\Framework\Shipping\Location\{Location_Provider_Registry, Location_Record, Location_Service};
 use Woodev\Framework\Shipping\Map\Map_Provider;
 use Woodev\Framework\Shipping\Order\Shipping_Order_Handler;
 use Woodev\Framework\Shipping\Rest_Api\Pickup_Controller;
@@ -4539,6 +4539,13 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Pickup\\Pickup_Handler' ) )
 			}
 
 			$this->persist_full_point( $order, $point_id, true );
+
+			// Only an order proven to be placed with this carrier's pickup method moves to the point:
+			// without a scope a stale slot could put a point's address on a courier order.
+			if ( null !== $this->selection_scope ) {
+				// WooCommerce has already ANDed the checkbox with «force shipping to billing».
+				$this->write_point_destination( $order, $point_id, ! empty( $posted_data['ship_to_different_address'] ), true );
+			}
 		}
 
 		/**
@@ -4670,6 +4677,18 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Pickup\\Pickup_Handler' ) )
 			}
 
 			$this->persist_full_point( $order, $point_id, true );
+
+			// A payment retry remembers nothing new, yet WooCommerce rewrote the order's address from the
+			// customer's: the point the order already carries is still where it goes.
+			if ( '' === $point_id && null !== $pair ) {
+				$point_id = $this->persisted_point_id( $order );
+			}
+
+			// The block checkout never replaces the city: it is the buyer's confirmed locality
+			// ({@see self::store_api_replacement_address()}). Its address form is the shipping one.
+			if ( null !== $pair ) {
+				$this->write_point_destination( $order, $point_id, true, false );
+			}
 		}
 
 		/**
@@ -4770,6 +4789,129 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Pickup\\Pickup_Handler' ) )
 			}
 
 			$this->order_handler->store_pickup_point( $order, $this->point_field_logical, $point );
+		}
+
+		/**
+		 * Writes the chosen point's address into the order the checkout just placed, so the
+		 * order, the e-mails and the carrier export name where the parcel goes whatever the
+		 * «Подстановка адреса» setting says and whether the browser's replacement ran (#2230).
+		 *
+		 * The street line and the postcode, only where the point has them; the city (the town
+		 * alone, as the browser writes it) only where `$with_city` allows and the settlement is
+		 * not held to the buyer's own pick ({@see self::holds_settlement()}). The shipping
+		 * address always; the billing address only when the checkout's target is billing
+		 * ({@see Address_Target}) AND it still is the same address as the shipping one — a
+		 * distinct billing address is never overwritten. An order already holding these values
+		 * is not saved again. Never throws: the order already exists.
+		 *
+		 * @since 2.1.41
+		 *
+		 * @param \WC_Order $order             the placed order.
+		 * @param string    $point_id          the carrier's id of the chosen point.
+		 * @param bool      $ship_to_different the checkout's «ship to a different address» answer.
+		 * @param bool      $with_city         whether this checkout may replace the city at all.
+		 *
+		 * @return void
+		 */
+		private function write_point_destination( \WC_Order $order, string $point_id, bool $ship_to_different, bool $with_city ): void {
+			if ( '' === $point_id ) {
+				return;
+			}
+
+			try {
+				// Memoized: the re-check and the full-point persistence asked for the same point.
+				$point = $this->fetch_point( $point_id, true );
+
+				if ( null === $point ) {
+					return;
+				}
+
+				$country  = (string) ( $order->get_shipping_country() ? $order->get_shipping_country() : $order->get_billing_country() );
+				$postcode = trim( $point->get_postal_code() );
+				$fields   = [
+					'address_1' => trim( $point->get_address_line() ),
+					'postcode'  => '' !== $postcode ? wc_format_postcode( $postcode, $country ) : '',
+				];
+
+				if ( $with_city && ! $this->holds_settlement( $country ) ) {
+					// «Town, Region» (CDEK, #2125): the city field holds the town alone.
+					$fields['city'] = trim( explode( ',', $point->get_locality() )[0] );
+				}
+
+				$fields = array_filter( $fields, static fn( string $value ): bool => '' !== $value );
+
+				// Read BEFORE the writes: afterwards the two addresses differ by construction.
+				$billing_follows = 'billing' === Address_Target::resolve( $ship_to_different ) && self::billing_is_destination( $order );
+				$changed         = false;
+
+				foreach ( $fields as $key => $value ) {
+					foreach ( $billing_follows ? [ 'shipping', 'billing' ] : [ 'shipping' ] as $type ) {
+						if ( (string) $order->{"get_{$type}_{$key}"}() !== $value ) {
+							$order->{"set_{$type}_{$key}"}( $value );
+							$changed = true;
+						}
+					}
+				}
+
+				if ( $changed ) {
+					$order->save();
+				}
+			} catch ( \Throwable $e ) {
+				$this->log_carrier_failure( $e, 'order destination write' );
+			}
+		}
+
+		/**
+		 * Whether an order's billing address is the very address it ships to.
+		 *
+		 * @since 2.1.41
+		 *
+		 * @param \WC_Order $order the order.
+		 *
+		 * @return bool
+		 */
+		private static function billing_is_destination( \WC_Order $order ): bool {
+			foreach ( [ 'country', 'state', 'city', 'postcode', 'address_1', 'address_2' ] as $key ) {
+				if ( trim( (string) $order->{"get_billing_{$key}"}() ) !== trim( (string) $order->{"get_shipping_{$key}"}() ) ) {
+					return false;
+				}
+			}
+
+			return true;
+		}
+
+		/**
+		 * Whether the settlement field is held to the buyer's own pick, so a point's spelling of
+		 * the town must not replace it — the server twin of `holdsGuardedSettlement()` in
+		 * `location-cascade.js` (#961): a country with a closed list of places, or the
+		 * `ajax-select2` city with custom settlements off and a record picked
+		 * ({@see Checkout_Handler::guard_custom_settlement()}).
+		 *
+		 * @since 2.1.41
+		 *
+		 * @param string $country ISO-3166 alpha-2 country of the destination.
+		 *
+		 * @return bool
+		 */
+		private function holds_settlement( string $country ): bool {
+			if ( null === $this->plugin ) {
+				return false;
+			}
+
+			$service = $this->plugin->get_location_service();
+
+			if ( ! $service->is_active() ) {
+				return false;
+			}
+
+			if ( $service->has_settlement_choices_for( $country ) ) {
+				return true;
+			}
+
+			return ! $service->is_custom_settlement_allowed()
+				&& Location_Provider_Registry::MODE_AJAX_SELECT2 === $service->get_field_mode_settlement()
+				&& $service->is_level_chooser_available( Location_Record::LEVEL_SETTLEMENT, $country )
+				&& null !== $service->get_customer_record_at( Location_Record::LEVEL_SETTLEMENT, $country );
 		}
 
 		/**

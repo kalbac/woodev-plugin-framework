@@ -714,6 +714,7 @@ return [
 	'Woodev\\Framework\\Shipping\\Order\\Abstract_Webhook_Handler' => 'woodev/shipping-method/order/abstract-webhook-handler.php',
 	'Woodev\\Framework\\Shipping\\Order\\Action_Result' => 'woodev/shipping-method/order/class-action-result.php',
 	'Woodev\\Framework\\Shipping\\Order\\Bulk_Document_Source' => 'woodev/shipping-method/order/interface-bulk-document-source.php',
+	'Woodev\\Framework\\Shipping\\Order\\Buyer_Pickup_Point' => 'woodev/shipping-method/order/class-buyer-pickup-point.php',
 	'Woodev\\Framework\\Shipping\\Order\\Buyer_Tracking' => 'woodev/shipping-method/order/class-buyer-tracking.php',
 	'Woodev\\Framework\\Shipping\\Order\\Cancelled_Order_Status' => 'woodev/shipping-method/order/class-cancelled-order-status.php',
 	'Woodev\\Framework\\Shipping\\Order\\Carrier_Cancel' => 'woodev/shipping-method/order/class-carrier-cancel.php',

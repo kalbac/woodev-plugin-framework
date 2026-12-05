@@ -439,6 +439,14 @@ A point that fails cannot be chosen, and the verdict carries a reason the shoppe
 
 By default a chosen point also fills the address and postcode fields, when the point has them. A merchant controls this under «Woodev → Настройки» (Settings), on the «Доставка» (Shipping) tab, in the «Карта» (Map) section, together with the other map options: «Подстановка адреса» (address fill), «Закрывать карту» (close the map after a choice), «Расположение кнопки» (button position) and «Акцентный цвет» (accent colour). Only the values the point really has are written. Do not make up a missing city or postcode.
 
+Whatever that setting says, the framework writes the chosen point into the placed order on the server, on both checkouts:
+
+- The point's address line and postcode go into the order's shipping address. The classic checkout also writes the point's city, unless the city is held to the buyer's own pick from a list.
+- The billing address gets the same values only when the checkout ships to it and it is still the same address as the shipping one. A different billing address is never changed.
+- Every order e-mail of WooCommerce, to the buyer and to the shop, carries a «Pickup point» block. It reads the point stored under the `pickup_point_meta_key` of your [orders provider](../orders-export-documents-and-tracking/). A theme overrides the markup in `{theme}/woocommerce/woodev/shipping/emails/pickup-point.php` and `emails/plain/pickup-point.php`.
+
+The server write needs a selection scope (step 2): without one the framework cannot tell your pickup methods from the rest, and leaves the address alone.
+
 ## Hooks
 
 ### Filters and actions about the choice
