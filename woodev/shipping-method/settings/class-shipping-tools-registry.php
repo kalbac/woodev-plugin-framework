@@ -221,10 +221,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Settings\\Shipping_Tools_Re
 		}
 
 		/**
-		 * Runs one tool by id, re-checking everything server-side: the tool
-		 * must exist, must not be disabled, and only its own declared selector
-		 * arg names ever reach its callback — a crafted request cannot widen
-		 * the args a tool receives.
+		 * Runs one registered tool by id. The tool must exist; {@see Settings_Action::run()} re-checks the rest.
 		 *
 		 * Does NOT catch exceptions the callback throws — the REST caller
 		 * wraps this exactly like `Woodev_REST_API_Settings_Page::test_connection()`
@@ -247,49 +244,8 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Settings\\Shipping_Tools_Re
 			return $this->execute( $this->tools[ $tool_id ], $args );
 		}
 
-		/**
-		 * Runs one button the caller already holds — a registered tool (via {@see self::run()}) or any button a settings
-		 * section declares ({@see \Woodev\Framework\Settings\Settings_Section::get_runnable_tools()}), which need not
-		 * be in this registry. Same server-side re-checks as {@see self::run()}:
-		 * the tool must not be disabled and only its own declared selector names reach its callback.
-		 *
-		 * Does NOT catch exceptions the callback throws.
-		 *
-		 * @since 2.0.2
-		 *
-		 * @param Settings_Action     $tool the tool.
-		 * @param array<string,mixed> $args selector values keyed by selector name.
-		 *
-		 * @return Tool_Result
-		 */
 		public function execute( Settings_Action $tool, array $args ): Tool_Result {
-			$tool_id = $tool->get_id();
-
-			if ( $tool->is_disabled() ) {
-				$message = '' !== $tool->get_status_text()
-					? $tool->get_status_text()
-					: __( 'Инструмент недоступен.', 'woodev-plugin-framework' );
-
-				return Tool_Result::failure( $message );
-			}
-
-			$scoped_args = array_intersect_key( $args, array_flip( $tool->get_selector_names() ) );
-			$result      = call_user_func( $tool->get_callback(), $scoped_args );
-
-			if ( ! $result instanceof Tool_Result ) {
-				_doing_it_wrong(
-					__METHOD__,
-					sprintf(
-						'The callback for settings action "%s" did not return a Tool_Result; treated as failure.',
-						$tool_id
-					),
-					'2.0.2'
-				);
-
-				return Tool_Result::failure( __( 'Внутренняя ошибка сервера.', 'woodev-plugin-framework' ) );
-			}
-
-			return $result;
+			return Tool_Result::from( $tool->run( $args ) );
 		}
 	}
 

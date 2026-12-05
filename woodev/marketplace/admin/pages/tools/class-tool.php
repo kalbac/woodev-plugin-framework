@@ -9,6 +9,7 @@ namespace Woodev\Framework\Marketplace\Admin\Pages\Tools;
 
 use Woodev\Framework\Marketplace\Admin\Shared\Date_Text;
 use Woodev\Framework\Marketplace\Data\Claim_Fence;
+use Woodev\Framework\Settings\Settings_Action_Result;
 use Woodev\Framework\Shipping\Settings\Tool_Result;
 
 defined( 'ABSPATH' ) || exit;
@@ -87,7 +88,7 @@ final class Tool {
 	private $plan;
 
 	/**
-	 * Runs the tool (`function ( int $account_id, ?Claim_Fence $fence, ?callable $renew ): Tool_Result`).
+	 * Runs the tool (`function ( int $account_id, ?Claim_Fence $fence, ?callable $renew ): Settings_Action_Result`).
 	 *
 	 * @var callable
 	 */
@@ -111,8 +112,8 @@ final class Tool {
 	 * @param string   $description What the tool does.
 	 * @param string   $button      Confirm button label.
 	 * @param callable $plan        `function ( int $account_id ): string` — the preview sentence; it must change nothing.
-	 * @param callable $run         `function ( int $account_id, ?Claim_Fence $fence, ?callable $renew ): Tool_Result` — the
-	 *                              work. `$fence` and `$renew` (`function (): bool`, false when the claim was lost) are null
+	 * @param callable $run         `function ( int $account_id, ?Claim_Fence $fence, ?callable $renew ): Settings_Action_Result` —
+	 *                              the work (since 2.1.40; `Tool_Result` is one). `$fence` and `$renew` (`function (): bool`, false when the claim was lost) are null
 	 *                              unless the tool takes the claim; a callback may declare fewer parameters.
 	 * @param bool     $takes_claim Whether the tool takes the account claim.
 	 * @param bool     $remote      Whether the tool calls the marketplace. True unless the tool says otherwise, so a tool
@@ -235,7 +236,7 @@ final class Tool {
 	 * @return Tool_Result
 	 */
 	public function run( int $account_id, ?Claim_Fence $fence = null, ?callable $renew = null ): Tool_Result {
-		return call_user_func( $this->run, $account_id, $fence, $renew );
+		return Tool_Result::from( call_user_func( $this->run, $account_id, $fence, $renew ) );
 	}
 
 	/**
