@@ -1,7 +1,8 @@
 <?php
 /**
  * Unit tests for what `Checkout_Field_Policy::filter_country_locale()` does to the shop base country
- * and to a settlement field a field editor hid (#2180).
+ * to a settlement field a field editor hid (#2180), and to a region and postcode it hid for
+ * buyers outside the base country (#2218).
  *
  * `WC_Countries::get_country_locale()` copies `locale['default']` into the base country only when that
  * country has no entry yet. The policy runs before that copy, so an entry it creates has to start from
@@ -38,11 +39,12 @@ final class CheckoutBaseCountryLocaleTest extends TestCase {
 
 	/**
 	 * A shop based in RU. `woocommerce_get_country_locale_default` plays a field editor that hid
-	 * state and city and made them optional.
+	 * state, city and postcode and made them optional.
 	 *
 	 * @param string[] $shipping_countries country codes the shop ships to.
+	 * @param bool     $required           whether the editor left the hidden fields required.
 	 */
-	private function stub_shop( array $shipping_countries ): void {
+	private function stub_shop( array $shipping_countries, bool $required = false ): void {
 		Functions\when( 'WC' )->justReturn(
 			(object) [
 				'customer'  => null,
@@ -64,20 +66,22 @@ final class CheckoutBaseCountryLocaleTest extends TestCase {
 
 					public function get_default_address_fields(): array {
 						return [
-							'state' => [ 'required' => true ],
-							'city'  => [ 'required' => true ],
+							'state'    => [ 'required' => true ],
+							'city'     => [ 'required' => true ],
+							'postcode' => [ 'required' => true ],
 						];
 					}
 				},
 			]
 		);
 		Functions\when( 'apply_filters' )->alias(
-			static function ( string $tag, $value = null ) {
+			static function ( string $tag, $value = null ) use ( $required ) {
 				if ( 'woocommerce_get_country_locale_default' === $tag ) {
-					foreach ( [ 'state', 'city' ] as $field ) {
+					foreach ( [ 'state', 'city', 'postcode' ] as $field ) {
 						$value[ $field ] = [
+							'label'    => 'editor label',
 							'hidden'   => true,
-							'required' => false,
+							'required' => $required,
 						];
 					}
 				}
@@ -98,7 +102,8 @@ final class CheckoutBaseCountryLocaleTest extends TestCase {
 
 		$this->assertTrue( $out['RU']['state']['hidden'] );
 		$this->assertFalse( $out['RU']['state']['required'] );
-		$this->assertArrayNotHasKey( 'hidden', $out['KZ']['state'], 'only the base country inherits the default locale' );
+		$this->assertSame( 'editor label', $out['RU']['state']['label'] );
+		$this->assertArrayNotHasKey( 'label', $out['KZ']['state'], 'only the base country inherits the whole default locale' );
 	}
 
 	/**
@@ -110,7 +115,7 @@ final class CheckoutBaseCountryLocaleTest extends TestCase {
 
 		$out = Checkout_Field_Policy::instance()->filter_country_locale( [ 'RU' => [ 'state' => [ 'label' => 'Область' ] ] ] );
 
-		$this->assertSame( [ 'label' => 'Область' ], $out['RU']['state'] );
+		$this->assertSame( 'Область', $out['RU']['state']['label'] );
 	}
 
 	/**
@@ -123,6 +128,54 @@ final class CheckoutBaseCountryLocaleTest extends TestCase {
 		$out = Checkout_Field_Policy::instance()->filter_country_locale( [] );
 
 		$this->assertArrayNotHasKey( 'RU', $out );
+	}
+
+	/**
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_a_hidden_region_and_postcode_are_optional_in_every_shipping_country(): void {
+		$this->stub_shop( [ 'RU', 'KZ', 'BY' ] );
+
+		$out = Checkout_Field_Policy::instance()->filter_country_locale( [ 'BY' => [ 'state' => [ 'required' => true ] ] ] );
+
+		foreach ( [ 'RU', 'KZ', 'BY' ] as $country ) {
+			foreach ( [ 'state', 'postcode' ] as $field ) {
+				$this->assertTrue( $out[ $country ][ $field ]['hidden'], "$country $field" );
+				$this->assertFalse( $out[ $country ][ $field ]['required'], "$country $field" );
+			}
+		}
+	}
+
+	/**
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_a_country_that_shows_the_field_keeps_its_own_rules(): void {
+		$this->stub_shop( [ 'RU', 'VN' ] );
+
+		$postcode = [
+			'hidden'   => false,
+			'required' => false,
+		];
+
+		$out = Checkout_Field_Policy::instance()->filter_country_locale( [ 'VN' => [ 'postcode' => $postcode ] ] );
+
+		$this->assertSame( $postcode, $out['VN']['postcode'] );
+		$this->assertTrue( $out['VN']['state']['hidden'] );
+	}
+
+	/**
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_a_field_the_default_locale_still_requires_is_not_repeated(): void {
+		$this->stub_shop( [ 'RU', 'KZ' ], true );
+
+		$out = Checkout_Field_Policy::instance()->filter_country_locale( [] );
+
+		$this->assertSame( [], $out['KZ']['state'] );
+		$this->assertSame( [], $out['KZ']['postcode'] );
 	}
 
 	/**
