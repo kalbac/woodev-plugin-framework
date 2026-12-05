@@ -177,6 +177,15 @@
 			row.appendChild( make( 'span', 'description', field.help ) );
 		}
 
+		// The keys of a code field behave unlike the others: say how, to the eye and to a screen reader.
+		if ( field.type === 'code' ) {
+			var hint = make( 'span', 'description', dialog.getAttribute( 'data-code-hint' ) );
+
+			hint.id = id + '-hint';
+			input.setAttribute( 'aria-describedby', hint.id );
+			row.appendChild( hint );
+		}
+
 		row.appendChild( error );
 		fields.appendChild( row );
 

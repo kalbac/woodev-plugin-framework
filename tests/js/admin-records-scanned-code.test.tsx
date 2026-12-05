@@ -32,7 +32,11 @@ const fetchMock = apiFetch as unknown as jest.Mock;
 const table = {
 	api: { path: '/x' },
 	context: { account_id: 'a1' },
-	messages: { action_cancel: 'Отмена', action_preview: 'Показать' },
+	messages: {
+		action_cancel: 'Отмена',
+		action_preview: 'Показать',
+		action_scanned_hint: 'Подсказка про клавиши',
+	},
 	rows: [],
 	children: [],
 	patchRows: () => {},
@@ -159,6 +163,17 @@ describe( 'scanned code in an action dialog', () => {
 		}
 	);
 
+	test( 'a code field shows the keyboard hint and is described by it', async () => {
+		const { dialog, input } = await open(
+			action( {}, { scanned_code: true, help: 'Код с упаковки' } )
+		);
+
+		expect( within( dialog ).getByText( 'Подсказка про клавиши' ) ).toBeVisible();
+		expect( input ).toHaveAccessibleDescription(
+			'Код с упаковки Подсказка про клавиши'
+		);
+	} );
+
 	test( 'Shift+Tab leaves the field, Enter on confirm is cancelled and a click sends the code as typed', async () => {
 		const { dialog, input } = await open(
 			action( {}, { scanned_code: true } )
@@ -185,6 +200,7 @@ describe( 'scanned code in an action dialog', () => {
 	test( 'an ordinary text field leaves Tab and Enter on confirm to the browser', async () => {
 		const { dialog, input } = await open( action( {}, {} ) );
 
+		expect( within( dialog ).queryByText( 'Подсказка про клавиши' ) ).toBeNull();
 		act( () => input.focus() );
 		type( 'note' );
 		await press( dialog, 'Tab' );

@@ -44,6 +44,16 @@ function helpOf( field: ActionField, error: string ): ReactNode {
 	return field.help === '' ? undefined : field.help;
 }
 
+/** Under a scanned code: how its keys behave, kept on screen beside the field's help or refusal. */
+function scannedHelp( field: ActionField, error: string, messages: Messages ): ReactNode {
+	return (
+		<>
+			<span style={ STYLES.helpLine }>{ helpOf( field, error ) }</span>
+			<span style={ STYLES.helpLine }>{ actionMessage( messages, ACTION_MESSAGE_KEYS.scannedHint ) }</span>
+		</>
+	);
+}
+
 function asText( value: FieldValue | undefined ): string {
 	return typeof value === 'string' ? value : '';
 }
@@ -304,7 +314,7 @@ function scannedKeys( write: ( value: string ) => void ) {
 }
 
 function Field( props: FieldProps ) {
-	const { field, value, error, disabled, onChange } = props;
+	const { field, value, error, disabled, messages, onChange } = props;
 	const common = {
 		__next40pxDefaultSize: true,
 		__nextHasNoMarginBottom: true,
@@ -378,6 +388,7 @@ function Field( props: FieldProps ) {
 			return (
 				<TextControl
 					{ ...common }
+					help={ field.scanned_code ? scannedHelp( field, error, messages ) : common.help }
 					value={ asText( value ) }
 					onKeyDownCapture={ field.scanned_code ? scannedKeys( ( next ) => onChange( field.id, next ) ) : undefined }
 					onChange={ ( next: string ) => onChange( field.id, next ) }

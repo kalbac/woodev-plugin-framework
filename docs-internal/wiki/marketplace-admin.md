@@ -1768,7 +1768,9 @@ field sends nothing — a scanner types it after the code; the seller presses th
 into the value instead of moving the focus (Shift+Tab leaves it), and in a dialog with a code Enter on the confirm button is
 cancelled too: only a click or the space bar confirms. The table's React dialog follows the same
 rules for a `scanned_code` field (Tab taken in the capture phase, before the Modal's own Tab handler). In the table the records engine passes a Tab on only for a field that
-says `tab_to_provider`; any other `scanned_code` field still refuses it.
+says `tab_to_provider`; any other `scanned_code` field still refuses it. Both dialogs say this under the field and link the line with
+`aria-describedby` (#2227): the order screen from the dialog's `data-code-hint`, the table from the `action_scanned_hint`
+message of its definition — a definition that declares `scanned_code` sends that message, or no hint is drawn.
 
 **Cancellation without reasons.** For a `Reasonless_Canceller` neither screen asks `reasons()`; both show a confirmation with
 `cancel_warning()` and call `cancel()` with `0` and `''`; an empty returned `title` gives a note without a reason. A marketplace

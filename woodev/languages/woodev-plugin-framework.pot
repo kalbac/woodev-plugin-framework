@@ -2516,6 +2516,11 @@ msgstr ""
 msgid "Не удалось загрузить список."
 msgstr ""
 
+#: marketplace/admin/order/class-seller-action-buttons.php:199
+#: marketplace/admin/pages/orders/class-site-orders-definition.php:432
+msgid "Tab записывается в код, Shift+Tab — выйти из поля. Enter код не отправляет."
+msgstr ""
+
 #: marketplace/admin/pages/orders/class-site-orders-definition.php:287
 #: marketplace/admin/pages/products/class-site-products-definition.php:349
 msgid "Загружаем список…"
