@@ -1,6 +1,12 @@
 # Changelog
 
 All notable changes to Woodev Plugin Framework are documented here.
+## [2.1.42] — 2026-12-05
+### Bug Fixes
+- **shipping**: Export an order placed in another currency in the shop currency (#2209) (#2236)
+
+
+
 ## [2.1.41] — 2026-12-05
 ### Bug Fixes
 - **shipping**: Carrier rates survive a theme's AJAX add-to-cart (#2229) (#2232)
