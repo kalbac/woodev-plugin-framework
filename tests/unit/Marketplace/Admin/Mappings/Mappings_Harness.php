@@ -228,9 +228,13 @@ final class Mappings_Harness {
 	public $check;
 
 	/**
-	 * Builds the objects.
+	 * Builds the objects over a shop with no products.
 	 */
 	public function __construct() {
+		// The query stand-in is static: without this a shop starts with the products of whatever test ran before.
+		\WP_Query::$ids     = [];
+		\WP_Query::$queries = [];
+
 		$this->db = new Sqlite_Wpdb();
 		Sqlite_Tables::install( $this->db );
 		$this->schema   = new Fake_Tree_Schema();
