@@ -3843,13 +3843,47 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Pickup\\Pickup_Handler' ) )
 				// `current` and `chain` intentionally carry keys only.
 				'settlementName'   => is_array( $component ) ? (string) $component['name'] : '',
 				'settlementType'   => is_array( $component ) ? (string) $component['type'] : '',
-				// `[ lat, lon ]` of that settlement when the provider recorded both, else `null`
-				// (#1432) — what the map centres on when its own geocoder gives no answer.
-				'settlementCenter' => null !== $settlement && null !== $settlement->lat() && null !== $settlement->lon()
-					? [ $settlement->lat(), $settlement->lon() ]
-					: null,
+				// What the map centres on when its own geocoder gives no answer (#1432).
+				'settlementCenter' => self::record_center( $settlement ),
 				'implicit'         => null !== $customer && (bool) $customer['implicit'],
 			];
+		}
+
+		/**
+		 * The `[ lat, lon ]` of the customer's chosen settlement, read live — what the pickup map
+		 * centres on when its geocoder gives no answer (#1432, #2211). The classic checkout gets it
+		 * in {@see self::location_config_block()}; the block checkout asks for it with every cart.
+		 *
+		 * @since 2.1.40
+		 *
+		 * @return array{0: float, 1: float}|null `null` when the location layer is not wired or not
+		 *                                         active, or the settlement record lacks the pair.
+		 */
+		public function get_settlement_center(): ?array {
+			if ( null === $this->plugin || ! $this->plugin->get_location_service()->is_active() ) {
+				return null;
+			}
+
+			return self::record_center(
+				$this->plugin->get_location_service()->get_customer_record_at( Location_Record::LEVEL_SETTLEMENT )
+			);
+		}
+
+		/**
+		 * A location record's coordinates, never half of them.
+		 *
+		 * @since 2.1.40
+		 *
+		 * @param Location_Record|null $record The record, if there is one.
+		 *
+		 * @return array{0: float, 1: float}|null
+		 */
+		private static function record_center( ?Location_Record $record ): ?array {
+			if ( null === $record || null === $record->lat() || null === $record->lon() ) {
+				return null;
+			}
+
+			return [ $record->lat(), $record->lon() ];
 		}
 
 		/**

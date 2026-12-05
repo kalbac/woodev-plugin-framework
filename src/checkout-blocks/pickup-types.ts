@@ -74,6 +74,11 @@ export interface PickupOwner {
 	 */
 	locality: string;
 	/**
+	 * That settlement's `[ lat, lon ]`, the map's fallback centre when its geocoder gives no answer
+	 * (#2211); `null` when the record has none. Absent from servers before it.
+	 */
+	locality_center?: [ number, number ] | null;
+	/**
 	 * The point this session remembers for the rate and locality, `''` when none — whether or not
 	 * its confirmation still holds. The block confirms it again when the shopper comes back to the
 	 * rate after another point moved the address (#1263). Absent from servers before it.
@@ -125,6 +130,7 @@ export interface PickupSessionHost {
 	getLocality: () => string;
 	getLocalityKey: () => string;
 	getGeocodeQuery: () => string;
+	getLocalityCenter: () => [ number, number ] | null;
 	getNonce: () => string;
 	getRequestContext: () => Record< string, string > | null;
 	confirmSelection: ( point: PickupPoint ) => Promise< PickupSelectionResult >;

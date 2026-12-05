@@ -84,6 +84,9 @@ final class C2a_Handler extends Pickup_Handler {
 	public Pickup_Selection $fake_selection;
 	public ?C2a_Order $draft = null;
 	public bool $replace_address = false;
+	/** @var array{0: float, 1: float}|null The chosen settlement's coordinates (#2211). */
+	public ?array $settlement_center = null;
+	public function get_settlement_center(): ?array { return $this->settlement_center; }
 	/** @var bool Whether the store's checkout page runs the Checkout block (#1100). */
 	public bool $block_checkout = true;
 	protected function checkout_uses_blocks(): bool { return $this->block_checkout; }
@@ -247,7 +250,7 @@ final class StoreApiPickupTest extends TestCase {
 	 */
 	public function test_cart_data_names_the_field_that_owns_the_chosen_rate(): void {
 		$this->assertSame(
-			[ 'plugin_id' => 'carrier', 'field_id' => 'carrier_point', 'rate_id' => 'carrier_pickup:7', 'locality' => 'msk', 'remembered_point_id' => '' ],
+			[ 'plugin_id' => 'carrier', 'field_id' => 'carrier_point', 'rate_id' => 'carrier_pickup:7', 'locality' => 'msk', 'locality_center' => null, 'remembered_point_id' => '' ],
 			C2a_Adapter::cart_data()['owner']
 		);
 
@@ -255,6 +258,12 @@ final class StoreApiPickupTest extends TestCase {
 		// and follows the customer's settlement as the chain changes.
 		$this->scope->locality = '';
 		$this->assertSame( '', C2a_Adapter::cart_data()['owner']['locality'] );
+	}
+
+	/** #2211: the block checkout's map centres on these when its geocoder gives no answer. */
+	public function test_owner_carries_the_settlement_center(): void {
+		$this->handler->settlement_center = [ 43.1155, 131.8855 ];
+		$this->assertSame( [ 43.1155, 131.8855 ], C2a_Adapter::cart_data()['owner']['locality_center'] );
 	}
 
 	public function test_cart_data_names_no_owner_for_a_foreign_or_missing_rate(): void {

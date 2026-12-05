@@ -32,7 +32,9 @@ How the coordinates reach the browser: the wire `chain` node is `{ key, level }`
 otherwise). Any new provider event must also be added to the `handlers` map in `map-provider-yandex.js` (constructor AND
 `destroy()`), or `on()` silently ignores the listener.
 
-Not covered: the Checkout block host has no `getLocalityCenter` — a failed geocode there shows the message, not the centre.
+The Checkout block gets the same pair through the cart: `Store_Api_Pickup::owner()` sends `locality_center`
+(`Pickup_Handler::get_settlement_center()`), and the block host's `getLocalityCenter()` reads it live (#2211). The
+page-load `config.location.settlementCenter` is NOT enough there: the block's chooser changes the city without a reload.
 
 ## Related
 
