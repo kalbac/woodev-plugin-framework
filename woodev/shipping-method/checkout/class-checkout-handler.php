@@ -2944,6 +2944,8 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Checkout\\Checkout_Handler'
 		 * @since 2.0.14 An empty descriptor `label` no longer erases a non-empty label WooCommerce
 		 *               already has for a native field; a non-empty descriptor label still wins
 		 *               (issue #1467).
+		 * @since 2.1.40 A missing native address field is re-inserted with WooCommerce's stock
+		 *               `priority` and layout `class` (issue #2181).
 		 *
 		 * @param array<string, mixed> $checkout_fields WC checkout fields, keyed by section
 		 * @param string               $section         unused override kept for BC; per-field
@@ -2991,7 +2993,8 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Checkout\\Checkout_Handler'
 
 				// Conservative merge: start from whatever WC already has for this field,
 				// then overlay only our keys — preserving validate, class, priority, etc.
-				$existing_wc_args = $checkout_fields[ $field_section ][ $id ] ?? [];
+				// A field somebody removed from the checkout comes back in WooCommerce's stock place.
+				$existing_wc_args = $checkout_fields[ $field_section ][ $id ] ?? $this->stock_address_field_args( $id, $field_section );
 				$existing_wc_args = is_array( $existing_wc_args ) ? $existing_wc_args : [];
 
 				// An EMPTY descriptor label never erases a label WooCommerce already has
@@ -3102,6 +3105,38 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Checkout\\Checkout_Handler'
 			 * @param string               $section         the primary section (legacy param, kept for BC)
 			 */
 			return (array) apply_filters( $this->hook( 'checkout_fields' ), $checkout_fields, $section );
+		}
+
+		/**
+		 * WooCommerce's stock placement args (`priority`, layout `class`) for a native address field
+		 * that is missing from the checkout array, so putting it back lands it in its usual place
+		 * (issue #2181).
+		 *
+		 * A field editor that disables `billing_city` removes it from `woocommerce_billing_fields`;
+		 * without `priority` the re-injected field sorts to the end of the form. Nothing else is taken
+		 * from the template: `required` and `validate` would make WooCommerce refuse orders that a
+		 * re-injected field accepts.
+		 *
+		 * @since 2.1.40
+		 *
+		 * @param string $id      checkout field id, e.g. `billing_state`
+		 * @param string $section checkout section the field belongs to
+		 *
+		 * @return array<string, mixed> empty for anything that is not a native billing/shipping address field
+		 */
+		private function stock_address_field_args( string $id, string $section ): array {
+			if ( ! in_array( $section, [ 'billing', 'shipping' ], true ) || 0 !== strpos( $id, $section . '_' ) ) {
+				return [];
+			}
+
+			if ( ! function_exists( 'WC' ) || ! WC()->countries ) {
+				return [];
+			}
+
+			$key  = substr( $id, strlen( $section ) + 1 );
+			$args = WC()->countries->get_default_address_fields()[ $key ] ?? [];
+
+			return array_intersect_key( $args, array_flip( [ 'priority', 'class' ] ) );
 		}
 
 		/**
