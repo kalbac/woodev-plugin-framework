@@ -103,6 +103,13 @@ final class Account_Job {
 	private $max_put_offs;
 
 	/**
+	 * The part of the account's access the job works with; empty for none.
+	 *
+	 * @var string
+	 */
+	private $part;
+
+	/**
 	 * Whether the work of the current run reported progress.
 	 *
 	 * @var bool
@@ -122,8 +129,10 @@ final class Account_Job {
 	 * @param string           $failure_code The ring's failure code.
 	 * @param string[]         $give_up_on   Exception classes the work throws to give the run up with their message.
 	 * @param int              $max_put_offs Put-offs a job takes before it gives up; a job that legitimately waits longer passes its own.
+	 * @param string           $part         The part of the account's access the job works with ({@see \Woodev\Framework\Marketplace\Account\Account_Part}); empty for none (@since 2.1.38).
 	 */
-	public function __construct( Job_Gate $gate, Error_Classifier $classifier, Api_Error_Ring $ring, callable $log_error, string $path, string $failure_code, array $give_up_on = [], int $max_put_offs = self::MAX_PUT_OFFS ) {
+	public function __construct( Job_Gate $gate, Error_Classifier $classifier, Api_Error_Ring $ring, callable $log_error, string $path, string $failure_code, array $give_up_on = [], int $max_put_offs = self::MAX_PUT_OFFS, string $part = '' ) {
+		$this->part         = $part;
 		$this->gate         = $gate;
 		$this->classifier   = $classifier;
 		$this->ring         = $ring;
@@ -153,7 +162,7 @@ final class Account_Job {
 		$this->progressed = false;
 
 		try {
-			list( $account, $wait ) = $this->gate->check( $account_id );
+			list( $account, $wait ) = $this->gate->check( $account_id, $this->part );
 
 			if ( null === $account ) {
 				$give_up( __( 'Аккаунт маркетплейса отключён или удалён.', 'woodev-plugin-framework' ) );

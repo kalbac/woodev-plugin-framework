@@ -9,6 +9,7 @@ namespace Woodev\Framework\Marketplace\Admin\Pages\Products;
 
 use Woodev\Framework\Admin\Records\Activity_Normalizer;
 use Woodev\Framework\Admin\Records\Row_Normalizer;
+use Woodev\Framework\Marketplace\Account\Account;
 use Woodev\Framework\Marketplace\Admin\Diagnostics\Logging;
 use Woodev\Framework\Marketplace\Admin\Product\Card_State_Badge;
 use Woodev\Framework\Marketplace\Admin\Shared\Link_Note_Badge;
@@ -74,18 +75,35 @@ final class Remote_Cards_Rows {
 	private $articles;
 
 	/**
+	 * Reads an account: `function ( int $account_id ): ?Account`. Null: no action is closed by the account's access.
+	 *
+	 * @var callable|null
+	 */
+	private $accounts;
+
+	/**
+	 * Accounts read for the rows of this request, by id.
+	 *
+	 * @var array<int,Account|null>
+	 */
+	private $read = [];
+
+	/**
 	 * Creates the builder.
 	 *
 	 * @since 2.1.5
 	 * @since 2.1.23 `$articles`.
+	 * @since 2.1.38 `$accounts`.
 	 *
 	 * @param callable             $describe   `function ( int $product_id ): array{title:string,url:string}`.
 	 * @param Logging|null         $logging    The «Логирование» switch, read when a row is built, so the technical tail of an import note follows it as it is now.
 	 * @param bool                 $importable Whether the table offers «Импортировать».
 	 * @param callable|null        $card_url  {@see Remote_Card_Address::remote_card_url()}: the address of a card in the seller's cabinet; null when the adapter gives none.
 	 * @param Article_Display|null $articles How an article is shown; as it is when null.
+	 * @param callable|null        $accounts `function ( int $account_id ): ?Account`: a row action of a closed access part is off.
 	 */
-	public function __construct( callable $describe, ?Logging $logging = null, bool $importable = false, ?callable $card_url = null, ?Article_Display $articles = null ) {
+	public function __construct( callable $describe, ?Logging $logging = null, bool $importable = false, ?callable $card_url = null, ?Article_Display $articles = null, ?callable $accounts = null ) {
+		$this->accounts   = $accounts;
 		$this->articles   = $articles ?? new Article_Display();
 		$this->describe   = $describe;
 		$this->logging    = $logging;
@@ -119,11 +137,39 @@ final class Remote_Cards_Rows {
 				'stock'    => $this->cells->stock( $card ),
 				'on_site'  => $this->on_site( (int) ( $card['wc_product_id'] ?? 0 ) ),
 			],
-			'actions'      => $this->actions( $card, $importing ),
+			'actions'      => $this->within_access( $account_id, $this->actions( $card, $importing ) ),
 			'selectable'   => $this->importable,
 			'has_children' => false,
 			'activity'     => $importing ? self::importing_activity() : Activity_Normalizer::idle(),
 		];
+	}
+
+	/**
+	 * Switches off, with the reason, the row actions that need a part of the account's access which is closed.
+	 *
+	 * @since 2.1.38
+	 *
+	 * @param int                            $account_id Account id.
+	 * @param array<int,array<string,mixed>> $actions    Row actions.
+	 * @return array<int,array<string,mixed>>
+	 */
+	public function within_access( int $account_id, array $actions ): array {
+		$account = $this->account( $account_id );
+
+		if ( null === $account ) {
+			return $actions;
+		}
+
+		foreach ( $actions as $index => $action ) {
+			$refusal = Product_Action_Parts::refusal( $account, (string) $action['id'] );
+
+			if ( null !== $refusal ) {
+				$actions[ $index ]['enabled'] = false;
+				$actions[ $index ]['reason']  = $refusal;
+			}
+		}
+
+		return $actions;
 	}
 
 	/**
@@ -228,6 +274,24 @@ final class Remote_Cards_Rows {
 	 */
 	public static function locked_reason(): string {
 		return __( 'Карточка сейчас импортируется — дождитесь результата.', 'woodev-plugin-framework' );
+	}
+
+	/**
+	 * Reads an account once per request.
+	 *
+	 * @param int $account_id Account id.
+	 * @return Account|null
+	 */
+	private function account( int $account_id ): ?Account {
+		if ( null === $this->accounts ) {
+			return null;
+		}
+
+		if ( ! array_key_exists( $account_id, $this->read ) ) {
+			$this->read[ $account_id ] = call_user_func( $this->accounts, $account_id );
+		}
+
+		return $this->read[ $account_id ];
 	}
 
 	/**

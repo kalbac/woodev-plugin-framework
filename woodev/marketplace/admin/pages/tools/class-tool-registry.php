@@ -30,12 +30,13 @@ final class Tool_Registry {
 	 * @since 2.1.5
 	 *
 	 * @param string $adapter_id Adapter id (the filter name is built from it).
+	 * @param Tool[] $own        The framework's own tools, listed before the plugin's (2.1.38).
 	 * @return self
 	 */
-	public static function for_adapter( string $adapter_id ): self {
+	public static function for_adapter( string $adapter_id, array $own = [] ): self {
 		$supplied = apply_filters( 'woodev_' . $adapter_id . '_marketplace_tools', [] );
 
-		return new self( is_array( $supplied ) ? $supplied : [] );
+		return new self( array_merge( $own, is_array( $supplied ) ? array_values( $supplied ) : [] ) );
 	}
 
 	/**

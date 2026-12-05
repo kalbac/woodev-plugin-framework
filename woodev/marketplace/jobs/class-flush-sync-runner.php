@@ -7,6 +7,8 @@
 
 namespace Woodev\Framework\Marketplace\Jobs;
 
+use Woodev\Framework\Marketplace\Account\Account;
+use Woodev\Framework\Marketplace\Account\Account_Part;
 use Woodev\Framework\Marketplace\Data\Wpdb_Account_Store;
 use Woodev\Framework\Marketplace\Sync\Stock_Flush_Result;
 use Woodev\Framework\Marketplace\Sync\Stock_Flusher;
@@ -262,7 +264,7 @@ final class Flush_Sync_Runner {
 		);
 
 		try {
-			$result = $this->flusher->flush( $run );
+			$result = $this->flush_stock( $run, $account );
 
 			// The price half gets the run, so it stops starting requests at the run's deadline; it is not entered at all when less
 			// time is left than one marketplace request may take.
@@ -274,6 +276,18 @@ final class Flush_Sync_Runner {
 		} finally {
 			$this->gate->release( $account_id, $fence );
 		}
+	}
+
+	/**
+	 * The stock half: nothing is sent while the account may not use the stock part; the waiting sends stay in the queue. The price
+	 * half judges its own part ({@see Price_Flush_Runner::flush_under_claim()}).
+	 *
+	 * @param Account_Run $run     The run.
+	 * @param Account     $account Account.
+	 * @return Stock_Flush_Result
+	 */
+	private function flush_stock( Account_Run $run, Account $account ): Stock_Flush_Result {
+		return $account->allows_part( Account_Part::STOCK ) ? $this->flusher->flush( $run ) : new Stock_Flush_Result();
 	}
 
 	/**

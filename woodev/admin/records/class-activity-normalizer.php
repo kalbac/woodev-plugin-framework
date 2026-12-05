@@ -16,7 +16,8 @@ defined( 'ABSPATH' ) || exit;
  *
  * - `RowActivity` — `locked`, the visible `reason`, the `blocked_actions` the row cannot take, the
  *   `processes` running on it and when the state was `observed_at`;
- * - `account_activity` — the same idea for work that belongs to the whole account.
+ * - `account_activity` — the same idea for work that belongs to the whole account. A blocked action that has a reason of its
+ *   own carries it in `blocked_reasons`; the others are explained by the line's sentence.
  *
  * Rules the browser relies on, enforced here so it never has to guess:
  *
@@ -125,11 +126,13 @@ final class Activity_Normalizer {
 	 * action, the payload being a flat map of short strings under that action's declared fields. A
 	 * line with buttons says what it is about, like an active one.
 	 *
-	 * @since 2.1.0 `actions` since 2.1.8.
+	 * The optional `blocked_reasons` maps a blocked action to its own sentence.
+	 *
+	 * @since 2.1.0 `actions` since 2.1.8, `blocked_reasons` since 2.1.38.
 	 *
 	 * @param Records_Definition $definition Definition the action ids are checked against.
 	 * @param mixed              $raw        Provider value; null or absent = nothing going on.
-	 * @return array{active:bool,text:string,blocked_actions:string[],observed_at:string,actions?:array<int,array{action:string,label:string,payload:array<string,string>}>}
+	 * @return array{active:bool,text:string,blocked_actions:string[],observed_at:string,blocked_reasons?:array<string,string>,actions?:array<int,array{action:string,label:string,payload:array<string,string>}>}
 	 * @throws \UnexpectedValueException When the value breaks the contract.
 	 */
 	public static function account( Records_Definition $definition, $raw ): array {
@@ -144,6 +147,7 @@ final class Activity_Normalizer {
 		$text    = self::text( $raw['text'] ?? '', self::MAX_TEXT_LENGTH );
 		$blocked = self::action_ids( $definition, $raw['blocked_actions'] ?? [] );
 		$actions = self::line_actions( $definition, $raw['actions'] ?? [] );
+		$reasons = self::blocked_reasons( $blocked, $raw['blocked_reasons'] ?? [] );
 
 		if ( ( $active || [] !== $blocked || [] !== $actions ) && '' === $text ) {
 			throw new \UnexpectedValueException( 'account activity must say what is going on.' );
@@ -156,8 +160,13 @@ final class Activity_Normalizer {
 			'observed_at'     => self::observed_at( $raw['observed_at'] ?? null ),
 		];
 
-		// Absent, not empty, when the provider offers no button: a table without them keeps its old shape.
-		return [] === $actions ? $account : $account + [ 'actions' => $actions ];
+		// Absent, not empty, when the provider offers none: a table without them keeps its old shape.
+		return $account + array_filter(
+			[
+				'blocked_reasons' => $reasons,
+				'actions'         => $actions,
+			]
+		);
 	}
 
 	/**
@@ -273,6 +282,34 @@ final class Activity_Normalizer {
 			}
 
 			$out[ $key ] = $value;
+		}
+
+		return $out;
+	}
+
+	/**
+	 * The sentences of the blocked actions that have their own.
+	 *
+	 * @param string[] $blocked Blocked action ids.
+	 * @param mixed    $reasons Provider map.
+	 * @return array<string,string>
+	 * @throws \UnexpectedValueException When a reason is empty, too long or names an action that is not blocked.
+	 */
+	private static function blocked_reasons( array $blocked, $reasons ): array {
+		if ( ! is_array( $reasons ) ) {
+			throw new \UnexpectedValueException( 'blocked reasons are a map.' );
+		}
+
+		$out = [];
+
+		foreach ( $reasons as $id => $reason ) {
+			$text = self::text( $reason, self::MAX_TEXT_LENGTH );
+
+			if ( '' === $text || ! in_array( $id, $blocked, true ) ) {
+				throw new \UnexpectedValueException( 'a blocked reason explains a blocked action.' );
+			}
+
+			$out[ $id ] = $text;
 		}
 
 		return $out;

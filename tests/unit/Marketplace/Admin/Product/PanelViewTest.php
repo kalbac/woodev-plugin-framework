@@ -824,11 +824,12 @@ final class PanelViewTest extends TestCase {
 			$group->setAccessible( true ); // Needed before PHP 8.1, deprecated from 8.5.
 		}
 
-		$four  = (string) $group->invoke( $view, $labels, false, $all );
-		$three = (string) $group->invoke( $view, array_slice( $labels, 0, 3 ), false, $all );
-		$none  = (string) $group->invoke( $view, $labels, false, static function (): ?string {
+		$account = new Account( 3, 'fake', 'Основной', true );
+		$four    = (string) $group->invoke( $view, $labels, false, $all, $account );
+		$three   = (string) $group->invoke( $view, array_slice( $labels, 0, 3 ), false, $all, $account );
+		$none    = (string) $group->invoke( $view, $labels, false, static function (): ?string {
 			return null;
-		} );
+		}, $account );
 
 		$this->assertStringContainsString( 'button-group woodev-mp-buttons__row--many"', $four, 'four buttons: the PHP adds the class that hides the words' );
 		$this->assertStringNotContainsString( 'woodev-mp-buttons__row--many', $three, 'up to three keep their words' );

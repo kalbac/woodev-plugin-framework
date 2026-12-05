@@ -234,7 +234,7 @@ final class Site_Products_Provider implements Records_Provider, Provides_Field_O
 			'rows'             => $this->parent_rows( $account, $page['ids'] ),
 			'total'            => $page['total'],
 			'facets'           => [ 'state' => $this->state_facets( $filter, $page['total'] ) ],
-			'account_activity' => $this->activity->account( $account->id() ),
+			'account_activity' => $this->account_activity( $account ),
 			'messages'         => [ 'summary_label' => Russian_Plural::pick( $page['total'], __( 'товар', 'woodev-plugin-framework' ), __( 'товара', 'woodev-plugin-framework' ), __( 'товаров', 'woodev-plugin-framework' ) ) ],
 		];
 	}
@@ -494,7 +494,7 @@ final class Site_Products_Provider implements Records_Provider, Provides_Field_O
 		return [
 			'rows'             => $rows,
 			'removed_ids'      => array_values( array_diff( $ids, $found ) ),
-			'account_activity' => $this->activity->account( $account->id() ),
+			'account_activity' => $this->account_activity( $account ),
 		];
 	}
 
@@ -556,7 +556,7 @@ final class Site_Products_Provider implements Records_Provider, Provides_Field_O
 			throw new Action_State_Exception( __( 'Аккаунт не найден или выключен.', 'woodev-plugin-framework' ) );
 		}
 
-		$refusal = $this->license_refusal( $action );
+		$refusal = $this->write_refusal( $account, $action );
 
 		if ( null !== $refusal ) {
 			throw new Action_State_Exception( $refusal );
@@ -600,7 +600,7 @@ final class Site_Products_Provider implements Records_Provider, Provides_Field_O
 			throw new Action_State_Exception( __( 'Аккаунт не найден или выключен.', 'woodev-plugin-framework' ) );
 		}
 
-		$refusal = $this->license_refusal( $action );
+		$refusal = $this->write_refusal( $account, $action );
 
 		if ( null !== $refusal ) {
 			throw new Action_State_Exception( $refusal );
@@ -755,15 +755,39 @@ final class Site_Products_Provider implements Records_Provider, Provides_Field_O
 	}
 
 	/**
-	 * The refusal of the licence for an action that writes to the marketplace, or null.
+	 * The refusal of the licence, or of the account's access, for an action that writes to the marketplace, or null.
 	 *
-	 * @param string $action Action id.
+	 * @param Account $account Account.
+	 * @param string  $action  Action id.
 	 * @return string|null
 	 */
-	private function license_refusal( string $action ): ?string {
+	private function write_refusal( Account $account, string $action ): ?string {
 		$phrase = Site_Products_Bulk::license_phrase( $action );
+		$lapsed = null === $phrase ? null : $this->license->refusal_for( $phrase );
 
-		return null === $phrase ? null : $this->license->refusal_for( $phrase );
+		return $lapsed ?? Product_Action_Parts::refusal( $account, $action );
+	}
+
+	/**
+	 * The account line of the table, with the actions of closed access parts blocked.
+	 *
+	 * @param Account $account Account.
+	 * @return array<string,mixed>
+	 */
+	private function account_activity( Account $account ): array {
+		$declared = array_diff(
+			[
+				Site_Products_Bulk::EXPORT,
+				Site_Products_Bulk::LINK_BY_ARTICLE,
+				Site_Products_Bulk::SEND_STOCK,
+				Site_Products_Bulk::SEND_PRICE,
+				Site_Products_Bulk::PULL_PRICES,
+				Site_Products_Bulk::ARCHIVE,
+			],
+			$this->config['withheld']
+		);
+
+		return Product_Action_Parts::account_line( $account, $this->activity->account( $account->id() ), array_values( $declared ) );
 	}
 
 	/**

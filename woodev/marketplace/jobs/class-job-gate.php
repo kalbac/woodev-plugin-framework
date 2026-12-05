@@ -14,9 +14,10 @@ use Woodev\Framework\Marketplace\Data\Wpdb_Account_Store;
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Three checks, in this order: the account is re-read and a disabled or deleted one ends the job silently; a lapsed licence
- * waits an hour without calling the marketplace; an account paused after an authorisation refusal waits out the pause
- * ({@see Account_Pause}).
+ * Four checks, in this order: the account is re-read and a disabled or deleted one ends the job silently; a lapsed licence
+ * waits an hour without calling the marketplace; so does a job of a part of the access the account may not use now
+ * ({@see \Woodev\Framework\Marketplace\Account\Account::allows_part()}); an account paused after an authorisation refusal waits
+ * out the pause ({@see Account_Pause}).
  *
  * Two more shared checks:
  *
@@ -32,6 +33,7 @@ final class Job_Gate {
 	public const LICENCE_DELAY = 3600;
 	public const WRITE_DELAY   = 3600;
 	public const BUSY_DELAY    = 30;
+	public const PART_DELAY    = 3600;
 	public const CLAIM_TTL     = 120;
 
 	private const PAUSE_RECHECK_MINIMUM = 60;
@@ -83,14 +85,17 @@ final class Job_Gate {
 	}
 
 	/**
-	 * Checks an account.
+	 * Checks an account, and the part of its access a job works with ({@see \Woodev\Framework\Marketplace\Account\Account_Part}):
+	 * a part the account may not use now waits as a lapsed licence does, so the job runs again once the part is open.
 	 *
 	 * @since 2.1.0
+	 * @since 2.1.38 Takes the part.
 	 *
-	 * @param int $account_id Account id.
+	 * @param int    $account_id Account id.
+	 * @param string $part       Part the job works with; empty for a job that belongs to no part.
 	 * @return array{0:Account|null,1:int} The account (null: stop silently) and the seconds to wait first (0: go).
 	 */
-	public function check( int $account_id ): array {
+	public function check( int $account_id, string $part = '' ): array {
 		$account = $this->accounts->get( $account_id );
 
 		if ( null === $account || ! $account->is_enabled() ) {
@@ -99,6 +104,10 @@ final class Job_Gate {
 
 		if ( ! $this->license->is_in_force() ) {
 			return [ $account, self::LICENCE_DELAY ];
+		}
+
+		if ( '' !== $part && ! $account->allows_part( $part ) ) {
+			return [ $account, self::PART_DELAY ];
 		}
 
 		$paused_for = $this->pause->remaining( $account );

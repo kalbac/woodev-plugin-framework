@@ -8,6 +8,7 @@
 namespace Woodev\Framework\Marketplace;
 
 use Woodev\Framework\Marketplace\Account\Account;
+use Woodev\Framework\Marketplace\Account\Account_Parts;
 use Woodev\Framework\Marketplace\Admin\Order\Carrier_Actions;
 use Woodev\Framework\Marketplace\Admin\Order\Carrier_Delivery_Entry;
 use Woodev\Framework\Marketplace\Admin\Order\Seller_Action_Runner;
@@ -73,6 +74,7 @@ use Woodev\Framework\Marketplace\Intake\Webhook_Switches;
 use Woodev\Framework\Marketplace\Jobs\Account_Pause;
 use Woodev\Framework\Marketplace\Jobs\Card_Event_Handler;
 use Woodev\Framework\Marketplace\Jobs\Card_List_Event_Handler;
+use Woodev\Framework\Marketplace\Jobs\Check_Parts_Runner;
 use Woodev\Framework\Marketplace\Jobs\Drain_Events_Runner;
 use Woodev\Framework\Marketplace\Jobs\Drain_Scheduler;
 use Woodev\Framework\Marketplace\Jobs\Event_Handler_Registry;
@@ -87,6 +89,7 @@ use Woodev\Framework\Marketplace\Jobs\Label_Jobs;
 use Woodev\Framework\Marketplace\Jobs\License_Gate;
 use Woodev\Framework\Marketplace\Jobs\Link_Jobs;
 use Woodev\Framework\Marketplace\Jobs\Link_Scheduler;
+use Woodev\Framework\Marketplace\Jobs\Part_Check;
 use Woodev\Framework\Marketplace\Jobs\Poll_Queue_Lock;
 use Woodev\Framework\Marketplace\Jobs\Poll_Task_Runner;
 use Woodev\Framework\Marketplace\Jobs\Posting_History_Cutoffs;
@@ -359,6 +362,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Marketplace\\Flow_Wiring' ) ) :
 			$this->shipments();
 			$this->labels();
 			$this->intake();
+			$this->account_parts();
 
 			return true;
 		}
@@ -772,6 +776,22 @@ if ( ! class_exists( '\\Woodev\\Framework\\Marketplace\\Flow_Wiring' ) ) :
 			foreach ( $this->importer->import_event_types() as $type ) {
 				$handlers->register( (string) $type, $handler );
 			}
+		}
+
+		/**
+		 * The daily question about the parts of every account's access, for a marketplace that splits it.
+		 *
+		 * @return void
+		 */
+		private function account_parts(): void {
+			if ( ! $this->adapter instanceof Account_Parts ) {
+				return;
+			}
+
+			$job   = Check_Parts_Runner::job( $this->gate, $this->adapter->error_classifier(), $this->ring, $this->log_error );
+			$check = new Part_Check( $this->accounts, $this->adapter );
+
+			( new Check_Parts_Runner( $this->names, $job, $this->accounts, $this->adapter->id(), $check, $this->log_error ) )->register();
 		}
 
 		/**

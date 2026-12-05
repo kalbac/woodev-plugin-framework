@@ -7,6 +7,9 @@
 
 namespace Woodev\Framework\Marketplace\Admin\Product;
 
+use Woodev\Framework\Marketplace\Account\Account;
+use Woodev\Framework\Marketplace\Admin\Pages\Products\Product_Action_Parts;
+use Woodev\Framework\Marketplace\Admin\Pages\Products\Site_Products_Bulk;
 use Woodev\Framework\Marketplace\Admin\Shared\Link_Note;
 use Woodev\Framework\Marketplace\Price\Price_Override;
 
@@ -471,6 +474,7 @@ final class Panel_View {
 				$this->labels_for( (bool) ( $row['is_new'] ?? true ), ! empty( $row['can_archive'] ), ! empty( $row['can_detach'] ) ),
 				(bool) ( $row['is_new'] ?? true ),
 				$this->variation_attributes( (int) $row['id'], (int) $block['product_id'], (int) $block['account']->id(), $facts ),
+				$block['account'],
 				'woodev-mp-buttons__row--icons'
 			);
 			$cells .= '<td class="woodev-mp-variations__actions">' . $group . '</td>';
@@ -954,10 +958,12 @@ final class Panel_View {
 			function ( string $op ) use ( $block, $screen, $confirm ): ?string {
 				// The user may not press it: the guard would refuse, so the screen does not offer it.
 				return isset( $screen['ops'][ $op ] ) ? $this->op_attributes( $op, $block, $screen ) . ' data-confirm="' . esc_attr( $confirm[ $op ] ?? '' ) . '"' : null;
-			}
+			},
+			$block['account']
 		);
 
 		$this->print_button_line( $group );
+		$this->print_closed_notes( $block['account'], $this->button_labels( $block ) );
 	}
 
 	/**
@@ -976,9 +982,11 @@ final class Panel_View {
 			$this->button_group(
 				$this->button_labels( $block ),
 				$this->export_is_new( $block ),
-				$this->variation_attributes( (int) $block['product_id'], (int) ( $screen['parent_id'] ?? 0 ), (int) $block['account']->id(), $screen['variations'] )
+				$this->variation_attributes( (int) $block['product_id'], (int) ( $screen['parent_id'] ?? 0 ), (int) $block['account']->id(), $screen['variations'] ),
+				$block['account']
 			)
 		);
+		$this->print_closed_notes( $block['account'], $this->button_labels( $block ) );
 	}
 
 	/**
@@ -1038,6 +1046,46 @@ final class Panel_View {
 	}
 
 	/**
+	 * Why a button is switched off by the account's access, or null.
+	 *
+	 * @param Account $account Account.
+	 * @param string  $op      Button.
+	 * @return string|null
+	 */
+	private function closed_reason( Account $account, string $op ): ?string {
+		$actions = [
+			'export'  => Site_Products_Bulk::EXPORT,
+			'archive' => Site_Products_Bulk::ARCHIVE,
+			'link'    => Site_Products_Bulk::LINK_BY_ARTICLE,
+		];
+
+		return isset( $actions[ $op ] ) ? Product_Action_Parts::refusal( $account, $actions[ $op ] ) : null;
+	}
+
+	/**
+	 * Prints under the buttons why some of them are switched off.
+	 *
+	 * @param Account              $account Account.
+	 * @param array<string,string> $labels  `op` => label of the buttons shown.
+	 * @return void
+	 */
+	private function print_closed_notes( Account $account, array $labels ): void {
+		$reasons = [];
+
+		foreach ( array_keys( $labels ) as $op ) {
+			$reason = $this->closed_reason( $account, (string) $op );
+
+			if ( null !== $reason ) {
+				$reasons[ $reason ] = $reason;
+			}
+		}
+
+		foreach ( $reasons as $reason ) {
+			echo '<p class="form-field woodev-mp-note">' . esc_html( $reason ) . '</p>';
+		}
+	}
+
+	/**
 	 * Builds a group of buttons: ONE WordPress button group, one row, never two. A button is an icon and its words. Up to {@see self::LABELLED_MAX}
 	 * buttons keep their words (the script drops them, with `.is-compact`, when even that few do not fit the width they have); more are icons only. The name is in the
 	 * tooltip (WooCommerce's own, drawn from `data-tip`: a browser's `title` does not show in every host of the product screen) and in `aria-label`.
@@ -1045,10 +1093,11 @@ final class Panel_View {
 	 * @param array<string,string> $labels     `op` => label.
 	 * @param bool                 $is_new     Whether the export button sends a card for the first time (its icon).
 	 * @param callable             $attributes `function ( string $op ): ?string` giving the escaped attributes of a button, null for a button not offered.
+	 * @param Account              $account    Account of the card: a button its access closes is printed switched off.
 	 * @param string               $modifier   Extra class of the group.
 	 * @return string Escaped markup, '' when no button is offered.
 	 */
-	private function button_group( array $labels, bool $is_new, callable $attributes, string $modifier = '' ): string {
+	private function button_group( array $labels, bool $is_new, callable $attributes, Account $account, string $modifier = '' ): string {
 		$buttons = [];
 
 		foreach ( $labels as $op => $label ) {
@@ -1058,13 +1107,17 @@ final class Panel_View {
 				continue;
 			}
 
+			$reason = $this->closed_reason( $account, (string) $op );
+
 			$buttons[] = sprintf(
-				'<button type="button" class="button woodev-mp-btn tips%1$s" %2$s aria-label="%3$s" data-tip="%3$s">%4$s<span class="woodev-mp-btn__text">%5$s</span></button>',
-				'export' === $op ? ' button-primary' : '',
+				'<button type="button" class="button woodev-mp-btn%1$s" %2$s aria-label="%3$s" %6$s>%4$s<span class="woodev-mp-btn__text">%5$s</span></button>',
+				( 'export' === $op ? ' button-primary' : '' ) . ( null === $reason ? ' tips' : '' ),
 				$attrs, // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped by the callback.
 				esc_attr( $label ),
 				$this->op_icon( (string) $op, $is_new ), // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Static markup.
-				esc_html( $label )
+				esc_html( $label ),
+				// A switched-off button gets no WooCommerce tooltip, so the browser's own title carries the reason.
+				null === $reason ? 'data-tip="' . esc_attr( $label ) . '"' : 'disabled title="' . esc_attr( $label . '. ' . $reason ) . '"' // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped on this line.
 			);
 		}
 
@@ -1246,12 +1299,19 @@ final class Panel_View {
 			: __( 'У товара нет категории, поэтому поиск карточек маркетплейса с таким же артикулом идёт по всем товарам магазина, а не только по этому.', 'woodev-plugin-framework' );
 		$label       = '' !== $scope ? __( 'Связать категорию по артикулу', 'woodev-plugin-framework' ) : __( 'Связать все товары по артикулу', 'woodev-plugin-framework' );
 
+		$reason = $this->closed_reason( $block['account'], 'link' );
+
 		echo '<p class="woodev-mp-note">' . esc_html( $explanation ) . '</p>';
 		printf(
-			'<p><button type="button" class="button-link woodev-mp-link-op" %1$s>%2$s</button></p>',
+			'<p><button type="button" class="button-link woodev-mp-link-op" %1$s%3$s>%2$s</button></p>',
 			$this->op_attributes( 'link', $block, $screen ), // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped in op_attributes().
-			esc_html( $label )
+			esc_html( $label ),
+			null === $reason ? '' : ' disabled'
 		);
+
+		if ( null !== $reason ) {
+			echo '<p class="woodev-mp-note">' . esc_html( $reason ) . '</p>';
+		}
 	}
 
 	/**

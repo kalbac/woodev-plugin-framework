@@ -10,6 +10,8 @@ namespace Woodev\Framework\Marketplace\Admin\Product;
 use Woodev\Framework\Marketplace\Account\Account;
 use Woodev\Framework\Marketplace\Admin\Dialog_Assets;
 use Woodev\Framework\Marketplace\Admin\Guard\Admin_Guard;
+use Woodev\Framework\Marketplace\Admin\Pages\Products\Product_Action_Parts;
+use Woodev\Framework\Marketplace\Admin\Pages\Products\Site_Products_Bulk;
 use Woodev\Framework\Marketplace\Admin\Shared\Foreign_Answer_Text;
 use Woodev\Framework\Marketplace\Data\Link_Record;
 use Woodev\Framework\Marketplace\Data\Persistence_Exception;
@@ -662,7 +664,7 @@ final class Product_Tab {
 	 * @return void
 	 */
 	private function export_product( Account $account, \WC_Product $product ): void {
-		$this->require_licence( __( 'отправить товар на маркетплейс', 'woodev-plugin-framework' ) );
+		$this->require_access( $account, Site_Products_Bulk::EXPORT );
 
 		try {
 			$report = $this->export->queue( $account, [ (int) $product->get_id() ] );
@@ -694,7 +696,7 @@ final class Product_Tab {
 	 * @return void
 	 */
 	private function link_product( Account $account, \WC_Product $product ): void {
-		$this->require_licence( __( 'искать карточки на маркетплейсе', 'woodev-plugin-framework' ) );
+		$this->require_access( $account, Site_Products_Bulk::LINK_BY_ARTICLE );
 
 		$category = $this->link_scope_term( $product );
 
@@ -780,7 +782,7 @@ final class Product_Tab {
 	 * @return void
 	 */
 	private function archive_product( Account $account, \WC_Product $product ): void {
-		$this->require_licence( __( 'архивировать карточку на маркетплейсе', 'woodev-plugin-framework' ) );
+		$this->require_access( $account, Site_Products_Bulk::ARCHIVE );
 
 		$recorded = 0;
 
@@ -804,13 +806,16 @@ final class Product_Tab {
 	}
 
 	/**
-	 * Answers 403 and ends the request when the licence is not in force.
+	 * Stops an action that reaches the marketplace while the licence is not in force or the account's access part is closed.
 	 *
-	 * @param string $action What the merchant tried to do, as an infinitive phrase.
+	 * @param Account $account Account.
+	 * @param string  $action  Action id.
 	 * @return void
 	 */
-	private function require_licence( string $action ): void {
-		$refusal = $this->license->refusal_for( $action );
+	private function require_access( Account $account, string $action ): void {
+		$phrase  = Site_Products_Bulk::license_phrase( $action );
+		$refusal = null === $phrase ? null : $this->license->refusal_for( $phrase );
+		$refusal = $refusal ?? Product_Action_Parts::refusal( $account, $action );
 
 		if ( null !== $refusal ) {
 			$this->fail( $refusal, 403 );

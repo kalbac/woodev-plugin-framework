@@ -8,6 +8,7 @@
 namespace Woodev\Framework\Marketplace\Settings;
 
 use Woodev\Framework\Marketplace\Account\Account;
+use Woodev\Framework\Marketplace\Account\Account_Part;
 use Woodev\Framework\Marketplace\Account\Health_Result;
 use Woodev\Framework\Marketplace\Admin\Diagnostics\Report_Redactor;
 use Woodev\Framework\Marketplace\Capabilities\Capability;
@@ -16,6 +17,7 @@ use Woodev\Framework\Marketplace\Data\Wpdb_Account_Store;
 use Woodev\Framework\Marketplace\Deletion\Account_Deletion_Controller;
 use Woodev\Framework\Marketplace\Deletion\Account_Deletion_Progress;
 use Woodev\Framework\Marketplace\Jobs\Job_Names;
+use Woodev\Framework\Marketplace\Jobs\Part_Check;
 use Woodev\Framework\Marketplace\Jobs\Posting_Jobs;
 use Woodev\Framework\Marketplace\Jobs\Reseed_Stock_Runner;
 use Woodev\Framework\Marketplace\Sync\Stock_Model;
@@ -260,6 +262,7 @@ final class Accounts_Sections implements Connection_Section_Provider, Table_Back
 			$key = (string) $account->id();
 			$this->register_connection_fields( $handler, $key );
 			$this->register_parameter_fields( $handler, $key, $account->id() );
+			Part_Fields::apply( $handler, $key, $account );
 		}
 
 		$this->register_connection_fields( $handler, self::NEW_KEY );
@@ -575,6 +578,11 @@ final class Accounts_Sections implements Connection_Section_Provider, Table_Back
 			}
 
 			$this->store->set_health_for_credentials( $id, $tested_credentials, $result );
+
+			if ( $result->is_ok() ) {
+				$probe = $this->check_parts( $probe );
+			}
+
 			$this->refresh( $id );
 
 			if ( $result->is_ok() && null !== $this->on_connected ) {
@@ -595,6 +603,47 @@ final class Accounts_Sections implements Connection_Section_Provider, Table_Back
 		return $result->is_ok()
 			? $this->status->connected( $probe, $safe_message )
 			: \Woodev_Connection_Result::failure( '' !== $safe_message ? $safe_message : __( 'Проверка подключения не прошла.', 'woodev-plugin-framework' ) );
+	}
+
+	/**
+	 * Asks the marketplace about the parts of the account's access after a connection that passed. A question that failed, said
+	 * nothing or is held back does not undo the passed check: the stored states stay and the daily job asks again.
+	 *
+	 * @param Account $probe The account as tested.
+	 * @return Account The stored account with the answers when they could be stored, else the tested one — with the stored states
+	 *                 when it was tested with the stored credentials.
+	 */
+	private function check_parts( Account $probe ): Account {
+		$tested = $this->with_stored_parts( $probe );
+
+		try {
+			if ( [] === ( new Part_Check( $this->store, $this->adapter ) )->run( $tested ) ) {
+				return $tested;
+			}
+		} catch ( \Throwable $e ) {
+			return $tested;
+		}
+
+		return $this->store->get( $probe->id() ) ?? $tested;
+	}
+
+	/**
+	 * Completes the tested account with what is stored about it. The part states describe one set of credentials, so another set
+	 * gets none of them.
+	 *
+	 * @param Account $probe The account as tested.
+	 * @return Account
+	 */
+	private function with_stored_parts( Account $probe ): Account {
+		$stored = $this->store->get( $probe->id() );
+
+		if ( null === $stored ) {
+			return $probe;
+		}
+
+		$states = $this->store->holds_credentials( $probe->id(), $probe->credentials() ) ? $stored->part_states() : [];
+
+		return new Account( $probe->id(), $probe->adapter_id(), $probe->name(), $probe->is_enabled(), $probe->credentials(), $stored->expires_at(), $stored->settings(), $states );
 	}
 
 	/**
@@ -1030,6 +1079,12 @@ final class Accounts_Sections implements Connection_Section_Provider, Table_Back
 		$groups   = [ Settings_Group::create( 'stock_' . $key, $title )->with_fields( $stock_ids ) ];
 		$has_push = null !== $this->adapter->price_pusher();
 
+		$switch_ids = Part_Fields::switch_ids( $key, $account );
+		if ( [] !== $switch_ids ) {
+			$all_ids = array_merge( $all_ids, $switch_ids );
+			array_unshift( $groups, Settings_Group::create( 'access_' . $key, __( 'Доступ', 'woodev-plugin-framework' ) )->with_fields( $switch_ids ) );
+		}
+
 		if ( [] !== $this->price_direction_options( '' ) ) {
 			$price_ids = array_merge(
 				[ self::setting_id( $key, 'price_direction' ), self::setting_id( $key, self::OVERRIDE_PRICES ) ],
@@ -1217,6 +1272,10 @@ final class Accounts_Sections implements Connection_Section_Provider, Table_Back
 
 		if ( $field === $cred_fields->identifier() || in_array( $field, $cred_fields->secrets(), true ) ) {
 			return (string) ( $account->credentials()[ $field ] ?? '' );
+		}
+
+		if ( null !== Part_Fields::part_of_switch( $field ) ) {
+			return ! empty( $account->setting( $field ) );
 		}
 
 		switch ( $field ) {
@@ -1430,6 +1489,11 @@ final class Accounts_Sections implements Connection_Section_Provider, Table_Back
 			return;
 		}
 
+		if ( null !== Part_Fields::part_of_switch( $field ) ) {
+			$this->save_part_switch( $id, $field, self::to_bool( $value ) );
+			return;
+		}
+
 		switch ( $field ) {
 			case 'name':
 				$this->store->update_fields( $id, [ 'name' => $text ] );
@@ -1582,6 +1646,26 @@ final class Accounts_Sections implements Connection_Section_Provider, Table_Back
 				return $current;
 			}
 		);
+	}
+
+	/**
+	 * Saves the merchant's switch of a part whose access cannot be read, and lets the schedules look at the account again.
+	 *
+	 * @param int    $id    Account id.
+	 * @param string $field Switch field name.
+	 * @param bool   $value New value.
+	 * @return void
+	 */
+	private function save_part_switch( int $id, string $field, bool $value ): void {
+		$this->store->update_settings(
+			$id,
+			static function ( array $current ) use ( $field, $value ): array {
+				$current[ $field ] = $value;
+
+				return $current;
+			}
+		);
+		$this->announce_saved( $id );
 	}
 
 	/**
@@ -2122,7 +2206,8 @@ final class Accounts_Sections implements Connection_Section_Provider, Table_Back
 				array_merge(
 					[ 'name', self::DESCRIPTION, 'enabled', 'warehouse_id', 'oversize_warehouse_id', 'stock_mode', Stock_Model::UNMANAGED_SETTING, 'price_direction', 'orders_enabled', 'import_enabled', Effective_Settings::KEY_SYNC_ON_LINK, Order_Status_Options::FIELD, self::OVERRIDE_PRICES, self::OVERRIDE_EXCHANGE ],
 					$this->credential_field_names(),
-					array_keys( Shared_Fields::PRICE_RULE_FIELDS )
+					array_keys( Shared_Fields::PRICE_RULE_FIELDS ),
+					array_map( [ Account_Part::class, 'switch_key' ], Account_Part::all() )
 				)
 			)
 		);
@@ -2171,7 +2256,7 @@ final class Accounts_Sections implements Connection_Section_Provider, Table_Back
 	 * @return bool
 	 */
 	private function is_boolean_field( string $field ): bool {
-		return in_array( $field, [ 'enabled', 'orders_enabled', 'import_enabled', Effective_Settings::KEY_SYNC_ON_LINK ], true );
+		return in_array( $field, [ 'enabled', 'orders_enabled', 'import_enabled', Effective_Settings::KEY_SYNC_ON_LINK ], true ) || null !== Part_Fields::part_of_switch( $field );
 	}
 
 	/**

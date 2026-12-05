@@ -67,6 +67,11 @@ final class Sync_Reason {
 	public const PRICE_GROUP_DIFFERS = 'price_group_differs';
 
 	/**
+	 * A part of the account's access the link needs is closed (2.1.38).
+	 */
+	public const PART_CLOSED = 'part_closed';
+
+	/**
 	 * Reason code.
 	 *
 	 * @var string
@@ -86,8 +91,9 @@ final class Sync_Reason {
 	 * @since 2.0.29
 	 *
 	 * @param string               $code   One of the class constants.
-	 * @param array<string,scalar> $params Parameters of the sentence: `state` for a pending card, `seconds` for a postponed send and a rate limit, `message`
-	 *                                     for the last marketplace error and for a price that did not take effect.
+	 * @param array<string,scalar> $params Parameters of the sentence: `state` for a pending card, `seconds` for a postponed send and a
+	 *                                     rate limit, `message` for the last marketplace error and for a price that did not take
+	 *                                     effect; `part`, `state`, `message` and `note` for a closed part of the account's access.
 	 */
 	public function __construct( string $code, array $params = [] ) {
 		$this->code   = $code;

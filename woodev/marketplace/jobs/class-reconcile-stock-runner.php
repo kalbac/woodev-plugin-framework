@@ -8,6 +8,7 @@
 namespace Woodev\Framework\Marketplace\Jobs;
 
 use Woodev\Framework\Marketplace\Account\Account;
+use Woodev\Framework\Marketplace\Account\Account_Part;
 use Woodev\Framework\Marketplace\Data\Claim_Fence;
 use Woodev\Framework\Marketplace\Data\Wpdb_Account_Store;
 use Woodev\Framework\Marketplace\Data\Wpdb_Link_Store;
@@ -136,7 +137,7 @@ final class Reconcile_Stock_Runner {
 		$this->scheduler      = $scheduler;
 		$this->log_error      = $log_error;
 		$this->clock          = $clock;
-		$this->job            = new Account_Job( $gate, $classifier, $ring, $log_error, '', self::FAILURE_CODE );
+		$this->job            = new Account_Job( $gate, $classifier, $ring, $log_error, '', self::FAILURE_CODE, [], Account_Job::MAX_PUT_OFFS, Account_Part::STOCK );
 	}
 
 	/**

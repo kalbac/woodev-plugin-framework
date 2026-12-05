@@ -48,6 +48,8 @@ export interface AccountActivity {
 	text: string;
 	/** Account actions that take the account's claim themselves and cannot run meanwhile. */
 	blocked_actions: string[];
+	/** The own sentence of a blocked action; one without it is explained by `text`. */
+	blocked_reasons?: Record< string, string >;
 	/** At most two buttons for the line; absent when the provider offers none. */
 	actions?: AccountLineAction[];
 	observed_at: string;

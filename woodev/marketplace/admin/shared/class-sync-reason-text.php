@@ -7,6 +7,7 @@
 
 namespace Woodev\Framework\Marketplace\Admin\Shared;
 
+use Woodev\Framework\Marketplace\Account\Part_State;
 use Woodev\Framework\Marketplace\Diagnostics\Sync_Reason;
 
 defined( 'ABSPATH' ) || exit;
@@ -67,12 +68,26 @@ final class Sync_Reason_Text {
 				return (string) ( $params['message'] ?? '' );
 			case Sync_Reason::PRICE_GROUP_DIFFERS:
 				return __( 'Цена не отправлена: у размеров разные цены, маркетплейс принимает одну. Задайте всем размерам одну цену.', 'woodev-plugin-framework' );
+			case Sync_Reason::PART_CLOSED:
+				return self::part_sentence( $params );
 			case Sync_Reason::LAST_ERROR:
 				/* translators: %s: error text returned by the marketplace. */
 				return sprintf( __( 'Последняя ошибка маркетплейса: %s', 'woodev-plugin-framework' ), (string) ( $params['message'] ?? '' ) );
 		}
 
 		return $reason->code();
+	}
+
+	/**
+	 * The sentence of a closed part of the account's access.
+	 *
+	 * @param array<string,scalar> $params Parameters of the reason.
+	 * @return string
+	 */
+	private static function part_sentence( array $params ): string {
+		$state = Part_State::from_array( (string) ( $params['part'] ?? '' ), $params );
+
+		return null === $state ? Sync_Reason::PART_CLOSED : Part_Text::closed( $state );
 	}
 
 	/**

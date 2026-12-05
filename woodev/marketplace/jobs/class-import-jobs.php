@@ -8,6 +8,7 @@
 namespace Woodev\Framework\Marketplace\Jobs;
 
 use Woodev\Framework\Marketplace\Account\Account;
+use Woodev\Framework\Marketplace\Account\Account_Part;
 use Woodev\Framework\Marketplace\Catalog\Card_Content;
 use Woodev\Framework\Marketplace\Data\Claim_Fence;
 use Woodev\Framework\Marketplace\Data\Link_Report_Store;
@@ -122,7 +123,7 @@ final class Import_Jobs {
 		$this->clock     = $clock ?? static function (): float {
 			return microtime( true );
 		};
-		$this->job       = new Account_Job( $gate, $classifier, $ring, $log_error, $adapter->import_path(), self::FAILURE_CODE );
+		$this->job       = new Account_Job( $gate, $classifier, $ring, $log_error, $adapter->import_path(), self::FAILURE_CODE, [], Account_Job::MAX_PUT_OFFS, Account_Part::PUBLICATION );
 	}
 
 	/**

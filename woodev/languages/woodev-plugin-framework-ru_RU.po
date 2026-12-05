@@ -14514,3 +14514,79 @@ msgstr ""
 #, php-format
 msgid "У аккаунта выключен импорт заказов, поэтому %1$s в плагине — единственный учёт списанных остатков. После удаления отмена старого %2$s не вернёт остаток на сайте."
 msgstr ""
+
+#: marketplace/admin/diagnostics/class-report-builder.php:506
+msgid "Проверить доступ можно на странице «Инструменты»"
+msgstr ""
+
+#: marketplace/admin/diagnostics/class-report-builder.php:529
+msgid "Раздел «%s»"
+msgstr ""
+
+#: marketplace/admin/pages/tools/class-check-access-tool.php:47
+msgid "Проверить доступ"
+msgstr ""
+
+#: marketplace/admin/pages/tools/class-check-access-tool.php:49
+msgid "Спрашивает %s, какие разделы доступны аккаунту: публикация, остатки, цены и заказы. Плагин проверяет это и сам, раз в день."
+msgstr ""
+
+#: marketplace/admin/pages/tools/class-check-access-tool.php:52
+msgid "Настройки и товары не изменятся: обновятся только состояния разделов."
+msgstr ""
+
+#: marketplace/admin/pages/tools/class-check-access-tool.php:78
+msgid "Узнать состояние разделов не получилось: прежние состояния сохранены. Повторите позже."
+msgstr ""
+
+#: marketplace/admin/shared/class-part-text.php:33
+msgid "Публикация"
+msgstr ""
+
+#: marketplace/admin/shared/class-part-text.php:72
+msgid "Раздел «%1$s» выключен: проверить доступ к нему нельзя. %2$s Если условие выполнено, включите раздел в настройках аккаунта."
+msgstr ""
+
+#: marketplace/admin/shared/class-part-text.php:76
+msgid "Раздел «%1$s» для этого аккаунта закрыт. %2$s"
+msgstr ""
+
+#: marketplace/admin/shared/class-part-text.php:132
+msgid "Доступ ещё не проверялся"
+msgstr ""
+
+#: marketplace/admin/shared/class-part-text.php:136
+msgid "Доступен"
+msgstr ""
+
+#: marketplace/admin/shared/class-part-text.php:141
+msgid "Закрыт. %s"
+msgstr ""
+
+#: marketplace/admin/shared/class-part-text.php:145
+msgid "Проверить нельзя, включён вами."
+msgstr ""
+
+#: marketplace/admin/shared/class-part-text.php:146
+msgid "Проверить нельзя, выключен."
+msgstr ""
+
+#: marketplace/settings/class-accounts-sections.php:985
+msgid "Доступ"
+msgstr ""
+
+#: marketplace/settings/class-part-fields.php:109
+msgid "Проверить доступ к этому разделу нельзя. Пока переключатель выключен, плагин с ним не работает."
+msgstr ""
+
+#. translators: %s: names of the closed access parts.
+#: marketplace/admin/pages/products/class-product-action-parts.php
+#, php-format
+msgid "Закрыты разделы доступа: %s. Причина написана у каждой выключенной кнопки."
+msgstr ""
+
+#. translators: %d: minutes.
+#: marketplace/admin/pages/tools/class-check-access-tool.php
+#, php-format
+msgid "Маркетплейс сейчас не отвечает на этот вопрос или просит подождать: прежние состояния разделов сохранены. Повторить можно через %d мин."
+msgstr ""

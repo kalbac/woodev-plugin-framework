@@ -11,6 +11,7 @@ use Woodev\Framework\Marketplace\Account\Account;
 use Woodev\Framework\Marketplace\Account\Account_Store;
 use Woodev\Framework\Marketplace\Account\Credential_Fields;
 use Woodev\Framework\Marketplace\Account\Health_Result;
+use Woodev\Framework\Marketplace\Account\Part_State;
 use Woodev\Framework\Marketplace\Account\Secret_Cipher;
 use Woodev\Framework\Marketplace\Capabilities\Marketplace_Adapter;
 use Woodev\Framework\Marketplace\Ledger\Claimable;
@@ -96,6 +97,11 @@ final class Wpdb_Account_Store implements Account_Store {
 	 * @var int
 	 */
 	private const SWAP_ATTEMPTS = 3;
+
+	/**
+	 * The key of the stored `parts` that is not a part: how the question about them is held back.
+	 */
+	private const PART_HOLD = 'hold';
 
 	/**
 	 * Database.
@@ -346,6 +352,118 @@ final class Wpdb_Account_Store implements Account_Store {
 		);
 
 		return is_int( $changed ) && $changed > 0;
+	}
+
+	public function set_part_states_for_credentials( int $id, array $credentials, array $states ): bool {
+		$entries = [];
+
+		foreach ( $states as $state ) {
+			$entries[ $state->part() ] = $state->to_array();
+		}
+
+		return $this->write_parts( $id, $credentials, $entries );
+	}
+
+	/**
+	 * Returns how the question about the parts is held back for these credentials: failed attempts in a row and the time until
+	 * which the marketplace is left alone.
+	 *
+	 * @since 2.1.38
+	 *
+	 * @param int                 $id          Account id.
+	 * @param array<string,mixed> $credentials The credentials the question would be asked with.
+	 * @return array{failures:int,until:int} Zeroes when nothing holds it, also for credentials the account does not hold.
+	 */
+	public function part_hold( int $id, array $credentials ): array {
+		$hold = $this->holds_credentials( $id, $credentials )
+			? (array) ( $this->decode( $this->row( $id )['parts'] ?? null )[ self::PART_HOLD ] ?? [] )
+			: [];
+
+		return [
+			'failures' => (int) ( $hold['failures'] ?? 0 ),
+			'until'    => (int) ( $hold['until'] ?? 0 ),
+		];
+	}
+
+	/**
+	 * Stores or, with both zero, forgets the hold of the question about the parts. Kept with the states, so new credentials
+	 * forget it with them.
+	 *
+	 * @since 2.1.38
+	 *
+	 * @param int                 $id          Account id.
+	 * @param array<string,mixed> $credentials The credentials the marketplace was asked with.
+	 * @param int                 $failures    Failed attempts in a row.
+	 * @param int                 $until       Unix time until which the marketplace is left alone.
+	 * @return bool False when nothing changed: the account is gone or no longer has those credentials.
+	 */
+	public function set_part_hold_for_credentials( int $id, array $credentials, int $failures, int $until ): bool {
+		$hold = 0 === $failures && 0 === $until ? null : compact( 'failures', 'until' );
+
+		return $this->write_parts( $id, $credentials, [ self::PART_HOLD => $hold ] );
+	}
+
+	/**
+	 * Whether the account holds exactly these credentials.
+	 *
+	 * @since 2.1.38
+	 *
+	 * @param int                 $id          Account id.
+	 * @param array<string,mixed> $credentials Credentials.
+	 * @return bool
+	 */
+	public function holds_credentials( int $id, array $credentials ): bool {
+		$row = $this->row( $id );
+
+		if ( null === $row ) {
+			return false;
+		}
+
+		$fence = $this->credential_fence( $id, $credentials );
+
+		return (string) $row['external_id'] === $fence['external_id']
+			&& (string) ( $row['secret_fingerprint'] ?? '' ) === $fence['secret_fingerprint'];
+	}
+
+	/**
+	 * Merges entries into the stored `parts` of an account, only while it has the given credentials. A null entry is removed.
+	 *
+	 * @param int                 $id          Account id.
+	 * @param array<string,mixed> $credentials Credentials.
+	 * @param array<string,mixed> $entries     Key => entry or null.
+	 * @return bool
+	 */
+	private function write_parts( int $id, array $credentials, array $entries ): bool {
+		$row = $this->row( $id );
+
+		if ( null === $row ) {
+			return false;
+		}
+
+		$stored = array_filter( array_merge( $this->decode( $row['parts'] ?? null ), $entries ) );
+
+		$changed = $this->db->update(
+			$this->table,
+			[ 'parts' => $this->encode( $stored ) ],
+			$this->credential_fence( $id, $credentials )
+		);
+
+		return is_int( $changed ) && $changed > 0;
+	}
+
+	/**
+	 * The `WHERE` that matches an account only while it has the given credentials.
+	 *
+	 * @param int                 $id          Account id.
+	 * @param array<string,mixed> $credentials Credentials.
+	 * @return array{account_id:int,external_id:string,secret_fingerprint:string}
+	 */
+	private function credential_fence( int $id, array $credentials ): array {
+		return [
+			'account_id'         => $id,
+			'external_id'        => trim( (string) ( $credentials[ $this->fields->identifier() ] ?? '' ) ),
+			'secret_fingerprint' => $this->fingerprint( $this->fields->secrets_of( $credentials ) ),
+		];
 	}
 
 	/**
@@ -827,6 +945,7 @@ final class Wpdb_Account_Store implements Account_Store {
 			'health_message'    => null,
 			'health_checked_at' => null,
 			'key_expires_at'    => null,
+			'parts'             => null,
 		];
 	}
 
@@ -915,8 +1034,29 @@ final class Wpdb_Account_Store implements Account_Store {
 				]
 			),
 			self::parse_time( $row['key_expires_at'] ?? null ),
-			$settings
+			$settings,
+			$this->part_states_of( $row )
 		);
+	}
+
+	/**
+	 * The stored access parts of a row.
+	 *
+	 * @param array<string,mixed> $row Table row.
+	 * @return Part_State[]
+	 */
+	private function part_states_of( array $row ): array {
+		$states = [];
+
+		foreach ( $this->decode( $row['parts'] ?? null ) as $part => $data ) {
+			$state = is_array( $data ) ? Part_State::from_array( (string) $part, $data ) : null;
+
+			if ( null !== $state ) {
+				$states[] = $state;
+			}
+		}
+
+		return $states;
 	}
 
 	/**

@@ -8,6 +8,7 @@
 namespace Woodev\Framework\Marketplace\Jobs;
 
 use Woodev\Framework\Marketplace\Account\Account;
+use Woodev\Framework\Marketplace\Account\Account_Part;
 use Woodev\Framework\Marketplace\Data\Wpdb_Account_Store;
 use Woodev\Framework\Marketplace\Data\Wpdb_Link_Store;
 use Woodev\Framework\Marketplace\Ledger\Item_Result;
@@ -191,7 +192,7 @@ final class Price_Flush_Runner {
 			return 0;
 		}
 
-		if ( ! Price_Intents::pushes( $account ) ) {
+		if ( ! Price_Intents::pushes( $account ) || ! $account->allows_part( Account_Part::PRICES ) ) {
 			$result->mark_disabled();
 
 			return 0;
