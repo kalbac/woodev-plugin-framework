@@ -13,7 +13,7 @@ namespace Woodev\Tests\Unit\Shipping\Settings;
 
 use Brain\Monkey\Functions;
 use Mockery;
-use Woodev\Framework\Settings\{Composite_Settings_Handler, Settings_Group, Settings_Page_Registry, Settings_Provider, Settings_Section};
+use Woodev\Framework\Settings\{Composite_Settings_Handler, Settings_Action, Settings_Group, Settings_Page_Registry, Settings_Provider, Settings_Section};
 use Woodev\Framework\Shipping\Admin\Orders\{Orders_Provider, Orders_Registry};
 use Woodev\Framework\Shipping\Order\Abstract_Shipment_Handler;
 use Woodev\Framework\Shipping\Settings\{Advanced_Settings, Export_Settings, Shipping_Tool};
@@ -1145,6 +1145,26 @@ final class CarrierSettingsTabTest extends TestCase {
 
 		$this->assertSame( [ 'sender_point' ], array_keys( $actions ) );
 		$this->assertSame( 'refresh', $actions['sender_point']->get_id() );
+	}
+
+	public function test_the_export_section_extension_takes_the_neutral_action(): void {
+		$neutral = static fn( string $id ) => Settings_Action::create( $id, 'Заголовок', 'Описание', 'Кнопка', static fn() => null );
+		$plugin  = $this->carrier( 'cdek', [ $this->credentials( [], 'sender_point', 'sender' ) ] );
+		$plugin->shouldReceive( 'get_export_section_setting_ids' )->andReturn( [ 'sender_point' ] );
+		$this->make_it_export( $plugin );
+		$plugin->shouldReceive( 'get_export_section_extension' )->andReturn(
+			[
+				'actions'       => [ $neutral( 'on' ) ],
+				'field_actions' => [ 'sender_point' => $neutral( 'refresh' ) ],
+			]
+		);
+
+		Functions\expect( '_doing_it_wrong' )->never();
+
+		$export = $this->export_of( $plugin );
+
+		$this->assertSame( 'on', $export->get_actions()[0]->get_id() );
+		$this->assertSame( 'refresh', $export->get_field_actions()['sender_point']->get_id() );
 	}
 
 	public function test_an_invalid_field_action_of_the_export_section_is_reported_and_dropped(): void {

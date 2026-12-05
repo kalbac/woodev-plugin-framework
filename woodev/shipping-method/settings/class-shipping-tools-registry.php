@@ -32,6 +32,8 @@
 
 namespace Woodev\Framework\Shipping\Settings;
 
+use Woodev\Framework\Settings\Settings_Action;
+
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 } // Exit if accessed directly
@@ -255,12 +257,12 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Settings\\Shipping_Tools_Re
 		 *
 		 * @since 2.0.2
 		 *
-		 * @param Shipping_Tool       $tool the tool.
+		 * @param Settings_Action     $tool the tool.
 		 * @param array<string,mixed> $args selector values keyed by selector name.
 		 *
 		 * @return Tool_Result
 		 */
-		public function execute( Shipping_Tool $tool, array $args ): Tool_Result {
+		public function execute( Settings_Action $tool, array $args ): Tool_Result {
 			$tool_id = $tool->get_id();
 
 			if ( $tool->is_disabled() ) {

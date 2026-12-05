@@ -118,7 +118,10 @@ is invisible to it (gotcha `woodev-setting-get-value-is-cached-not-a-live-option
 
 A `Settings_Provider` returns `Settings_Section`s; the registry serialises each into the schema the React
 page (`src/settings-page/`) renders. An ORDINARY section is a list of setting ids plus, optionally,
-`with_actions( Shipping_Tool[] )` (buttons under the fields, run through the tool REST route scoped to the tab).
+`with_actions( Settings_Action[] )` (buttons under the fields, run through the tool REST route scoped to the tab).
+`Settings_Action` (#1671) is the neutral button descriptor every section kind takes; `Shipping_Tool` is its empty
+shipping subclass, still required by the `woodev_shipping_tools` filter. The callback's `Tool_Result` and the runner
+(`Shipping_Tools_Registry::execute()`) still live under `Shipping\Settings`.
 
 **Groups (`Settings_Group`, `Settings_Section::with_groups()`, s165).** Related fields and actions can sit in ONE
 titled card:
@@ -152,7 +155,7 @@ Settings_Section::create( 'export', 'Отправка', [ 'token', 'mode', 'othe
   shared table below the fields.
   Ungrouped fields/actions render as before (`ToolsBlock` cards, below the fields). `GroupCard` is
   `src/settings-page/group-card.tsx`; not to be confused with `.woodev-field__option-group`, the inner card of ONE toggle.
-- **Field actions (#1415).** `Settings_Section::with_field_actions( [ setting_id => Shipping_Tool ] )` draws one button to
+- **Field actions (#1415).** `Settings_Section::with_field_actions( [ setting_id => Settings_Action ] )` draws one button to
   the right of one field (`src/components/field-action.tsx`, drawn by `ControlField`'s anatomy when `SectionView` hands it
   `schema.runAction`; toggles, group tables and connection blocks draw none). It runs through the same REST route
   (`Settings_Section::get_runnable_tools()` is what that route and the export id check search, so ids share one namespace
@@ -173,7 +176,7 @@ Settings_Section::create( 'export', 'Отправка', [ 'token', 'mode', 'othe
   delivered status), because a card renders where its FIRST field is declared. One «Сохранить» sits under all cards.
   «Дополнительно» is the framework's own bare section again (logging, hide-on-cart): no cards, no carrier extension.
 - **A carrier adds to «Выгрузка заказов» (s165).** `Shipping_Plugin::get_export_section_extension()` (protected,
-  default `[]`) returns `['actions' => Shipping_Tool[], 'groups' => Settings_Group[], 'description' => string]`; the
+  default `[]`) returns `['actions' => Settings_Action[], 'groups' => Settings_Group[], 'description' => string]`; the
   framework appends the groups after its own cards, the actions after the refresh button, and the description after the
   section description. Wrong keys / types / elements are dropped with `_doing_it_wrong()`; a group id equal to a
   framework card id or an earlier group, and an action id already used on the tab (another section, the framework's
