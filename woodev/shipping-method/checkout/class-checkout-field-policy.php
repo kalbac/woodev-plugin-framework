@@ -866,7 +866,9 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Checkout\\Checkout_Field_Po
 		 * relaxed. Everything else about `city` (label, class, priority, …) and every
 		 * OTHER field is left untouched — that is the field manager's business, not
 		 * this framework's (S8's own words: the framework overrides only the values
-		 * that are not WC defaults, nothing more).
+		 * that are not WC defaults, nothing more). The one class exception: restoring
+		 * `required` also drops a field editor's «optional» marker class
+		 * ({@see self::require_field()}, #2182).
 		 *
 		 * Every restoration is recorded into {@see self::$overrides} (never applied
 		 * silently) so {@see self::persist_overrides()} can turn it into a report the
@@ -884,6 +886,8 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Checkout\\Checkout_Field_Po
 		 * a WordPress runtime.
 		 *
 		 * @since 2.0.2
+		 * @since 2.1.40 Restoring `required` drops a field editor's «optional» marker class
+		 *               (issue #2182).
 		 *
 		 * @param array<string, array<string, array<string, mixed>>> $fields                 the checkout fields array to restore invariants onto — normally
 		 *                                                                                     the result of {@see self::checkout_fields_contribution()}.

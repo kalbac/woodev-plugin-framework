@@ -2944,6 +2944,8 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Checkout\\Checkout_Handler'
 		 * @since 2.0.14 An empty descriptor `label` no longer erases a non-empty label WooCommerce
 		 *               already has for a native field; a non-empty descriptor label still wins
 		 *               (issue #1467).
+		 * @since 2.1.40 A field the descriptor requires drops a field editor's «optional» marker
+		 *               class (issue #2182).
 		 *
 		 * @param array<string, mixed> $checkout_fields WC checkout fields, keyed by section
 		 * @param string               $section         unused override kept for BC; per-field
