@@ -406,6 +406,11 @@ abstract class Setup_Wizard {
 			return false;
 		}
 
+		// The wizard belongs to one site: the transient stays armed until a site admin screen is opened.
+		if ( is_network_admin() ) {
+			return false;
+		}
+
 		if ( ! current_user_can( $this->required_capability ) ) {
 			return false;
 		}
