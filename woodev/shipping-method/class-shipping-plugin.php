@@ -396,6 +396,8 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Plugin' ) ) :
 			require_once $path . '/order/class-tracking-shipment.php';
 			require_once $path . '/order/class-buyer-tracking.php';
 			Order\Buyer_Tracking::instance();
+			require_once $path . '/order/class-buyer-pickup-point.php';
+			Order\Buyer_Pickup_Point::instance();
 
 			// Status-driven customer notifications use WooCommerce's own Email settings registry.
 			require_once $path . '/email/class-delivery-status-emails.php';
