@@ -100,6 +100,16 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Checkout\\Checkout_Field_Po
 		const OPTION_LAST_OVERRIDES = 'woodev_checkout_fields_last_overrides';
 
 		/**
+		 * Row classes a field editor leaves on a field the merchant made optional. Only measured
+		 * markers are listed: `thwcfd-optional` is Checkout Field Editor 2.2.2 with its
+		 * «required» override on (issue #2182).
+		 *
+		 * @since 2.1.39
+		 * @var string[]
+		 */
+		private const OPTIONAL_MARK_CLASSES = [ 'thwcfd-optional' ];
+
+		/**
 		 * @var self|null
 		 */
 		private static $instance = null;
@@ -821,6 +831,32 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Checkout\\Checkout_Field_Po
 		}
 
 		/**
+		 * Makes a checkout field required, and drops the «optional» mark a field editor left on it
+		 * (issue #2182).
+		 *
+		 * Setting `required` alone is not enough: Checkout Field Editor tags a field the merchant
+		 * made optional with a row class, and its checkout script turns every row carrying that class
+		 * back into «(optional)» after each country change, while the server still demands a value.
+		 *
+		 * Pure — touches no WordPress function.
+		 *
+		 * @since 2.1.39
+		 *
+		 * @param array<string, mixed> $field checkout field args.
+		 *
+		 * @return array<string, mixed>
+		 */
+		public static function require_field( array $field ): array {
+			$field['required'] = true;
+
+			if ( isset( $field['class'] ) && is_array( $field['class'] ) ) {
+				$field['class'] = array_values( array_diff( $field['class'], self::OPTIONAL_MARK_CLASSES ) );
+			}
+
+			return $field;
+		}
+
+		/**
 		 * Restores the settlement-field invariants a third-party field-manager plugin
 		 * broke (S8, design §4.4): `*_city` must EXIST in both the `billing` and
 		 * `shipping` sections of the final checkout fields array, and must be
@@ -880,8 +916,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Checkout\\Checkout_Field_Po
 					 * reporting a successful restoration. The same hole opens when the template is
 					 * unavailable at all (no WooCommerce runtime), where `$default_city` is `[]`.
 					 */
-					$fields[ $section ][ $key ]               = $default_city;
-					$fields[ $section ][ $key ]['required']   = true;
+					$fields[ $section ][ $key ] = self::require_field( $default_city );
 
 					$this->overrides[] = [
 						'field' => 'city',
@@ -893,7 +928,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Checkout\\Checkout_Field_Po
 				}
 
 				if ( empty( $fields[ $section ][ $key ]['required'] ) ) {
-					$fields[ $section ][ $key ]['required'] = true;
+					$fields[ $section ][ $key ] = self::require_field( $fields[ $section ][ $key ] );
 
 					$this->overrides[] = [
 						'field' => 'city',
