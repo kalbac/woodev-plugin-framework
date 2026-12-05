@@ -152,6 +152,14 @@ Settings_Section::create( 'export', 'Отправка', [ 'token', 'mode', 'othe
   shared table below the fields.
   Ungrouped fields/actions render as before (`ToolsBlock` cards, below the fields). `GroupCard` is
   `src/settings-page/group-card.tsx`; not to be confused with `.woodev-field__option-group`, the inner card of ONE toggle.
+- **Field actions (#1415).** `Settings_Section::with_field_actions( [ setting_id => Shipping_Tool ] )` draws one button to
+  the right of one field (`src/components/field-action.tsx`, drawn by `ControlField`'s anatomy when `SectionView` hands it
+  `schema.runAction`; toggles, group tables and connection blocks draw none). It runs through the same REST route
+  (`Settings_Section::get_runnable_tools()` is what that route and the export id check search, so ids share one namespace
+  per tab). `Tool_Result::with_options()` adds `options` to the answer; on success `App` replaces that field's `options`
+  in the tab schema (`withFieldOptions()`), which leaves staged edits alone and survives section switches. The handler
+  must offer the same options on the next request, or a save of a new value is refused. The export section takes the same
+  map as `get_export_section_extension()['field_actions']` (own fields only).
 - **Save button.** `sectionHasSaveButton()` (`app.js`): no «Сохранить» for a tools block or an ordinary section with
   no fields (an actions-only section used to show a dead one); a connection block keeps it as before.
 - UI Kit gallery (`src/ui-kit-gallery`) shows a grouped-fields card and a grouped-actions card.

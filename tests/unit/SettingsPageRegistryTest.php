@@ -975,4 +975,20 @@ class SettingsPageRegistryTest extends TestCase {
 		$this->assertSame( 'Подключено', $status_check['status']['message'] );
 		$this->assertSame( 'api', $status_check['connection'] );
 	}
+
+	public function test_build_sections_puts_a_field_action_on_its_field_only(): void {
+		$tool     = Shipping_Tool::create( 'refresh', 'Список', 'Загрузит заново.', 'Обновить список', static fn() => null );
+		$provider = Settings_Provider::create(
+			'post',
+			'Почта',
+			$this->make_connection_handler(),
+			[ Settings_Section::create( 'general', 'Общие', [ 'token' ] )->with_field_actions( [ 'token' => $tool, 'ghost' => $tool ] ) ]
+		);
+
+		$sections = $this->call_private( Settings_Page_Registry::instance(), 'build_sections', [ $provider ] );
+
+		$this->assertSame( $tool->to_array(), $sections[0]['fields']['token']['action'] );
+		$this->assertSame( [ 'token' ], array_keys( $sections[0]['fields'] ), 'an undeclared field is not invented' );
+		$this->assertArrayNotHasKey( 'actions', $sections[0], 'a field action is not drawn under the fields too' );
+	}
 }

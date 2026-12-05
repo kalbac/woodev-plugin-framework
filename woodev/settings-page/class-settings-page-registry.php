@@ -329,6 +329,9 @@ final class Settings_Page_Registry {
 				}
 			}
 
+			// Buttons beside single fields (Settings_Section::with_field_actions()).
+			$entry['fields'] = self::add_field_actions( $entry['fields'], $section->get_field_actions() );
+
 			// Buttons under an ordinary section's fields (Settings_Section::with_actions()); the tool descriptor
 			// never carries its callback.
 			$actions = $section->get_actions();
@@ -408,6 +411,23 @@ final class Settings_Page_Registry {
 		}
 
 		return $sections;
+	}
+
+	/**
+	 * Puts each field action's descriptor on its field's schema; an action naming a field the section does not carry is ignored.
+	 *
+	 * @since 2.1.38
+	 *
+	 * @param array<string,array<string,mixed>>                                $fields  the section's field schemas, by setting id.
+	 * @param array<string, \Woodev\Framework\Shipping\Settings\Shipping_Tool> $actions setting id => button.
+	 * @return array<string,array<string,mixed>>
+	 */
+	private static function add_field_actions( array $fields, array $actions ): array {
+		foreach ( array_intersect_key( $actions, $fields ) as $setting_id => $action ) {
+			$fields[ $setting_id ]['action'] = $action->to_array();
+		}
+
+		return $fields;
 	}
 
 	/**
