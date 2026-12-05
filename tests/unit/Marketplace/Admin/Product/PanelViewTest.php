@@ -259,6 +259,7 @@ final class PanelViewTest extends TestCase {
 		$this->assertStringContainsString( '<h3>Проверьте перед выгрузкой</h3>', $html );
 		$this->assertStringContainsString( 'Короткое описание <a href="https://example.test/settings" target="_blank" rel="noopener noreferrer">Исправить</a>', $html );
 		$this->assertStringContainsString( '<h3>Ответ: Fake</h3><p class="woodev-mp-error">Ответ первой строки<br />', $html );
+		$this->assertLessThan( strpos( $html, '<h3>Ответ: Fake</h3>' ), strpos( $html, 'Проверка идёт по данным сайта' ), 'The sentence about the site check stands with that check, not under the marketplace\'s answer.' );
 		$this->assertStringNotContainsString( '<details', $html );
 		$this->assertStringNotContainsString( '>Проверка<', $html, 'the separate «Проверка» row is gone' );
 	}
@@ -304,6 +305,7 @@ final class PanelViewTest extends TestCase {
 		$html                   = $this->render_tab( [ $block ], [] );
 
 		$this->assertStringContainsString( '<h3>Новая цена</h3><p class="woodev-mp-error">Fake держит новую цену в карантине: она намного ниже текущей</p>', $html );
+		$this->assertStringNotContainsString( 'Проверка идёт по данным сайта', $html, 'nothing of the site check: no sentence about it' );
 		$this->assertStringContainsString( 'data-tip="Есть проблемы (1) — нажмите, чтобы посмотреть"', $html );
 	}
 
@@ -718,7 +720,7 @@ final class PanelViewTest extends TestCase {
 		$this->assertMatchesRegularExpression( '#</template></h4><p class="form-field woodev-mp-intro"><span class="woodev-mp-issue woodev-mp-issue--error">Отклонена модерацией\.</span></p>#u', $html );
 	}
 
-	public function test_a_variant_with_a_note_has_it_as_the_tooltip_of_its_badge_and_the_badge_changes_colour(): void {
+	public function test_a_variant_with_a_note_shows_it_by_its_badge_and_the_badge_changes_colour(): void {
 		$block                = $this->block();
 		$block['kind']        = 'parent';
 		$block['counts']      = [];
@@ -743,8 +745,10 @@ final class PanelViewTest extends TestCase {
 		];
 		$html                 = $this->render_tab( [ $block ], [] );
 
-		$this->assertStringContainsString( '<span class="woodev-mp-badge woodev-mp-badge--problem tips" tabindex="0" data-tip="Ошибка &amp;lt;img src=x onerror=alert(1)&amp;gt; от «маркетплейса»"', $html, 'WooCommerce draws the tooltip as HTML: the text is encoded twice' );
-		$this->assertStringContainsString( '<span class="woodev-mp-badge woodev-mp-badge--error tips" tabindex="0" data-tip="Отклонена" aria-label="Создан. Отклонена">Создан</span>', $html );
+		$escaped = 'Ошибка &lt;img src=x onerror=alert(1)&gt; от «маркетплейса»';
+		$this->assertStringContainsString( '<button type="button" class="woodev-mp-badge woodev-mp-badge--problem woodev-mp-badge--button" data-woodev-mp-dialog title="Нажмите, чтобы посмотреть замечание" aria-haspopup="dialog">', $html, 'A note that wants attention opens on a click and says so.' );
+		$this->assertStringContainsString( '<template data-title="Замечание: Fake"><p class="woodev-mp-issue woodev-mp-issue--warning">' . $escaped . '</p></template><span class="woodev-mp-variations__reason" title="' . $escaped . '">' . $escaped . '</span>', $html, 'The reason is readable under the badge and whole in the dialog.' );
+		$this->assertStringContainsString( '<p class="woodev-mp-issue woodev-mp-issue--error">Отклонена</p></template>', $html );
 		$this->assertStringContainsString( '<span class="woodev-mp-badge woodev-mp-badge--ok tips" tabindex="0" data-tip="Проверяется"', $html );
 		$this->assertStringContainsString( '<td class="woodev-mp-variations__state"><span class="woodev-mp-badge woodev-mp-badge--ok">Создан</span></td>', $html );
 		$this->assertStringNotContainsString( '<img src=x', $html );

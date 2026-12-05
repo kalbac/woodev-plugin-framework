@@ -309,7 +309,12 @@ $cell-padding: 8px;
 	.woodev-records__col-actions .woodev-records__activity:not( .screen-reader-text ) {
 		flex: 0 0 100%;
 		max-width: 12rem;
+		// `max-width` alone lets a 12rem sentence share the buttons' line once the column is wide enough for both: the margin takes the
+		// rest of the line, so the text stays under the buttons and the column's heading. A percentage margin adds nothing to the
+		// column's width (#1937).
+		margin-right: max( 0px, calc( 100% - 12rem ) );
 		overflow-wrap: anywhere;
+		text-align: left;
 		white-space: normal;
 	}
 
@@ -636,6 +641,29 @@ $cell-padding: 8px;
 		&.is-danger {
 			background: #eba3a3;
 			color: #570000;
+		}
+	}
+
+	// A failed process is its label on one line with the warning mark; why is the badge's tooltip. A label longer than its room ends
+	// in «…».
+	.woodev-records__failure {
+		display: flex;
+
+		.woodev-records__badge {
+			gap: 4px;
+			white-space: nowrap;
+		}
+
+		.woodev-records__badge-label {
+			overflow: hidden;
+			text-overflow: ellipsis;
+		}
+
+		.dashicons {
+			flex: none;
+			font-size: 16px;
+			height: 16px;
+			width: 16px;
 		}
 	}
 

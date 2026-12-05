@@ -7,6 +7,9 @@
 
 namespace Woodev\Tests\Unit\Marketplace\Admin\Product;
 
+use Woodev\Framework\Marketplace\Flows\Article_Display;
+use Woodev\Framework\Marketplace\Links\Unit_Key;
+use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace\Fake_Sellable_Units;
 use Woodev\Framework\Marketplace\Account\Account;
 use Woodev\Framework\Marketplace\Admin\Diagnostics\Logging;
 use Woodev\Framework\Marketplace\Admin\Product\Panel_Reader;
@@ -85,6 +88,31 @@ final class PanelReaderNotesTest extends Products_Test_Case {
 		$this->assertNull( $rows[403]['note'] );
 	}
 
+	public function test_a_variation_without_a_card_shows_its_article_in_the_marketplaces_words_not_the_unit_key(): void {
+		$parent = $this->add_product(
+			[
+				'id'       => 500,
+				'type'     => 'variable',
+				'children' => [ 501 ],
+			]
+		);
+		$child  = $this->add_product(
+			[
+				'id'        => 501,
+				'parent_id' => 500,
+				'type'      => 'variation',
+				'sku'       => Unit_Key::encode( 'coat', 'M' ),
+			]
+		);
+
+		$child->shouldReceive( 'get_image_id' )->andReturn( 0 );
+		$child->shouldReceive( 'managing_stock' )->andReturn( false );
+
+		$rows = $this->panel_reader( null, new Article_Display( new Fake_Sellable_Units() ) )->parent_block( $this->account(), $parent )['rows'];
+
+		$this->assertSame( 'coat · M', $rows[0]['offer_id'] );
+	}
+
 	public function test_an_adapter_without_notes_gives_a_block_without_one(): void {
 		$product = $this->add_product( [ 'id' => 303 ] );
 		$this->add_link( $product, Link_Record::STATE_CREATED );
@@ -104,10 +132,11 @@ final class PanelReaderNotesTest extends Products_Test_Case {
 	/**
 	 * The reader over the harness' stores.
 	 *
-	 * @param Link_Notes|null $notes What the adapter says about links.
+	 * @param Link_Notes|null      $notes    What the adapter says about links.
+	 * @param Article_Display|null $articles How an article is shown.
 	 * @return Panel_Reader
 	 */
-	private function panel_reader( ?Link_Notes $notes ): Panel_Reader {
+	private function panel_reader( ?Link_Notes $notes, ?Article_Display $articles = null ): Panel_Reader {
 		$facts = new class() implements Product_Tab_Facts {
 			public function card_url( Link_Record $link ): string {
 				return '';
@@ -147,7 +176,7 @@ final class PanelReaderNotesTest extends Products_Test_Case {
 			$facts,
 			null,
 			false,
-			null,
+			$articles,
 			$notes
 		);
 	}

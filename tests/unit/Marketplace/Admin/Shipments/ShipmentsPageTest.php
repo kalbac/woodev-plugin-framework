@@ -46,6 +46,7 @@ final class ShipmentsPageTest extends Shipments_Test_Case {
 		$this->assertSame( [ 'create', 'refresh', 'bulk-move' ], array_column( $definition['bulk_actions'], 'id' ) );
 		$this->assertSame( [ 'q', 'state', 'reship' ], array_column( $definition['filters'], 'id' ) );
 		$this->assertNotNull( $definition['children'] );
+		$this->assertStringStartsWith( 'На этой странице отображаются ', $definition['messages']['description'] );
 		$this->assertStringNotContainsString( 'Ozon', (string) wp_json_encode( $definition ) );
 	}
 

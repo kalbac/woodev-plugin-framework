@@ -9,6 +9,8 @@
 namespace Woodev\Tests\Unit\Marketplace\Admin\Products;
 
 use Brain\Monkey\Functions;
+use Woodev\Framework\Admin\Records\Activity_Normalizer;
+use Woodev\Framework\Marketplace\Admin\Shared\Sync_Reason_Text;
 use Woodev\Framework\Marketplace\Admin\Shared\Link_Note;
 use Woodev\Framework\Marketplace\Diagnostics\Sync_Reason;
 use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace\Fake_Link_Notes;
@@ -555,6 +557,44 @@ final class SiteProductsProviderTest extends Products_Test_Case {
 
 		$this->assertSame( 'Отправка цены', $process['label'] );
 		$this->assertSame( 'failed', $process['state'] );
+		$this->assertSame( strip_tags( Sync_Reason_Text::sentence( new Sync_Reason( Sync_Reason::PRICE_GROUP_DIFFERS, [ 'message' => 'held' ] ) ) ), $process['text'], 'A reason with a code is named in the words of the product\'s dialog.' );
+	}
+
+	public function test_a_failed_send_without_a_reason_code_says_so_and_keeps_the_raw_error_out_of_the_list(): void {
+		$link_id = (int) $this->link_of( 10 )->link_id();
+		$this->intents()->record( $this->account_id, $link_id, 22, Sync_State_Store::KIND_STOCK, [ 'stock' => 4 ] );
+		$this->db->query( $this->db->prepare( 'UPDATE %i SET error_code = %s, last_error = %s WHERE link_id = %d', Sqlite_Tables::table( 'sync_state' ), '', 'HTTP 500 raw', $link_id ) );
+
+		$process = $this->by_id( $this->list_body() )[ $this->row_id( 10 ) ]['activity']['processes'][0];
+
+		$this->assertSame( 'failed', $process['state'] );
+		$this->assertSame( 'Последняя попытка не удалась', $process['text'] );
+	}
+
+	public function test_a_parent_row_says_why_the_sends_of_its_variations_failed(): void {
+		$fail = function ( int $product, string $code, string $message ): void {
+			$link_id = (int) $this->link_of( $product )->link_id();
+			$this->intents()->record( $this->account_id, $link_id, 0, Sync_State_Store::KIND_PRICE, [ 'price' => '120.00' ] );
+			$this->db->query( $this->db->prepare( 'UPDATE %i SET error_code = %s, last_error = %s WHERE link_id = %d AND kind = %s', Sqlite_Tables::table( 'sync_state' ), $code, $message, $link_id, Sync_State_Store::KIND_PRICE ) );
+		};
+		$text = function (): string {
+			return $this->by_id( $this->list_body() )[ $this->row_id( 20 ) ]['activity']['processes'][0]['text'];
+		};
+		$this->links()->insert_if_absent( Link_Record::offer( $this->account_id, 22, 20, 'KR-BLUE', [ 'card_state' => Link_Record::STATE_CREATED ] ) );
+
+		$held = strip_tags( Sync_Reason_Text::sentence( new Sync_Reason( Sync_Reason::PRICE_GROUP_DIFFERS ) ) );
+		$two  = sprintf( _n( '%d вариант', '%d вариантов', 2, 'woodev-plugin-framework' ), 2 );
+
+		$fail( 21, Sync_Reason::PRICE_GROUP_DIFFERS, 'held' );
+		$fail( 22, Sync_Reason::PRICE_GROUP_DIFFERS, 'held' );
+
+		$this->assertSame( $two . ': ' . $held, $text(), 'A shared reason is said once.' );
+
+		$fail( 22, Sync_Reason::PRICE_QUARANTINED, str_repeat( 'Карантин. ', 100 ) );
+
+		$long = $text();
+		$this->assertStringStartsWith( $two . ': ' . $held . "\nКарантин.", $long, 'Different reasons stand a line each.' );
+		$this->assertSame( Activity_Normalizer::MAX_TEXT_LENGTH, mb_strlen( $long ), 'Cut to what the table accepts.' );
 	}
 
 	public function test_the_account_line_blocks_detach_while_another_holder_has_the_claim(): void {

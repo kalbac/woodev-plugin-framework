@@ -73,7 +73,7 @@ final class OrderUnitListTest extends TestCase {
 		$html = $this->unit_list()->render( $this->order() );
 
 		$this->assertSame( 2, substr_count( $html, 'Футболка' ) );
-		$this->assertSame( 2, substr_count( $html, 'coat · M' ), 'The article and the size, not the unit key.' );
+		$this->assertSame( 2, substr_count( $html, '<td class="woodev-mp-units__article"><span title="coat · M">coat · M</span></td>' ), 'The article and the size, not the unit key; the full value stays in the title when the cell is cut.' );
 		$this->assertStringNotContainsString( 'coat|M', $html );
 		$this->assertStringContainsString( '<span class="woodev-mp-badge is-neutral">На сборке</span>', $html );
 		$this->assertStringContainsString( '<span class="woodev-mp-badge is-danger">Отменено</span> <span class="description">Отменено покупателем</span>', $html );
