@@ -107,16 +107,6 @@ if ( ! class_exists( 'Woodev_Payment_Gateway_Payment_Token' ) ) :
 		}
 
 		/**
-		 * Returns true if this payment token represents the removed eCheck payment type.
-		 *
-		 * @return boolean false — eCheck removed in v2.0.0
-		 * @deprecated v2.0.0 eCheck payment type removed
-		 */
-		public function is_echeck() {
-			return false;
-		}
-
-		/**
 		 * Returns the payment type.
 		 *
 		 * @return string the payment type
