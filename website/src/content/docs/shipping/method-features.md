@@ -89,6 +89,8 @@ $shipping = Order_Currency::to_shop( $order, (float) $order->get_shipping_total(
 
 The base export (`Abstract_Shipment_Handler::export()`) refuses, with a message for the merchant, a foreign-currency order that is paid on receipt, and one without a saved rate when the method takes shop-currency amounts. If your plugin creates shipments by a path of its own, ask `Order_Currency::export_refusal( $order )` there.
 
+So that a shop never takes such an order, checkout does not offer payment on receipt for it either: while a framework delivery method is chosen and the buyer pays in another currency (when an existing order is paid, on the pay-for-order page or through the Store API, while that order is in another currency), the gateways of `woodev_shipping_insurance_cod_gateways` are removed from classic and block checkout. This needs the plugin's `Checkout_Handler`. It happens after `woodev_shipping_available_payment_gateways`, so that filter cannot bring them back. Shops with one currency and delivery methods of other plugins are not affected.
+
 An order that keeps no usable rate is never converted by guess: `Order_Currency::to_shop()`, `from_shop()`, `Carrier_Order_Lines::from_order_in_shop_currency()` and, for a method with the declaration, the two `resolve_*_for_order()` calls throw `UnexpectedValueException` with a message for the merchant.
 
 The admin order wizard edits such an order in its own currency. A method with the declaration is asked in the shop currency and its prices are shown converted back; without a saved rate it offers no tariff and says why. A method without it is asked with the order's amounts. Adding a product to a saved order without a rate needs its price typed in the order currency.
@@ -344,7 +346,7 @@ final class My_Carrier_Cod_Method extends Shipping_Method_Courier {
 
 This is a static method, not a feature in `$this->supports`. WooCommerce collects a cart's packages before it builds the method objects, so an instance setting would be read too late. Every instance of the method then recalculates when the customer changes the payment method.
 
-To offer only some payment gateways with a delivery method, which is a different thing, filter `woodev_shipping_available_payment_gateways`. It receives the available gateways, the chosen shipping method (or `null`) and the chosen pickup point (or `null`), and returns the gateways to offer.
+To offer only some payment gateways with a delivery method, which is a different thing, filter `woodev_shipping_available_payment_gateways`. It receives the available gateways, the chosen shipping method (or `null`) and the chosen pickup point (or `null`), and returns the gateways to offer. The framework removes one kind on its own, afterwards: [payment on receipt in another currency](#exporting-an-order-placed-in-another-currency).
 
 ## City limit
 
