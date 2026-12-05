@@ -14,13 +14,13 @@ defined( 'ABSPATH' ) || exit;
  * marketplace and the card keeps selling ({@see Detach_Warning_Text}). With this interface the adapter says it in its own words,
  * for a marketplace where the sentence of the framework is not exact.
  *
- * @since 2.1.43
+ * @since 2.1.44
  */
 interface Detach_Warning {
 	/**
 	 * Words the warning of taking a link off.
 	 *
-	 * @since 2.1.43
+	 * @since 2.1.44
 	 *
 	 * @return string Whole sentences, shown to the merchant; an empty string keeps the framework's.
 	 */

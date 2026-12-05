@@ -145,7 +145,7 @@ final class Site_Orders_Shipments {
 	 * The plan over the asked orders. Calls no marketplace.
 	 *
 	 * @since 2.1.28
-	 * @since 2.1.44 The action of one order draws no counts and no sentence about them.
+	 * @since 2.1.45 The action of one order draws no counts and no sentence about them.
 	 *
 	 * @param Account             $account Account.
 	 * @param \WC_Order[]         $orders  Orders of the account.
@@ -194,7 +194,7 @@ final class Site_Orders_Shipments {
 	 * Puts the goods of the asked orders into the chosen shipment.
 	 *
 	 * @since 2.1.28
-	 * @since 2.1.44 The action of one order draws no counts and no sentence about them.
+	 * @since 2.1.45 The action of one order draws no counts and no sentence about them.
 	 *
 	 * @param Account             $account Account.
 	 * @param \WC_Order[]         $orders  Orders of the account.

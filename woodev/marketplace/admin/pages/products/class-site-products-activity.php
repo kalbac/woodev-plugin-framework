@@ -95,7 +95,7 @@ final class Site_Products_Activity {
 	 * @param callable|null       $clock          Returns the Unix time; the system clock when null.
 	 * @param Bulk_Run_Store|null $runs     The bulk runs; the account line says nothing about them when null.
 	 * @param callable|null       $recover        `function ( int $account_id ): void` — the recovery check the line's read makes for a run in progress.
-	 * @param bool                $waiting_rows_open Whether the processes that only wait for the marketplace leave their row usable, since 2.1.44.
+	 * @param bool                $waiting_rows_open Whether the processes that only wait for the marketplace leave their row usable, since 2.1.45.
 	 */
 	public function __construct( Task_Ledger $ledger, \wpdb $db, string $sync_table, string $accounts_table, ?callable $clock = null, ?Bulk_Run_Store $runs = null, ?callable $recover = null, bool $waiting_rows_open = false ) {
 		$this->ledger         = $ledger;

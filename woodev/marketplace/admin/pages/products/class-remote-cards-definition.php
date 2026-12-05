@@ -88,7 +88,7 @@ final class Remote_Cards_Definition {
 	 * @param string                                      $marketplace Merchant-facing marketplace name.
 	 * @param bool                                        $importable  Whether the adapter can import cards: only then the table offers «Импортировать» and selects rows.
 	 * @param bool                                        $grouped     Whether the rows are cards over units.
-	 * @param string                                      $detach_warning The adapter's warning of taking a link off, '' for the framework's. Added in 2.1.43.
+	 * @param string                                      $detach_warning The adapter's warning of taking a link off, '' for the framework's. Added in 2.1.44.
 	 * @return array<string,mixed>
 	 */
 	public static function build( array $accounts, string $marketplace, bool $importable = false, bool $grouped = false, string $detach_warning = '' ): array {

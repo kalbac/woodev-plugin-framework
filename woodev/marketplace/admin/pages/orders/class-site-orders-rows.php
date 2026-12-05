@@ -134,7 +134,7 @@ final class Site_Orders_Rows {
 	 * this one, so the select keeps showing it.
 	 *
 	 * @since 2.1.13
-	 * @since 2.1.43 One option per name, and the selected code.
+	 * @since 2.1.44 One option per name, and the selected code.
 	 *
 	 * @param array<string,int> $counts   Orders by stored posting status.
 	 * @param string            $selected The stored posting status the table is filtered by, or ''.
@@ -164,7 +164,7 @@ final class Site_Orders_Rows {
 	/**
 	 * The codes among the given ones that are shown under the same name as a code.
 	 *
-	 * @since 2.1.43
+	 * @since 2.1.44
 	 *
 	 * @param string   $code  A stored posting status.
 	 * @param string[] $codes Stored posting statuses.

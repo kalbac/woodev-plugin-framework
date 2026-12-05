@@ -37,9 +37,9 @@ final class Site_Products_Definition {
 	 * @param string                                      $marketplace Merchant-facing marketplace name.
 	 * @param array<int,array{value:string,label:string}> $categories  Product categories for the filter.
 	 * @param string[]                                    $withheld    Action ids the adapter cannot serve (for example linking without the import capability).
-	 * @param string                                      $detach_warning The adapter's warning of taking a link off ({@see Detach_Warning_Text}), '' for the framework's. Added in 2.1.43.
+	 * @param string                                      $detach_warning The adapter's warning of taking a link off ({@see Detach_Warning_Text}), '' for the framework's. Added in 2.1.44.
 	 * @param bool                                        $waiting_reset Whether a row that waits for the marketplace may carry its own
-	 *                                                              «Сбросить состояние» (since 2.1.44).
+	 *                                                              «Сбросить состояние» (since 2.1.45).
 	 * @return array<string,mixed>
 	 */
 	public static function build( array $accounts, string $marketplace, array $categories, array $withheld = [], string $detach_warning = '', bool $waiting_reset = false ): array {

@@ -237,7 +237,7 @@ final class Flush_Sync_Runner {
 	 * the hourly check of {@see self::ensure_schedules()}. A switched-off or foreign account and one that already has its
 	 * flush get nothing, so saving again queues nothing more.
 	 *
-	 * @since 2.1.43
+	 * @since 2.1.44
 	 *
 	 * @param int|string $account_id Account id (the `account_saved` action's argument).
 	 * @return void

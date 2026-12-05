@@ -122,7 +122,7 @@ final class Site_Products_Provider implements Records_Provider, Provides_Field_O
 	 * @param Site_Products_Bulk      $bulk       Bulk actions.
 	 * @param Warehouse_Options       $warehouses Warehouses of an account.
 	 * @param License_Gate            $license    Licence gate.
-	 * @param array<string,mixed>     $config     `adapter_id`, `marketplace`, `withheld`; for an adapter that sells units, `articles`; for one that keeps notes about links, `notes`; for one that words the warning of taking a link off, `detach_warning` (since 2.1.43); for one whose waiting rows stay usable, `waiting_rows_open` (since 2.1.44).
+	 * @param array<string,mixed>     $config     `adapter_id`, `marketplace`, `withheld`; for an adapter that sells units, `articles`; for one that keeps notes about links, `notes`; for one that words the warning of taking a link off, `detach_warning` (since 2.1.44); for one whose waiting rows stay usable, `waiting_rows_open` (since 2.1.45).
 	 * @param Bulk_Run_Runner|null    $runs       Bulk runs of the «все по фильтру» mode.
 	 * @param Bulk_Run_Store|null     $run_store  Their store.
 	 */
@@ -357,7 +357,7 @@ final class Site_Products_Provider implements Records_Provider, Provides_Field_O
 	 * Replans from current state and applies an action.
 	 *
 	 * @since 2.1.4
-	 * @since 2.1.44 An accepted reset of a waiting row answers with the rows as they are now.
+	 * @since 2.1.45 An accepted reset of a waiting row answers with the rows as they are now.
 	 *
 	 * @param array<string,string> $context Resolved context.
 	 * @param string               $action  Action id.
@@ -934,7 +934,7 @@ final class Site_Products_Provider implements Records_Provider, Provides_Field_O
 	/**
 	 * The rows a reset of the asked ones redraws: each of them, and the variable product above a variation.
 	 *
-	 * @since 2.1.44
+	 * @since 2.1.45
 	 *
 	 * @param Account  $account Account.
 	 * @param string[] $row_ids Row ids that were reset.

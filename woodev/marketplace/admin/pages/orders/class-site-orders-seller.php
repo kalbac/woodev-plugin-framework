@@ -199,7 +199,7 @@ final class Site_Orders_Seller {
 	 * The plan of an action over the asked orders. Calls no marketplace.
 	 *
 	 * @since 2.1.27
-	 * @since 2.1.44 An action on one order or one unit draws no counts and no sentence about them.
+	 * @since 2.1.45 An action on one order or one unit draws no counts and no sentence about them.
 	 *
 	 * @param Account             $account   Account.
 	 * @param string              $engine_id Action id.
@@ -229,7 +229,7 @@ final class Site_Orders_Seller {
 	 * Applies an action to the asked orders.
 	 *
 	 * @since 2.1.27
-	 * @since 2.1.44 An action on one order or one unit draws no counts and no sentence about them.
+	 * @since 2.1.45 An action on one order or one unit draws no counts and no sentence about them.
 	 *
 	 * @param Account             $account   Account.
 	 * @param string              $engine_id Action id.

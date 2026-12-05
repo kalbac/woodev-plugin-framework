@@ -282,7 +282,7 @@ final class Orders_Analytics_Query {
 	 * @param int[]    $accounts Account ids.
 	 * @param string[] $statuses The marketplace statuses that wait on the shop (packing, shipping).
 	 * @param string   $before   GMT `Y-m-d H:i:s`: a posting that has waited since before it is stuck.
-	 * @return array{count:int,items:array<int,array{account:int,posting:string,member_ids:string[],order_id:int,status:string,waiting_since:string}>} `posting` is the registry key; `member_ids` since 2.1.43.
+	 * @return array{count:int,items:array<int,array{account:int,posting:string,member_ids:string[],order_id:int,status:string,waiting_since:string}>} `posting` is the registry key; `member_ids` since 2.1.44.
 	 */
 	public function stuck( array $accounts, array $statuses, string $before ): array {
 		if ( [] === $accounts || [] === $statuses ) {

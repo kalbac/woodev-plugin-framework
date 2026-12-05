@@ -25,7 +25,7 @@ if ( ! class_exists( __NAMESPACE__ . '\\Foreign_Currency_Payments' ) ) :
 	 *
 	 * @internal
 	 *
-	 * @since 2.1.43
+	 * @since 2.1.44
 	 */
 	final class Foreign_Currency_Payments {
 		/**
@@ -42,7 +42,7 @@ if ( ! class_exists( __NAMESPACE__ . '\\Foreign_Currency_Payments' ) ) :
 		 * The callback is run here, on `rest_dispatch_request`, because only that lets a `finally` forget the order:
 		 * an exception skips `rest_request_after_callbacks`, and the next request of the same process would pay it.
 		 *
-		 * @since 2.1.43
+		 * @since 2.1.44
 		 *
 		 * @param mixed                $result  what an earlier filter dispatched; null to run the route.
 		 * @param mixed                $request the dispatched REST request.
@@ -71,7 +71,7 @@ if ( ! class_exists( __NAMESPACE__ . '\\Foreign_Currency_Payments' ) ) :
 		/**
 		 * The gateways without those that are payment on receipt for a foreign-currency delivery.
 		 *
-		 * @since 2.1.43
+		 * @since 2.1.44
 		 *
 		 * @param array<string, \WC_Payment_Gateway> $gateways available gateways, keyed by gateway id.
 		 * @return array<string, \WC_Payment_Gateway>
