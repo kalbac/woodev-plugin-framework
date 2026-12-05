@@ -323,6 +323,17 @@ final class Remote_Cards_Definition {
 				'scope_sentence' => __( 'Итог действия по фильтру: что сделано и что пропущено.', 'woodev-plugin-framework' ),
 				'fields'         => $run,
 			],
+			[
+				'id'             => Site_Products_Bulk::RUN_HIDE,
+				'label'          => __( 'Скрыть', 'woodev-plugin-framework' ),
+				'effect'         => 'mutate',
+				'interaction'    => 'dialog',
+				'scope'          => 'account',
+				'capability'     => 'manage_woocommerce',
+				'skip_preview'   => true,
+				'scope_sentence' => __( 'Строка о законченном действии исчезнет с обеих вкладок товаров.', 'woodev-plugin-framework' ),
+				'fields'         => $run,
+			],
 		];
 	}
 

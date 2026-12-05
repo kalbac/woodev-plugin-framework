@@ -1388,6 +1388,11 @@ own price, a price from a product field, an unresolved currency or an unreadable
 link's price switch is **not** a skip (the pull is explicit, #1797); a missing or foreign-currency marketplace price is known only
 to the job and goes to the error log.
 
+**«Скрыть» on a finished run line** (`bulk_hide`, both tables): a quiet account action — no dialog, and the line action carries
+`quiet`, so the browser draws it as a link beside «Подробнее». `Bulk_Run_Store::hide()` writes `hidden` into the run's cursor
+(no schema change) and refuses a running run; the line then stays off both tabs until the next run. Untouched, it still leaves
+24 hours after the finish.
+
 ## Export of grouped cards and marketplaces without a task number (#1999)
 
 Card WF2 of the Wildberries design (`2.1.21`). Three **optional** interfaces under `flows/`; an adapter that implements none behaves

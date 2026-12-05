@@ -175,7 +175,7 @@ final class BulkRunProviderTest extends Products_Test_Case {
 			$this->assertSame( Site_Products_Bulk::LINK_BY_ARTICLE !== $action, $declared['all_matching'], $action . ' — «Связать по артикулу» is an account action, not part of A.' );
 		}
 
-		foreach ( [ Site_Products_Bulk::RUN_STOP, Site_Products_Bulk::RUN_REPORT ] as $button ) {
+		foreach ( [ Site_Products_Bulk::RUN_STOP, Site_Products_Bulk::RUN_REPORT, Site_Products_Bulk::RUN_HIDE ] as $button ) {
 			$this->assertSame( 'account', $definition->get_action( $button )['scope'] );
 			$this->assertSame( [ 'hidden' ], array_column( $definition->get_action( $button )['fields'], 'type' ) );
 		}
@@ -385,7 +385,7 @@ final class BulkRunProviderTest extends Products_Test_Case {
 
 		$this->assertFalse( $line['active'] );
 		$this->assertSame( 'Готово: товаров 3; изменено 5, пропущено 1, не удалось 0.', $line['text'] );
-		$this->assertSame( [ Site_Products_Bulk::RUN_REPORT ], array_column( $line['actions'], 'action' ) );
+		$this->assertSame( [ Site_Products_Bulk::RUN_REPORT, Site_Products_Bulk::RUN_HIDE ], array_column( $line['actions'], 'action' ) );
 
 		$this->now += Site_Products_Run_Line::SHOW_FINISHED_SECONDS + 5;
 
@@ -481,6 +481,36 @@ final class BulkRunProviderTest extends Products_Test_Case {
 		$after = $this->through_preview( Site_Products_Bulk::RUN_STOP, $this->matching->preview( $this->context(), Site_Products_Bulk::RUN_STOP, [], $payload ) );
 
 		$this->assertFalse( $after['can_apply'], 'A run that is over cannot be stopped.' );
+	}
+
+	public function test_a_hidden_finished_run_leaves_the_line_until_the_next_run(): void {
+		$this->matching->apply_matching( $this->context(), Site_Products_Bulk::RESET, $this->query(), [] );
+		$payload = [ Site_Products_Bulk::RUN_FIELD => $this->current()->run_id() ];
+
+		$this->matching->apply( $this->context(), Site_Products_Bulk::RUN_HIDE, [], $payload );
+		$this->assertFalse( $this->current()->is_hidden(), 'A running run cannot be hidden.' );
+
+		$this->matching->apply( $this->context(), Site_Products_Bulk::RUN_STOP, [], $payload );
+		$line = Site_Products_Run_Line::line( $this->current(), $this->current()->finished_at() );
+
+		$this->assertSame( [ Site_Products_Bulk::RUN_REPORT, Site_Products_Bulk::RUN_HIDE ], array_column( $line['actions'], 'action' ) );
+		$this->assertTrue( $line['actions'][1]['quiet'] );
+
+		$definition = Records_Definition::from_array( $this->matching->get_definition( $this->context() ) );
+		$normalized = Activity_Normalizer::account( $definition, [ 'active' => false, 'observed_at' => Activity_Normalizer::now() ] + $line );
+
+		$this->assertTrue( $normalized['actions'][1]['quiet'], 'The engine keeps the link look.' );
+
+		$answer = $this->matching->apply( $this->context(), Site_Products_Bulk::RUN_HIDE, [], $payload );
+		$body   = Action_Response::apply( $definition, $definition->get_action( Site_Products_Bulk::RUN_HIDE ), $answer );
+
+		$this->assertSame( 'done', $body['status'] );
+		$this->assertNull( Site_Products_Run_Line::line( $this->current(), $this->current()->finished_at() ) );
+		$this->assertSame( Bulk_Run::CANCELLED, $this->current()->state(), 'Only the line is hidden: the run and its report stay.' );
+
+		$this->matching->apply_matching( $this->context(), Site_Products_Bulk::RESET, $this->query(), [] );
+
+		$this->assertNotNull( Site_Products_Run_Line::line( $this->current(), 0 ) );
 	}
 
 	public function test_the_stop_dialog_for_a_run_that_is_gone_says_so(): void {

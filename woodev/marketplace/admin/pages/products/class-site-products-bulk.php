@@ -80,6 +80,7 @@ final class Site_Products_Bulk {
 	 */
 	public const RUN_STOP   = 'bulk_stop';
 	public const RUN_REPORT = 'bulk_report';
+	public const RUN_HIDE   = 'bulk_hide';
 	public const RUN_FIELD  = 'run_id';
 
 	/**

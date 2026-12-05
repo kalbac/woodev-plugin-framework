@@ -254,11 +254,14 @@ final class Activity_Normalizer {
 			throw new \UnexpectedValueException( 'an account line button needs a label.' );
 		}
 
-		return [
+		$button = [
 			'action'  => $id,
 			'label'   => $label,
 			'payload' => self::line_payload( $definition, $id, $entry['payload'] ?? [] ),
 		];
+
+		// A minor control (since 2.1.39), which the browser draws as a link.
+		return true === ( $entry['quiet'] ?? false ) ? $button + [ 'quiet' => true ] : $button;
 	}
 
 	/**

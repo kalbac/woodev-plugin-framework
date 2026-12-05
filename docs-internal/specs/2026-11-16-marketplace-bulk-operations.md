@@ -231,6 +231,8 @@ its turn comes:
     строке».
 - The finished row stays until the next run replaces it; the account line shows its result for 24 hours after `finished_at`
   **(proposal)**, with «Подробнее».
+- (#1837) Beside «Подробнее» a finished line has the link «Скрыть» (`bulk_hide`): it removes the line from both product tabs
+  until the next run; the 24 hours still apply.
 - While a run is `running` the line's buttons are «Остановить» (`bulk_stop`, payload `{ run_id }` of the run on the line — §2.3) and «Подробнее»; every `all_matching` action is blocked on
   that account with the running sentence. «Остановить» says: «Обработка остановится после текущей части. То, что уже поставлено в
   очередь, будет отправлено».

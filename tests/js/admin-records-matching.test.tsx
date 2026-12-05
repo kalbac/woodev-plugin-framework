@@ -569,6 +569,18 @@ describe( 'the account line with buttons', () => {
 		expect( lineButton( 'Подробнее' ) ).toBeInTheDocument();
 	} );
 
+	test( 'a quiet button of the line is drawn as a link', async () => {
+		const actions = [
+			{ action: 'bulk_report', label: 'Подробнее', payload: { run_id: 'r9f2' } },
+			{ action: 'bulk_stop', label: 'Скрыть', payload: { run_id: 'r9f2' }, quiet: true },
+		];
+		serve( { account: { ...LINE, active: false, actions } } );
+		await renderWithLine();
+
+		expect( lineButton( 'Скрыть' ) ).toHaveClass( 'is-link' );
+		expect( lineButton( 'Подробнее' ) ).toHaveClass( 'is-secondary' );
+	} );
+
 	test( 'a line that is neither active nor has buttons draws nothing', async () => {
 		serve( { account: account( { text: 'Тихо.' } ) } );
 		await renderPage();

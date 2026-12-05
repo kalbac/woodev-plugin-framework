@@ -11837,6 +11837,10 @@ msgstr ""
 msgid "Будет затронуто %s по фильтру."
 msgstr ""
 
+#: marketplace/admin/pages/products/class-remote-cards-definition.php:334
+msgid "Строка о законченном действии исчезнет с обеих вкладок товаров."
+msgstr ""
+
 #: marketplace/admin/pages/products/class-site-products-run-line.php:171
 msgid "Заранее товары не проверяются: часть из них действие может пропустить, даже все. Сколько и почему — после обработки по кнопке «Подробнее» в строке аккаунта."
 msgstr ""

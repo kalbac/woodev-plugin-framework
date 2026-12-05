@@ -962,7 +962,7 @@ final class RemoteCardsBulkImportTest extends Remote_Cards_Test_Case {
 		$this->assertTrue( $finished['active'], 'The cards the run queued are still being imported.' );
 		$this->assertStringContainsString( 'Поставлено в очередь на импорт: 30 карточек; пропущено 0. Результат каждой карточки — в её строке.', $finished['text'] );
 		$this->assertStringContainsString( 'Импортируем карточки…', $finished['text'] );
-		$this->assertSame( [ Site_Products_Bulk::RUN_REPORT ], array_column( $finished['actions'], 'action' ) );
+		$this->assertSame( [ Site_Products_Bulk::RUN_REPORT, Site_Products_Bulk::RUN_HIDE ], array_column( $finished['actions'], 'action' ) );
 	}
 
 	public function test_a_finished_run_of_the_products_table_does_not_hide_the_imports_that_are_going(): void {
@@ -979,7 +979,7 @@ final class RemoteCardsBulkImportTest extends Remote_Cards_Test_Case {
 		$this->assertTrue( $line['active'], 'Imports are going, whatever an old run says.' );
 		$this->assertStringContainsString( 'Готово: товаров 5', $line['text'] );
 		$this->assertStringContainsString( 'Импортируем карточки…', $line['text'] );
-		$this->assertSame( [ Site_Products_Bulk::RUN_REPORT ], array_column( $line['actions'], 'action' ), 'The old run keeps its own button.' );
+		$this->assertSame( [ Site_Products_Bulk::RUN_REPORT, Site_Products_Bulk::RUN_HIDE ], array_column( $line['actions'], 'action' ), 'The old run keeps its own buttons.' );
 	}
 
 	public function test_the_running_import_does_not_say_it_twice(): void {
@@ -1015,6 +1015,10 @@ final class RemoteCardsBulkImportTest extends Remote_Cards_Test_Case {
 
 		$this->assertSame( 'Уже на сайте', $report['groups'][0]['reason'] );
 		$this->assertFalse( $report['can_apply'] );
+
+		$this->matching_provider()->apply( $this->context(), Site_Products_Bulk::RUN_HIDE, [], [ Site_Products_Bulk::RUN_FIELD => $run_id ] );
+
+		$this->assertTrue( $this->runs->find( $this->account_id )->is_hidden(), '«Скрыть» works from the cards tab too.' );
 
 		$this->put_cards( $this->cards( 5, 'C-' ) );
 		$next = $this->start_run( $this->query() );

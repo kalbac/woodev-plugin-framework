@@ -73,7 +73,7 @@ final class Remote_Cards_Run_Actions {
 	 * @return bool
 	 */
 	public static function is_line_action( string $action ): bool {
-		return in_array( $action, [ Site_Products_Bulk::RUN_STOP, Site_Products_Bulk::RUN_REPORT ], true );
+		return in_array( $action, [ Site_Products_Bulk::RUN_STOP, Site_Products_Bulk::RUN_REPORT, Site_Products_Bulk::RUN_HIDE ], true );
 	}
 
 	/**
@@ -250,6 +250,21 @@ final class Remote_Cards_Run_Actions {
 				'action_status_queued'  => $text,
 			],
 		];
+	}
+
+	/**
+	 * «Скрыть»: takes the finished run the merchant saw off the line of both product tables.
+	 *
+	 * @since 2.1.39
+	 *
+	 * @param Account             $account Account.
+	 * @param array<string,mixed> $payload Validated fields: the id of the run the button belongs to.
+	 * @return array<string,mixed>
+	 */
+	public function apply_hide( Account $account, array $payload ): array {
+		$this->runs->hide( $account->id(), (string) ( $payload[ Site_Products_Bulk::RUN_FIELD ] ?? '' ) );
+
+		return Site_Products_Run_Line::hidden_answer();
 	}
 
 	/**

@@ -367,6 +367,10 @@ final class Site_Products_Provider implements Records_Provider, Provides_Field_O
 			return $this->report_preview( $context, $payload );
 		}
 
+		if ( Site_Products_Bulk::RUN_HIDE === $action ) {
+			return $this->hide_apply( $context, $payload );
+		}
+
 		$call = $this->prepare( $context, $action, $ids, $payload );
 
 		return $this->bulk->apply( $call['account'], $action, $call['offers'], $call['editable'], $call['warehouse'], $call['category'] );
@@ -659,6 +663,23 @@ final class Site_Products_Provider implements Records_Provider, Provides_Field_O
 			'groups'         => $run->report(),
 			'can_apply'      => false,
 		];
+	}
+
+	/**
+	 * «Скрыть»: takes the finished run the merchant saw off the line of both product tables.
+	 *
+	 * @param array<string,string> $context Resolved context.
+	 * @param array<string,mixed>  $payload Validated fields: the id of the run the button belongs to.
+	 * @return array<string,mixed>
+	 */
+	private function hide_apply( array $context, array $payload ): array {
+		$account = $this->account( $context );
+
+		if ( null !== $account && null !== $this->run_store ) {
+			$this->run_store->hide( $account->id(), (string) ( $payload[ Site_Products_Bulk::RUN_FIELD ] ?? '' ) );
+		}
+
+		return Site_Products_Run_Line::hidden_answer();
 	}
 
 	/**

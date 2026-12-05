@@ -40,6 +40,8 @@ export interface AccountLineAction {
 	action: string;
 	label: string;
 	payload: Record< string, string >;
+	/** A minor control («Скрыть»): drawn as a link. */
+	quiet?: boolean;
 }
 
 /** Work that belongs to the whole account (not to a row). */
