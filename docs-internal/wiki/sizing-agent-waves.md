@@ -1,8 +1,8 @@
 # Sizing a wave of Claude workers
 
-> Compiled reference. Last compiled: 2026-11-25 (s245). Operator decision, 25.11.2026: there is no fixed worker count.
-> On the Mac the only brake is the shared Claude limit (5-hour and weekly). This replaces the «at most 3 workers» rule
-> of 10.11.2026 (s224).
+> Compiled reference. Last compiled: 2026-12-05 (Antigravity added). Operator decision, 25.11.2026: there is no fixed
+> worker count. On the Mac the only brake on Claude workers is the shared Claude limit (5-hour and weekly). This replaces
+> the «at most 3 workers» rule of 10.11.2026 (s224). Workers of other providers draw their own limits (below).
 
 **This page is the one place the procedure lives.** Every other document points here.
 
@@ -17,7 +17,8 @@
   (froze on 22.10.2026).
 - Parallel workers still need disjoint files.
 - At a weekly figure of about 95 % or on the operator's word, the coordinator-only mode applies instead of this
-  formula: at most two workers, none of them Claude (coordinator memory `low-claude-limit-means-coordinator-only`).
+  formula: at most two workers, none of them drawing the Claude limit (coordinator memory
+  `low-claude-limit-means-coordinator-only`).
 
 ## 1. Read the limit
 
@@ -33,12 +34,27 @@ It prints the 5-hour («Current session»), weekly and Fable weekly percentages 
 | `orca account list --json` → `result.rateLimits.claude` (`session`, `weekly`, `fableWeekly`, `updatedAt`) | **cached**: read 100–140 s old. Orca's usage-tracking docs: refreshed about every 15 minutes while its window is visible and focused, and on refocus after 5 minutes — an unattended run can be much older | fallback, only after checking `updatedAt` ([gotcha](../gotchas/orca-account-list-serves-a-cached-rate-limit.md)) |
 | a session's status line (`rate_limits.five_hour` / `seven_day` `.used_percentage`) | what that session last received; absent before its first API response, stale while it idles | a glance only |
 | Codex rollout `rate_limits` | Codex's own limit | not a Claude source |
+| `agy usage` | Antigravity's own limits, **remaining** % (see below) | not a Claude source |
 
 `claude -p "/usage"` as a scripted command was not found in the documentation (only the status-line page was read), so
 treat its output format as unstable. Both computers draw **one** limit: at 22:01 on 25.11.2026 the Mac and Homelab
 printed the same percentages. One reading answers for both.
 
 Read the **reset time first**: 39 % left with five hours to go is a lot (s191).
+
+### Other providers
+
+The fleet is Claude (primary), Codex and Antigravity / Gemini 4 (operator, 05.12.2026); any of them can take a worker
+or a critic seat, so read the other limits before deciding Claude is the only place for a task. The critic stays of
+another lineage than the author.
+
+| Provider | Read the limit | Notes |
+|---|---|---|
+| **Antigravity** (`antigravity`) | `agy usage` — reports **remaining** %, the opposite of `claude -p "/usage"` (used %); live model ids: `agy models` | two pools, each with a 5-hour and a weekly figure: `Gemini Models` and `Claude and GPT models`. `claude-opus-5-5-*` / `claude-sonnet-5-5-*` run there draw Antigravity's pool, not Claude Code's — still Claude lineage, never a critic of Claude-written work |
+| **Codex** | `orca account list --json` (cached) or the rollout `rate_limits` | $20 subscription, drains much faster than Claude's |
+| **Qwen Code** (`qwen-code`) | — | only until **12.12.2026**, not renewed |
+
+The formula and the cost table below are measured for Claude; no per-worker cost is recorded for the others yet.
 
 ## 2. Count who is already spending it
 
@@ -50,7 +66,8 @@ $ORCA agent list --state working                          # this Mac, every proj
 $ORCA agent list --environment Homelab --state working    # Homelab
 ```
 
-- Count the `claude` rows only; Codex and Qwen draw other limits. Check `--state waiting` and `--state blocked` too:
+- Count the `claude` rows only; Codex, Antigravity (including its Claude models) and Qwen Code (until 12.12.2026) draw
+  other limits. Check `--state waiting` and `--state blocked` too:
   those resume. `done` means idle at its prompt — it spends nothing until woken. Your own coordinator is covered by
   the margin (step 3), not counted here.
 - `$ORCA worktree ps` (add `--environment Homelab`) shows which project and bot each agent belongs to.

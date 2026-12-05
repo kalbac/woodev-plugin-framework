@@ -4,8 +4,8 @@
 > A failed start can leave residual resources: inspect the receipt before retrying. Timeouts and quiet
 > terminals are not proof of failure. Settle the dispatch before release or reuse, and follow the
 > receipt’s recovery path for uncertain cleanup; historical sections below do not override it.
-> The current model roster is `CLAUDE.md` → Orca (Sonnet 5.5, Haiku 5.5, Fable 5.2 for hard tasks; Codex
-> `gpt-6-luna` / `gpt-6.1-sol` as critic only; local qwen and Qwen Code as spare capacity). The dated recipes below are
+> The current model roster is `CLAUDE.md` → Orca (Claude primary, Codex and Antigravity / Gemini 4, each as worker or
+> critic across lineages; local qwen as optional worker; Qwen Code only until 12.12.2026). The dated recipes below are
 > history where they disagree with it.
 > **This article covers direct sessions and the workers of both modes.** Bot mode itself — who owns what, how a save is
 > forwarded, the bridge — is in [bot mode](bot-mode.md).
@@ -39,10 +39,11 @@ Flags change between Orca releases. A cached copy in this repo would drift and b
 exactly the way that is hardest to notice. Confirm the app is up with `orca status --json`
 first, and pass `--json` on every agent-driven call.
 
-## The adopted worker loop — worker Sonnet, critic Codex
+## The adopted worker loop — worker, then a critic of another lineage
 
-The operator's standing shape for substantial work (s83): **the worker is Sonnet 5.5 (s145: `claude-sonnet-5-5`), the critic
-is Codex, and the orchestrator is whoever runs the session.** Nobody accepts their own work.
+The operator's standing shape for substantial work (s83, roles made flexible 05.12.2026): **a worker, a critic of
+another lineage, and the orchestrator is whoever runs the session.** Which provider takes which seat: `CLAUDE.md` →
+Orca. Nobody accepts their own work. The command below shows a Claude worker.
 
 ```bash
 orca orchestration run-create --objective "<what this whole batch is for>" --json
@@ -295,8 +296,8 @@ The s83 recipe above is still right. s84 ran twelve dispatches through it and fo
 did not say.
 
 *(History.)* **Codex was initially critic-only** (operator decision, 21.08.2026) after s84
-burned 45% of the weekly Codex allowance in one night; the restriction was lifted on 24.08.2026 and
-restored on 10.11.2026 (s224): Codex is a critic only — `CLAUDE.md` → Orca carries the live rule.
+burned 45% of the weekly Codex allowance in one night; the restriction was lifted on 24.08.2026,
+restored on 10.11.2026 (s224) and lifted again on 05.12.2026 — `CLAUDE.md` → Orca carries the live rule.
 
 **Cap rounds per card at two, three at the outside.** s84 put six worker rounds and six critic
 passes into #395 and still did not close it. The third REJECT is the signal to stop and hand the
@@ -509,7 +510,8 @@ that was handy.
 > and `omp`, **one at a time** (two exhaust the Mac's memory), still a worker only. The s142 measurements below are of the
 > 27b model through `omp`. The separate **Qwen Code** subscription (agent id `qwen-code`, qwen4-max, paid until
 > 12.12.2026) is a worker or a critic; its interactive default approves everything, so a critic brief says read-only
-> (smoke-tested through `worker-start` on 25.11.2026, as reported by the coordinator). The roster is `CLAUDE.md` → Orca.
+> (smoke-tested through `worker-start` on 25.11.2026, as reported by the coordinator). **05.12.2026:** Qwen Code is not
+> renewed after 12.12.2026, Antigravity / Gemini 4 replaces it. The roster is `CLAUDE.md` → Orca.
 
 Operator, 28.09.2026: the local **qwen3.8:27b** is a worker only, and it is launched through the
 `omp` agent (Oh My Pi), not kilocode. Measured in s142:

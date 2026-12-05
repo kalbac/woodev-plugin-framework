@@ -225,7 +225,7 @@ Passed-gate audits, the completed platform-v2 program docs (plans/specs/prompts)
 - `CLAUDE.md` — Claude Code entry point: Serena/Context7 tooling + lookup table (Claude Code)
 - `wiki/architecture.md` — subsystems, base classes, seams (opened on demand, not at session start)
 - `wiki/rig-pickup-walkthrough.md` — the rig walkthrough for the pickup layer, in the order that actually works (s75); moved here from `CURRENT-STATE.md` in s87
-- `wiki/orchestrating-agents-with-orca.md` — how multi-agent work is run here: worker Sonnet / critic Codex, worktree placement, what we did not adopt
+- `wiki/orchestrating-agents-with-orca.md` — how multi-agent work is run here: worker plus cross-lineage critic, worktree placement, what we did not adopt
 - `wiki/bot-mode.md` — the bot mode beside direct sessions: ownership, forwarded saves, the bridge step
 - `wiki/sizing-agent-waves.md` — how many Claude workers to launch: live limit reading, agents already running, formula, measured costs
 - `wiki/checkout-compatibility-matrix.md` — third-party plugins on the checkout: what works, what breaks, how verified (#1647)
