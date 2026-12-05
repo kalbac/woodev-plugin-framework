@@ -106,12 +106,11 @@ if ( ! class_exists( __NAMESPACE__ . '\\Order_Currency' ) ) :
 		 *
 		 * @param \WC_Order $order  the order.
 		 * @param float     $amount amount in the order currency.
-		 * @return float not rounded; the amount as it came when there is no rate to convert by.
+		 * @return float not rounded; the amount as it came for an order in the shop currency.
+		 * @throws \UnexpectedValueException When the order is in another currency and keeps no usable rate.
 		 */
 		public static function to_shop( \WC_Order $order, float $amount ): float {
-			$rate = self::rate( $order );
-
-			return null === $rate ? $amount : $amount / $rate;
+			return $amount / self::conversion_rate( $order );
 		}
 
 		/**
@@ -121,12 +120,28 @@ if ( ! class_exists( __NAMESPACE__ . '\\Order_Currency' ) ) :
 		 *
 		 * @param \WC_Order $order  the order.
 		 * @param float     $amount amount in the shop currency.
-		 * @return float not rounded; the amount as it came when there is no rate to convert by.
+		 * @return float not rounded; the amount as it came for an order in the shop currency.
+		 * @throws \UnexpectedValueException When the order is in another currency and keeps no usable rate.
 		 */
 		public static function from_shop( \WC_Order $order, float $amount ): float {
-			$rate = self::rate( $order );
+			return $amount * self::conversion_rate( $order );
+		}
 
-			return null === $rate ? $amount : $amount * $rate;
+		/**
+		 * The sentence for the merchant when a foreign-currency order keeps no rate to convert by.
+		 *
+		 * @since 2.1.42
+		 *
+		 * @param \WC_Order $order the order.
+		 * @return string
+		 */
+		public static function missing_rate_message( \WC_Order $order ): string {
+			return sprintf(
+				/* translators: 1: the order currency code, 2: the shop currency code. */
+				__( 'Заказ оформлен в валюте %1$s, а курс к валюте магазина (%2$s) в нём не сохранён, поэтому перевести суммы нельзя. Оформите отправление в личном кабинете перевозчика.', 'woodev-plugin-framework' ),
+				(string) $order->get_currency(),
+				self::shop()
+			);
 		}
 
 		/**
@@ -161,15 +176,33 @@ if ( ! class_exists( __NAMESPACE__ . '\\Order_Currency' ) ) :
 			}
 
 			if ( null !== $method && $method->supports_shop_currency() && null === self::rate( $order ) ) {
-				return sprintf(
-					/* translators: 1: the order currency code, 2: the shop currency code. */
-					__( 'Заказ нельзя выгрузить: он оформлен в валюте %1$s, а курс к валюте магазина (%2$s) в заказе не сохранён. Оформите отправление в личном кабинете перевозчика.', 'woodev-plugin-framework' ),
-					(string) $order->get_currency(),
-					self::shop()
-				);
+				return self::missing_rate_message( $order );
 			}
 
 			return null;
+		}
+
+		/**
+		 * The number the order's amounts are divided by to reach the shop currency.
+		 *
+		 * @param \WC_Order $order the order.
+		 * @return float 1 for an order in the shop currency.
+		 * @throws \UnexpectedValueException When the order is in another currency and keeps no usable rate.
+		 */
+		private static function conversion_rate( \WC_Order $order ): float {
+
+			if ( ! self::is_foreign( $order ) ) {
+				return 1.0;
+			}
+
+			$rate = self::rate( $order );
+
+			if ( null === $rate ) {
+				// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- escaped where it is shown.
+				throw new \UnexpectedValueException( self::missing_rate_message( $order ) );
+			}
+
+			return $rate;
 		}
 
 		/**
@@ -189,26 +222,53 @@ if ( ! class_exists( __NAMESPACE__ . '\\Order_Currency' ) ) :
 		}
 
 		/**
-		 * The framework shipping method the order is delivered by.
+		 * The framework shipping method the order is delivered by: its zone instance, or the registered method of the
+		 * shipping line when that instance has since been removed from its zone.
 		 *
 		 * @param \WC_Order $order the order.
-		 * @return Shipping_Method|null null when no shipping line leads to one (a deleted zone instance, say).
+		 * @return Shipping_Method|null null when no shipping line leads to one.
 		 */
 		private static function shipping_method( \WC_Order $order ): ?Shipping_Method {
+			$lines = $order->get_shipping_methods();
 
-			if ( ! class_exists( '\WC_Shipping_Zones' ) ) {
-				return null;
+			foreach ( $lines as $line ) {
+				$method = self::zone_method( (int) $line->get_instance_id() );
+
+				if ( null !== $method ) {
+					return $method;
+				}
 			}
 
-			foreach ( $order->get_shipping_methods() as $line ) {
-				$method = \WC_Shipping_Zones::get_shipping_method( (int) $line->get_instance_id() );
+			foreach ( $lines as $line ) {
+				$method = self::registered_method( (string) $line->get_method_id() );
 
-				if ( $method instanceof Shipping_Method ) {
+				if ( null !== $method ) {
 					return $method;
 				}
 			}
 
 			return null;
+		}
+
+		/**
+		 * @param int $instance_id zone instance of a shipping line.
+		 * @return Shipping_Method|null
+		 */
+		private static function zone_method( int $instance_id ): ?Shipping_Method {
+			$method = class_exists( '\WC_Shipping_Zones' ) ? \WC_Shipping_Zones::get_shipping_method( $instance_id ) : null;
+
+			return $method instanceof Shipping_Method ? $method : null;
+		}
+
+		/**
+		 * @param string $method_id method id of a shipping line.
+		 * @return Shipping_Method|null
+		 */
+		private static function registered_method( string $method_id ): ?Shipping_Method {
+			$shipping = function_exists( 'WC' ) ? WC()->shipping() : null;
+			$method   = $shipping ? ( $shipping->get_shipping_methods()[ $method_id ] ?? null ) : null;
+
+			return $method instanceof Shipping_Method ? $method : null;
 		}
 
 		/**

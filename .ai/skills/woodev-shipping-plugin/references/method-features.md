@@ -111,7 +111,7 @@ buyer's: the declared value would be sent under the wrong code and the returned 
 `resolve_insurance_for_order()` / `resolve_services_for_order()` answer in the shop currency (the rate saved in the
 order: FOX meta, others `woodev_shipping_order_currency_rate`). Your order request converts what it reads itself:
 item prices through `Carrier_Order_Lines::from_order_in_shop_currency()`, any other amount through
-`Order_Currency::to_shop()`; a currency code you send is `get_option( 'woocommerce_currency' )`. The base `export()`
+`Order_Currency::to_shop()` (these conversions THROW `UnexpectedValueException` when the order keeps no rate); a currency code you send is `get_option( 'woocommerce_currency' )`. The base `export()`
 refuses a foreign cash-on-delivery order, and one without a saved rate for an opted-in method; a shipment path of your
 own asks `Order_Currency::export_refusal()`. A unit test that calls `export()` needs `get_option` stubbed.
 

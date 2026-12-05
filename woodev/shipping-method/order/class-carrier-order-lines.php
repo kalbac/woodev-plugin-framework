@@ -142,9 +142,9 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Order\\Carrier_Order_Lines'
 		 * {@see self::from_order()} with the prices in the shop currency, for a carrier whose method declared
 		 * {@see \Woodev\Framework\Shipping\Shipping_Method::FEATURE_SHOP_CURRENCY}.
 		 *
-		 * An order in the shop currency, and one that keeps no exchange rate ({@see Order_Currency::export_refusal()}
-		 * refuses that one), come back as {@see self::from_order()} builds them. A converted line may be split in two,
-		 * so that the unit prices stay integral and add up to the converted total.
+		 * An order in the shop currency comes back as {@see self::from_order()} builds it; one in another currency that
+		 * keeps no exchange rate is refused. A converted line may be split in two, so that the unit prices stay integral
+		 * and add up to the converted total.
 		 *
 		 * @since 2.1.42
 		 *
@@ -153,12 +153,12 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Order\\Carrier_Order_Lines'
 		 * @param bool      $reconcile_total Whether to reconcile to the remaining order total.
 		 * @param bool      $apportion_fees  Whether to fold fees into product prices during reconciliation; ignored otherwise.
 		 * @return Carrier_Order_Line[]
-		 * @throws \UnexpectedValueException When the remaining order total cannot be reconciled.
+		 * @throws \UnexpectedValueException When the order keeps no rate to convert by, or its total cannot be reconciled.
 		 */
 		public static function from_order_in_shop_currency( \WC_Order $order, bool $inc_tax = false, bool $reconcile_total = false, bool $apportion_fees = false ): array {
 			$lines = self::from_order( $order, $inc_tax, $reconcile_total, $apportion_fees );
 
-			return null === Order_Currency::rate( $order ) ? $lines : self::lines_to_shop( $order, $lines );
+			return Order_Currency::is_foreign( $order ) ? self::lines_to_shop( $order, $lines ) : $lines;
 		}
 
 		/**

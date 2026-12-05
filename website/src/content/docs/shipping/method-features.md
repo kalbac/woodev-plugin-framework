@@ -89,7 +89,9 @@ $shipping = Order_Currency::to_shop( $order, (float) $order->get_shipping_total(
 
 The base export (`Abstract_Shipment_Handler::export()`) refuses, with a message for the merchant, a foreign-currency order that is paid on receipt, and one without a saved rate when the method takes shop-currency amounts. If your plugin creates shipments by a path of its own, ask `Order_Currency::export_refusal( $order )` there.
 
-The admin order wizard edits such an order in its own currency: it asks the carriers in the shop currency and shows their prices converted back.
+An order that keeps no usable rate is never converted by guess: `Order_Currency::to_shop()`, `from_shop()`, `Carrier_Order_Lines::from_order_in_shop_currency()` and, for a method with the declaration, the two `resolve_*_for_order()` calls throw `UnexpectedValueException` with a message for the merchant.
+
+The admin order wizard edits such an order in its own currency. A method with the declaration is asked in the shop currency and its prices are shown converted back; without a saved rate it offers no tariff and says why. A method without it is asked with the order's amounts. Adding a product to a saved order without a rate needs its price typed in the order currency.
 
 ```php
 <?php

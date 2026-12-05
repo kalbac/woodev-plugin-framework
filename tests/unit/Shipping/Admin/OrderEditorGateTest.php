@@ -258,6 +258,43 @@ final class OrderEditorGateTest extends TestCase {
 		$this->assertSame( 1, $reads, 'the second read is the pre-write re-check, reached only by a valid payload' );
 	}
 
+	public function test_a_new_line_without_a_price_on_a_foreign_order_without_a_rate_is_refused_before_any_write(): void {
+		Functions\when( 'get_option' )->justReturn( 'RUB' );
+
+		$order = $this->order();
+		$order->shouldReceive( 'get_currency' )->andReturn( 'USD' );
+		$order->shouldReceive( 'get_meta' )->andReturn( '' );
+		$order->shouldReceive( 'get_items' )->with( 'line_item' )->andReturn( [] );
+		$order->shouldNotReceive( 'save' );
+		$order->shouldNotReceive( 'set_address' );
+		$order->shouldNotReceive( 'set_customer_id' );
+		Functions\when( 'wc_get_order' )->justReturn( $order );
+
+		$validator = Mockery::mock( Order_Payload_Validator::class );
+		$validator->shouldReceive( 'validate' )->once()->andReturn(
+			[
+				'data'   => [
+					'items' => [
+						[
+							'item_id'      => 0,
+							'product_id'   => 12,
+							'variation_id' => 0,
+							'quantity'     => 1,
+							'price'        => null,
+						],
+					],
+				],
+				'errors' => [],
+			]
+		);
+
+		$result = ( new Order_Editor( Orders_Registry::instance(), $validator ) )->update( 123, [] );
+
+		$this->assertSame( 422, $this->status_of( $result ) );
+		$this->assertSame( [ 'items.0.price' ], array_column( $result->get_error_data()['errors'], 'field' ) );
+		$this->assertStringContainsString( 'USD', $result->get_error_data()['errors'][0]['message'] );
+	}
+
 	public function test_create_answers_422_without_creating_anything(): void {
 		Functions\expect( 'wc_create_order' )->never();
 

@@ -14640,13 +14640,13 @@ msgid "Заказ с оплатой при получении нельзя вы�
 msgstr ""
 
 #. translators: 1: the order currency code, 2: the shop currency code.
-#: shipping-method/order/class-order-currency.php:166
+#: shipping-method/order/class-order-currency.php:141
 #, php-format
-msgid "Заказ нельзя выгрузить: он оформлен в валюте %1$s, а курс к валюте магазина (%2$s) в заказе не сохранён. Оформите отправление в личном кабинете перевозчика."
+msgid "Заказ оформлен в валюте %1$s, а курс к валюте магазина (%2$s) в нём не сохранён, поэтому перевести суммы нельзя. Оформите отправление в личном кабинете перевозчика."
 msgstr ""
 
 #. translators: 1: the order currency code, 2: the shop currency code.
-#: shipping-method/rest-api/class-rates-controller.php:369
+#: shipping-method/admin/orders/class-order-editor.php:1005
 #, php-format
-msgid "Тарифы рассчитать нельзя: заказ оформлен в валюте %1$s, а курс к валюте магазина (%2$s) в нём не сохранён."
+msgid "Укажите цену в валюте заказа (%1$s): курс к валюте магазина (%2$s) в заказе не сохранён, и цену из каталога перевести нельзя."
 msgstr ""

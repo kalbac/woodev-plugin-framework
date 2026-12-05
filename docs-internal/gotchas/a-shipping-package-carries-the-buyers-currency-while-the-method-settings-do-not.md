@@ -45,7 +45,9 @@ $shop_package = Shop_Currency::package( $package );
   (FOX `_woocs_order_rate`, order units per shop unit, valid only while `_woocs_order_base_currency` is still the shop
   currency; other plugins: `woodev_shipping_order_currency_rate`). Export conversion follows the same opt-in; a foreign
   cash-on-delivery order is refused for every carrier on the base export (owner, 05.12.2026). The admin wizard converts
-  both ways server-side (`order_id` on the rates route), because admin carriers always quote in the shop currency.
+  both ways server-side (`order_id` on the rates route), per method and only for the opted-in ones.
+- No rate = refuse, never pass the amount through: `to_shop()` / `from_shop()` throw. The method of an order is looked up
+  by its zone instance and, once that instance is removed, among the registered methods, or the refusal disappears.
 - The export asks the shop currency (`get_option`) before it reads the order: a unit test calling `export()` must stub
   `get_option`, once any earlier test has defined it.
 - The back conversion rounds to the buyer currency's decimals, so a cart exactly at a threshold may land a little

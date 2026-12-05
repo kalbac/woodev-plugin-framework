@@ -3765,6 +3765,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Method' ) ) :
 		 * @param \WC_Order                     $order Order being shipped.
 		 * @param \WC_Order_Item_Product[]|null $items Shipment lines, or null for all shippable lines.
 		 * @return array{enabled: bool, declared_value: float} Zero declared value when disabled.
+		 * @throws \UnexpectedValueException When such an order keeps no exchange rate.
 		 */
 		public function resolve_insurance_for_order( \WC_Order $order, ?array $items = null ): array {
 			if ( ! $this->supports_insurance() ) {
@@ -3777,9 +3778,13 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Method' ) ) :
 		/**
 		 * The order's lines in the currency this method's export is made in.
 		 *
+		 * Converted lines are rounded on the running total, so together they are the converted whole — the same total
+		 * {@see Order\Carrier_Order_Lines::from_order_in_shop_currency()} reconciles to.
+		 *
 		 * @param \WC_Order                     $order Order being shipped.
 		 * @param \WC_Order_Item_Product[]|null $items Shipment lines, or null for all shippable lines.
 		 * @return array<int, array{line_total: mixed}>
+		 * @throws \UnexpectedValueException When the amounts must be converted and the order keeps no rate.
 		 */
 		private function exported_contents( \WC_Order $order, ?array $items ): array {
 			$contents = self::order_contents( $order, $items );
@@ -3788,10 +3793,15 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Method' ) ) :
 				return $contents;
 			}
 
-			$decimals = wc_get_price_decimals();
+			$decimals  = wc_get_price_decimals();
+			$total     = 0.0;
+			$converted = 0.0;
 
 			foreach ( $contents as $index => $line ) {
-				$contents[ $index ]['line_total'] = round( Order\Order_Currency::to_shop( $order, (float) $line['line_total'] ), $decimals );
+				$total                           += (float) $line['line_total'];
+				$upto                             = round( Order\Order_Currency::to_shop( $order, $total ), $decimals );
+				$contents[ $index ]['line_total'] = round( $upto - $converted, $decimals );
+				$converted                        = $upto;
 			}
 
 			return $contents;
@@ -3804,7 +3814,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Method' ) ) :
 		 * @return bool
 		 */
 		private function exports_converted_amounts( \WC_Order $order ): bool {
-			return $this->supports_shop_currency() && null !== Order\Order_Currency::rate( $order );
+			return $this->supports_shop_currency() && Order\Order_Currency::is_foreign( $order );
 		}
 
 		/**
@@ -4048,6 +4058,8 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Method' ) ) :
 		 * @param \WC_Order_Item_Product[]|null $items  Shipment lines, or null for all shippable lines.
 		 * @param \Woodev_Packer_Result|null    $packed The packed parcels, or null.
 		 * @return array<int, array{code: string, name: string, parameter: int|float|string|null}> Empty when nothing is chosen.
+		 * @throws \UnexpectedValueException When the method takes shop-currency amounts and the order, placed in another
+		 *                                   currency, keeps no exchange rate.
 		 */
 		public function resolve_services_for_order( \WC_Order $order, ?array $items = null, ?\Woodev_Packer_Result $packed = null ): array {
 

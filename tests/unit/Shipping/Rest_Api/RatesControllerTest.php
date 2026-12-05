@@ -204,45 +204,24 @@ namespace Woodev\Tests\Unit\Shipping\Rest_Api {
 
 			Functions\when( 'wc_get_order' )->justReturn( $order );
 			Functions\when( 'get_option' )->justReturn( 'RUB' );
-			Functions\when( 'apply_filters' )->alias( static fn( $tag, $value = null ) => $value );
-			Functions\when( 'wc_get_price_decimals' )->justReturn( 2 );
-			Functions\when( 'wc_get_rounding_precision' )->justReturn( 6 );
 		}
 
 		/**
-		 * #2209: the lines of an order in another currency are quoted in the shop currency, the tariffs come back in the order's.
+		 * #2209: the lines stay in the order's currency; the calculator gets the order and converts per method.
 		 *
 		 * @covers ::get_rates
 		 *
 		 * @return void
 		 */
-		public function test_an_order_in_another_currency_is_quoted_in_the_shop_currency_and_answered_in_its_own(): void {
-			$this->foreign_order(
-				[
-					'_woocs_order_rate'          => '0.0125',
-					'_woocs_order_base_currency' => 'RUB',
-				]
-			);
+		public function test_an_order_in_another_currency_is_handed_to_the_calculator(): void {
+			$this->foreign_order( [] );
 			Functions\when( 'wc_get_product' )->justReturn( $this->product( 12 ) );
 
 			$this->calculator->shouldReceive( 'normalize_destination' )->andReturn( [ 'country' => 'RU' ] );
 			$this->calculator->shouldReceive( 'calculate' )
 				->once()
-				->withArgs( static fn( array $lines ): bool => 2000.0 === $lines[0]['price'] )
-				->andReturn(
-					[
-						'providers' => [
-							[
-								'rates' => [
-									[
-										'cost'         => 400.0,
-										'carrier_cost' => 320.0,
-									],
-								],
-							],
-						],
-					]
-				);
+				->withArgs( static fn( ...$args ): bool => 25.0 === $args[0][0]['price'] && $args[6] instanceof \WC_Order )
+				->andReturn( [ 'providers' => [] ] );
 
 			$response = $this->controller()->get_rates(
 				$this->request(
@@ -259,28 +238,7 @@ namespace Woodev\Tests\Unit\Shipping\Rest_Api {
 				)
 			);
 
-			$this->assertSame(
-				[
-					'cost'         => 5.0,
-					'carrier_cost' => 4.0,
-				],
-				$response['providers'][0]['rates'][0]
-			);
-		}
-
-		/**
-		 * @covers ::get_rates
-		 *
-		 * @return void
-		 */
-		public function test_an_order_in_another_currency_without_a_rate_gets_no_tariffs(): void {
-			$this->foreign_order( [] );
-			Functions\when( 'wc_get_product' )->justReturn( $this->product( 12 ) );
-			$this->calculator->shouldNotReceive( 'calculate' );
-
-			$response = $this->controller()->get_rates( $this->request( [ 'order_id' => 5 ] ) );
-
-			$this->assertSame( 'woodev_rates_no_exchange_rate', $response->get_error_code() );
+			$this->assertSame( [ 'providers' => [] ], $response );
 		}
 
 		/**
@@ -365,6 +323,7 @@ namespace Woodev\Tests\Unit\Shipping\Rest_Api {
 					null,
 					7,
 					'',
+					null,
 					null
 				)
 				->andReturn( [ 'providers' => [] ] );
@@ -417,6 +376,7 @@ namespace Woodev\Tests\Unit\Shipping\Rest_Api {
 					null,
 					0,
 					'',
+					null,
 					null
 				)
 				->andReturn( [] );
@@ -527,7 +487,7 @@ namespace Woodev\Tests\Unit\Shipping\Rest_Api {
 
 			$this->calculator->shouldReceive( 'calculate' )
 				->once()
-				->with( Mockery::type( 'array' ), [ 'country' => 'RU' ], Mockery::type( Location_Record::class ), 0, '', null )
+				->with( Mockery::type( 'array' ), [ 'country' => 'RU' ], Mockery::type( Location_Record::class ), 0, '', null, null )
 				->andReturn( [] );
 
 			$this->controller()->get_rates( $this->request( [ 'location' => $record ] ) );
@@ -548,7 +508,7 @@ namespace Woodev\Tests\Unit\Shipping\Rest_Api {
 			$this->calculator->shouldReceive( 'normalize_destination' )->andReturn( [ 'country' => 'RU' ] );
 			$this->calculator->shouldReceive( 'calculate' )
 				->once()
-				->with( Mockery::type( 'array' ), [ 'country' => 'RU' ], null, 0, 'cod', null )
+				->with( Mockery::type( 'array' ), [ 'country' => 'RU' ], null, 0, 'cod', null, null )
 				->andReturn( [] );
 
 			$this->controller()->get_rates( $this->request( [ 'payment_method' => ' cod ' ] ) );
@@ -596,7 +556,7 @@ namespace Woodev\Tests\Unit\Shipping\Rest_Api {
 
 			$this->calculator->shouldReceive( 'normalize_destination' )->andReturn( [ 'country' => 'RU' ] );
 			$this->calculator->shouldReceive( 'refuse_pickup' )->once()->with( Mockery::type( 'array' ), [ 'country' => 'RU' ], 0, 'cod', $pickup )->andReturn( null );
-			$this->calculator->shouldReceive( 'calculate' )->once()->with( Mockery::type( 'array' ), [ 'country' => 'RU' ], null, 0, 'cod', $pickup )->andReturn( [] );
+			$this->calculator->shouldReceive( 'calculate' )->once()->with( Mockery::type( 'array' ), [ 'country' => 'RU' ], null, 0, 'cod', $pickup, null )->andReturn( [] );
 
 			$this->controller()->get_rates( $this->request( [ 'payment_method' => 'cod', 'method_id' => 'yandex_pickup', 'pickup_point' => ' market-second ' ] ) );
 		}
@@ -644,7 +604,7 @@ namespace Woodev\Tests\Unit\Shipping\Rest_Api {
 
 			$this->calculator->shouldReceive( 'normalize_destination' )->andReturn( [ 'country' => 'RU' ] );
 			$this->calculator->shouldNotReceive( 'refuse_pickup' );
-			$this->calculator->shouldReceive( 'calculate' )->once()->with( Mockery::type( 'array' ), [ 'country' => 'RU' ], null, 0, '', null )->andReturn( [] );
+			$this->calculator->shouldReceive( 'calculate' )->once()->with( Mockery::type( 'array' ), [ 'country' => 'RU' ], null, 0, '', null, null )->andReturn( [] );
 
 			// A method id alone names no point.
 			$this->controller()->get_rates( $this->request( [ 'method_id' => 'yandex_pickup' ] ) );

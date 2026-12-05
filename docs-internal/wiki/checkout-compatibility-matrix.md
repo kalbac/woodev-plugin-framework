@@ -59,7 +59,7 @@ and postcode (#2218). See [the gotcha](../gotchas/a-partial-country-locale-entry
 | Min/max order amounts | same cause, fixed by the same conversion (#2183) | unit tests |
 | Percentage markup on the order amount, amounts a carrier reads from the package (declared value) | converted only for a method that declares `FEATURE_SHOP_CURRENCY` (#2183); others keep buyer-currency amounts | unit tests |
 | Export of an order placed in another currency (declared value, item prices, cash on delivery) | #2209: cash on delivery is refused; declared value, services and `Carrier_Order_Lines::from_order_in_shop_currency()` use the rate saved in the order for a method with `FEATURE_SHOP_CURRENCY`; a carrier's own reads of the order are the plugin's to convert | unit tests, FOX 1.5.8 source |
-| Editing such an order in the admin wizard | line prices converted for the quote, tariffs converted back to the order currency (#2209) | unit tests |
+| Editing such an order in the admin wizard | for an opted-in method line prices are converted for the quote and tariffs back; without a rate it offers none and a new unpriced line is refused (#2209) | unit tests |
 | Fixed-amount shipping modes, geolocation, other currency modes, paid features | — | not checked |
 
 ## WooCommerce Subscriptions (core library 8.2.0 only)

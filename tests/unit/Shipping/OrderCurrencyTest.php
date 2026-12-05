@@ -271,6 +271,76 @@ final class OrderCurrencyTest extends TestCase {
 	}
 
 	/**
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 *
+	 * @return void
+	 */
+	public function test_a_removed_zone_instance_does_not_lift_the_missing_rate_refusal(): void {
+		Mockery::mock( 'alias:WC_Shipping_Zones' )->shouldReceive( 'get_shipping_method' )->with( 123 )->andReturn( false );
+
+		$shipping = Mockery::mock();
+		$shipping->shouldReceive( 'get_shipping_methods' )->andReturn( [ 'test_rate_cache' => $this->method( true ) ] );
+		$woocommerce = Mockery::mock();
+		$woocommerce->shouldReceive( 'shipping' )->andReturn( $shipping );
+		Functions\when( 'WC' )->justReturn( $woocommerce );
+
+		$line = Mockery::mock( 'WC_Order_Item_Shipping' );
+		$line->shouldReceive( 'get_instance_id' )->andReturn( 123 );
+		$line->shouldReceive( 'get_method_id' )->andReturn( 'test_rate_cache' );
+
+		$order = Mockery::mock( 'WC_Order' );
+		$order->shouldReceive( 'get_currency' )->andReturn( 'USD' );
+		$order->shouldReceive( 'get_meta' )->andReturn( '' );
+		$order->shouldReceive( 'get_payment_method' )->andReturn( 'bacs' );
+		$order->shouldReceive( 'get_shipping_methods' )->andReturn( [ $line ] );
+
+		$this->assertStringContainsString( 'курс', (string) Order_Currency::export_refusal( $order ) );
+	}
+
+	/** @return void */
+	public function test_a_requested_conversion_without_a_rate_is_refused_instead_of_guessed(): void {
+		$order = $this->order();
+		$empty = Mockery::mock( 'WC_Order' );
+		$empty->shouldReceive( 'get_currency' )->andReturn( 'USD' );
+		$empty->shouldReceive( 'get_meta' )->andReturn( '' );
+		$empty->shouldReceive( 'get_items' )->andReturn( [] );
+
+		$conversions = [
+			'to_shop'       => static fn() => Order_Currency::to_shop( $order, 25.0 ),
+			'from_shop'     => static fn() => Order_Currency::from_shop( $order, 25.0 ),
+			'insurance'     => fn() => $this->method( true )->resolve_insurance_for_order( $order ),
+			'carrier lines' => static fn() => Carrier_Order_Lines::from_order_in_shop_currency( $empty ),
+		];
+
+		foreach ( $conversions as $name => $convert ) {
+			try {
+				$convert();
+				$this->fail( $name . ' answered without a rate' );
+			} catch ( \UnexpectedValueException $exception ) {
+				$this->assertStringContainsString( 'курс', $exception->getMessage(), $name );
+			}
+		}
+
+		$this->assertSame( 25.0, $this->method( false )->resolve_insurance_for_order( $order )['declared_value'], 'the legacy path' );
+	}
+
+	/** @return void */
+	public function test_the_declared_value_is_rounded_once_over_the_lines_as_the_carrier_lines_are(): void {
+		$order = $this->order(
+			'USD',
+			[
+				'_woocs_order_rate'          => '0.0123',
+				'_woocs_order_base_currency' => 'RUB',
+			]
+		);
+		$items = [ $this->item( 1.01 ), $this->item( 1.01 ) ];
+
+		// 2.02 / 0.0123 = 164.227…; each line rounded on its own gives 82.11 + 82.11
+		$this->assertEqualsWithDelta( 164.23, $this->method( true )->resolve_insurance_for_order( $order, $items )['declared_value'], 0.0001 );
+	}
+
+	/**
 	 * @param bool $opted_in whether it declares {@see Shipping_Method::FEATURE_SHOP_CURRENCY}.
 	 * @return Woodev_Test_Declared_Service_Method
 	 */
