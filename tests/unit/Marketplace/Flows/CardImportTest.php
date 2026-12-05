@@ -25,11 +25,14 @@ use Woodev\Framework\Marketplace\Jobs\Claim_Lost;
 use Woodev\Framework\Marketplace\Settings\Effective_Settings;
 use Woodev\Tests\Unit\Marketplace\Data\Support\Sqlite_Tables;
 use Woodev\Tests\Unit\Marketplace\Support\Export_Test_Case;
+use Woodev\Tests\Unit\Marketplace\Support\Sqlite_Options;
 
 /**
  * @covers \Woodev\Framework\Marketplace\Flows\Card_Import
  */
 final class CardImportTest extends Export_Test_Case {
+	use Sqlite_Options;
+
 	private const ARTICLE = 'OW-IMPORT-1';
 	private const PREFIX  = 'fake_seller_';
 
@@ -144,25 +147,7 @@ final class CardImportTest extends Export_Test_Case {
 		$this->mapped_at_complete    = null;
 		$this->categories            = [];
 
-		Functions\when( 'get_option' )->alias(
-			function ( string $name, $fallback = false ) {
-				return array_key_exists( $name, $this->options ) ? $this->options[ $name ] : $fallback;
-			}
-		);
-		Functions\when( 'update_option' )->alias(
-			function ( string $name, $value ): bool {
-				$this->options[ $name ] = $value;
-
-				return true;
-			}
-		);
-		Functions\when( 'delete_option' )->alias(
-			function ( string $name ): bool {
-				unset( $this->options[ $name ] );
-
-				return true;
-			}
-		);
+		$this->install_options( $this->db );
 		Functions\when( 'wc_get_product_id_by_sku' )->alias(
 			function ( string $sku ): int {
 				return $this->by_sku[ $sku ] ?? 0;
@@ -186,7 +171,7 @@ final class CardImportTest extends Export_Test_Case {
 		return new Card_Import(
 			$this->links(),
 			$this->linker ?? new Card_Linker( $this->links() ),
-			$this->notes(),
+			$this->claimed_notes( $this->notes() ),
 			new Effective_Settings(
 				Sqlite_Tables::MARKETPLACE_ID,
 				function ( string $name, $fallback = false ) {

@@ -31,6 +31,7 @@ use Woodev\Framework\Marketplace\Data\Link_Report_Store;
 use Woodev\Framework\Marketplace\Data\Pinned_Offer_Id;
 use Woodev\Framework\Marketplace\Data\Schema;
 use Woodev\Framework\Marketplace\Data\Wpdb_Account_Store;
+use Woodev\Framework\Marketplace\Data\Wpdb_Card_Store;
 use Woodev\Framework\Marketplace\Data\Wpdb_Link_Store;
 use Woodev\Framework\Marketplace\Data\Wpdb_Mapping_Store;
 use Woodev\Framework\Marketplace\Data\Wpdb_Profile_Store;
@@ -43,6 +44,11 @@ use Woodev\Framework\Marketplace\Flows\Import_Category;
 use Woodev\Framework\Marketplace\Flows\Legacy_Order_Lines;
 use Woodev\Framework\Marketplace\Flows\Link_Context_Resolver;
 use Woodev\Framework\Marketplace\Flows\Product_Writer;
+use Woodev\Framework\Marketplace\Jobs\Account_Pause;
+use Woodev\Framework\Marketplace\Jobs\Claimed_Import_Notes;
+use Woodev\Framework\Marketplace\Jobs\Error_Classifier;
+use Woodev\Framework\Marketplace\Jobs\Job_Gate;
+use Woodev\Framework\Marketplace\Jobs\License_Gate;
 use Woodev\Framework\Marketplace\Price\Money;
 use Woodev\Framework\Marketplace\Price\Price_Pair;
 use Woodev\Framework\Marketplace\Settings\Effective_Settings;
@@ -158,10 +164,17 @@ class GroupAssemblerTest extends TestCase {
 
 		$this->account = $accounts->get( $account_id );
 		$this->fence   = new Claim_Fence( $table( 'accounts' ), (string) $accounts->claim( $account_id, 600 ) );
+		$license       = new License_Gate(
+			static function (): bool {
+				return true;
+			}
+		);
+		$gate          = new Job_Gate( $accounts, $license, Account_Pause::over( $accounts, $this->createMock( Error_Classifier::class ) ) );
+		$cards         = new Wpdb_Card_Store( $wpdb, $table( 'cards' ), $table( 'links' ), 'itest_' );
 		$this->import  = new Card_Import(
 			$this->links,
 			new Card_Linker( $this->links ),
-			new Link_Report_Store( 'itest_' ),
+			new Claimed_Import_Notes( new Link_Report_Store( 'itest_' ), $gate, $cards ),
 			Effective_Settings::for_adapter( self::MARKETPLACE ),
 			new Group_Assembler( $this->links ),
 			[ $writer, 'start' ],

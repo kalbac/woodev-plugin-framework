@@ -47,7 +47,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Admin\\Orders\\Analytics_Ag
 		 *
 		 * @var string[]
 		 */
-		private const DELTA_KEYS = [ 'orders', 'revenue', 'shipping_paid', 'avg_order', 'avg_shipping', 'delivered_share', 'returned_share', 'avg_days_to_delivery', 'avg_days_handover_to_delivery' ];
+		private const DELTA_KEYS = [ 'orders', 'revenue', 'shipping_paid', 'avg_order', 'avg_shipping', 'delivered_share', 'returned_share', 'cancelled', 'avg_days_to_delivery', 'avg_days_handover_to_delivery' ];
 
 		/**
 		 * The numeric columns a carrier row carries (everything {@see self::sum_rows()} adds up).
@@ -190,7 +190,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Admin\\Orders\\Analytics_Ag
 			$deltas = [];
 
 			foreach ( self::DELTA_KEYS as $key ) {
-				$deltas[ $key ] = null === $previous ? null : self::percent_change( $current[ $key ] ?? null, $previous[ $key ] ?? null );
+				$deltas[ $key ] = null === $previous ? null : self::percent_change( self::delta_value( $current, $key ), self::delta_value( $previous, $key ) );
 			}
 
 			return $deltas;
@@ -299,6 +299,17 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Admin\\Orders\\Analytics_Ag
 			}
 
 			return $outcomes;
+		}
+
+		/**
+		 * One metric by its delta key; an outcome count (`cancelled`) sits one level down, under `outcomes`.
+		 *
+		 * @param array<string,mixed> $metrics metrics of one period.
+		 * @param string              $key     delta key.
+		 * @return int|float|null
+		 */
+		private static function delta_value( array $metrics, string $key ) {
+			return $metrics[ $key ] ?? $metrics['outcomes'][ $key ] ?? null;
 		}
 
 		/**

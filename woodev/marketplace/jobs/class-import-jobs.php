@@ -11,7 +11,6 @@ use Woodev\Framework\Marketplace\Account\Account;
 use Woodev\Framework\Marketplace\Account\Account_Part;
 use Woodev\Framework\Marketplace\Catalog\Card_Content;
 use Woodev\Framework\Marketplace\Data\Claim_Fence;
-use Woodev\Framework\Marketplace\Data\Link_Report_Store;
 use Woodev\Framework\Marketplace\Data\Persistence_Exception;
 use Woodev\Framework\Marketplace\Diagnostics\Api_Error_Ring;
 use Woodev\Framework\Marketplace\Flows\Card_Import;
@@ -74,7 +73,7 @@ final class Import_Jobs {
 	/**
 	 * Import notes.
 	 *
-	 * @var Link_Report_Store
+	 * @var Claimed_Import_Notes
 	 */
 	private $notes;
 
@@ -103,18 +102,19 @@ final class Import_Jobs {
 	 * Creates the job.
 	 *
 	 * @since 2.1.6
+	 * @since 2.1.39 `$notes` writes under the run's claim.
 	 *
-	 * @param Job_Gate          $gate       Job gate.
-	 * @param Card_Importer     $adapter    The adapter's importer part.
-	 * @param Card_Import       $import     Imports one card.
-	 * @param Link_Report_Store $notes      Import notes.
-	 * @param Import_Scheduler  $scheduler  Scheduler.
-	 * @param Error_Classifier  $classifier The adapter's error classifier.
-	 * @param Api_Error_Ring    $ring       Error ring.
-	 * @param callable          $log_error  `function ( string $line ): void`.
-	 * @param callable|null     $clock      `function (): float`, the time now in seconds; the system clock when null.
+	 * @param Job_Gate             $gate       Job gate.
+	 * @param Card_Importer        $adapter    The adapter's importer part.
+	 * @param Card_Import          $import     Imports one card.
+	 * @param Claimed_Import_Notes $notes      Import notes.
+	 * @param Import_Scheduler     $scheduler  Scheduler.
+	 * @param Error_Classifier     $classifier The adapter's error classifier.
+	 * @param Api_Error_Ring       $ring       Error ring.
+	 * @param callable             $log_error  `function ( string $line ): void`.
+	 * @param callable|null        $clock      `function (): float`, the time now in seconds; the system clock when null.
 	 */
-	public function __construct( Job_Gate $gate, Card_Importer $adapter, Card_Import $import, Link_Report_Store $notes, Import_Scheduler $scheduler, Error_Classifier $classifier, Api_Error_Ring $ring, callable $log_error, ?callable $clock = null ) {
+	public function __construct( Job_Gate $gate, Card_Importer $adapter, Card_Import $import, Claimed_Import_Notes $notes, Import_Scheduler $scheduler, Error_Classifier $classifier, Api_Error_Ring $ring, callable $log_error, ?callable $clock = null ) {
 		$this->adapter   = $adapter;
 		$this->import    = $import;
 		$this->notes     = $notes;
@@ -165,8 +165,8 @@ final class Import_Jobs {
 
 				return true;
 			},
-			function ( string $reason ) use ( $account_id, $offer_ids ): void {
-				$this->give_up( $account_id, $offer_ids, $reason );
+			function ( string $reason, ?Claim_Fence $fence = null ) use ( $account_id, $offer_ids ): void {
+				$this->give_up( $account_id, $offer_ids, $reason, $fence );
 			},
 			$attempt,
 			function ( Account $account, Claim_Fence $fence ) use ( $offer_ids, $attempt ): void {
@@ -234,7 +234,7 @@ final class Import_Jobs {
 	 */
 	private function import_card( Account $account, Claim_Fence $fence, string $offer_id, ?Card_Content $content, callable $renew, callable $stored, int $attempt ): string {
 		if ( null === $content ) {
-			$this->notes->set_import_note( $account->id(), $offer_id, __( 'Маркетплейс не вернул данные карточки. Обновите список карточек и попробуйте ещё раз.', 'woodev-plugin-framework' ) );
+			$this->notes->set( $account->id(), $fence, $offer_id, __( 'Маркетплейс не вернул данные карточки. Обновите список карточек и попробуйте ещё раз.', 'woodev-plugin-framework' ) );
 
 			return '';
 		}
@@ -249,8 +249,9 @@ final class Import_Jobs {
 			// The card's note can reach the screen (with logging on), so it never carries the database's text.
 			$hint = $failure instanceof Persistence_Exception ? Persistence_Exception::reason_for_merchant( $failure ) : $detail;
 
-			$this->notes->set_import_note( $account->id(), $offer_id, __( 'Не удалось импортировать карточку.', 'woodev-plugin-framework' ), $hint );
+			// Logged first: the note is not written by a run that lost its claim, and the reason must not go with it.
 			call_user_func( $this->log_error, $this->scheduler->hook() . ': account ' . $account->id() . ': ' . $offer_id . ': ' . $detail );
+			$this->notes->set( $account->id(), $fence, $offer_id, __( 'Не удалось импортировать карточку.', 'woodev-plugin-framework' ), $hint );
 
 			return '';
 		}
@@ -273,18 +274,20 @@ final class Import_Jobs {
 	/**
 	 * The run is given up: every card of the batch gets a note.
 	 *
-	 * @param int      $account_id Account id.
-	 * @param string[] $offer_ids  Articles of the batch.
-	 * @param string   $reason     Why the run ended: a technical text, except for the account's own «disabled» sentence.
+	 * @param int              $account_id Account id.
+	 * @param string[]         $offer_ids  Articles of the batch.
+	 * @param string           $reason     Why the run ended: a technical text, except for the account's own «disabled» sentence.
+	 * @param Claim_Fence|null $fence      The claim of the failed run; null when the job gave up before taking one.
 	 * @return void
+	 * @throws Claim_Lost When the claim was taken over: the other cards' notes are the new owner's.
 	 */
-	private function give_up( int $account_id, array $offer_ids, string $reason ): void {
+	private function give_up( int $account_id, array $offer_ids, string $reason, ?Claim_Fence $fence ): void {
 		$disabled = __( 'Аккаунт маркетплейса отключён или удалён.', 'woodev-plugin-framework' );
 		$text     = $reason === $disabled ? $disabled : __( 'Не удалось импортировать карточку. Попробуйте ещё раз позже.', 'woodev-plugin-framework' );
 		$detail   = $reason === $disabled ? '' : $reason;
 
 		foreach ( $offer_ids as $offer_id ) {
-			$this->notes->set_import_note( $account_id, $offer_id, $text, $detail );
+			$this->notes->set( $account_id, $fence, $offer_id, $text, $detail );
 		}
 	}
 }

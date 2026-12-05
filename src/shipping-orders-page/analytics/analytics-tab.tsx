@@ -15,6 +15,7 @@ import { Button, Notice } from '@wordpress/components';
 import { __ } from '@wordpress/i18n';
 import { ChartPanel } from './chart-panel';
 import { resolveDateRange } from './date-range';
+import { hasExactTime } from './delivery-time';
 import { Filters } from './filters';
 import { Summary } from './summary';
 import { Tables } from './tables';
@@ -95,7 +96,13 @@ export default function AnalyticsTab( { path = PAGE_PATH }: AnalyticsTabProps ) 
 				<div className={ loading ? 'woodev-analytics__body is-loading' : 'woodev-analytics__body' }>
 					<Summary data={ data } metric={ metric } query={ query } path={ path } />
 					<ChartPanel data={ data } metric={ metric } query={ query } loading={ loading } path={ path } />
-					<Tables carriers={ data.carriers } methods={ data.methods } currency={ data.currency } loading={ loading } />
+					<Tables
+						carriers={ data.carriers }
+						methods={ data.methods }
+						currency={ data.currency }
+						loading={ loading }
+						exactTime={ hasExactTime( data ) }
+					/>
 				</div>
 			) }
 		</section>

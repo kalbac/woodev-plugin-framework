@@ -76,6 +76,31 @@ A carrier that pushes events to you implements webhooks by extending `Abstract_W
 - **A bulk fallback is bounded.** When the carrier refuses a whole batch because of a few ids, retry without those ids — but cap the work: Yandex's first fallback made O(N) sequential probes after one bulk refusal (found by its critic); the fix short-circuits on 401/403, bisects, stops after 20 calls, and reports a count-based "select fewer" message when the carrier names the size limit (yandex PR #79). Exclude locally cancelled / terminal orders before the call. Keep your bulk limit at or below the framework's 500.
 - **Copies, format and what the merchant prints are carrier fields** in the «Документы для печати» card of «Выгрузка заказов» (`get_export_section_setting_ids()`, card id `labels`): CDEK's receipt copies (default 2), barcode copies (default 1, `copy_count`) and barcode format A4–A7; its waybill is always A4 because `/v2/print/orders` has no format parameter (edostavka#30, s166).
 
+## What counts as a carrier error (#819)
+
+The boundary is the PLUGIN's: your `Shipping_API` decides what an error is and says so by **throwing**. A method that returns
+has succeeded — the framework reads no status code and no error field, and `Woodev_API_Base` alone throws only on a failed
+transport; both validation hooks are empty.
+
+- **A refusal MUST throw `Woodev_API_Exception`**, in every shape your carrier uses: HTTP 4xx, errors inside a 2xx, an
+  asynchronous verdict you read with a follow-up call. CDEK covers all three (`class-cdek-api-client.php`,
+  `class-cdek-order-api.php`); Russian Post and Yandex override the same validation hook.
+- **Miss it and:** `cancel_order()` returning a refused answer = the framework clears the carrier id and records the shipment
+  as cancelled, while it lives on at the carrier; `create_order()` returning one = no id, so «outcome unknown» and the
+  carrier's reason is lost.
+- **The message is the merchant's sentence**: translate the carrier's codes into a Russian sentence in the plugin and keep
+  codes and raw rows on your own exception class for logic. Never a fixed «API request failed.».
+- **Where a refusal's sentence is seen** (secrets redacted): the notice of a single-order action (orders page, order box)
+  and of the wizard's export, prefixed with the carrier name; the private order note of a background export or
+  cancellation. NOT seen: a bulk action on the orders page shows only counts and writes no note for a failed manual
+  export — the sentence is in the REST answer's `failures[]`, which the page does not draw.
+- **Keep «unknown» apart from «refused».** A plain `Woodev_API_Exception` thrown from a validation hook is re-typed by the
+  HTTP status (429 → rate limit, 5xx → transport). Your own SUBCLASS is not: it is read as transport only with a 5xx code, so
+  re-type a 429 into `Woodev_API_Rate_Limit_Exception` yourself (CDEK `Cdek_Order_Api::translate()`). Outside the hooks,
+  throw `Woodev_API_Transport_Exception` when the answer was lost.
+- This is the API adapter. An order action of the shipment handler (`refuse()`, `update()`, your own) returns
+  `Action_Result::failure( $reason )` instead — see [order actions](#order-actions-row-flags-and-toolbar-actions-the-courier-call).
+
 ## An export with an unknown outcome (#1253, #1274)
 
 A timeout or 5xx on `create_order()` means the carrier MAY have booked the shipment. The framework marks the order «export state

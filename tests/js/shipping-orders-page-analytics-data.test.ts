@@ -7,7 +7,7 @@
  */
 
 import { buildAnalyticsQuery } from '../../src/shipping-orders-page/analytics/analytics-rest';
-import { methodRows } from '../../src/shipping-orders-page/analytics/tables';
+import { carrierRows, methodRows } from '../../src/shipping-orders-page/analytics/tables';
 import { buildChartData, isChartEmpty, legendTotals, seriesValue } from '../../src/shipping-orders-page/analytics/chart-data';
 import { DASH, formatCount, formatDays, formatMoney, formatShare } from '../../src/shipping-orders-page/analytics/format';
 import type { AnalyticsCarrier, AnalyticsInterval, AnalyticsRequest, AnalyticsSeries } from '../../src/shipping-orders-page/analytics/types';
@@ -153,6 +153,42 @@ describe( 'methodRows', () => {
 		expect( rows ).toHaveLength( 2 );
 		expect( rows[ 0 ].map( ( cell ) => cell.value ) ).toEqual( [ 'СДЭК: пункт', 'СДЭК', 4, 10000, 600 ] );
 		expect( String( rows[ 1 ][ 3 ].display ).replace( /\s/g, '' ) ).toContain( '30000' );
+	} );
+} );
+
+describe( 'carrierRows', () => {
+	const carrier = ( overrides = {} ) =>
+		( {
+			id: 'cdek',
+			label: 'СДЭК',
+			current: {
+				orders: 10,
+				revenue: 10000,
+				shipping_paid: 1500,
+				outcomes: { in_progress: 2, delivered: 6, returned: 1, failed: 0, cancelled: 3, unknown: 1 },
+				delivered_share: 0.857,
+				returned_share: 0.143,
+				failed_share: 0,
+				avg_days_to_delivery: 4.5,
+				time_sample: 5,
+				avg_days_handover_to_delivery: 2.5,
+				handover_sample: 3,
+				...overrides,
+			},
+		} ) as unknown as AnalyticsCarrier;
+	const cellsOf = ( row: AnalyticsCarrier, exact: boolean ) => carrierRows( [ row ], 'RUB', exact )[ 0 ];
+
+	it( 'counts the cancelled shipments in their own column (#1654)', () => {
+		expect( cellsOf( carrier(), false )[ 8 ] ).toEqual( { display: '3', value: 3 } );
+	} );
+
+	it( 'ends with the order-to-delivery time and its sample, or the exact one when the screen reads that', () => {
+		expect( cellsOf( carrier(), false )[ 10 ] ).toEqual( { display: '4,5 · по 5', value: 4.5 } );
+		expect( cellsOf( carrier(), true )[ 10 ] ).toEqual( { display: '2,5 · по 3', value: 2.5 } );
+	} );
+
+	it( 'a carrier with nothing to measure prints a dash', () => {
+		expect( cellsOf( carrier( { avg_days_handover_to_delivery: null, handover_sample: 0 } ), true )[ 10 ] ).toEqual( { display: DASH, value: -1 } );
 	} );
 } );
 

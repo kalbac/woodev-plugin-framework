@@ -11,7 +11,9 @@ use Brain\Monkey\Functions;
 use Woodev\Framework\Marketplace\Account\Account;
 use Woodev\Framework\Marketplace\Catalog\Export_Validator;
 use Woodev\Framework\Marketplace\Data\Link_Record;
+use Woodev\Framework\Marketplace\Data\Link_Report_Store;
 use Woodev\Framework\Marketplace\Data\Pinned_Offer_Id;
+use Woodev\Framework\Marketplace\Data\Wpdb_Card_Store;
 use Woodev\Framework\Marketplace\Data\Wpdb_Mapping_Store;
 use Woodev\Framework\Marketplace\Data\Wpdb_Profile_Store;
 use Woodev\Framework\Marketplace\Diagnostics\Api_Error_Ring;
@@ -21,6 +23,7 @@ use Woodev\Framework\Marketplace\Flows\Export_Service;
 use Woodev\Framework\Marketplace\Flows\Import_Poll_Schedule;
 use Woodev\Framework\Marketplace\Flows\Releases_Reset_Imports;
 use Woodev\Framework\Marketplace\Flows\Link_Context_Resolver;
+use Woodev\Framework\Marketplace\Jobs\Claimed_Import_Notes;
 use Woodev\Framework\Marketplace\Jobs\Export_Batch_Runner;
 use Woodev\Framework\Marketplace\Jobs\Export_Scheduler;
 use Woodev\Framework\Marketplace\Jobs\Poll_Task_Runner;
@@ -260,6 +263,18 @@ abstract class Export_Test_Case extends Sync_Test_Case {
 	 */
 	protected function profiles(): Wpdb_Profile_Store {
 		return new Wpdb_Profile_Store( $this->db, Sqlite_Tables::table( 'profiles' ), 'woodev_fake_price_changed' );
+	}
+
+	/**
+	 * The import notes as a run writes them. The test installs {@see Sqlite_Options}: a claimed write is SQL.
+	 *
+	 * @param Link_Report_Store $reports The notes.
+	 * @return Claimed_Import_Notes
+	 */
+	protected function claimed_notes( Link_Report_Store $reports ): Claimed_Import_Notes {
+		$cards = new Wpdb_Card_Store( $this->db, Sqlite_Tables::table( 'cards' ), Sqlite_Tables::table( 'links' ), 'fake_seller_', $this->clock() );
+
+		return new Claimed_Import_Notes( $reports, $this->job_gate(), $cards );
 	}
 
 	/**

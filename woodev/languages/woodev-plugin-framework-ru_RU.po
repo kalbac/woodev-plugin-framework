@@ -5372,6 +5372,32 @@ msgstr ""
 msgid "От передачи до вручения, дней"
 msgstr ""
 
+#: assets/build/shipping-orders-page/index.js:33
+msgid "Средняя оплата доставки"
+msgstr ""
+
+#. translators: %s: what buyers paid for delivery as a percentage of the revenue.
+#: assets/build/shipping-orders-page/index.js:34
+msgid "%s от выручки"
+msgstr ""
+
+#: assets/build/shipping-orders-page/index.js:34
+msgid "входят в заказы, выручку и оплату доставки"
+msgstr ""
+
+#: assets/build/shipping-orders-page/index.js:37
+msgid "Срок с передачи, дней"
+msgstr ""
+
+#: assets/build/shipping-orders-page/index.js:37
+msgid "Срок с заказа, дней"
+msgstr ""
+
+#. translators: 1: average days to delivery, 2: how many delivered orders it is based on.
+#: assets/build/shipping-orders-page/index.js:38
+msgid "%1$s · по %2$s"
+msgstr ""
+
 #. translators: %s: how many orders are still on their way.
 #: assets/build/shipping-orders-page/index.js:30
 #, js-format
