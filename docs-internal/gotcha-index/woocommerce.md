@@ -5,6 +5,7 @@
 
 ## [woocommerce/*] — WooCommerce-specific
 
+- [woocommerce/ajax] **`is_admin()` is true in a storefront `admin-ajax.php` request: a veto keyed on it hid every carrier rate after a theme's AJAX add-to-cart, and WC kept the empty list in the session.** → [is-admin-is-true-in-a-storefront-admin-ajax-request](../gotchas/is-admin-is-true-in-a-storefront-admin-ajax-request.md) (#2229)
 - [woocommerce/orders] **`wc_get_order()` answers `false` for a deleted order AND for a failed load: a cleanup that skips it and drops its reference loses the data for good — confirm absence with a successful store read.** → [wc-get-order-answers-false-for-a-deleted-order-and-for-a-failed-read](../gotchas/wc-get-order-answers-false-for-a-deleted-order-and-for-a-failed-read.md) (#2007)
 - [woocommerce/privacy] **WC 8.5 and 9.3 report `wpdb::prepare` «Unsupported value type (object)» on any order erasure: their own analytics listener expects an id — unhook it in the test.** → [wc-old-releases-hand-an-order-object-to-the-erasure-analytics-listener](../gotchas/wc-old-releases-hand-an-order-object-to-the-erasure-analytics-listener.md) (#2007)
 - [woocommerce/hpos] **`Order_Query` `status => ['any']` is read literally by HPOS on WC 8.5/9.3 and returns nothing — omit the argument when the caller means «any».** → [order-query-status-any-is-read-literally-by-hpos-on-wc-8-5-and-9-3](../gotchas/order-query-status-any-is-read-literally-by-hpos-on-wc-8-5-and-9-3.md) (s227)

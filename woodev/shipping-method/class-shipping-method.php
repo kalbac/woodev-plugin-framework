@@ -2205,14 +2205,19 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Method' ) ) :
 		/**
 		 * Determines whether a cart API request should be sent based on the current context.
 		 *
-		 * This method evaluates the execution environment and vetoes the carrier call in an admin
-		 * context, during a REST API call, or via XML-RPC — with one exception: a Store API request
+		 * This method evaluates the execution environment and vetoes the carrier call on a wp-admin
+		 * screen, during a REST API call, or via XML-RPC — with one exception: a Store API request
 		 * (`/wc/store/…`, what the block cart and checkout use to price shipping) is the customer's
 		 * own cart calculation and must get rates, exactly like a classic checkout.
+		 *
+		 * `admin-ajax.php` is not a wp-admin screen although `is_admin()` is true there: themes add to
+		 * the cart and refresh the totals through it from the storefront. A veto there returns no rate
+		 * and WooCommerce keeps that empty list in the session until the package changes (#2229).
 		 *
 		 * @since 2.0.2 A Store API request is no longer vetoed by the REST guard.
 		 * @since 2.0.2 The admin order wizard's rate calculator ({@see self::get_admin_rates_for_package()})
 		 *              is not vetoed either — for the duration of its own call on this instance only (#965).
+		 * @since 2.1.41 An AJAX request is no longer vetoed by the admin guard (#2229).
 		 *
 		 * @return bool True if a cart API request should be sent, false otherwise.
 		 */
@@ -2222,7 +2227,9 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Method' ) ) :
 				return true;
 			}
 
-			if ( defined( 'XMLRPC_REQUEST' ) || ( is_admin() && did_action( 'woocommerce_cart_loaded_from_session' ) ) ) {
+			$is_admin_screen = is_admin() && ! wp_doing_ajax();
+
+			if ( defined( 'XMLRPC_REQUEST' ) || ( $is_admin_screen && did_action( 'woocommerce_cart_loaded_from_session' ) ) ) {
 				return false;
 			}
 

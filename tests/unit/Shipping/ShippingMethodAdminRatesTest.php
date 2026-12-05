@@ -448,12 +448,36 @@ namespace Woodev\Tests\Unit\Shipping {
 		 */
 		public function test_the_seam_lifts_the_admin_after_cart_loaded_arm_too(): void {
 			Functions\when( 'is_admin' )->justReturn( true );
+			Functions\when( 'wp_doing_ajax' )->justReturn( false );
 			Functions\when( 'did_action' )->justReturn( 1 );
 
 			$method = $this->method();
 
 			$this->assertSame( [], $method->get_rates_for_package( [] ), 'precondition: admin after the cart loaded is vetoed' );
 			$this->assertCount( 1, $method->get_admin_rates_for_package( [] ) );
+		}
+
+		/**
+		 * #2229: a theme's add-to-cart goes through `admin-ajax.php`, where `is_admin()` is true.
+		 *
+		 * @covers ::should_send_cart_api_request
+		 *
+		 * @runInSeparateProcess
+		 * @preserveGlobalState disabled
+		 *
+		 * @return void
+		 */
+		public function test_an_admin_ajax_request_with_a_loaded_cart_is_priced(): void {
+			Functions\when( 'is_admin' )->justReturn( true );
+			Functions\when( 'wp_doing_ajax' )->justReturn( true );
+			Functions\when( 'did_action' )->justReturn( 1 );
+			// outside the admin seam the rate code reads the shopper's own stored location
+			$this->store->shouldReceive( 'get_chain' )->andReturn( null );
+
+			$method = $this->method();
+
+			$this->assertTrue( $method->expose_should_send_cart_api_request() );
+			$this->assertSame( [ 'admin-rates-method:3' ], array_keys( $method->get_rates_for_package( [] ) ) );
 		}
 
 		/**
