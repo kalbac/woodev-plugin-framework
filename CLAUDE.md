@@ -57,25 +57,31 @@ Package: `@upstash/context7-mcp`.
 ## Orca — the runtime this session lives in
 
 Sessions run inside the Orca app, so Orca owns worktrees, agent terminals and multi-agent
-coordination. **Substantial work goes through Orca orchestration: worker = Sonnet 5.5, critic =
-Codex, nobody accepts their own work.** The same fleet serves
-[bot mode](docs-internal/wiki/bot-mode.md), which runs beside direct sessions.
+coordination. **Substantial work goes through Orca orchestration, and nobody accepts their own
+work.** The same fleet serves [bot mode](docs-internal/wiki/bot-mode.md), which runs beside direct
+sessions.
 
-**Codex is a critic only, spent sparingly** (operator, 10.11.2026, s224: its limit drains about 5×
-faster than Claude's). This replaces the 24.08.2026 lift that made it a full worker.
+**Roles are flexible, Claude primary** (operator, 05.12.2026; lifts «Codex is a critic only»):
+**Claude**, **Codex** and **Antigravity / Gemini 4** (`antigravity`) each work or criticise, by task
+complexity and free limits. The critic is never of the author's lineage; Claude models run through
+Antigravity are still Claude.
 
-**Which model, and it is a two-step choice.** First who gets the task, then what it runs on:
+**Which model, and it is a two-step choice.** First who gets the task, then what it runs on (full
+table: `~/.agents/AGENTS.md` → *Agent fleet*):
 
 | | |
 |---|---|
-| bounded work with a DETAILED brief — acceptance/test runs, research tables, small scoped fixes, docs | **Haiku 5.5** (`claude-haiku-5-5`) — operator 08.10.2026: cheap, between luna and Sonnet. Never a critic of Claude-written work (same lineage) |
-| routine, well-bounded work against a plan | a **Sonnet 5.5** subagent (`claude-sonnet-5-5`, not the bare `sonnet` alias) |
-| criticism of Claude-written work; images (the standing exception, operator 18.10.2026) | **Codex** (images: `gpt-6.1-sol`) |
-| spare capacity (operator, 25.11.2026) | local **qwen3.8** 27b / 180b via `kilo`/`omp` — worker only, one model at a time (RAM); **Qwen Code** (`qwen-code`, qwen4-max, paid to 12.12.2026) — worker or critic, a critic brief says read-only |
+| bounded work with a DETAILED brief — acceptance/test runs, research tables, small scoped fixes, docs | **Haiku 5.5** (`claude-haiku-5-5`) / **luna** / **Gemini 4 Hydrogen** |
+| routine, well-bounded work against a plan | **Sonnet 5.5** (`claude-sonnet-5-5`, not the bare `sonnet` alias) / **sol** / **Gemini 4 Neon** |
+| criticism | any of the three, another lineage than the author |
+| images (operator 18.10.2026) | **Codex** (`gpt-6.1-sol`) |
 | a genuinely hard problem that wants the best head | **Fable 5.2**, one at a time — propose it yourself; do not default to Opus for everything hard (operator, 29.08.2026) |
 | coordination, gates, git, synthesis | **Opus 5.5** (this session) |
+| optional local capacity | **qwen3.8** 27b / 180b via `kilo`/`omp` — worker only, never a critic, one model at a time (RAM) |
 
-Inside Codex the model is a third choice. **Operator, 01.10.2026: default `gpt-6-luna`** (set in
+**Qwen Code** ends **12.12.2026**, not renewed. No pay-per-token models for routine cards.
+
+Inside Codex the model is a further choice. **Operator, 01.10.2026: default `gpt-6-luna`** (set in
 `~/.codex/config.toml`, so a launch naming no model is right); **hard tasks — an architectural fork, a
 third round on one card, two runs that disagree — `gpt-6.1-sol`** via `--model`. `gpt-6-astra` only on
 his word. Live catalogue: `~/.codex/models_cache.json` (Orca's own copy goes stale). Launch recipe:

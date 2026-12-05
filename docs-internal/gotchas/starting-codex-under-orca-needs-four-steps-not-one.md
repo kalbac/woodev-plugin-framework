@@ -412,6 +412,9 @@ with an explicit file-tools authorisation); PHP feature work goes to a Sonnet 5.
 
 > **Superseded (s224, 10.11.2026):** Codex is a critic only — it writes no docs or tests either; images
 > are the one exception (`CLAUDE.md` → Orca).
+>
+> **Lifted (05.12.2026):** roles are flexible again, Codex can be a worker or a critic. The Serena
+> limitation measured above still applies to PHP work in a Codex structured worker.
 
 ## Related
 
