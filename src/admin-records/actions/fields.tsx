@@ -6,7 +6,7 @@
  * @package woodev-plugin-framework
  */
 
-import type { ReactNode } from 'react';
+import type { KeyboardEvent, ReactNode } from 'react';
 import { Button, CheckboxControl, SelectControl, Spinner, TextControl, TextareaControl, ToggleControl } from '@wordpress/components';
 import { useEffect, useRef, useState } from '@wordpress/element';
 import type { TableHandle } from '../extensions';
@@ -283,6 +283,26 @@ function SourceField( props: FieldProps ) {
 	);
 }
 
+/**
+ * The keys of a scanned code. Enter, which a scanner types after a code, does nothing here. Tab, which a mis-set scanner types
+ * between the parts of a code, stays in the value, which the server then refuses, instead of moving the focus on to the
+ * buttons. Shift+Tab still leaves the field.
+ */
+function scannedKeys( write: ( value: string ) => void ) {
+	return ( event: KeyboardEvent< HTMLInputElement > ) => {
+		if ( event.key === 'Enter' ) {
+			event.preventDefault();
+		} else if ( event.key === 'Tab' && ! ( event.shiftKey || event.ctrlKey || event.altKey || event.metaKey ) ) {
+			const input = event.currentTarget;
+			event.preventDefault();
+			// Taken on the way down: the Modal's own Tab handler moves the focus before a bubbling React handler is asked.
+			event.stopPropagation();
+			input.setRangeText( '\t', input.selectionStart ?? input.value.length, input.selectionEnd ?? input.value.length, 'end' );
+			write( input.value );
+		}
+	};
+}
+
 function Field( props: FieldProps ) {
 	const { field, value, error, disabled, onChange } = props;
 	const common = {
@@ -355,7 +375,14 @@ function Field( props: FieldProps ) {
 				/>
 			);
 		default:
-			return <TextControl { ...common } value={ asText( value ) } onChange={ ( next: string ) => onChange( field.id, next ) } />;
+			return (
+				<TextControl
+					{ ...common }
+					value={ asText( value ) }
+					onKeyDownCapture={ field.scanned_code ? scannedKeys( ( next ) => onChange( field.id, next ) ) : undefined }
+					onChange={ ( next: string ) => onChange( field.id, next ) }
+				/>
+			);
 	}
 }
 

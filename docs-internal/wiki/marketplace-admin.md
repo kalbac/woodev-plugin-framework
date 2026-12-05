@@ -1761,6 +1761,15 @@ the reason (the «Заказы доставки» mechanism). Rows can be ticked
 field keeps the GS separator (U+001D) on both screens: the table declares it as a text field with `scanned_code` (since 2.1.28),
 which the records engine lets hold that one control character; every other field of the engine still refuses it.
 
+**A Tab in a code** (#2224, `2.1.40`) is a scanner set to the wrong separator: both screens pass it to `check_seller_input()`,
+so the adapter can say what to change, and `Seller_Action_Runner` refuses it whatever the adapter answers
+(`Seller_Action_Input::unsendable()`), so an adapter without that rule never sends one. On the order screen Enter in a `code`
+field sends nothing — a scanner types it after the code; the seller presses the button. A real Tab key in that field is typed
+into the value instead of moving the focus (Shift+Tab leaves it), and in a dialog with a code Enter on the confirm button is
+cancelled too: only a click or the space bar confirms. The table's React dialog follows the same
+rules for a `scanned_code` field (Tab taken in the capture phase, before the Modal's own Tab handler). In the table the records engine passes a Tab on only for a field that
+says `tab_to_provider`; any other `scanned_code` field still refuses it.
+
 **Cancellation without reasons.** For a `Reasonless_Canceller` neither screen asks `reasons()`; both show a confirmation with
 `cancel_warning()` and call `cancel()` with `0` and `''`; an empty returned `title` gives a note without a reason. A marketplace
 that cancels **per unit** (Wildberries) declares its cancellation as a seller action instead — `cancel()` answers for the whole

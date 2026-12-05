@@ -75,8 +75,109 @@ beforeEach( () => {
 } );
 
 describe( 'seller action dialog', () => {
-	test( 'a scanned code is sent with its group separator when the scanner presses Enter', async () => {
+	test( 'the Enter a scanner types after a code sends nothing; the button sends it with its group separator', async () => {
 		button( CONFIG ).click();
+
+		const input = document.querySelector( '[data-field="sgtin"]' );
+		const enter = new window.KeyboardEvent( 'keydown', { key: 'Enter', bubbles: true, cancelable: true } );
+
+		input.value = '0104\u001d91AA';
+		input.dispatchEvent( enter );
+		await settle();
+
+		expect( enter.defaultPrevented ).toBe( true );
+		expect( sent ).toHaveLength( 0 );
+
+		answers.push( { success: true, data: { message: 'Partly done', lines: [ 'Line' ], changed: false } } );
+		document.getElementById( 'woodev-mp-action-confirm' ).click();
+		await settle();
+
+		expect( sent ).toHaveLength( 1 );
+		expect( sent[ 0 ][ 'fields[sgtin]' ] ).toBe( '0104\u001d91AA' );
+	} );
+
+	// jsdom runs no default action of a key: this one does what a browser does for Tab (the next control) and for Enter on a
+	// button (a click), unless the script cancelled it.
+	const press = ( key, options = {} ) => {
+		const target = document.activeElement;
+		const event = new window.KeyboardEvent( 'keydown', { key, bubbles: true, cancelable: true, ...options } );
+
+		if ( ! target.dispatchEvent( event ) ) {
+			return;
+		}
+
+		if ( key === 'Tab' ) {
+			const order = Array.from( document.querySelectorAll( '#woodev-mp-action-dialog input, #woodev-mp-action-dialog button' ) );
+
+			order[ ( order.indexOf( target ) + ( options.shiftKey ? order.length - 1 : 1 ) ) % order.length ].focus();
+		} else if ( key === 'Enter' && target.tagName === 'BUTTON' ) {
+			target.click();
+		}
+	};
+	const type = ( text ) => {
+		const input = document.activeElement;
+
+		if ( input.tagName === 'INPUT' ) {
+			input.setRangeText( text, input.selectionStart, input.selectionEnd, 'end' );
+		}
+	};
+
+	test( 'a scanner that types Tab between the parts of a code keeps the whole code in the field and sends nothing', async () => {
+		button( CONFIG ).click();
+
+		const input = document.querySelector( '[data-field="sgtin"]' );
+
+		input.focus();
+		type( '0104' );
+		press( 'Tab' );
+		type( '91AA' );
+		press( 'Tab' );
+		type( '92BB' );
+		press( 'Enter' );
+		await settle();
+
+		expect( document.activeElement ).toBe( input );
+		expect( input.value ).toBe( '0104\t91AA\t92BB' );
+		expect( sent ).toHaveLength( 0 );
+	} );
+
+	test( 'Enter on the button of a dialog with a code sends nothing, and Shift+Tab leaves the field', async () => {
+		button( CONFIG ).click();
+
+		const input = document.querySelector( '[data-field="sgtin"]' );
+		const confirm = document.getElementById( 'woodev-mp-action-confirm' );
+
+		input.focus();
+		press( 'Tab', { shiftKey: true } );
+		expect( document.activeElement ).not.toBe( input );
+		expect( input.value ).toBe( '' );
+
+		confirm.focus();
+		press( 'Enter' );
+		await settle();
+
+		expect( sent ).toHaveLength( 0 );
+	} );
+
+	test( 'a dialog without a code leaves Tab and Enter on the button to the browser', async () => {
+		button( { ...CONFIG, fields: [ { ...CONFIG.fields[ 0 ], type: 'text' } ] } ).click();
+
+		const input = document.querySelector( '[data-field="sgtin"]' );
+
+		input.focus();
+		press( 'Tab' );
+		expect( input.value ).toBe( '' );
+
+		answers.push( { success: false, data: { message: 'No.' } } );
+		document.getElementById( 'woodev-mp-action-confirm' ).focus();
+		press( 'Enter' );
+		await settle();
+
+		expect( sent ).toHaveLength( 1 );
+	} );
+
+	test( 'Enter in a line of text sends the dialog, and a refusal keeps the form', async () => {
+		button( { ...CONFIG, fields: [ { ...CONFIG.fields[ 0 ], type: 'text' } ] } ).click();
 
 		const input = document.querySelector( '[data-field="sgtin"]' );
 

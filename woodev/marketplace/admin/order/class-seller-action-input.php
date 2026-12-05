@@ -54,6 +54,36 @@ final class Seller_Action_Input {
 	}
 
 	/**
+	 * The values of a call that must not be sent although the adapter is asked about them: a scanned code with a Tab, which a
+	 * scanner set to the wrong separator types. The caller refuses each with the adapter's sentence for the field, or with
+	 * the one given here when the adapter has none.
+	 *
+	 * @since 2.1.40
+	 *
+	 * @param Seller_Action      $action Declared action.
+	 * @param Seller_Action_Call $call   The call, with the values {@see self::read()} returned.
+	 * @return array<string,string> Field id => the framework's sentence.
+	 */
+	public static function unsendable( Seller_Action $action, Seller_Action_Call $call ): array {
+		$errors = [];
+
+		foreach ( $action->fields() as $field ) {
+			if ( Seller_Action_Field::CODE === $field->type() && false !== strpos( $call->value( $field->id() ), "\t" ) ) {
+				$errors[ $field->id() ] = self::forbidden_characters();
+			}
+		}
+
+		return $errors;
+	}
+
+	/**
+	 * @return string
+	 */
+	private static function forbidden_characters(): string {
+		return __( 'Значение содержит недопустимые символы.', 'woodev-plugin-framework' );
+	}
+
+	/**
 	 * @param Seller_Action_Field $field Field.
 	 * @param string              $value Raw value.
 	 * @return string
@@ -85,8 +115,9 @@ final class Seller_Action_Input {
 			return __( 'Значение слишком длинное.', 'woodev-plugin-framework' );
 		}
 
-		if ( Seller_Action_Field::CODE === $field->type() && 1 === preg_match( Action_Input::SCANNED_CODE_FORBIDDEN, $value ) ) {
-			return __( 'Значение содержит недопустимые символы.', 'woodev-plugin-framework' );
+		// A Tab is let through to the adapter's rule, which can name the cause; it is refused there in any case ({@see self::unsendable()}).
+		if ( Seller_Action_Field::CODE === $field->type() && 1 === preg_match( Action_Input::SCANNED_CODE_FORBIDDEN, str_replace( "\t", '', $value ) ) ) {
+			return self::forbidden_characters();
 		}
 
 		if ( Seller_Action_Field::SELECT === $field->type() && ! self::is_choice( $field, $value ) ) {

@@ -139,11 +139,19 @@
 		input.type         = 'text';
 		input.autocomplete = 'off';
 		input.spellcheck   = false;
-		// A scanner types the code and sends Enter.
+		// A scanner types a code and sends Enter: nothing of a code goes to the marketplace without the seller pressing the button.
+		// A scanner may also type Tab between the parts of a code: it stays in the value, which the marketplace's rule then refuses,
+		// instead of moving the focus on to the buttons. Shift+Tab still leaves the field.
 		input.addEventListener( 'keydown', function ( event ) {
 			if ( event.key === 'Enter' ) {
 				event.preventDefault();
-				send();
+
+				if ( field.type !== 'code' ) {
+					send();
+				}
+			} else if ( event.key === 'Tab' && field.type === 'code' && ! ( event.shiftKey || event.ctrlKey || event.altKey || event.metaKey ) ) {
+				event.preventDefault();
+				input.setRangeText( '\t', input.selectionStart, input.selectionEnd, 'end' );
 			}
 		} );
 
@@ -301,6 +309,14 @@
 		}
 	} );
 	confirm.addEventListener( 'click', send );
+	// Where a code is asked for, an Enter on the button may be a scanner's: only a click (or the space bar) confirms.
+	confirm.addEventListener( 'keydown', function ( event ) {
+		if ( event.key === 'Enter' && current.config.fields.some( function ( field ) {
+			return field.type === 'code';
+		} ) ) {
+			event.preventDefault();
+		}
+	} );
 	dialog.addEventListener( 'close', function () {
 		if ( reload ) {
 			window.location.reload();

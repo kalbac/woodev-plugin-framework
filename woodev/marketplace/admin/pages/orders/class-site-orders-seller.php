@@ -345,7 +345,8 @@ final class Site_Orders_Seller {
 		];
 
 		if ( Seller_Action_Field::CODE === $field->type() ) {
-			$definition['scanned_code'] = true;
+			$definition['scanned_code']    = true;
+			$definition['tab_to_provider'] = true; // The runner asks the adapter, then refuses it.
 		}
 
 		if ( Seller_Action_Field::SELECT === $field->type() ) {

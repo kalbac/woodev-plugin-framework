@@ -137,16 +137,7 @@ class ActionInputTest extends TestCase {
 	}
 
 	public function test_a_scanned_code_field_keeps_the_group_separator_and_refuses_every_other_control_character(): void {
-		$definition = Action_Definitions::with_actions();
-
-		foreach ( $definition['row_actions'] as &$row_action ) {
-			if ( 'sync' === $row_action['id'] ) {
-				$row_action['fields'][0]['scanned_code'] = true;
-			}
-		}
-		unset( $row_action );
-
-		$action = Records_Definition::from_array( $definition )->get_action( 'sync' );
+		$action = $this->scanned_code_action( [ 'scanned_code' => true ] );
 		$code   = "010460043993125621ab\x1D91EE06\x1D92dGVzdA==";
 
 		$this->assertSame( [ 'note' => $code ], Action_Input::validate( $action, [ 'note' => ' ' . $code . ' ' ] ) );
@@ -154,6 +145,41 @@ class ActionInputTest extends TestCase {
 		foreach ( [ "\0", "\n", "\t", "\x1C", "\x1E", "\x1F", "\x7F" ] as $control ) {
 			$this->assertFieldError( Action_Input::validate( $action, [ 'note' => 'a' . $control . 'b' ] ), 'note' );
 		}
+	}
+
+	public function test_a_scanned_code_field_passes_a_tab_to_a_provider_that_asked_for_it(): void {
+		$action = $this->scanned_code_action(
+			[
+				'scanned_code'    => true,
+				'tab_to_provider' => true,
+			]
+		);
+
+		$this->assertSame( [ 'note' => "a\tb" ], Action_Input::validate( $action, [ 'note' => "a\tb" ] ) );
+		$this->assertFieldError( Action_Input::validate( $action, [ 'note' => "a\t\nb" ] ), 'note' );
+	}
+
+	public function test_only_a_scanned_code_may_pass_a_tab(): void {
+		$this->expectException( \InvalidArgumentException::class );
+
+		$this->scanned_code_action( [ 'tab_to_provider' => true ] );
+	}
+
+	/**
+	 * @param array<string,bool> $flags Flags of the `note` field.
+	 * @return array<string,mixed> The action with that field.
+	 */
+	private function scanned_code_action( array $flags ): array {
+		$definition = Action_Definitions::with_actions();
+
+		foreach ( $definition['row_actions'] as &$row_action ) {
+			if ( 'sync' === $row_action['id'] ) {
+				$row_action['fields'][0] += $flags;
+			}
+		}
+		unset( $row_action );
+
+		return Records_Definition::from_array( $definition )->get_action( 'sync' );
 	}
 
 	public function test_a_plain_text_field_refuses_the_group_separator(): void {
