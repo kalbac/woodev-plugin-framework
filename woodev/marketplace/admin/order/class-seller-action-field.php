@@ -95,7 +95,7 @@ final class Seller_Action_Field {
 	 * Declares a field.
 	 *
 	 * @since 2.1.27
-	 * @since 2.1.43 Takes `help_collapsed`.
+	 * @since 2.1.44 Takes `help_collapsed`.
 	 *
 	 * @param string              $id    Field id: lower-case letters, digits, `_` and `-`, at most 32.
 	 * @param string              $label Label, translated.
@@ -179,7 +179,7 @@ final class Seller_Action_Field {
 	}
 
 	/**
-	 * @since 2.1.43
+	 * @since 2.1.44
 	 *
 	 * @return bool Whether the dialog folds the help under «Подробнее»; false when there is no help.
 	 */

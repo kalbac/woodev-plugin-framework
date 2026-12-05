@@ -24,7 +24,7 @@ defined( 'ABSPATH' ) || exit;
  * - a lock or a blocked action always carries a reason sentence (the reason is visible text, not colour);
  * - a process id is an opaque observation id: keys the shape does not know (a claim token, a task
  *   payload) are dropped, not forwarded;
- * - a process in flight blocks its row, unless it says `keeps_row_open` (since 2.1.43): work the row only waits for, which the
+ * - a process in flight blocks its row, unless it says `keeps_row_open` (since 2.1.44): work the row only waits for, which the
  *   merchant may act past;
  * - a percentage exists only beside two real counts that fit each other. A process with no measurable
  *   total sends `null` counts and `null` percent — never a percentage guessed from elapsed time.

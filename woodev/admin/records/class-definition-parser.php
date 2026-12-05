@@ -520,7 +520,7 @@ final class Definition_Parser {
 			$entry = self::filter_options( $entry, $field, $field_path );
 
 			if ( self::flag( $field, 'help_collapsed', $field_path, false ) ) {
-				$entry['help_collapsed'] = true; // Optional (since 2.1.43): a field without it keeps its help on screen.
+				$entry['help_collapsed'] = true; // Optional (since 2.1.44): a field without it keeps its help on screen.
 			}
 
 			if ( $entry['searchable'] && ( 'select' !== $entry['type'] || ! $entry['options_source'] ) ) {

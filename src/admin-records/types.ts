@@ -99,7 +99,7 @@ export interface ActionField {
 	/** A text field a barcode scanner fills: Tab stays in the value and no Enter of the scanner may run the action. */
 	scanned_code?: boolean;
 	help: string;
-	/** The help is long: it is folded under «Подробнее» (since 2.1.43). */
+	/** The help is long: it is folded under «Подробнее» (since 2.1.44). */
 	help_collapsed?: boolean;
 }
 

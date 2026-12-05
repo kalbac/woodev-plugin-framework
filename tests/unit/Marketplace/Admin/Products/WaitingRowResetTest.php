@@ -62,7 +62,7 @@ final class WaitingRowResetTest extends Products_Test_Case {
 
 	public function test_the_row_button_is_declared_only_on_request(): void {
 		$plain   = Records_Definition::from_array( $this->provider()->get_definition( $this->context() ) );
-		$waiting = Records_Definition::from_array( Site_Products_Definition::build( [], 'Тестмаркет', [], [], true ) );
+		$waiting = Records_Definition::from_array( Site_Products_Definition::build( [], 'Тестмаркет', [], [], '', true ) );
 
 		$this->assertNotContains( Site_Products_Bulk::RESET_ROW, $plain->get_row_action_ids() );
 		$this->assertContains( Site_Products_Bulk::RESET_ROW, $waiting->get_row_action_ids() );
@@ -103,7 +103,7 @@ final class WaitingRowResetTest extends Products_Test_Case {
 		$this->assertNotContains( Site_Products_Bulk::RESET_ROW, array_column( $result['rows'][0]['actions'], 'id' ) );
 		$this->assertSame( [], $result['rows'][0]['activity']['processes'] );
 
-		$definition = Records_Definition::from_array( Site_Products_Definition::build( [], 'Тестмаркет', [], [], true ) );
+		$definition = Records_Definition::from_array( Site_Products_Definition::build( [], 'Тестмаркет', [], [], '', true ) );
 		$body       = Action_Response::apply( $definition, $definition->get_action( Site_Products_Bulk::RESET_ROW ), $result );
 		$this->assertIsArray( $body, 'The engine accepts the answer.' );
 		$this->assertCount( 1, $body['rows'] );

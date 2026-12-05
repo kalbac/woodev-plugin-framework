@@ -109,14 +109,54 @@ final class Reconcile_Stock_Scheduler {
 		$this->remove_unwanted( $account_ids );
 
 		foreach ( $account_ids as $account_id ) {
-			if ( as_has_scheduled_action( $this->hook(), [ $account_id ], $this->names->group() ) ) {
-				continue;
-			}
-
-			if ( ! as_schedule_recurring_action( $this->next_run( (int) call_user_func( $this->clock ) ), DAY_IN_SECONDS, $this->hook(), [ $account_id ], $this->names->group() ) ) {
-				throw new \RuntimeException( 'Action Scheduler did not create the daily stock reconcile of account ' . (int) $account_id . '.' ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
-			}
+			$this->ensure_daily( $account_id );
 		}
+	}
+
+	/**
+	 * Returns the hook that tells that an account was saved.
+	 *
+	 * @since 2.1.43
+	 *
+	 * @return string
+	 */
+	public function account_saved_hook(): string {
+		return $this->names->hook( Posting_Jobs::ACCOUNT_SAVED );
+	}
+
+	/**
+	 * Starts the stock reconcile of one account: creates its daily run when it has none, and then queues one pass due at once
+	 * (it counts against the day's continuations). An account that already has its daily run gets nothing.
+	 *
+	 * @since 2.1.43
+	 *
+	 * @param int $account_id An account that is enabled and syncs stock.
+	 * @return void
+	 * @throws \RuntimeException When Action Scheduler did not create a run.
+	 */
+	public function start( int $account_id ): void {
+		if ( $this->ensure_daily( $account_id ) && ! $this->continue_later( $account_id, 0, 0, 0 ) ) {
+			throw new \RuntimeException( 'The first stock reconcile of account ' . (int) $account_id . ' could not be queued.' ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
+		}
+	}
+
+	/**
+	 * Creates the daily run of an account that has none.
+	 *
+	 * @param int $account_id Account id.
+	 * @return bool True when the run was created now.
+	 * @throws \RuntimeException When Action Scheduler did not create it.
+	 */
+	private function ensure_daily( int $account_id ): bool {
+		if ( as_has_scheduled_action( $this->hook(), [ $account_id ], $this->names->group() ) ) {
+			return false;
+		}
+
+		if ( ! as_schedule_recurring_action( $this->next_run( (int) call_user_func( $this->clock ) ), DAY_IN_SECONDS, $this->hook(), [ $account_id ], $this->names->group() ) ) {
+			throw new \RuntimeException( 'Action Scheduler did not create the daily stock reconcile of account ' . (int) $account_id . '.' ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
+		}
+
+		return true;
 	}
 
 	/**

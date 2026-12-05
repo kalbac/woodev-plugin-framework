@@ -83,6 +83,25 @@ final class PanelViewTest extends TestCase {
 		$this->assertStringNotContainsStringIgnoringCase( 'склад', $html );
 	}
 
+	public function test_taking_a_link_off_warns_in_the_adapter_s_words_or_the_framework_s(): void {
+		foreach ( [ '' => 'Остаток на Fake останется прежним', 'Свои слова.' => 'Свои слова.' ] as $own => $expected ) {
+			ob_start();
+			( new Panel_View( new Screen_Names( 'fake', 'Fake' ), false, true, false, '', true, (string) $own ) )->render_tab(
+				[
+					'blocks'       => [ array_merge( $this->block(), [ 'can_detach' => true ] ) ],
+					'nonce'        => 'save-nonce',
+					'ops'          => [ 'detach' => 'detach-nonce' ],
+					'link_scope'   => '',
+					'settings_url' => 'https://example.test/settings',
+					'mappings_url' => 'https://example.test/mappings',
+				]
+			);
+			$html = (string) ob_get_clean();
+
+			$this->assertMatchesRegularExpression( '/data-confirm="Точно снять связь\? ' . preg_quote( $expected, '/' ) . '[^"]*Нажмите ещё раз\."/u', $html );
+		}
+	}
+
 	public function test_the_price_fields_are_hidden_for_a_marketplace_without_prices(): void {
 		$with = $this->render_tab( [ $this->block() ], [] );
 
@@ -840,7 +859,7 @@ final class PanelViewTest extends TestCase {
 		$html = $this->render_tab( [ $this->parent_block() ], [ 'export' => 't1' ], false, [ 'variations' => $this->variation_facts() ] );
 
 		$this->assertStringContainsString( '<div class="woodev-mp-variants" data-account="3" data-product="41" data-action="woodev_fake_variations" data-nonce="var-nonce">', $html );
-		$this->assertStringContainsString( '<select id="woodev_fake_a3_bulk" class="woodev-mp-variants__select"><option value="">Выберите действие</option><option value="export">Экспортировать / Обновить карточку</option><option value="sync_stock_on">Включить синхронизацию остатков</option></select> <button type="button" class="button woodev-mp-variants__apply">Применить</button>', $html );
+		$this->assertStringContainsString( '<select id="woodev_fake_a3_bulk" class="woodev-mp-variants__select"><option value="">Выберите действие</option><option value="export">Экспортировать / Обновить карточку</option><option value="sync_stock_on">Включить синхронизацию остатков</option></select> <button type="button" class="button woodev-mp-variants__apply" data-confirm-detach="Точно снять связь? Остаток на Fake останется прежним: сайт перестанет его обновлять, а карточка продолжит продаваться. Если это не нужно, обнулите остаток в кабинете Fake. Нажмите ещё раз.">Применить</button>', $html );
 		$this->assertStringContainsString( '<td class="woodev-mp-variations__check"><input type="checkbox" class="woodev-mp-variants__all"', $html, 'the first column is the ticks, the heading ticks all' );
 		$this->assertMatchesRegularExpression( '#<td class="woodev-mp-variations__check"><input type="checkbox" class="woodev-mp-variants__check" value="5" aria-label="Отметить вариант «S»" /></td><td class="woodev-mp-variations__image"><img src="https://example.test/s\.png"#u', $html );
 		$this->assertStringContainsString( '<td class="woodev-mp-variations__stock" data-label="Остаток">500 / 480</td><td class="woodev-mp-variations__price" data-label="Цена">1990 / —</td>', $html, 'stock and price are «сайт / Fake»' );

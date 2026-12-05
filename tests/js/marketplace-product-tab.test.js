@@ -79,6 +79,19 @@ describe( 'product tab confirmations', () => {
 		expect( detach.classList.contains( 'is-armed' ) ).toBe( false );
 	} );
 
+	test( 'a long question stays long enough to be read', () => {
+		const { detach, result } = renderBlock();
+		const question = 'Остаток останется прежним. '.repeat( 8 );
+		global.jQuery( detach ).data( 'confirm', question );
+
+		detach.click();
+		jest.advanceTimersByTime( CONFIRM_MS );
+
+		expect( result.textContent ).toBe( question );
+		jest.advanceTimersByTime( question.length * 70 );
+		expect( result.textContent ).toBe( '' );
+	} );
+
 	test( 'running another button disarms the first one and keeps its response on the line', () => {
 		const { detach, refresh, result } = renderBlock();
 
@@ -361,8 +374,8 @@ describe( 'the actions on the variations of a variable product', () => {
 		document.body.innerHTML = `
 			<div class="woodev-mp-variants" data-account="2" data-product="90" data-action="woodev_mp_variations" data-nonce="vn">
 				<div class="woodev-mp-variants__toolbar">
-					<select class="woodev-mp-variants__select"><option value="">Pick</option><option value="export">Export</option></select>
-					<button type="button" class="woodev-mp-variants__apply">Apply</button>
+					<select class="woodev-mp-variants__select"><option value="">Pick</option><option value="export">Export</option><option value="detach">Detach</option></select>
+					<button type="button" class="woodev-mp-variants__apply" data-confirm-detach="Detach them? Click again.">Apply</button>
 					<span class="woodev-mp-result" role="status"></span></div>
 				<table><thead><tr><td><input type="checkbox" class="woodev-mp-variants__all" /></td></tr></thead><tbody>
 					<tr><td><input type="checkbox" class="woodev-mp-variants__check" value="5" /></td>
@@ -426,6 +439,37 @@ describe( 'the actions on the variations of a variable product', () => {
 		expect( result.textContent ).toBe( 'Queued 1. Open' );
 		expect( result.querySelector( 'a' ).getAttribute( 'href' ) ).toBe( 'https://example.test/products' );
 		expect( result.classList.contains( 'woodev-mp-result--error' ) ).toBe( false );
+	} );
+
+	test( '«Применить» with «Снять связь» asks twice, and a change of action or a row button drops the question', () => {
+		const { select, apply, result, checks } = renderVariants();
+		const choose = ( value ) => {
+			select.value = value;
+			select.dispatchEvent( new Event( 'change', { bubbles: true } ) );
+		};
+
+		checks[ 0 ].checked = true;
+		choose( 'detach' );
+		apply.click();
+		expect( result.textContent ).toBe( 'Detach them? Click again.' );
+		expect( global.jQuery.post ).not.toHaveBeenCalled();
+
+		choose( 'export' );
+		expect( result.textContent ).toBe( '' );
+		expect( apply.classList.contains( 'is-armed' ) ).toBe( false );
+
+		choose( 'detach' );
+		apply.click();
+		document.querySelector( '[data-woodev-mp-vop="detach"]' ).click();
+		expect( apply.classList.contains( 'is-armed' ) ).toBe( false );
+
+		apply.click();
+		expect( document.querySelector( '[data-woodev-mp-vop="detach"]' ).classList.contains( 'is-armed' ) ).toBe( false );
+		expect( global.jQuery.post ).not.toHaveBeenCalled();
+
+		apply.click();
+		expect( global.jQuery.post ).toHaveBeenCalledTimes( 1 );
+		expect( global.jQuery.post.mock.calls[ 0 ][ 1 ] ).toMatchObject( { bulk_action: 'detach', variations: [ 5 ] } );
 	} );
 
 	test( '«Применить» asks for an action and for variants before it sends anything', () => {

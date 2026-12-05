@@ -83,9 +83,9 @@ final class Remote_Cards_Provider implements Records_Provider, Provides_Field_Op
 	private $actions;
 
 	/**
-	 * `adapter_id` and `marketplace` (merchant-facing name).
+	 * `adapter_id`, `marketplace` (merchant-facing name) and `detach_warning` (the adapter's warning of taking a link off, else '').
 	 *
-	 * @var array{adapter_id:string,marketplace:string}
+	 * @var array{adapter_id:string,marketplace:string,detach_warning:string}
 	 */
 	private $config;
 
@@ -130,7 +130,7 @@ final class Remote_Cards_Provider implements Records_Provider, Provides_Field_Op
 	 * @param Remote_Cards_Rows       $rows      Row builder.
 	 * @param Remote_Cards_Products   $products  The shop's products.
 	 * @param Remote_Cards_Actions    $actions   The table's actions.
-	 * @param array<string,mixed>     $config    `adapter_id` and `marketplace`.
+	 * @param array<string,mixed>     $config    `adapter_id` and `marketplace`; `detach_warning` (since 2.1.43) for an adapter that words it.
 	 * @param Import_Scheduler|null   $importer  Reads the import queue; null when the adapter cannot import cards, and the table then offers no «Импортировать».
 	 * @param callable|null           $clock     Returns the Unix time; the system clock when null.
 	 * @param Remote_Cards_Units|null $units   Card rows over units, for an adapter that sells them.
@@ -148,6 +148,7 @@ final class Remote_Cards_Provider implements Records_Provider, Provides_Field_Op
 		$this->config    = [
 			'adapter_id'  => (string) ( $config['adapter_id'] ?? '' ),
 			'marketplace' => (string) ( $config['marketplace'] ?? '' ),
+			'detach_warning' => (string) ( $config['detach_warning'] ?? '' ),
 		];
 		$this->importer  = $importer;
 		$this->clock     = $clock ?? 'time';
@@ -169,7 +170,7 @@ final class Remote_Cards_Provider implements Records_Provider, Provides_Field_Op
 	 * @return array<string,mixed>
 	 */
 	public function get_definition( array $context ): array {
-		return Remote_Cards_Definition::build( $this->account_options(), $this->config['marketplace'], null !== $this->importer, null !== $this->units );
+		return Remote_Cards_Definition::build( $this->account_options(), $this->config['marketplace'], null !== $this->importer, null !== $this->units, $this->config['detach_warning'] );
 	}
 
 	/**

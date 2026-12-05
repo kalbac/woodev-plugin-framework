@@ -9,6 +9,7 @@ namespace Woodev\Framework\Marketplace\Admin\Pages\Orders;
 
 use Woodev\Framework\Admin\Records\Records_Error;
 use Woodev\Framework\Marketplace\Admin\Pages\Mappings\Mappings_Controller;
+use Woodev\Framework\Marketplace\Admin\Shared\Posting_Numbers;
 use Woodev\Framework\Marketplace\Admin\Shared\Posting_Status_Groups;
 use Woodev\Framework\Marketplace\Admin\Shared\Posting_Status_Names;
 use Woodev\Framework\Marketplace\Admin\Shared\Posting_Status_Sets;
@@ -157,7 +158,8 @@ final class Orders_Analytics_Controller {
 					static function ( int $product_id ): string {
 						return current_user_can( 'edit_post', $product_id ) ? admin_url( 'post.php?post=' . $product_id . '&action=edit' ) : '';
 					},
-					$groups
+					$groups,
+					$adapter instanceof Posting_Numbers ? $adapter : null
 				);
 			},
 			Posting_Noun::for_descriptor( $adapter->settings_descriptor() )

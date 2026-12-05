@@ -14689,3 +14689,15 @@ msgstr ""
 #, php-format
 msgid "Укажите цену в валюте заказа (%1$s): курс к валюте магазина (%2$s) в заказе не сохранён, и цену из каталога перевести нельзя."
 msgstr ""
+
+#. translators: %s: warning sentences about what stays on the marketplace.
+#: marketplace/admin/product/class-panel-view.php:1054
+#, php-format
+msgid "Точно снять связь? %s Нажмите ещё раз."
+msgstr ""
+
+#. translators: %1$s: marketplace name.
+#: marketplace/admin/shared/class-detach-warning-text.php:45
+#, php-format
+msgid "Остаток на %1$s останется прежним: сайт перестанет его обновлять, а карточка продолжит продаваться. Если это не нужно, обнулите остаток в кабинете %1$s."
+msgstr ""

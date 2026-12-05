@@ -129,34 +129,68 @@ final class Site_Orders_Rows {
 	}
 
 	/**
-	 * The options of the «Статус на маркетплейсе» filter: each stored code under the name its badge shows, so the filter and the
-	 * column say the same words, with its count. Two codes the framework names alike («Другой статус» for every code nobody names)
-	 * keep the code in brackets, so the merchant can tell the options apart.
+	 * The options of the «Статус на маркетплейсе» filter: one per name a status badge shows, so the filter and the column say
+	 * the same words, with the count of every code under it. The value is one of those codes: the selected one when its name is
+	 * this one, so the select keeps showing it.
 	 *
 	 * @since 2.1.13
+	 * @since 2.1.43 One option per name, and the selected code.
 	 *
-	 * @param array<string,int> $counts Orders by stored posting status.
+	 * @param array<string,int> $counts   Orders by stored posting status.
+	 * @param string            $selected The stored posting status the table is filtered by, or ''.
 	 * @return array<int,array{value:string,label:string,count:int}> The records engine's facet shape.
 	 */
-	public function posting_status_options( array $counts ): array {
-		$labels = [];
-
-		foreach ( array_keys( $counts ) as $code ) {
-			$labels[ (string) $code ] = Posting_Status_Text::label( (string) $code, $this->status_names );
-		}
-
-		$uses    = array_count_values( $labels );
+	public function posting_status_options( array $counts, string $selected = '' ): array {
+		$chosen  = '' === $selected ? '' : $this->posting_status_label( $selected );
 		$options = [];
 
-		foreach ( $labels as $code => $label ) {
-			$options[] = [
-				'value' => Site_Orders_Filter::posting_status_value( (string) $code ),
-				'label' => $uses[ $label ] > 1 ? $label . ' (' . $code . ')' : $label,
-				'count' => (int) $counts[ $code ],
-			];
+		foreach ( $counts as $code => $count ) {
+			$label = $this->posting_status_label( (string) $code );
+
+			if ( ! isset( $options[ $label ] ) ) {
+				$options[ $label ] = [
+					'value' => Site_Orders_Filter::posting_status_value( $label === $chosen ? $selected : (string) $code ),
+					'label' => $label,
+					'count' => 0,
+				];
+			}
+
+			$options[ $label ]['count'] += (int) $count;
 		}
 
-		return $options;
+		return array_values( $options );
+	}
+
+	/**
+	 * The codes among the given ones that are shown under the same name as a code.
+	 *
+	 * @since 2.1.43
+	 *
+	 * @param string   $code  A stored posting status.
+	 * @param string[] $codes Stored posting statuses.
+	 * @return string[] The code itself first.
+	 */
+	public function same_named_statuses( string $code, array $codes ): array {
+		$label = $this->posting_status_label( $code );
+		$same  = [ $code ];
+
+		foreach ( $codes as $other ) {
+			if ( (string) $other !== $code && $this->posting_status_label( (string) $other ) === $label ) {
+				$same[] = (string) $other;
+			}
+		}
+
+		return $same;
+	}
+
+	/**
+	 * Names a stored posting status the way its badge does.
+	 *
+	 * @param string $code Stored posting status.
+	 * @return string
+	 */
+	private function posting_status_label( string $code ): string {
+		return Posting_Status_Text::label( $code, $this->status_names );
 	}
 
 	/**

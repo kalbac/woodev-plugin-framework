@@ -11,9 +11,11 @@ use Woodev\Framework\Admin\Records\Action_Input_Exception;
 use Woodev\Framework\Admin\Records\Action_State_Exception;
 use Woodev\Framework\Admin\Records\Applies_To_Matching;
 use Woodev\Framework\Admin\Records\Provides_Field_Options;
+use Woodev\Framework\Admin\Records\Records_Definition;
 use Woodev\Framework\Admin\Records\Records_Provider;
 use Woodev\Framework\Marketplace\Account\Account;
 use Woodev\Framework\Marketplace\Admin\Pages\Mappings\Shop_Categories;
+use Woodev\Framework\Marketplace\Admin\Shared\Detach_Warning_Text;
 use Woodev\Framework\Marketplace\Admin\Shared\Link_Notes;
 use Woodev\Framework\Marketplace\Admin\Shared\Russian_Plural;
 use Woodev\Framework\Marketplace\Catalog\Bulk_Validation_Report;
@@ -101,9 +103,10 @@ final class Site_Products_Provider implements Records_Provider, Provides_Field_O
 
 	/**
 	 * `adapter_id`, `marketplace` (merchant-facing name), `withheld` (action ids the adapter cannot serve), `articles` (how a
-	 * marketplace that sells units shows an article, else null), `notes` (what the plugin says about a link, else null).
+	 * marketplace that sells units shows an article, else null), `notes` (what the plugin says about a link, else null),
+	 * `detach_warning` (the adapter's warning of taking a link off, else '').
 	 *
-	 * @var array{adapter_id:string,marketplace:string,withheld:string[],articles:Article_Display|null,notes:Link_Notes|null,waiting_rows_open:bool}
+	 * @var array{adapter_id:string,marketplace:string,withheld:string[],articles:Article_Display|null,notes:Link_Notes|null,detach_warning:string,waiting_rows_open:bool}
 	 */
 	private $config;
 
@@ -119,7 +122,7 @@ final class Site_Products_Provider implements Records_Provider, Provides_Field_O
 	 * @param Site_Products_Bulk      $bulk       Bulk actions.
 	 * @param Warehouse_Options       $warehouses Warehouses of an account.
 	 * @param License_Gate            $license    Licence gate.
-	 * @param array<string,mixed>     $config     `adapter_id`, `marketplace`, `withheld`; for an adapter that sells units, `articles`; for one that keeps notes about links, `notes`; for one whose waiting rows stay usable, `waiting_rows_open` (since 2.1.43).
+	 * @param array<string,mixed>     $config     `adapter_id`, `marketplace`, `withheld`; for an adapter that sells units, `articles`; for one that keeps notes about links, `notes`; for one that words the warning of taking a link off, `detach_warning` (since 2.1.43); for one whose waiting rows stay usable, `waiting_rows_open` (since 2.1.44).
 	 * @param Bulk_Run_Runner|null    $runs       Bulk runs of the «все по фильтру» mode.
 	 * @param Bulk_Run_Store|null     $run_store  Their store.
 	 */
@@ -139,6 +142,7 @@ final class Site_Products_Provider implements Records_Provider, Provides_Field_O
 			'withheld'    => (array) ( $config['withheld'] ?? [] ),
 			'articles'    => ( $config['articles'] ?? null ) instanceof Article_Display ? $config['articles'] : null,
 			'notes'       => ( $config['notes'] ?? null ) instanceof Link_Notes ? $config['notes'] : null,
+			'detach_warning' => (string) ( $config['detach_warning'] ?? '' ),
 			'waiting_rows_open' => ! empty( $config['waiting_rows_open'] ),
 		];
 	}
@@ -159,7 +163,7 @@ final class Site_Products_Provider implements Records_Provider, Provides_Field_O
 	 * @return array<string,mixed>
 	 */
 	public function get_definition( array $context ): array {
-		return Site_Products_Definition::build( $this->account_options(), $this->config['marketplace'], $this->category_options(), $this->config['withheld'], ! empty( $this->config['waiting_rows_open'] ) );
+		return Site_Products_Definition::build( $this->account_options(), $this->config['marketplace'], $this->category_options(), $this->config['withheld'], $this->config['detach_warning'], $this->config['waiting_rows_open'] );
 	}
 
 	/**
@@ -353,7 +357,7 @@ final class Site_Products_Provider implements Records_Provider, Provides_Field_O
 	 * Replans from current state and applies an action.
 	 *
 	 * @since 2.1.4
-	 * @since 2.1.43 An accepted reset of a waiting row answers with the rows as they are now.
+	 * @since 2.1.44 An accepted reset of a waiting row answers with the rows as they are now.
 	 *
 	 * @param array<string,string> $context Resolved context.
 	 * @param string               $action  Action id.
@@ -423,6 +427,8 @@ final class Site_Products_Provider implements Records_Provider, Provides_Field_O
 			/* translators: %s: «120 товаров». */
 			$out['confirm_label'] = sprintf( __( 'Архивировать %s', 'woodev-plugin-framework' ), $words );
 		} elseif ( Site_Products_Bulk::DETACH === $action ) {
+			// A warning of its own: the adapter's words may be long, and the sentence above has no room for them.
+			$out['warnings'] = [ mb_substr( Detach_Warning_Text::text( $this->config['detach_warning'], $name ), 0, Records_Definition::MAX_STRING_LENGTH ) ];
 			/* translators: %s: «120 товаров». */
 			$out['confirm_label'] = sprintf( __( 'Снять связь у %s', 'woodev-plugin-framework' ), $words );
 		}
@@ -928,7 +934,7 @@ final class Site_Products_Provider implements Records_Provider, Provides_Field_O
 	/**
 	 * The rows a reset of the asked ones redraws: each of them, and the variable product above a variation.
 	 *
-	 * @since 2.1.43
+	 * @since 2.1.44
 	 *
 	 * @param Account  $account Account.
 	 * @param string[] $row_ids Row ids that were reset.

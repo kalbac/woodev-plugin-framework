@@ -98,9 +98,11 @@ final class BulkRunProviderTest extends Products_Test_Case {
 	/**
 	 * The provider with the bulk run wired in.
 	 *
+	 * @param string $detach_warning The adapter's own words.
+	 *
 	 * @return Site_Products_Provider
 	 */
-	private function matching_provider(): Site_Products_Provider {
+	private function matching_provider( string $detach_warning = '' ): Site_Products_Provider {
 		$reader = $this->reader();
 
 		return new Site_Products_Provider(
@@ -116,9 +118,10 @@ final class BulkRunProviderTest extends Products_Test_Case {
 				}
 			),
 			[
-				'adapter_id'  => Sqlite_Tables::MARKETPLACE_ID,
-				'marketplace' => 'Тестмаркет',
-				'withheld'    => [],
+				'adapter_id'     => Sqlite_Tables::MARKETPLACE_ID,
+				'marketplace'    => 'Тестмаркет',
+				'withheld'       => [],
+				'detach_warning' => $detach_warning,
 			],
 			$this->runner,
 			$this->runs
@@ -228,6 +231,25 @@ final class BulkRunProviderTest extends Products_Test_Case {
 		$this->assertStringContainsString( 'Тестмаркет', $archive['scope_sentence'] );
 		$this->assertSame( 'Архивировать 3 товара', $archive['confirm_label'] );
 		$this->assertSame( 'Снять связь у 3 товара', $detach['confirm_label'] );
+	}
+
+	public function test_a_long_detach_warning_of_an_adapter_fits_the_preview_as_a_warning(): void {
+		$words          = str_repeat( 'ж', 250 );
+		$this->matching = $this->matching_provider( $words );
+
+		$result = $this->matching->preview_matching( $this->context(), Site_Products_Bulk::DETACH, $this->query(), [] );
+		$body   = $this->through_preview( Site_Products_Bulk::DETACH, $result );
+
+		$this->assertStringNotContainsString( $words, $body['scope']['sentence'] );
+		$this->assertSame( [ $words ], $body['warnings'] );
+
+		// Past the limit of one string the words are cut, and nothing throws.
+		$this->matching = $this->matching_provider( str_repeat( 'ж', 600 ) );
+
+		$result = $this->matching->preview_matching( $this->context(), Site_Products_Bulk::DETACH, $this->query(), [] );
+		$body   = $this->through_preview( Site_Products_Bulk::DETACH, $result );
+
+		$this->assertSame( Records_Definition::MAX_STRING_LENGTH, mb_strlen( $body['warnings'][0] ) );
 	}
 
 	public function test_the_apply_stores_a_run_with_the_filter_and_no_ids_and_queues_the_first_tick(): void {

@@ -310,14 +310,22 @@ final class Site_Orders_Provider implements Records_Provider, Provides_Field_Opt
 			];
 		}
 
-		$filter = Site_Orders_Filter::from_query( $account->id(), $query );
+		$filter   = Site_Orders_Filter::from_query( $account->id(), $query );
+		$selected = $filter->posting_status();
+
+		if ( '' !== $selected ) {
+			// The merchant picks a name, and several codes may be shown under it.
+			$codes  = array_keys( $this->reader->posting_status_counts( new Site_Orders_Filter( $account->id() ) ) );
+			$filter = $filter->with_posting_statuses( $this->rows->same_named_statuses( $selected, $codes ) );
+		}
+
 		$page   = $this->reader->page( $filter, (int) $query['page'], (int) $query['per_page'] );
 		$result = [
 			'rows'     => $this->build_rows( $account, $page['items'] ),
 			'total'    => $page['total'],
 			'facets'   => [
 				'state'          => $this->state_facets( $filter ),
-				'posting_status' => $this->rows->posting_status_options( $this->reader->posting_status_counts( $filter ) ),
+				'posting_status' => $this->rows->posting_status_options( $this->reader->posting_status_counts( $filter ), $selected ),
 			],
 			'messages' => [ 'summary_label' => Russian_Plural::pick( $page['total'], __( 'заказ', 'woodev-plugin-framework' ), __( 'заказа', 'woodev-plugin-framework' ), __( 'заказов', 'woodev-plugin-framework' ) ) ],
 		];
