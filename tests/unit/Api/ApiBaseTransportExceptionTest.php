@@ -203,6 +203,30 @@ final class ApiBaseTransportExceptionTest extends TestCase {
 		$this->assertSame( 42, $exception->getCode(), 'and the code it carries is what a caller classifies it by' );
 	}
 
+	/**
+	 * #819, the error contract of `Shipping_API`: the base draws no line by HTTP status. What the
+	 * client's own validation does not refuse is returned as an answer.
+	 *
+	 * @dataProvider provide_http_error_responses
+	 *
+	 * @param int    $code the status.
+	 * @param string $body the body.
+	 */
+	public function test_an_http_error_the_client_does_not_refuse_throws_nothing( int $code, string $body ): void {
+		$this->assertNull( $this->failure_for( $code, $body, null ) );
+	}
+
+	/**
+	 * @return array<string, array{0: int, 1: string}>
+	 */
+	public function provide_http_error_responses(): array {
+		return [
+			'400' => [ 400, '{"error":"bad zip"}' ],
+			'429' => [ 429, '{}' ],
+			'500' => [ 500, '{"error":"boom"}' ],
+		];
+	}
+
 	public function test_an_accepted_response_throws_nothing(): void {
 		$this->assertNull( $this->failure_for( 200, '{"ok":true}', null ) );
 	}

@@ -32,7 +32,27 @@ if ( ! interface_exists( '\\Woodev\\Framework\\Shipping\\Api\\Shipping_API' ) ) 
 	 * Provides a standardized interface for interacting with shipping carrier APIs,
 	 * including rate calculation, order management, tracking, and pickup point retrieval.
 	 *
+	 * ⚠ The error contract (#819): the implementation decides what counts as an error, and says
+	 * so by THROWING. A method that returns has succeeded — the framework reads no HTTP status
+	 * and no error field out of the answer, and {@see \Woodev_API_Base} by itself throws only
+	 * when the transport failed: an HTTP 4xx or an error inside a 2xx is returned like any other
+	 * answer until the implementation refuses it. So:
+	 *
+	 * - a refusal MUST throw {@see \Woodev_API_Exception}, whatever shape it arrives in (an HTTP
+	 *   4xx, errors in a 2xx body, a verdict read by a follow-up call);
+	 * - its message is what the merchant reads, so it is a ready sentence in their language that
+	 *   says what the carrier refused, not a fixed technical string or a raw body;
+	 * - a failure that leaves the outcome unknown MUST stay distinguishable from a refusal. A
+	 *   plain exception thrown from a response validation hook is re-typed by the API base by the
+	 *   HTTP status; one thrown elsewhere is a refusal unless it is a
+	 *   {@see \Woodev_API_Transport_Exception} or a {@see \Woodev_API_Rate_Limit_Exception}.
+	 *
+	 * What a missed refusal costs: from {@see self::cancel_order()} the shipment counts as
+	 * cancelled and its carrier id is cleared; from {@see self::create_order()} the missing id
+	 * reads as «outcome unknown» and the carrier's reason is lost.
+	 *
 	 * @since 1.5.0
+	 * @since 2.1.39 The error contract is stated (#819).
 	 */
 	interface Shipping_API {
 		/**
@@ -90,8 +110,9 @@ if ( ! interface_exists( '\\Woodev\\Framework\\Shipping\\Api\\Shipping_API' ) ) 
 		 *
 		 * @param \WC_Order $order the order to export to the shipping carrier
 		 *
-		 * @return \Woodev_API_Response order creation response
-		 * @throws \Woodev_API_Exception on network timeouts, API errors, or validation failures
+		 * @return \Woodev_API_Response order creation response, carrying the carrier's order id
+		 * @throws \Woodev_API_Exception on network timeouts, and for every refusal, with the sentence
+		 *                              for the merchant as its message — see the error contract above
 		 */
 		public function create_order( \WC_Order $order ): \Woodev_API_Response;
 
@@ -113,15 +134,16 @@ if ( ! interface_exists( '\\Woodev\\Framework\\Shipping\\Api\\Shipping_API' ) ) 
 		/**
 		 * Cancels a shipping order with the carrier.
 		 *
-		 * Sends a cancellation request to the carrier API. The response indicates
-		 * whether the cancellation was successful and the updated order status.
+		 * Sends a cancellation request to the carrier API. Returning means the carrier
+		 * cancelled the order: the framework does not inspect the response.
 		 *
 		 * @since 1.5.0
 		 *
 		 * @param string $order_id the carrier-assigned order identifier
 		 *
 		 * @return \Woodev_API_Response order cancellation response
-		 * @throws \Woodev_API_Exception on network timeouts, API errors, or if cancellation is not allowed
+		 * @throws \Woodev_API_Exception on network timeouts, and whenever the carrier did not cancel, with
+		 *                              the sentence for the merchant as its message
 		 */
 		public function cancel_order( string $order_id ): \Woodev_API_Response;
 

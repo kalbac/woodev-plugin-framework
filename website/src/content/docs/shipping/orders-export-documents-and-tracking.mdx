@@ -277,13 +277,38 @@ final class My_Carrier_Shipment_Handler extends Abstract_Shipment_Handler {
 
 `$this->api` is your `Shipping_API` implementation. It has `create_order( \WC_Order )`, `cancel_order( string )`, `get_order( string )`, `get_tracking( string )`, `calculate_rates( array )`, `get_pickup_points( array )`, `get_request()` and `get_response()`; the abstract class `Abstract_Shipping_API` supplies the HTTP part.
 
+### What counts as an error
+
+Your plugin draws this line, because only it knows how its carrier says no. The rule has one sentence: **a method of `Shipping_API` that returns has succeeded.** The framework reads no HTTP status and no error field from the answer, and the HTTP base class by itself throws only when the request failed in transport. An HTTP 4xx comes back like any other answer until your client refuses it.
+
+- **Throw `Woodev_API_Exception` for every refusal**: an HTTP 4xx, errors inside a 200 answer, or a verdict you read with a second call. The usual place for the first two is the validation hooks of your client, see [Calling external APIs](../../core/calling-external-apis/#errors).
+- **What a missed refusal costs.** If `cancel_order()` returns, the framework clears the carrier's order id and records the shipment as cancelled, although it still exists at the carrier. If `create_order()` returns without an id, the export becomes "outcome unknown" and the carrier's reason never reaches the merchant.
+- **Write the message for the merchant.** It is shown to them as it is, with secrets masked, after the carrier's name. Turn the carrier's codes into a sentence in the merchant's language. Do not pass a raw response body or a fixed text such as "API request failed". Keep codes on an exception class of your own when your code needs them.
+- **Keep "refused" and "unknown" apart.** A plain `Woodev_API_Exception` thrown from a validation hook is re-typed by the HTTP status. An exception class of your own is not re-typed: it counts as unanswered only when its code is a 5xx, and for a 429 you throw `Woodev_API_Rate_Limit_Exception` yourself.
+
+```php
+<?php
+public function cancel_order( string $order_id ): \Woodev_API_Response {
+	$response = $this->perform_request( $this->get_new_request( [ 'path' => '/orders/' . rawurlencode( $order_id ) . '/cancel' ] ) );
+
+	// This carrier answers 200 even when it will not cancel.
+	if ( ! $response->is_cancelled() ) {
+		throw new \Woodev_API_Exception( __( 'The courier already has the parcel, so it cannot be cancelled.', 'my-carrier' ) );
+	}
+
+	return $response;
+}
+```
+
+An order action of your shipment handler works the other way round: `refuse()`, `update()` and your own actions **return** `Action_Result::failure( $reason )`.
+
 ### When the carrier did not answer
 
 A timeout or a 5xx on `create_order()` does not tell you whether the carrier created the shipment. The framework marks the order **export state unknown** and then depends on what your carrier can do:
 
 - **It can look an order up** (`supports_reconcile()` returns `true`). The export is retried by the framework after 1 minute, 5 minutes, 30 minutes and 2 hours, five attempts in all, followed by an order note. Each retry calls `find_exported_order()` **first** and creates an order only when the carrier has none. "Not found" must return `null`. If it throws, the framework reads that as "the carrier could not answer" and never creates the order.
 - **It cannot.** There is no automatic retry. The framework leaves one private note, and another export of that order is refused until the merchant has checked the carrier's account and explicitly authorises a retry. Do not build a retry button of your own. The framework action `woodev_retry_export` (`Order_Actions::RETRY_EXPORT`) is the button, and its flag reaches the handler as the `$retry_unknown` argument of `export()`.
-- **A refusal** (an HTTP 4xx, a carrier error) means nothing was created. It is not retried, and the carrier's text is shown to the merchant.
+- **A refusal** (an HTTP 4xx or a carrier error that your client threw) means nothing was created. It is not retried, and the carrier's text is shown to the merchant.
 - **A 429 answer** also means nothing was created. The export is retried after the wait the carrier asked for, and it counts toward the same five attempts.
 
 If your carrier needs two steps to create an order, add a flag of your own and save it **before** the second step, because a process that dies between the steps leaves nothing for the framework to see.

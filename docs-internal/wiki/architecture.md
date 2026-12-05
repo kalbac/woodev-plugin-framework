@@ -600,6 +600,11 @@ Moved here from `CURRENT-STATE.md` in s139: they are reference, true regardless 
   новый вызов»); `Order_Actions::sanitize_actions()` keeps it for a destructive action only. The orders page
   (`confirmQuestion()`) and the metabox (`data-confirm`) ask it; without one they ask their generic question as before.
   The fifth field type, `orders`, is NOT part of a per-order action's vocabulary — see the toolbar bullet.
+- **What counts as a carrier error is the plugin's line (#819, decided 05.12.2026 on the CDEK v2 example the operator named).** A
+  `Shipping_API` method that returns has succeeded; every refusal must throw `Woodev_API_Exception` with the merchant's
+  sentence. The framework reads no HTTP status and both `Woodev_API_Base` validation hooks stay empty — no safety net and
+  no error-code dictionary, on purpose: every released delivery plugin draws the line itself, and only the carrier knows
+  its shapes (errors inside a 2xx, async verdicts). The full contract: the docblock of `Shipping_API`.
 - **A parcel «handed to delivery» and «Оформить отказ» (#1204)** — two optional declarations on the carrier's
   `Abstract_Shipment_Handler`, no registration beyond the handler it already has:
   `get_handed_over_statuses(): string[]` (canonical `Delivery_Status` states from which the carrier no longer
