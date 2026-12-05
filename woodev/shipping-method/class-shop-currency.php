@@ -15,7 +15,8 @@ if ( ! class_exists( __NAMESPACE__ . '\\Shop_Currency' ) ) :
 	 * A multi-currency plugin that lets the buyer pay in their own currency puts THAT currency's numbers on the
 	 * shipping package, while everything the method compares them with — the free-shipping threshold, the
 	 * order-amount limits, the carrier's price — is in the shop currency. The same plugin converts the finished rate
-	 * to the buyer's currency afterwards, so the method has to calculate in the shop currency from start to end.
+	 * to the buyer's currency afterwards, so the method's own checks read the shop-currency package, and so does a
+	 * carrier that declared {@see Shipping_Method::FEATURE_SHOP_CURRENCY}.
 	 *
 	 * A package is converted only while the active currency (`get_woocommerce_currency()`, which such a plugin
 	 * filters) differs from the one the shop stores (the `woocommerce_currency` option). WooCommerce has no exchange

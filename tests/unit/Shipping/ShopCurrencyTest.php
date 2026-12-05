@@ -254,7 +254,7 @@ final class ShopCurrencyTest extends TestCase {
 	public function test_a_percentage_markup_is_taken_from_the_amount_in_the_shop_currency(): void {
 		$this->pay_in( 'USD', 0.0125 );
 
-		$method = $this->method( [ Shipping_Method::FEATURE_MARKUP ], [ 'fee' => '10%' ] );
+		$method = $this->method( [ Shipping_Method::FEATURE_MARKUP, Shipping_Method::FEATURE_SHOP_CURRENCY ], [ 'fee' => '10%' ] );
 
 		$this->assertSame( 200.0, $this->cost( $method, $this->package( 12.5 ) ) );
 	}
@@ -273,10 +273,10 @@ final class ShopCurrencyTest extends TestCase {
 	/**
 	 * @return void
 	 */
-	public function test_the_carrier_reads_the_whole_package_in_the_shop_currency(): void {
+	public function test_a_carrier_that_opted_in_reads_the_whole_package_in_the_shop_currency(): void {
 		$this->pay_in( 'USD', 0.0125 );
 
-		$method  = $this->method( [] );
+		$method  = $this->method( [ Shipping_Method::FEATURE_SHOP_CURRENCY ] );
 		$package = $this->package( 12.5 );
 
 		$package['contents']['line']['line_subtotal'] = '25';
@@ -297,6 +297,23 @@ final class ShopCurrencyTest extends TestCase {
 			],
 			$method->rated_package['contents']['line']
 		);
+	}
+
+	/**
+	 * A method written before the opt-in may quote in the buyer's currency, also under a newer framework copy
+	 * another plugin brought: its package and its markup base stay as they were, while the threshold is still
+	 * measured in the shop currency.
+	 *
+	 * @return void
+	 */
+	public function test_a_carrier_that_did_not_opt_in_keeps_the_buyers_package(): void {
+		$this->pay_in( 'USD', 0.0125 );
+
+		$method  = $this->method( [ Shipping_Method::FEATURE_MARKUP, Shipping_Method::FEATURE_FREE_SHIPPING ], [ 'fee' => '10%', 'free_cost' => '2000' ] );
+		$package = $this->package( 12.5 );
+
+		$this->assertSame( 101.25, $this->cost( $method, $package ) );
+		$this->assertSame( $package, $method->rated_package );
 	}
 
 	/**
@@ -439,7 +456,7 @@ final class ShopCurrencyTest extends TestCase {
 	public function test_the_admin_order_wizard_package_is_not_converted(): void {
 		$this->pay_in( 'USD', 0.0125 );
 
-		$method = $this->method( [] );
+		$method = $this->method( [ Shipping_Method::FEATURE_SHOP_CURRENCY ] );
 		$flag   = new \ReflectionProperty( Shipping_Method::class, 'admin_rate_calculation' );
 
 		// PHP 8.1 opened every property to reflection and 8.5 deprecates the call

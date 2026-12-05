@@ -99,11 +99,12 @@ retries once without the refused service, remembers it for 24 h, writes an order
 
 ## Currency of the package (#2183, 2.1.40)
 
-`rate_package()` gets its package amounts (`contents_cost`, `cart_subtotal`, the lines' money keys) in the SHOP
-currency even when a multi-currency plugin lets the buyer pay in another one (`Shop_Currency`: FOX out of the box,
-others through `woodev_shipping_amount_in_shop_currency`). Quote in the shop currency: a calculator that takes a
-currency gets `get_option( 'woocommerce_currency' )`, NEVER `get_woocommerce_currency()` (the buyer's: the declared
-value would be sent under the wrong code and the returned cost converted twice). Return the cost in it. Do not read
+When a multi-currency plugin lets the buyer pay in another currency, the framework measures the free-shipping
+threshold and the order-amount limits in the SHOP currency by itself (`Shop_Currency`: FOX out of the box, others
+through `woodev_shipping_amount_in_shop_currency`). The package `rate_package()` gets is converted ONLY for a method
+that declares `FEATURE_SHOP_CURRENCY` (a new plugin should). Declaring it means: quote in the shop currency — a
+calculator that takes a currency gets `get_option( 'woocommerce_currency' )`, NEVER `get_woocommerce_currency()` (the
+buyer's: the declared value would be sent under the wrong code and the returned cost converted twice). Do not read
 `WC()->cart` totals or `$line['data']->get_price()` for money in a quote: those stay in the buyer's currency. An
 ORDER placed in a foreign currency keeps its totals in it; the framework does not convert them for export.
 

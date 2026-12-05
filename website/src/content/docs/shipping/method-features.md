@@ -45,7 +45,15 @@ The order amount that free delivery, a percentage markup and the [order-amount l
 
 ### A buyer who pays in another currency
 
-A multi-currency plugin puts the buyer's currency on the shipping package, while the merchant's threshold, limits and markup are in the shop currency, and the plugin converts the finished rate afterwards. So while the active currency (`get_woocommerce_currency()`) differs from the shop's `woocommerce_currency` option, the framework brings the package amounts back to the shop currency before it calculates: `contents_cost`, `cart_subtotal` and the money values of every `contents` line. **The contract for a carrier:** `rate_package()` receives shop-currency amounts and must quote in the shop currency. If the carrier's calculator takes a currency, send the one `get_option( 'woocommerce_currency' )` names, never `get_woocommerce_currency()` (that is the buyer's), or the declared value goes out in the wrong currency and the returned cost is converted a second time. The converted amounts are part of the framework's rate-cache key, so a new exchange rate is a new quote. The products on the lines still answer `get_price()` in the buyer's currency, and so do the totals of an order placed in it.
+A multi-currency plugin puts the buyer's currency on the shipping package, while the merchant's threshold and limits are in the shop currency, and the plugin converts the finished rate afterwards. While the active currency (`get_woocommerce_currency()`) differs from the shop's `woocommerce_currency` option, the framework measures the free-delivery threshold and the order-amount limits on shop-currency amounts. Nothing to do for that.
+
+The package your `rate_package()` receives is converted only if the method asks for it. Without the declaration it carries the buyer's amounts, and so do a percentage markup on the order amount, the declared value and everything else you read from it. To work in the shop currency, declare:
+
+```php
+$this->supports[] = self::FEATURE_SHOP_CURRENCY;
+```
+
+**The contract of that declaration:** `contents_cost`, `cart_subtotal` and the money values of every `contents` line arrive in the shop currency, and you quote in the shop currency. If the carrier's calculator takes a currency, send the one `get_option( 'woocommerce_currency' )` names, never `get_woocommerce_currency()` (that is the buyer's), or the declared value goes out in the wrong currency and the returned cost is converted a second time. The products on the lines still answer `get_price()` in the buyer's currency, and so do the totals of an order placed in it.
 
 FOX — Currency Switcher works without any code. For another plugin, convert the amount yourself:
 

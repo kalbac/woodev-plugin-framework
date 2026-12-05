@@ -16,13 +16,20 @@ percentage of the order) is converted twice.
 // wrong: a shop-currency threshold against whatever currency the package is in
 $free = (float) $package['cart_subtotal'] > $threshold;
 
-// right: calculate_rate() and the order-amount limits convert the package once
-$package = Shop_Currency::package( $package );
+// right: the framework's own comparisons read the converted copy
+$shop_package = Shop_Currency::package( $package );
+// and the carrier gets it only when its method declared FEATURE_SHOP_CURRENCY
 ```
 
-- **Carrier contract:** amounts arrive in the shop currency, so quote in it: a calculator currency comes from
-  `get_option( 'woocommerce_currency' )`, not `get_woocommerce_currency()`. The CDEK v2 rate service picked the
-  latter when the review of PR #2210 read it; it breaks once that plugin bundles a framework with the conversion.
+- **A new framework behaviour reaches old plugins through ANOTHER plugin.** The loader runs the newest framework
+  copy among the active plugins, so «unaffected until that plugin bundles it» is false: an old CDEK next to a newer
+  Yandex runs the new base class. Converting the carrier's package by default would have handed CDEK (which picks its
+  calculator currency from `get_woocommerce_currency()`) shop-currency amounts under the buyer's currency code. So
+  the conversion of the carrier's package is opt-in (`FEATURE_SHOP_CURRENCY`); the framework's own threshold and
+  limits are always converted.
+- **Contract of the opt-in:** quote in the shop currency; a calculator currency comes from
+  `get_option( 'woocommerce_currency' )`.
+- Without the opt-in a percentage markup on the order amount and the declared value stay in the buyer's currency.
 - The raw package and the currency code do not identify the conversion, so the rate-cache key carries the converted
   amounts (`shop_amounts`); without them a moved exchange rate hits a stale rate.
 - The framework converts inside the method only. Rewriting the package on `woocommerce_cart_shipping_packages`
