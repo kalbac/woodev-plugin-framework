@@ -387,6 +387,12 @@ What the code settled in `woodev/marketplace/data/` (`Woodev\Framework\Marketpla
   and `Uninstaller::run()` removes the tables, the pinned-article product meta, the option family and its transients by a `LIKE`.
   It needs no loaded plugin; the plugin passes its own extra tables (Ozon: the four v1 tables). The ten-minute cards snapshot in a
   transient (`Cards_Snapshot_Store`) is gone since 2.1.13: the list is the `cards` table (see «Stored cards list» below).
+- **A table a newer copy added is still removed (#2047, 2.1.39).** With no other plugin active, `uninstall.php` runs the framework
+  copy bundled in the deleted plugin, whose `Schema` may be older than the tables on the site. So `Lifecycle::create_tables()`
+  records the table names (without prefix, only ever added) in `woodev_{plugin id}_schema_tables` through
+  `Uninstaller::remember_tables()`, and `Uninstaller::run()` drops the union of its own schema and that record. When: only on
+  plugin deletion with «Удалять данные при удалении плагина» on. What the record can add: only names under
+  `{prefix}woodev_{marketplace id}_`; the record goes with the option family. Copies up to 2.1.38 do not read it.
 - **Neutral names.** Accounts: `external_id` (unique), `secret_enc`, `secret_fingerprint`; stock mode `site` / `marketplace`; price
   direction `to_marketplace` / `from_marketplace` / `off`. Links: the remote-id bag of `Product_Link` is kept
   whole in `link_ids` (link, account, name, value, type `i`/`s`), whatever the adapter names its identifiers (`product_id`, `nmID`, …)
@@ -611,6 +617,12 @@ The screen is five tabs on the plugin's own page, not one tab with a row of sect
 ### «Инструменты» and «Диагностика» as built (#1883)
 
 - **One wrapper, cards inside.** Both pages are ONE white `Card.woodev-settings__card` with an intro sentence on top (`.woodev-settings__section-desc`; «Инструменты» gets `messages.intro` from `Tools_Controller::messages()`, «Диагностика» from `Diagnostics_Controller::messages()`) and each tool or section a `.woodev-group` card inside it — the look of Woodev → Настройки → Доставка → «Инструменты» (the same wrapper rule as the tables). The column spacing is the wrapper body's `gap` (`src/settings-page/style.scss`).
+- **A tool card may say how its last run ended (#1852, 2.1.39).** A plugin opts in with `Tool::with_last_run( callable )` (returns a copy; `create()` is
+  unchanged). The callback is `function ( int $account_id ): ?array{time:int,outcome:string}` over data the plugin stored itself: it is asked on every
+  `GET …/tools`, so it must not call the marketplace or change anything, and the framework records no runs of its own. `Tool::last_run_line()` words it
+  («Последний запуск: 19.02.2027 14:05 — {outcome}», `Admin\Shared\Date_Text`); the state row carries it as `last_run`, empty with no account, no record,
+  no time or no outcome. A callback that throws shows no line and is logged by class and place only (`Tool_Catalogue`); the rest of the page lives. The card
+  shows the line under the description and rereads it after a run.
 - **«Диагностика» exists only while «Логирование» is on.** `Marketplace_Plugin::build_menu()` leaves the page with slug `Page::DIAGNOSTICS_SLUG` out of the menu while `logging()->is_enabled()` is false — no menu item and no page to open by URL, whoever lists it in `get_marketplace_pages()`. The page has no «Включить логирование» button and the `POST …/diagnostics/logging` route, `Logging::set_enabled()` and the switch messages are gone; the switch is the settings' «Дополнительно». The menu is built once per request, so the item appears after the next page load. Ages on the page («4 дня назад», «обновлено 1 день назад») come from `Admin\Shared\Russian_Age::ago()` (the words and the Russian plural rule are ours): `human_time_diff()` follows the site locale and printed «4 days назад» on an en_US site. A page left open after logging was switched off says so and shows only the operational sections; `Logging::REFUSAL` (the report's 403) points at the settings only.
 
 ### Settings and diagnostics polish as built (s237, 2.1.13)
@@ -2418,6 +2430,20 @@ marketplace's one; the account line names the closed parts when the full sentenc
 
 Local work (price recompute, stock recording) is not gated. Sentences come from `Admin\Shared\Part_Text` everywhere;
 diagnostics list every part, and «why not syncing» names a closed one.
+
+## A notification event that finds its account busy (#1810, `2.1.39`)
+
+An `Event_Handler` that needs the account claim and finds it held throws `Jobs\Account_Busy`. `Drain_Events_Runner` then puts the
+event back (`retry`, due after `Job_Gate::BUSY_DELAY`), gives back the attempt the claim counted and asks for a drain, so waiting
+for the reconcile or a flush never uses the event's five attempts.
+
+- **Bounded by age.** An event received more than `Drain_Events_Runner::BUSY_MAX_AGE` (30 min) ago is not put back for free:
+  `Account_Busy` then counts as an ordinary failure (the ladder of `Backoff`, `failed` after the fifth).
+- **Ledger part.** The write is the optional `Ledger\Defers_Events::defer()` (`Wpdb_Event_Ledger` implements it), fenced by the
+  claim token like `retry()`. `Event_Ledger` itself is unchanged; over a ledger without the part the event takes the failure path.
+- **One drain pends per account**, so the runner asks after the batch: at once after a full batch, otherwise after the busy delay
+  when something was put back. A run that ran out of budget keeps its own `REQUEUE_SECONDS` requeue.
+- The event is handled again from the start: throw before the work, or only after work that is safe to repeat.
 
 ## Related
 

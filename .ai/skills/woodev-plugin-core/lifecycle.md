@@ -67,6 +67,19 @@ while `Woodev_Plugin::get_plugin_option_name( $key )` uses `get_id_underscored()
 (`woodev_my_plugin_<key>`). When you replace a v1 plugin, compute the exact option names the v1 plugin
 used before you pick your `plugin_id`.
 
+## What a marketplace uninstall removes
+
+`uninstall.php` calls `Marketplace\Data\Uninstaller::run( $wpdb, $schema, $plugin_id, $extra_tables )`, which does nothing
+unless «Удалять данные при удалении плагина» is on. With no other plugin active it runs the deleted plugin's own bundled
+framework copy, possibly older than the one that created the tables. Since 2.1.39 `Data\Lifecycle` therefore records the
+framework tables in `woodev_{plugin id}_schema_tables`, and `run()` drops its own schema's tables plus the recorded ones;
+copies up to 2.1.38 do not read the record.
+
+It also drops `$extra_tables`, the options and transients of the `woodev_{plugin id}_` family, the adapter's account-defaults
+option and the framework's two product-meta families (pinned article, extension fields). Nothing else: keep your own options
+in the family and pass every table of your own as `$extra_tables`, or it stays on the shop
+(`woodev/marketplace/data/class-uninstaller.php`, gotcha `uninstall-runs-the-deleted-plugins-own-framework-copy`).
+
 ## Migrating a v1 plugin's data
 
 Method: one checklist per plugin, verified at rewrite time (ADR-005). Templates, both already filled in

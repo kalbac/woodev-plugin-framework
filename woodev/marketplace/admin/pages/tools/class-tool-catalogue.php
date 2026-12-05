@@ -38,16 +38,26 @@ final class Tool_Catalogue {
 	private $remote_hold;
 
 	/**
+	 * Logs a last-run callback that threw, one line: `function ( string $line ): void`.
+	 *
+	 * @var callable
+	 */
+	private $log;
+
+	/**
 	 * @since 2.1.5
 	 *
 	 * @param Tool_Registry $registry    Tools of the page.
 	 * @param Tool_Activity $activity    Account activity reader.
 	 * @param callable      $remote_hold `function ( int $account_id ): ?string` — the sentence that holds a remote tool, or null.
+	 * @param callable|null $log         `function ( string $line ): void`, for a last-run callback that threw (2.1.39); the
+	 *                                   PHP error log when null.
 	 */
-	public function __construct( Tool_Registry $registry, Tool_Activity $activity, callable $remote_hold ) {
+	public function __construct( Tool_Registry $registry, Tool_Activity $activity, callable $remote_hold, ?callable $log = null ) {
 		$this->registry    = $registry;
 		$this->activity    = $activity;
 		$this->remote_hold = $remote_hold;
+		$this->log         = $log ?? 'error_log';
 	}
 
 	/**
@@ -104,7 +114,7 @@ final class Tool_Catalogue {
 	 * @since 2.1.5
 	 *
 	 * @param int $account_id Account the merchant chose; 0 when none is chosen yet.
-	 * @return array<int,array{id:string,title:string,description:string,button:string,takes_claim:bool,disabled:bool,disabled_reason:string}>
+	 * @return array<int,array{id:string,title:string,description:string,button:string,takes_claim:bool,disabled:bool,disabled_reason:string,last_run:string}>
 	 */
 	public function list( int $account_id ): array {
 		$rows = [];
@@ -116,10 +126,31 @@ final class Tool_Catalogue {
 				[
 					'disabled'        => $state['disabled'],
 					'disabled_reason' => $state['reason'],
+					'last_run'        => $this->last_run_of( $tool, $account_id ),
 				]
 			);
 		}
 
 		return $rows;
+	}
+
+	/**
+	 * The last-run line of a tool. The record comes from the plugin's callback, and the page reads it on every load: one
+	 * that throws costs its own line, never the page.
+	 *
+	 * @param Tool $tool       Tool.
+	 * @param int  $account_id Account the merchant chose; 0 when none is chosen yet.
+	 * @return string
+	 */
+	private function last_run_of( Tool $tool, int $account_id ): string {
+		try {
+			return $tool->last_run_line( $account_id );
+		} catch ( \Throwable $e ) {
+			// The exception text can echo a request (a key, an address): the log gets the class and the place only.
+			$line = sprintf( 'Tool %s last run failed: %s at %s:%d', $tool->id(), get_class( $e ), basename( $e->getFile() ), $e->getLine() );
+			call_user_func( $this->log, $line );
+
+			return '';
+		}
 	}
 }

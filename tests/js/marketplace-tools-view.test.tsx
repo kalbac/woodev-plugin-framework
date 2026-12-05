@@ -33,7 +33,7 @@ const state = ( accounts: ToolsState[ 'accounts' ] ): ToolsState => ( {
 		runFailed: 'Не выполнен.',
 	},
 	accounts,
-	tools: [ { id: 'rerun', title: 'Перенос данных', description: 'Переносит данные.', button: 'Пробный запуск', takes_claim: false, disabled: false, disabled_reason: '' } ],
+	tools: [ { id: 'rerun', title: 'Перенос данных', description: 'Переносит данные.', button: 'Пробный запуск', takes_claim: false, disabled: false, disabled_reason: '', last_run: '' } ],
 	activity: { active: false, text: '', blocked_actions: [], observed_at: '2026-11-14T00:00:00Z' },
 } );
 
@@ -127,5 +127,35 @@ describe( 'the account selector', () => {
 		expect( screen.queryByLabelText( 'Аккаунт' ) ).not.toBeInTheDocument();
 		expect( screen.getByRole( 'button', { name: 'Пробный запуск' } ) ).toBeDisabled();
 		expect( mocked ).toHaveBeenCalledWith( { path: BASE } );
+	} );
+} );
+
+describe( 'the last run line', () => {
+	test( 'is shown on the card of the tool the server gave one, without any further request', async () => {
+		const calls: Call[] = [];
+		const next = state( [ { id: 3, name: 'Главный' } ] );
+		next.tools[ 0 ].last_run = 'Последний запуск: 19.02.2027 14:05 — перенесено товаров: 12';
+		mocked.mockImplementation( ( options: Call ) => {
+			calls.push( options );
+
+			return Promise.resolve( next );
+		} );
+
+		const { container } = render( <ToolsView page={ PAGE } menu={ MENU } query={ {} } /> );
+
+		await screen.findByText( 'Последний запуск: 19.02.2027 14:05 — перенесено товаров: 12' );
+
+		expect( container.querySelector( '.woodev-tools-view__tool .woodev-tools-view__last-run' ) ).toBeInTheDocument();
+		expect( calls.every( ( call ) => ! call.method || call.method === 'GET' ) ).toBe( true );
+	} );
+
+	test( 'is absent for a tool without one', async () => {
+		serve( [ { id: 3, name: 'Главный' } ] );
+
+		const { container } = render( <ToolsView page={ PAGE } menu={ MENU } query={ {} } /> );
+
+		await screen.findByText( 'Перенос данных' );
+
+		expect( container.querySelector( '.woodev-tools-view__last-run' ) ).not.toBeInTheDocument();
 	} );
 } );

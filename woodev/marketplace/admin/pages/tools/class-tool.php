@@ -7,6 +7,7 @@
 
 namespace Woodev\Framework\Marketplace\Admin\Pages\Tools;
 
+use Woodev\Framework\Marketplace\Admin\Shared\Date_Text;
 use Woodev\Framework\Marketplace\Data\Claim_Fence;
 use Woodev\Framework\Shipping\Settings\Tool_Result;
 
@@ -16,7 +17,7 @@ defined( 'ABSPATH' ) || exit;
  * A marketplace tool: a merchant action on one account, written in PHP.
  *
  * The page shows the title and description, a preview sentence for the chosen account, and a confirm button. Nothing
- * runs until the merchant confirms.
+ * runs until the merchant confirms. A tool may also say when it last ran and how it ended ({@see self::with_last_run()}).
  *
  * Every tool works on one account. The merchant picks the account on the page only when the plugin has more than one;
  * with a single account the page runs the tool on it without asking.
@@ -93,6 +94,14 @@ final class Tool {
 	private $run;
 
 	/**
+	 * Tells when the tool last ran on an account and how it ended (`function ( int $account_id ): ?array`), or null when
+	 * the plugin shows no such line. Read-only.
+	 *
+	 * @var callable|null
+	 */
+	private $last_run;
+
+	/**
 	 * Creates a tool.
 	 *
 	 * @since 2.1.5
@@ -123,6 +132,26 @@ final class Tool {
 		$tool->remote      = $remote;
 
 		return $tool;
+	}
+
+	/**
+	 * A copy of this tool whose card says when it last ran on the chosen account and how it ended:
+	 * «Последний запуск: 19.02.2027 14:05 — перенесено товаров: 12».
+	 *
+	 * The plugin keeps the record of its runs; the framework only words the line. The callback is asked each time the page
+	 * reads its state, so it reads what the plugin stored and never calls the marketplace and changes nothing.
+	 *
+	 * @since 2.1.39
+	 *
+	 * @param callable $last_run `function ( int $account_id ): ?array{time:int,outcome:string}` — the Unix time of the last
+	 *                           run and its outcome in the merchant's words; null while the tool has not run on the account.
+	 * @return self
+	 */
+	public function with_last_run( callable $last_run ): self {
+		$copy           = clone $this;
+		$copy->last_run = $last_run;
+
+		return $copy;
 	}
 
 	/**
@@ -168,6 +197,31 @@ final class Tool {
 	 */
 	public function summary( int $account_id ): string {
 		return (string) call_user_func( $this->plan, $account_id );
+	}
+
+	/**
+	 * The card line about the last run on an account.
+	 *
+	 * @since 2.1.39
+	 *
+	 * @param int $account_id Account the merchant chose; 0 when none is chosen yet.
+	 * @return string Empty when there is nothing to say: no account, no record, or a record without a time or an outcome.
+	 */
+	public function last_run_line( int $account_id ): string {
+		if ( null === $this->last_run || $account_id <= 0 ) {
+			return '';
+		}
+
+		$record  = call_user_func( $this->last_run, $account_id );
+		$time    = is_array( $record ) ? (int) ( $record['time'] ?? 0 ) : 0;
+		$outcome = is_array( $record ) ? (string) ( $record['outcome'] ?? '' ) : '';
+
+		if ( $time <= 0 || '' === $outcome ) {
+			return '';
+		}
+
+		/* translators: 1: date and time of the run, 2: how it ended. */
+		return sprintf( __( 'Последний запуск: %1$s — %2$s', 'woodev-plugin-framework' ), Date_Text::datetime( $time ), $outcome );
 	}
 
 	/**

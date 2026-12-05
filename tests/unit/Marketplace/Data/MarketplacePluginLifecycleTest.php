@@ -123,6 +123,9 @@ final class MarketplacePluginLifecycleTest extends TestCase {
 	 * @return void
 	 */
 	public function test_the_installed_lifecycle_creates_the_adapters_tables(): void {
+		Functions\when( 'get_option' )->justReturn( false );
+		Functions\when( 'update_option' )->justReturn( true );
+
 		$plugin = new Test_Marketplace_Plugin( 'fake-seller', [ 'id' => 'fake-seller' ] );
 		$plugin->build_lifecycle_handler();
 
