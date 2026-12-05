@@ -151,7 +151,7 @@ npx markdownlint-cli2 "website/src/content/docs/**/*.{md,mdx}"  # lint public do
   way while merely describing plans; a deliberate `Closes #123` on its own line still works.
   `post-merge`/`post-checkout`/`post-commit`/`post-rewrite` run `composer dump-autoload` when a
   git operation moved framework sources (#802) — `vendor/` is gitignored, so git never refreshes
-  that snapshot itself. **`pre-push` rebuilds the bundles and runs `lint:i18n`/`lint:i18n-sources`/`lint:mo`/`lint:js-i18n`
+  that snapshot itself. **`pre-push` rebuilds the bundles and `.min` files (a worktree with no bundle input changed runs `lint:min` instead, #2118) and runs `lint:i18n`/`lint:i18n-sources`/`lint:mo`/`lint:js-i18n`
   by EXIT CODE when a push touches `src/` or `woodev/`** (~22 s; skipped otherwise) — those two gate
   families were 7 of the 8 first-try CI reds since 05.09, because a worker may not build bundles and
   both gates read msgids out of the BUILT one (s134). All hooks are committed `100755`: POSIX git silently IGNORES a
@@ -246,7 +246,7 @@ without it (Codex) says so once and proceeds with git/shell inspection — stall
 | Screenshots for docs and publications | **Collapse the WordPress admin sidebar** (Collapse menu) before every shot, so the page gets the width (operator, 16.11.2026). Exception: the shot is meant to show a menu item. Mask personal data (a fake phone on the rig customer) in every frame. Applies to every plugin. |
 | Git | Conventional Commits (`feat:`, `fix:`, `docs:`, etc.) |
 | Version | Stored in `Woodev_Plugin::VERSION` (in `woodev/class-plugin.php`) |
-| `@since` | Planned release is `composer.json` → `extra.woodev.planned-release`, currently `2.1.39` (released `VERSION` is `2.1.38`); semver rule in `AGENT-RULES.md` Rule 5, gated by `SinceTagCeilingTest`. Raising `VERSION` on `main` publishes a release (#285). |
+| `@since` | Planned release is `composer.json` → `extra.woodev.planned-release`, currently `2.1.40` (released `VERSION` is `2.1.39`); semver rule in `AGENT-RULES.md` Rule 5, gated by `SinceTagCeilingTest`. Raising `VERSION` on `main` publishes a release (#285). |
 
 ---
 

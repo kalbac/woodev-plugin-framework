@@ -124,6 +124,7 @@ export interface PickupSessionHost {
 	getSelectedId: () => string;
 	getLocality: () => string;
 	getLocalityKey: () => string;
+	getGeocodeQuery: () => string;
 	getNonce: () => string;
 	getRequestContext: () => Record< string, string > | null;
 	confirmSelection: ( point: PickupPoint ) => Promise< PickupSelectionResult >;

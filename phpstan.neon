@@ -1,6 +1,10 @@
 includes:
     # WordPress + WooCommerce stubs
     - vendor/szepeviktor/phpstan-wordpress/extension.neon
+    # WooCommerce internals (src/Internal) that woocommerce-stubs leaves out.
+    # The file picks the supplement matching the installed woocommerce-stubs version and throws
+    # when there is none. composer.json pins both packages exactly: bump them together.
+    - vendor/woocommerce/php-stubs/supplements/woocommerce-internal.php
 
 parameters:
 
@@ -106,9 +110,6 @@ parameters:
 
         # WC Admin Navigation classes — removed in WC 9.x, kept for backward compat
         - '#Class Automattic\\WooCommerce\\Admin\\Features\\Navigation\\#'
-
-        # WC HPOS internal classes — not present in woocommerce-stubs
-        - '#Call to static method .* on an unknown class Automattic\\WooCommerce\\Internal\\DataStores\\Orders\\OrdersTableDataStore#'
 
         # WP-CLI is not stubbed; the help-link release command runs only under it (`defined( 'WP_CLI' )` guard).
         - '#Call to static method .* on an unknown class WP_CLI#'

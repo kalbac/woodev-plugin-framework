@@ -1,6 +1,68 @@
 # Changelog
 
 All notable changes to Woodev Plugin Framework are documented here.
+## [2.1.39] — 2026-12-05
+### Bug Fixes
+- **shipping**: Tell the shopper pickup points are temporarily unavailable (#2172)
+
+- **shipping**: Keep the pickup-written City mark across «Ship to a different address» (#2175)
+
+- **marketplace**: Make the article reservation check atomic with the write (#2176)
+
+- **shipping**: Location adapter failure log names every cause (#2171)
+
+- **marketplace**: A bare WordPress refusal asks to reload instead of blaming a proxy (#2174)
+
+- **marketplace**: Keep a late card-list run from writing rows and options (#1869) (#2179)
+
+- **shipping**: Hold a lost delivery per cart line, so split carts take no substitute either (#2185)
+
+- **marketplace**: Keep a late link run and a post-release give-up from writing cursors and reports (#2178) (#2187)
+
+- **shipping**: Delivery price in whole kopecks, filtered settings in the rate cache key (#2189)
+
+- **marketplace**: Write import notes under the run's account claim (#2188) (#2193)
+
+- **shipping**: List why each order failed after a bulk action (#2194) (#2199)
+
+- **setup**: Do not redirect to the setup wizard from the network admin (#1532) (#2204)
+
+- **marketplace**: Bulk dialogs count only what was worked out, a finished run line can be hidden (#1837) (#2203)
+
+- **marketplace**: Uninstall also drops the tables a newer framework copy created (#2047) (#2202)
+
+
+### Documentation
+- **checkout**: Compatibility matrix for three third-party plugins (#2184)
+
+- **gotcha**: Edd-api/v2 now sends icon and coming-soon; only rating is missing (#2192)
+
+- **shipping**: State who decides what counts as a carrier error (#819) (#2190)
+
+
+### Features
+- **shipping**: The order wizard says why a carrier offers no tariff (#2177)
+
+- **shipping**: Show cancelled shipments and the computed averages on delivery analytics (#2195)
+
+- **marketplace**: Show how a tool's last run ended on its card (#2201)
+
+- **marketplace**: Postpone a notification event while its account is busy (#2205)
+
+
+### Refactoring
+- **shipping**: One implementation of «the answer did not come from the plugin» (#2186)
+
+- **payment**: Remove the deprecated eCheck wrappers (#1552) (#2197)
+
+
+### Tests
+- Freeze time() in the Action Scheduler double so recorded delays are exact (#2196)
+
+- **e2e**: Stabilise the coexistence rig specs (#1823) (#2200)
+
+
+
 ## [2.1.38] — 2026-12-05
 ### Bug Fixes
 - **shipping**: Check pickup against the rate the order is placed with, never swap the delivery on submit (#2148)
