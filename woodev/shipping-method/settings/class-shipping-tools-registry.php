@@ -248,9 +248,9 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Settings\\Shipping_Tools_Re
 		}
 
 		/**
-		 * Runs one tool the caller already holds — a registered one (via {@see self::run()}) or an action
-		 * button of a settings section ({@see \Woodev\Framework\Settings\Settings_Section::with_actions()}),
-		 * which lives on its tab rather than in this registry. Same server-side re-checks as {@see self::run()}:
+		 * Runs one button the caller already holds — a registered tool (via {@see self::run()}) or any button a settings
+		 * section declares ({@see \Woodev\Framework\Settings\Settings_Section::get_runnable_tools()}), which need not
+		 * be in this registry. Same server-side re-checks as {@see self::run()}:
 		 * the tool must not be disabled and only its own declared selector names reach its callback.
 		 *
 		 * Does NOT catch exceptions the callback throws.
@@ -280,7 +280,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Settings\\Shipping_Tools_Re
 				_doing_it_wrong(
 					__METHOD__,
 					sprintf(
-						'The callback for shipping tool "%s" did not return a Tool_Result; treated as failure.',
+						'The callback for settings action "%s" did not return a Tool_Result; treated as failure.',
 						$tool_id
 					),
 					'2.0.2'

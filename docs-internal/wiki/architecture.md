@@ -121,7 +121,8 @@ page (`src/settings-page/`) renders. An ORDINARY section is a list of setting id
 `with_actions( Settings_Action[] )` (buttons under the fields, run through the tool REST route scoped to the tab).
 `Settings_Action` (#1671) is the neutral button descriptor every section kind takes; `Shipping_Tool` is its empty
 shipping subclass, still required by the `woodev_shipping_tools` filter. The callback's `Tool_Result` and the runner
-(`Shipping_Tools_Registry::execute()`) still live under `Shipping\Settings`.
+(`Shipping_Tools_Registry::execute()`) still live under `Shipping\Settings`. The tool REST route runs the button the
+tab's section declares, tools blocks included, so a neutral one never has to enter that registry.
 
 **Groups (`Settings_Group`, `Settings_Section::with_groups()`, s165).** Related fields and actions can sit in ONE
 titled card:
