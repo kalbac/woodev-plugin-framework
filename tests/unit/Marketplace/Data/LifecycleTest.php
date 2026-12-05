@@ -100,6 +100,7 @@ final class LifecycleTest extends TestCase {
 		$GLOBALS['wpdb'] = $this->database_double(); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Test database double.
 
 		Functions\when( 'is_admin' )->justReturn( false );
+		Functions\when( 'get_option' )->justReturn( false );
 		Functions\when( 'update_option' )->justReturn( true );
 		Functions\when( 'dbDelta' )->alias(
 			function ( $statements ) {
@@ -194,6 +195,23 @@ final class LifecycleTest extends TestCase {
 		foreach ( $this->delta_batches[0] as $statement ) {
 			$this->assertStringStartsWith( 'CREATE TABLE ', $statement );
 			$this->assertDoesNotMatchRegularExpression( '/\b(DROP|TRUNCATE|DELETE|ALTER)\b/i', $statement );
+		}
+	}
+
+	/**
+	 * Creating the tables records their names for the uninstaller of an older copy, also when the database refuses a CREATE.
+	 *
+	 * @return void
+	 */
+	public function test_creating_the_tables_records_their_names_for_the_uninstaller(): void {
+		$this->use_option_store( [] );
+		$this->creation_works = false;
+
+		try {
+			$this->lifecycle->create_tables();
+			$this->fail( 'a refused CREATE is reported' );
+		} catch ( Schema_Exception $exception ) {
+			$this->assertSame( ( new Schema( 'fake' ) )->table_keys(), $this->options['woodev_fake-seller_schema_tables'] );
 		}
 	}
 

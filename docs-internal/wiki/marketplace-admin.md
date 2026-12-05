@@ -387,6 +387,12 @@ What the code settled in `woodev/marketplace/data/` (`Woodev\Framework\Marketpla
   and `Uninstaller::run()` removes the tables, the pinned-article product meta, the option family and its transients by a `LIKE`.
   It needs no loaded plugin; the plugin passes its own extra tables (Ozon: the four v1 tables). The ten-minute cards snapshot in a
   transient (`Cards_Snapshot_Store`) is gone since 2.1.13: the list is the `cards` table (see «Stored cards list» below).
+- **A table a newer copy added is still removed (#2047, 2.1.39).** With no other plugin active, `uninstall.php` runs the framework
+  copy bundled in the deleted plugin, whose `Schema` may be older than the tables on the site. So `Lifecycle::create_tables()`
+  records the table names (without prefix, only ever added) in `woodev_{plugin id}_schema_tables` through
+  `Uninstaller::remember_tables()`, and `Uninstaller::run()` drops the union of its own schema and that record. When: only on
+  plugin deletion with «Удалять данные при удалении плагина» on. What the record can add: only names under
+  `{prefix}woodev_{marketplace id}_`; the record goes with the option family. Copies up to 2.1.38 do not read it.
 - **Neutral names.** Accounts: `external_id` (unique), `secret_enc`, `secret_fingerprint`; stock mode `site` / `marketplace`; price
   direction `to_marketplace` / `from_marketplace` / `off`. Links: the remote-id bag of `Product_Link` is kept
   whole in `link_ids` (link, account, name, value, type `i`/`s`), whatever the adapter names its identifiers (`product_id`, `nmID`, …)

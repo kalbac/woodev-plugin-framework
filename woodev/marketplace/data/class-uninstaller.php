@@ -35,6 +35,15 @@ final class Uninstaller {
 	public const DELETE_DATA_SETTING = 'advanced_delete_data_on_uninstall';
 
 	/**
+	 * Suffix of the option that lists every table ever created for the plugin; {@see self::option_prefix()} goes in front.
+	 *
+	 * @since 2.1.39
+	 *
+	 * @var string
+	 */
+	public const TABLES_OPTION = 'schema_tables';
+
+	/**
 	 * Names the option family of a plugin: `woodev_` plus the plugin id, which is also what `Woodev_Plugin` uses.
 	 *
 	 * @since 2.0.29
@@ -59,6 +68,69 @@ final class Uninstaller {
 	}
 
 	/**
+	 * Adds the schema's tables to the plugin's record of tables ever created.
+	 *
+	 * The copy of the framework that creates the tables (the newest one on the site) is not always the copy that removes them:
+	 * `uninstall.php` loads the copy bundled in the deleted plugin when no other plugin is active, and that copy's {@see Schema}
+	 * knows nothing about a table added later. The record is how {@see self::run()} learns about it. Names are only ever added,
+	 * so an older copy running its own upgrade does not forget the newer tables.
+	 *
+	 * @since 2.1.39
+	 *
+	 * @param Schema $schema    The marketplace's schema.
+	 * @param string $plugin_id Plugin id (the option family).
+	 * @return void
+	 */
+	public static function remember_tables( Schema $schema, string $plugin_id ): void {
+		$recorded = self::recorded_table_keys( $plugin_id );
+		$keys     = array_values( array_unique( array_merge( $recorded, $schema->table_keys() ) ) );
+
+		if ( $keys !== $recorded ) {
+			update_option( self::option_prefix( $plugin_id ) . self::TABLES_OPTION, $keys, false );
+		}
+	}
+
+	/**
+	 * Reads the record of {@see self::remember_tables()}. Anything that is not a plain table name is ignored: these words end up
+	 * in a `DROP TABLE`.
+	 *
+	 * @param string $plugin_id Plugin id (the option family).
+	 * @return string[] Table names without any prefix.
+	 */
+	private static function recorded_table_keys( string $plugin_id ): array {
+		$stored = get_option( self::option_prefix( $plugin_id ) . self::TABLES_OPTION, [] );
+
+		return array_values(
+			array_filter(
+				is_array( $stored ) ? $stored : [],
+				static function ( $key ): bool {
+					return is_string( $key ) && 1 === preg_match( '/^[a-z][a-z0-9_]*$/D', $key );
+				}
+			)
+		);
+	}
+
+	/**
+	 * Full names of the tables to drop: those of this copy's schema and those recorded by whichever copy created them. A recorded
+	 * name is always placed under the marketplace's own table prefix, so the record cannot reach a table outside it.
+	 *
+	 * @param string $prefix    `$wpdb->prefix`.
+	 * @param Schema $schema    The marketplace's schema.
+	 * @param string $plugin_id Plugin id (the option family).
+	 * @return string[]
+	 */
+	private static function marketplace_table_names( string $prefix, Schema $schema, string $plugin_id ): array {
+		$recorded = array_map(
+			static function ( string $key ) use ( $schema, $prefix ): string {
+				return $schema->table_name( $key, $prefix );
+			},
+			self::recorded_table_keys( $plugin_id )
+		);
+
+		return array_values( array_unique( array_merge( $schema->table_names( $prefix ), $recorded ) ) );
+	}
+
+	/**
 	 * Drops the tables and deletes the product meta and the options — when the merchant switched the data deletion on.
 	 *
 	 * Options go through `delete_option()`, not a direct `DELETE`: with a persistent object cache the cached `…_version` would
@@ -77,7 +149,7 @@ final class Uninstaller {
 			return;
 		}
 
-		foreach ( array_merge( $schema->table_names( $wpdb->prefix ), $extra_tables ) as $table ) {
+		foreach ( array_merge( self::marketplace_table_names( $wpdb->prefix, $schema, $plugin_id ), $extra_tables ) as $table ) {
 			$wpdb->query( $wpdb->prepare( 'DROP TABLE IF EXISTS %i', $table ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.SchemaChange,WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
 		}
 
