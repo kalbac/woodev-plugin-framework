@@ -103,6 +103,15 @@ final class AnalyticsAggregatorTest extends TestCase {
 		$this->assertSame( 12, $sum['delivered'] );
 	}
 
+	public function test_the_cancelled_count_gets_a_change_against_the_previous_period(): void {
+		$now  = Analytics_Aggregator::metrics( $this->row( [ 'cancelled' => '3' ] ) );
+		$prev = Analytics_Aggregator::metrics( $this->row( [ 'cancelled' => '2' ] ) );
+
+		$this->assertSame( 50.0, Analytics_Aggregator::deltas( $now, $prev )['cancelled'] );
+		$this->assertNull( Analytics_Aggregator::deltas( $now, null )['cancelled'] );
+		$this->assertNull( Analytics_Aggregator::deltas( $now, Analytics_Aggregator::metrics( $this->row() ) )['cancelled'], 'a change against zero is not a number' );
+	}
+
 	public function test_deltas_are_percent_changes_and_null_without_a_usable_previous(): void {
 		$now  = Analytics_Aggregator::metrics( $this->row( [ 'orders' => '12' ] ) );
 		$prev = Analytics_Aggregator::metrics( $this->row( [ 'orders' => '10' ] ) );
