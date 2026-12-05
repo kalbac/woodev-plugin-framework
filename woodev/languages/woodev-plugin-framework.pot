@@ -2518,7 +2518,7 @@ msgstr ""
 
 #: marketplace/admin/order/class-seller-action-buttons.php:199
 #: marketplace/admin/pages/orders/class-site-orders-definition.php:432
-msgid "Tab записывается в код, Shift+Tab — выйти из поля. Enter код не отправляет."
+msgid "Tab записывается в код, Shift+Tab — выйти из поля. Enter код не отправляет: кнопку подтверждения нажимайте пробелом."
 msgstr ""
 
 #: marketplace/admin/pages/orders/class-site-orders-definition.php:287
