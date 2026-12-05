@@ -1,49 +1,39 @@
-# woodev.ru `edd-api/v2` products payload is fixed EDD fields — no post meta
+# woodev.ru `edd-api/v2` products carry only the post meta the site adds
 
-**Topic:** `[licensing/*]` · Discovered s21 (2026-06-18), OB-7 plugins-page polish.
+**Topic:** `[licensing/*]` · Discovered s21 (2026-06-18), OB-7 plugins-page polish · state re-measured
+05.12.2026 (#809).
 
 ## Problem
 
-The public storefront API `https://woodev.ru/edd-api/v2/products/` returns a **fixed** EDD
-structure per product: `info` (`id, slug, title, create_date, modified_date, status, link,
-permalink, content, excerpt, thumbnail, thumbnails{small,medium}, category, tags, image,
-purchase_link, price`), `pricing` (`amount`, a **string**), and `licensing`. That's it.
+Stock EDD returns a **fixed** structure per product (`info`, `pricing`, `licensing`) with no
+arbitrary post meta, and ignores `?fields=meta`. A field the «Плагины» catalogue needs exists only if
+woodev.ru (`woodev-core`, a separate repo) adds it to the payload.
 
-**Arbitrary post meta is NOT included** — `_product_icon`, `_coming_soon`, a numeric `rating`,
-etc. are absent, and passing `?fields=meta` is ignored (no effect). So you **cannot** filter
-coming-soon products, show a custom product icon, or display a rating from this endpoint as-is.
-There is also no client-side signal for coming-soon: discontinued items (Беру.ру, GOODS.ru) still
-return `status: "publish"` and a normal `purchase_link`.
+Live `https://woodev.ru/edd-api/v2/products/?number=-1`, 05.12.2026, 10 products:
 
-Note `rating` is likewise absent — the old server-rendered plugins view called
-`wp_star_rating( ['rating'=>$addon->rating] )` on a field that never arrives, so the stars were
-**dead code** (removed in OB-7).
+| Field | State |
+|-------|-------|
+| `info._coming_soon` | arrives; the flagged products are hidden |
+| `info._product_icon` | arrives on every shown product |
+| top-level `rating` | **missing on every product**, although product pages show reviews |
+
+The store side added the first two in s22. Beru.ru and GOODS.ru, listed in s21 as discontinued but
+still published, are no longer in the response.
 
 ## ✅ Correct
 
-Two-part pattern:
-
-1. **Framework side — make the normalizer forward-compatible.** Consume the fields *when present*
-   so no framework change is needed once the API exposes them:
-   ```php
-   $thumbnail = $info->_product_icon ?? $info->thumbnails->small ?? $info->thumbnail ?? '';
-   if ( ! empty( $info->_coming_soon ) || ! empty( $raw->coming_soon ) ) { return null; }
-   ```
-2. **Store side — extend the API on woodev.ru** (a mu-plugin / theme snippet, separate repo):
-   ```php
-   add_filter( 'edd_api_products_product', function ( $data, $info ) {
-       $id = $info->ID;
-       $data['info']['_product_icon'] = (string) get_post_meta( $id, '_product_icon', true );
-       $data['info']['_coming_soon']  = (bool)   get_post_meta( $id, '_coming_soon', true );
-       $data['info']['rating']        = (float)  get_post_meta( $id, '_product_rating', true );
-       return $data;
-   }, 10, 2 );
-   ```
-   (Confirm the exact meta key names + filter signature against the live EDD version — the keys
-   above are assumed and must be verified in `woodev-core` / on woodev.ru.)
+- **Framework side:** nothing to change. `normalize_product()` already reads all three fields, so
+  stars appear once the site sends the rating and the catalogue transient (one week) expires.
+- **Store side (woodev.ru, handed to `bot:Woodev`, #809):** every `products[]` item, also for
+  `?product=ID`, must carry `rating` **at the top level** (beside `info`, not inside it): an integer
+  0–100, the average of approved reviews × 20. It may be omitted for a product without reviews.
+- **Cause: unverified.** The s23 hypothesis is that the theme's `woodev_get_review_data()` relies on
+  the global `$post`, which an API request does not set. A rig repro was inconclusive.
+- Before saying a store field is absent or present, query the live endpoint: the store changes
+  without a commit in this repo.
 
 ## Related
 
-- `woodev/rest-api/controllers/class-rest-api-extensions.php` — `normalize_product()` (forward-compatible reads)
+- `woodev/rest-api/controllers/class-rest-api-extensions.php` — `normalize_product()`
 - `docs-internal/archive/specs/2026-06-18-plugins-page-ob7-redesign-design.md` §8a — the store-side dependency
 - [edd-sl-get-version-serialized-sections](edd-sl-get-version-serialized-sections.md) — another EDD wire-shape gotcha
