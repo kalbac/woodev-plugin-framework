@@ -11,6 +11,9 @@
 
 	var settings   = window.woodevMarketplaceProduct || { texts: {} };
 	var CONFIRM_MS = 5000;
+
+	/** Reading time of one character of a long question, which stays longer than the shortest window. */
+	var CONFIRM_MS_PER_CHAR = 70;
 	// The whole body of WordPress's own refusal in `admin-ajax.php`, by its HTTP status: 400 is nobody to handle the request
 	// (a signed-out session), 403 a refused nonce. The same body with another status is not WordPress's.
 	var BARE_REFUSALS = { 400: '0', 403: '-1' };
@@ -75,7 +78,7 @@
 						$result.text( '' );
 					}
 				},
-				CONFIRM_MS
+				Math.max( CONFIRM_MS, String( question ).length * CONFIRM_MS_PER_CHAR )
 			)
 		);
 

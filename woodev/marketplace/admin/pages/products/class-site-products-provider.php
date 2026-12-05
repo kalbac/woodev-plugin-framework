@@ -14,6 +14,7 @@ use Woodev\Framework\Admin\Records\Provides_Field_Options;
 use Woodev\Framework\Admin\Records\Records_Provider;
 use Woodev\Framework\Marketplace\Account\Account;
 use Woodev\Framework\Marketplace\Admin\Pages\Mappings\Shop_Categories;
+use Woodev\Framework\Marketplace\Admin\Shared\Detach_Warning_Text;
 use Woodev\Framework\Marketplace\Admin\Shared\Link_Notes;
 use Woodev\Framework\Marketplace\Admin\Shared\Russian_Plural;
 use Woodev\Framework\Marketplace\Catalog\Bulk_Validation_Report;
@@ -101,9 +102,10 @@ final class Site_Products_Provider implements Records_Provider, Provides_Field_O
 
 	/**
 	 * `adapter_id`, `marketplace` (merchant-facing name), `withheld` (action ids the adapter cannot serve), `articles` (how a
-	 * marketplace that sells units shows an article, else null), `notes` (what the plugin says about a link, else null).
+	 * marketplace that sells units shows an article, else null), `notes` (what the plugin says about a link, else null),
+	 * `detach_warning` (the adapter's warning of taking a link off, else '').
 	 *
-	 * @var array{adapter_id:string,marketplace:string,withheld:string[],articles:Article_Display|null,notes:Link_Notes|null}
+	 * @var array{adapter_id:string,marketplace:string,withheld:string[],articles:Article_Display|null,notes:Link_Notes|null,detach_warning:string}
 	 */
 	private $config;
 
@@ -119,7 +121,7 @@ final class Site_Products_Provider implements Records_Provider, Provides_Field_O
 	 * @param Site_Products_Bulk      $bulk       Bulk actions.
 	 * @param Warehouse_Options       $warehouses Warehouses of an account.
 	 * @param License_Gate            $license    Licence gate.
-	 * @param array<string,mixed>     $config     `adapter_id`, `marketplace`, `withheld`; for an adapter that sells units, `articles`; for one that keeps notes about links, `notes`.
+	 * @param array<string,mixed>     $config     `adapter_id`, `marketplace`, `withheld`; for an adapter that sells units, `articles`; for one that keeps notes about links, `notes`; for one that words the warning of taking a link off, `detach_warning` (since 2.1.43).
 	 * @param Bulk_Run_Runner|null    $runs       Bulk runs of the «все по фильтру» mode.
 	 * @param Bulk_Run_Store|null     $run_store  Their store.
 	 */
@@ -139,6 +141,7 @@ final class Site_Products_Provider implements Records_Provider, Provides_Field_O
 			'withheld'    => (array) ( $config['withheld'] ?? [] ),
 			'articles'    => ( $config['articles'] ?? null ) instanceof Article_Display ? $config['articles'] : null,
 			'notes'       => ( $config['notes'] ?? null ) instanceof Link_Notes ? $config['notes'] : null,
+			'detach_warning' => (string) ( $config['detach_warning'] ?? '' ),
 		];
 	}
 
@@ -158,7 +161,7 @@ final class Site_Products_Provider implements Records_Provider, Provides_Field_O
 	 * @return array<string,mixed>
 	 */
 	public function get_definition( array $context ): array {
-		return Site_Products_Definition::build( $this->account_options(), $this->config['marketplace'], $this->category_options(), $this->config['withheld'] );
+		return Site_Products_Definition::build( $this->account_options(), $this->config['marketplace'], $this->category_options(), $this->config['withheld'], $this->config['detach_warning'] );
 	}
 
 	/**
@@ -400,7 +403,7 @@ final class Site_Products_Provider implements Records_Provider, Provides_Field_O
 			'eligible'       => $total,
 			'skipped'        => 0,
 			'hide_counts'    => true,
-			'scope_sentence' => Site_Products_Run_Line::reach( $total ) . ' ' . Site_Products_Run_Line::effect( $action, $name ) . ' ' . Site_Products_Run_Line::background(),
+			'scope_sentence' => Site_Products_Run_Line::reach( $total ) . ' ' . Site_Products_Run_Line::effect( $action, $name ) . ( Site_Products_Bulk::DETACH === $action ? ' ' . Detach_Warning_Text::text( $this->config['detach_warning'], $name ) : '' ) . ' ' . Site_Products_Run_Line::background(),
 			'messages'       => [ 'summary' => Site_Products_Run_Line::unchecked() ],
 		];
 

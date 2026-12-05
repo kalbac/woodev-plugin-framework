@@ -150,6 +150,31 @@ final class Reconcile_Stock_Runner {
 	public function register(): void {
 		add_action( $this->scheduler->hook(), [ $this, 'run' ], 10, 4 );
 		add_action( 'action_scheduler_init', [ $this, 'ensure_schedules' ] );
+		add_action( $this->scheduler->account_saved_hook(), [ $this, 'ensure_schedule_for' ] );
+	}
+
+	/**
+	 * Gives an account that has just been saved its daily run and one first reconcile due at once, without waiting for the
+	 * hourly check of {@see self::ensure_schedules()}. An account that is switched off, foreign, syncs no stock or already has
+	 * its daily run gets nothing, so saving again reads nothing more.
+	 *
+	 * @since 2.1.43
+	 *
+	 * @param int|string $account_id Account id (the `account_saved` action's argument).
+	 * @return void
+	 */
+	public function ensure_schedule_for( $account_id ): void {
+		try {
+			$account = $this->accounts->get( (int) $account_id );
+
+			if ( null === $account || ! $account->is_enabled() || $account->adapter_id() !== $this->marketplace_id || Stock_Mode::is_off( $account ) ) {
+				return;
+			}
+
+			$this->scheduler->start( $account->id() );
+		} catch ( \Throwable $e ) {
+			$this->log( 'reconcile_stock could not be scheduled: ' . $e->getMessage() );
+		}
 	}
 
 	/**

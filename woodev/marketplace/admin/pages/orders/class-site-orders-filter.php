@@ -61,6 +61,13 @@ final class Site_Orders_Filter {
 	private $posting_status;
 
 	/**
+	 * Every status of the chosen one's name; empty until {@see self::with_posting_statuses()}.
+	 *
+	 * @var string[]
+	 */
+	private $posting_statuses = [];
+
+	/**
 	 * @var string
 	 */
 	private $from;
@@ -223,8 +230,9 @@ final class Site_Orders_Filter {
 	 * @return self
 	 */
 	public function without_posting_status(): self {
-		$copy                 = clone $this;
-		$copy->posting_status = '';
+		$copy                   = clone $this;
+		$copy->posting_status   = '';
+		$copy->posting_statuses = [];
 
 		return $copy;
 	}
@@ -236,6 +244,34 @@ final class Site_Orders_Filter {
 	 */
 	public function posting_status(): string {
 		return $this->posting_status;
+	}
+
+	/**
+	 * The same filter reading every one of several posting statuses: the codes a merchant sees under one name.
+	 *
+	 * @since 2.1.43
+	 *
+	 * @param string[] $codes Stored posting statuses; the ones of another shape are dropped.
+	 * @return self
+	 */
+	public function with_posting_statuses( array $codes ): self {
+		$copy                   = clone $this;
+		$copy->posting_statuses = array_values( preg_grep( self::POSTING_STATUS_SHAPE, $codes ) );
+
+		return $copy;
+	}
+
+	/**
+	 * @since 2.1.43
+	 *
+	 * @return string[] The posting statuses the read is narrowed to, empty for any.
+	 */
+	public function posting_statuses(): array {
+		if ( [] !== $this->posting_statuses ) {
+			return $this->posting_statuses;
+		}
+
+		return '' === $this->posting_status ? [] : [ $this->posting_status ];
 	}
 
 	/**

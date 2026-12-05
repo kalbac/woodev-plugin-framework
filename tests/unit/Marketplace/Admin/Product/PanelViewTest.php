@@ -83,6 +83,25 @@ final class PanelViewTest extends TestCase {
 		$this->assertStringNotContainsStringIgnoringCase( 'склад', $html );
 	}
 
+	public function test_taking_a_link_off_warns_in_the_adapter_s_words_or_the_framework_s(): void {
+		foreach ( [ '' => 'Остаток на Fake останется прежним', 'Свои слова.' => 'Свои слова.' ] as $own => $expected ) {
+			ob_start();
+			( new Panel_View( new Screen_Names( 'fake', 'Fake' ), false, true, false, '', true, (string) $own ) )->render_tab(
+				[
+					'blocks'       => [ array_merge( $this->block(), [ 'can_detach' => true ] ) ],
+					'nonce'        => 'save-nonce',
+					'ops'          => [ 'detach' => 'detach-nonce' ],
+					'link_scope'   => '',
+					'settings_url' => 'https://example.test/settings',
+					'mappings_url' => 'https://example.test/mappings',
+				]
+			);
+			$html = (string) ob_get_clean();
+
+			$this->assertMatchesRegularExpression( '/data-confirm="Точно снять связь\? ' . preg_quote( $expected, '/' ) . '[^"]*Нажмите ещё раз\."/u', $html );
+		}
+	}
+
 	public function test_the_price_fields_are_hidden_for_a_marketplace_without_prices(): void {
 		$with = $this->render_tab( [ $this->block() ], [] );
 

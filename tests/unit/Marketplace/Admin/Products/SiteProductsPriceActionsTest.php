@@ -10,6 +10,7 @@ namespace Woodev\Tests\Unit\Marketplace\Admin\Products;
 
 use Woodev\Framework\Admin\Records\Action_State_Exception;
 use Woodev\Framework\Marketplace\Admin\Pages\Products\Site_Products_Bulk;
+use Woodev\Framework\Marketplace\Admin\Pages\Products\Remote_Cards_Definition;
 use Woodev\Framework\Marketplace\Admin\Pages\Products\Site_Products_Definition;
 use Woodev\Framework\Marketplace\Admin\Pages\Products\Site_Products_Run_Line;
 use Woodev\Framework\Marketplace\Data\Link_Record;
@@ -300,5 +301,21 @@ final class SiteProductsPriceActionsTest extends Products_Test_Case {
 	public function test_the_matching_mode_has_words_for_both_actions(): void {
 		$this->assertStringContainsString( 'своя цена будет удалена', Site_Products_Run_Line::effect( Site_Products_Bulk::RESET_PRICE, 'Ozon' ) );
 		$this->assertStringContainsString( 'будут прочитаны с Ozon', Site_Products_Run_Line::effect( Site_Products_Bulk::PULL_PRICES, 'Ozon' ) );
+	}
+
+	public function test_taking_a_link_off_warns_that_the_stock_stays(): void {
+		$own = array_column( Site_Products_Definition::build( [], 'Ozon', [] )['bulk_actions'], null, 'id' )['detach']['scope_sentence'];
+
+		$this->assertStringContainsString( 'Остаток на Ozon останется прежним', $own );
+		$this->assertStringContainsString( 'продолжит продаваться', $own );
+
+		$adapters = array_column( Site_Products_Definition::build( [], 'Ozon', [], [], 'Свои слова.' )['bulk_actions'], null, 'id' )['detach']['scope_sentence'];
+
+		$this->assertStringEndsWith( 'Свои слова.', $adapters );
+		$this->assertStringNotContainsString( 'останется прежним', $adapters );
+
+		$unlink = array_column( Remote_Cards_Definition::build( [], 'Ozon' )['row_actions'], null, 'id' )[ Remote_Cards_Definition::UNLINK ]['scope_sentence'];
+
+		$this->assertStringContainsString( 'продолжит продаваться', $unlink );
 	}
 }

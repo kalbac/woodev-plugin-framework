@@ -7,6 +7,7 @@
 
 namespace Woodev\Framework\Marketplace\Admin\Pages\Orders;
 
+use Woodev\Framework\Marketplace\Admin\Shared\Posting_Numbers;
 use Woodev\Framework\Marketplace\Admin\Shared\Posting_Status_Groups;
 use Woodev\Framework\Marketplace\Admin\Shared\Posting_Status_Names;
 use Woodev\Framework\Marketplace\Admin\Shared\Posting_Status_Sets;
@@ -80,6 +81,11 @@ final class Orders_Analytics_Report {
 	private $product_url;
 
 	/**
+	 * @var Posting_Numbers|null
+	 */
+	private $numbers;
+
+	/**
 	 * Creates the report.
 	 *
 	 * @since 2.1.13
@@ -91,8 +97,10 @@ final class Orders_Analytics_Report {
 	 * @param callable                   $order_url   `function ( int $order_id ): string`, the order's edit link or '' when the user may not edit it.
 	 * @param callable                   $product_url `function ( int $product_id ): string`, the product's edit link or ''.
 	 * @param Posting_Status_Groups|null $groups      The adapter's waiting statuses; the framework's defaults without it.
+	 * @param Posting_Numbers|null       $numbers     What names a posting (since 2.1.43); null shows the registry key.
 	 */
-	public function __construct( Orders_Analytics_Query $query, array $accounts, ?Posting_Status_Names $names, string $created_via, callable $order_url, callable $product_url, ?Posting_Status_Groups $groups = null ) {
+	public function __construct( Orders_Analytics_Query $query, array $accounts, ?Posting_Status_Names $names, string $created_via, callable $order_url, callable $product_url, ?Posting_Status_Groups $groups = null, ?Posting_Numbers $numbers = null ) {
+		$this->numbers     = $numbers;
 		$this->query       = $query;
 		$this->accounts    = $accounts;
 		$this->names       = $names;
@@ -320,33 +328,42 @@ final class Orders_Analytics_Report {
 	}
 
 	/**
-	 * The marketplace statuses of the open postings now, the most frequent first.
+	 * The marketplace statuses of the postings now, one row per name (codes shown alike are added up), the most frequent first.
 	 *
 	 * @param array<int,array{account:int,code:string,count:int}> $rows Status rows.
 	 * @return array<int,array<string,mixed>>
 	 */
 	private function statuses( array $rows ): array {
-		$codes = [];
+		$labels = [];
+
+		// By code, so the code that stands for a name does not depend on the order the rows came in.
+		usort(
+			$rows,
+			static function ( array $a, array $b ): int {
+				return strcmp( $a['code'], $b['code'] );
+			}
+		);
 
 		foreach ( $rows as $row ) {
-			$code = $row['code'];
+			$label   = Posting_Status_Text::label( $row['code'], $this->names );
+			$account = (string) $row['account'];
 
-			if ( ! isset( $codes[ $code ] ) ) {
-				$codes[ $code ] = [
-					// The value of the «Заказы» table's status filter: the page links a count to those orders.
-					'code'     => Site_Orders_Filter::posting_status_value( $code ),
-					'label'    => Posting_Status_Text::label( $code, $this->names ),
-					'tone'     => Posting_Status_Text::tone( $code, $this->names ),
+			if ( ! isset( $labels[ $label ] ) ) {
+				$labels[ $label ] = [
+					// The value of the «Заказы» table's status filter: the page links a count to the orders under this name.
+					'code'     => Site_Orders_Filter::posting_status_value( $row['code'] ),
+					'label'    => $label,
+					'tone'     => Posting_Status_Text::tone( $row['code'], $this->names ),
 					'count'    => 0,
 					'accounts' => [],
 				];
 			}
 
-			$codes[ $code ]['count']                                  += $row['count'];
-			$codes[ $code ]['accounts'][ (string) $row['account'] ] = $row['count'];
+			$labels[ $label ]['count']               += $row['count'];
+			$labels[ $label ]['accounts'][ $account ] = ( $labels[ $label ]['accounts'][ $account ] ?? 0 ) + $row['count'];
 		}
 
-		$list = array_values( $codes );
+		$list = array_values( $labels );
 
 		usort(
 			$list,
@@ -378,7 +395,7 @@ final class Orders_Analytics_Report {
 			$items[] = [
 				'order_id'  => $item['order_id'],
 				'order_url' => (string) call_user_func( $this->order_url, $item['order_id'] ),
-				'posting'   => $item['posting'],
+				'posting'   => $this->posting_name( $item['posting'], $item['member_ids'] ),
 				'account'   => $this->account_label( $item['account'] ),
 				'status'    => Posting_Status_Text::label( $item['status'], $this->names ),
 				'hours'     => false === $seen ? null : max( 0, intdiv( $now - $seen, 3600 ) ),
@@ -390,6 +407,19 @@ final class Orders_Analytics_Report {
 			'count'           => $found['count'],
 			'items'           => $items,
 		];
+	}
+
+	/**
+	 * The number the merchant knows a posting by.
+	 *
+	 * @param string   $key        The registry key.
+	 * @param string[] $member_ids Ids of the row's members.
+	 * @return string The adapter's text; the key when it gives none.
+	 */
+	private function posting_name( string $key, array $member_ids ): string {
+		$number = null === $this->numbers ? '' : trim( $this->numbers->posting_column_text( $key, $member_ids ) );
+
+		return '' === $number ? $key : $number;
 	}
 
 	/**

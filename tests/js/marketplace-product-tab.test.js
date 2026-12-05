@@ -79,6 +79,19 @@ describe( 'product tab confirmations', () => {
 		expect( detach.classList.contains( 'is-armed' ) ).toBe( false );
 	} );
 
+	test( 'a long question stays long enough to be read', () => {
+		const { detach, result } = renderBlock();
+		const question = 'Остаток останется прежним. '.repeat( 8 );
+		global.jQuery( detach ).data( 'confirm', question );
+
+		detach.click();
+		jest.advanceTimersByTime( CONFIRM_MS );
+
+		expect( result.textContent ).toBe( question );
+		jest.advanceTimersByTime( question.length * 70 );
+		expect( result.textContent ).toBe( '' );
+	} );
+
 	test( 'running another button disarms the first one and keeps its response on the line', () => {
 		const { detach, refresh, result } = renderBlock();
 

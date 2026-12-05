@@ -8,6 +8,7 @@
 namespace Woodev\Framework\Marketplace\Admin\Pages\Products;
 
 use Woodev\Framework\Admin\Records\Standard_Messages;
+use Woodev\Framework\Marketplace\Admin\Shared\Detach_Warning_Text;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -35,9 +36,10 @@ final class Site_Products_Definition {
 	 * @param string                                      $marketplace Merchant-facing marketplace name.
 	 * @param array<int,array{value:string,label:string}> $categories  Product categories for the filter.
 	 * @param string[]                                    $withheld    Action ids the adapter cannot serve (for example linking without the import capability).
+	 * @param string                                      $detach_warning The adapter's warning of taking a link off ({@see Detach_Warning_Text}), '' for the framework's. Added in 2.1.43.
 	 * @return array<string,mixed>
 	 */
-	public static function build( array $accounts, string $marketplace, array $categories, array $withheld = [] ): array {
+	public static function build( array $accounts, string $marketplace, array $categories, array $withheld = [], string $detach_warning = '' ): array {
 		$state_options = [];
 
 		foreach ( State_Groups::labels() as $group => $label ) {
@@ -106,7 +108,7 @@ final class Site_Products_Definition {
 					'interaction' => 'link',
 				],
 			],
-			'bulk_actions' => self::bulk_actions( $marketplace, $withheld ),
+			'bulk_actions' => self::bulk_actions( $marketplace, $withheld, Detach_Warning_Text::text( $detach_warning, $marketplace ) ),
 			'children'     => [
 				'default_per_page' => 20,
 				'max_per_page'     => 100,
@@ -242,9 +244,10 @@ final class Site_Products_Definition {
 	 *
 	 * @param string   $marketplace Marketplace name.
 	 * @param string[] $withheld    Action ids to leave out.
+	 * @param string   $detach_warning What «Снять связь» warns of.
 	 * @return array<int,array<string,mixed>>
 	 */
-	private static function bulk_actions( string $marketplace, array $withheld ): array {
+	private static function bulk_actions( string $marketplace, array $withheld, string $detach_warning ): array {
 		$export = __( 'Выгрузка', 'woodev-plugin-framework' );
 		$sync   = __( 'Синхронизация', 'woodev-plugin-framework' );
 		$links  = in_array( Site_Products_Bulk::ARCHIVE, $withheld, true ) ? __( 'Связи', 'woodev-plugin-framework' ) : __( 'Связи и архив', 'woodev-plugin-framework' );
@@ -289,7 +292,7 @@ final class Site_Products_Definition {
 				[ 'tone' => 'danger' ]
 			),
 			array_merge(
-				self::action( Site_Products_Bulk::DETACH, self::label_of( Site_Products_Bulk::DETACH ), __( 'Сайт забудет карточку: товар можно будет выгрузить заново или связать с другой карточкой. Карточка на маркетплейсе не меняется.', 'woodev-plugin-framework' ), $links ),
+				self::action( Site_Products_Bulk::DETACH, self::label_of( Site_Products_Bulk::DETACH ), __( 'Сайт забудет карточку: товар можно будет выгрузить заново или связать с другой карточкой. Карточка на маркетплейсе не меняется.', 'woodev-plugin-framework' ) . ' ' . $detach_warning, $links ),
 				[ 'tone' => 'danger' ]
 			),
 			self::action( Site_Products_Bulk::RESET, self::label_of( Site_Products_Bulk::RESET ), __( 'Товар снова станет «Не связан». На маркетплейсе ничего не меняется: карточка остаётся там как была.', 'woodev-plugin-framework' ), $links ),

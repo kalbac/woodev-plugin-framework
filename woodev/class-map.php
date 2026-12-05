@@ -226,6 +226,8 @@ return [
 	'Woodev\\Framework\\Marketplace\\Admin\\Product\\Variation_Bulk_Actions' => 'woodev/marketplace/admin/product/class-variation-bulk-actions.php',
 	'Woodev\\Framework\\Marketplace\\Admin\\Shared\\Carrier_State' => 'woodev/marketplace/admin/shared/class-carrier-state.php',
 	'Woodev\\Framework\\Marketplace\\Admin\\Shared\\Date_Text' => 'woodev/marketplace/admin/shared/class-date-text.php',
+	'Woodev\\Framework\\Marketplace\\Admin\\Shared\\Detach_Warning' => 'woodev/marketplace/admin/shared/interface-detach-warning.php',
+	'Woodev\\Framework\\Marketplace\\Admin\\Shared\\Detach_Warning_Text' => 'woodev/marketplace/admin/shared/class-detach-warning-text.php',
 	'Woodev\\Framework\\Marketplace\\Admin\\Shared\\Foreign_Answer_Text' => 'woodev/marketplace/admin/shared/class-foreign-answer-text.php',
 	'Woodev\\Framework\\Marketplace\\Admin\\Shared\\Label_Availability' => 'woodev/marketplace/admin/shared/class-label-availability.php',
 	'Woodev\\Framework\\Marketplace\\Admin\\Shared\\Label_Readiness' => 'woodev/marketplace/admin/shared/interface-label-readiness.php',
