@@ -9,7 +9,7 @@ const SCRIPT = path.join( __dirname, '../../woodev/marketplace/assets/js/admin/o
 
 const DIALOG = `
 	<dialog id="woodev-mp-action-dialog" data-url="https://x.test/ajax" data-button=".woodev-mp-action" data-sending="Sending"
-		data-loading="Loading" data-choose="Choose" data-close="Close" data-failed="No answer" data-foreign="Replaced (HTTP %d)"
+		data-loading="Loading" data-choose="Choose" data-close="Close" data-code-hint="Keys hint" data-failed="No answer" data-foreign="Replaced (HTTP %d)"
 		data-stale="Stale">
 		<h2 id="woodev-mp-action-title"></h2>
 		<p id="woodev-mp-action-text"></p>
@@ -121,6 +121,21 @@ describe( 'seller action dialog', () => {
 			input.setRangeText( text, input.selectionStart, input.selectionEnd, 'end' );
 		}
 	};
+
+	test( 'a code field shows the keyboard hint and is described by it; another field has none', () => {
+		button( CONFIG ).click();
+
+		const input = document.querySelector( '[data-field="sgtin"]' );
+		const hint = document.getElementById( input.getAttribute( 'aria-describedby' ) );
+
+		expect( hint.textContent ).toBe( 'Keys hint' );
+		expect( input.nextElementSibling ).toBe( hint );
+
+		button( { ...CONFIG, fields: [ { ...CONFIG.fields[ 0 ], type: 'text' } ] } ).click();
+
+		expect( document.querySelector( '[data-field="sgtin"]' ).hasAttribute( 'aria-describedby' ) ).toBe( false );
+		expect( document.getElementById( 'woodev-mp-action-fields' ).textContent ).not.toContain( 'Keys hint' );
+	} );
 
 	test( 'a scanner that types Tab between the parts of a code keeps the whole code in the field and sends nothing', async () => {
 		button( CONFIG ).click();

@@ -2206,6 +2206,10 @@ final class SiteOrdersProviderTest extends Label_Test_Case {
 
 		$this->assertSame( $code, $this->seller->calls[0]->value( 'sgtin' ) );
 		$this->assertFalse( $this->definition()->get_action( 'bulk-supply' )['fields'][0]['scanned_code'], 'Only a code field is marked.' );
+		$this->assertSame(
+			'Tab записывается в код, Shift+Tab — выйти из поля. Enter код не отправляет: кнопку подтверждения нажимайте пробелом.',
+			$this->definition()->to_array()['messages']['action_scanned_hint']
+		);
 	}
 
 	public function test_a_code_with_a_tab_passes_the_table_check_and_is_refused_before_the_marketplace(): void {

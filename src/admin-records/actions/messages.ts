@@ -56,6 +56,8 @@ export const ACTION_MESSAGE_KEYS = {
 	optionsError: 'action_options_error',
 	/** The options of a field are being read. */
 	optionsLoading: 'action_options_loading',
+	/** How the keys behave in a field a barcode scanner fills, shown under it. */
+	scannedHint: 'action_scanned_hint',
 } as const;
 
 export type ActionMessageKey = ( typeof ACTION_MESSAGE_KEYS )[ keyof typeof ACTION_MESSAGE_KEYS ];

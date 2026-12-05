@@ -11,6 +11,7 @@ export const STYLES = {
 	scope: { margin: '0 0 16px', padding: '8px 12px', background: '#f6f7f7', borderLeft: '4px solid #2271b1' },
 	form: { display: 'flex', flexDirection: 'column', gap: '16px', margin: '0 0 16px' },
 	fieldset: { border: 0, margin: 0, padding: 0 },
+	helpLine: { display: 'block' },
 	counts: { display: 'flex', flexWrap: 'wrap', gap: '24px', margin: '0 0 16px' },
 	count: { display: 'flex', flexDirection: 'column' },
 	countValue: { margin: 0, fontSize: '20px', fontWeight: 600 },

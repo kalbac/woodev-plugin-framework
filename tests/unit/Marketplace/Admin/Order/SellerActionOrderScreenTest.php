@@ -477,6 +477,15 @@ final class SellerActionOrderScreenTest extends TestCase {
 		);
 	}
 
+	public function test_the_dialog_tells_how_the_keys_of_a_code_field_behave_and_how_to_confirm(): void {
+		Functions\when( 'admin_url' )->justReturn( 'https://example.test/wp-admin/admin-ajax.php' );
+
+		ob_start();
+		$this->buttons()->print_dialog();
+
+		$this->assertStringContainsString( 'data-code-hint="Tab записывается в код, Shift+Tab — выйти из поля. Enter код не отправляет: кнопку подтверждения нажимайте пробелом."', (string) ob_get_clean() );
+	}
+
 	/**
 	 * @return Seller_Action_Buttons
 	 */
