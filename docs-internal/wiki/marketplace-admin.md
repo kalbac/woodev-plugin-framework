@@ -615,7 +615,8 @@ The screen is five tabs on the plugin's own page, not one tab with a row of sect
   unchanged). The callback is `function ( int $account_id ): ?array{time:int,outcome:string}` over data the plugin stored itself: it is asked on every
   `GET …/tools`, so it must not call the marketplace or change anything, and the framework records no runs of its own. `Tool::last_run_line()` words it
   («Последний запуск: 19.02.2027 14:05 — {outcome}», `Admin\Shared\Date_Text`); the state row carries it as `last_run`, empty with no account, no record,
-  no time or no outcome. The card shows it under the description and rereads it after a run.
+  no time or no outcome. A callback that throws shows no line and is logged by class and place only (`Tool_Catalogue`); the rest of the page lives. The card
+  shows the line under the description and rereads it after a run.
 - **«Диагностика» exists only while «Логирование» is on.** `Marketplace_Plugin::build_menu()` leaves the page with slug `Page::DIAGNOSTICS_SLUG` out of the menu while `logging()->is_enabled()` is false — no menu item and no page to open by URL, whoever lists it in `get_marketplace_pages()`. The page has no «Включить логирование» button and the `POST …/diagnostics/logging` route, `Logging::set_enabled()` and the switch messages are gone; the switch is the settings' «Дополнительно». The menu is built once per request, so the item appears after the next page load. Ages on the page («4 дня назад», «обновлено 1 день назад») come from `Admin\Shared\Russian_Age::ago()` (the words and the Russian plural rule are ours): `human_time_diff()` follows the site locale and printed «4 days назад» on an en_US site. A page left open after logging was switched off says so and shows only the operational sections; `Logging::REFUSAL` (the report's 403) points at the settings only.
 
 ### Settings and diagnostics polish as built (s237, 2.1.13)

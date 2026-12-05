@@ -46,6 +46,13 @@ final class ToolsControllerTest extends TestCase {
 	 */
 	private $claim_until = null;
 
+	/**
+	 * Every line the tool list logged.
+	 *
+	 * @var string[]
+	 */
+	private $logged = [];
+
 	protected function setUp(): void {
 		parent::setUp();
 
@@ -204,6 +211,23 @@ final class ToolsControllerTest extends TestCase {
 		$this->assertSame( [ '', '', '' ], array_column( $state['tools'], 'last_run' ) );
 	}
 
+	public function test_a_last_run_that_throws_hides_only_its_own_line_and_logs_no_message(): void {
+		$broken = $this->tool( 'broken', false, false )->with_last_run(
+			static function (): array {
+				throw new \TypeError( 'secret-key-in-the-message' );
+			}
+		);
+
+		$state = $this->controller( [ $broken ] )->get_state( $this->request( '', [ 'account_id' => '3' ] ) )->get_data();
+		$by_id = array_column( $state['tools'], null, 'id' );
+
+		$this->assertSame( '', $by_id['broken']['last_run'] );
+		$this->assertSame( 'Последний запуск: 19.02.2027 14:05 — аккаунт 3', $by_id['migrate']['last_run'] );
+		$this->assertCount( 1, $this->logged );
+		$this->assertStringContainsString( 'Tool broken last run failed: TypeError at ToolsControllerTest.php:', $this->logged[0] );
+		$this->assertStringNotContainsString( 'secret-key-in-the-message', $this->logged[0] );
+	}
+
 	public function test_the_state_lists_the_accounts_to_choose_from(): void {
 		$state = $this->controller()->get_state( $this->request( '', [] ) )->get_data();
 
@@ -241,7 +265,10 @@ final class ToolsControllerTest extends TestCase {
 		return $request;
 	}
 
-	private function controller(): Tools_Controller {
+	/**
+	 * @param Tool[] $more Tools listed after the usual three.
+	 */
+	private function controller( array $more = [] ): Tools_Controller {
 		$registry = new Tool_Registry(
 			[
 				$this->tool( 'push', false, true ),
@@ -252,6 +279,7 @@ final class ToolsControllerTest extends TestCase {
 						'outcome' => 'аккаунт ' . $account_id,
 					]
 				),
+				...$more,
 			]
 		);
 
@@ -260,7 +288,14 @@ final class ToolsControllerTest extends TestCase {
 		$db->shouldReceive( 'get_var' )->andReturnUsing( fn () => $this->claim_until );
 
 		$activity  = new Tool_Activity( $db, 'wp_fake_accounts', static fn (): int => time() );
-		$catalogue = new Tool_Catalogue( $registry, $activity, fn ( int $account_id ): ?string => $this->hold );
+		$catalogue = new Tool_Catalogue(
+			$registry,
+			$activity,
+			fn ( int $account_id ): ?string => $this->hold,
+			function ( string $line ): void {
+				$this->logged[] = $line;
+			}
+		);
 		$runner    = new Tool_Runner(
 			$registry,
 			static fn ( int $account_id ): Claim_Fence => new Claim_Fence( 'wp_fake_accounts', 'token' ),
