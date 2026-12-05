@@ -2208,6 +2208,22 @@ final class SiteOrdersProviderTest extends Label_Test_Case {
 		$this->assertFalse( $this->definition()->get_action( 'bulk-supply' )['fields'][0]['scanned_code'], 'Only a code field is marked.' );
 	}
 
+	public function test_a_code_with_a_tab_passes_the_table_check_and_is_refused_before_the_marketplace(): void {
+		$this->stock_with_units();
+		$typed = Action_Input::validate( $this->definition()->get_action( 'unit-marking' ), [ 'sgtin' => "0104\t91EE06" ] );
+
+		$this->assertSame( [ 'sgtin' => "0104\t91EE06" ], $typed );
+
+		try {
+			$this->provider()->apply( $this->context(), 'unit-marking', [ $this->unit_row_id( 101, 'u-1' ) ], $typed );
+			$this->fail( 'A Tab must be refused.' );
+		} catch ( Action_Input_Exception $e ) {
+			$this->assertSame( [ 'sgtin' ], array_keys( $e->get_errors() ) );
+		}
+
+		$this->assertSame( [], $this->seller->calls );
+	}
+
 	public function test_a_grouped_table_with_shipments_offers_them_on_the_order_row_only(): void {
 		$this->stock_with_units();
 		$marketplace = $this->with_shipments();

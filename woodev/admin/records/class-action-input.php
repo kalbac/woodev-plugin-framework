@@ -35,8 +35,8 @@ final class Action_Input {
 
 	/**
 	 * Control characters a scanned code must not hold: all of them but the group separator U+001D, which marking codes carry.
-	 * A Tab is one of them, but a `scanned_code` field passes it on (since 2.1.40): the provider must refuse it, with its own
-	 * sentence if it has one.
+	 * A Tab is one of them. Only a field that also says `tab_to_provider` (since 2.1.40) passes it on, and its provider must
+	 * then refuse it, with its own sentence if it has one.
 	 *
 	 * @since 2.1.28
 	 */
@@ -151,7 +151,9 @@ final class Action_Input {
 		$checked = $text;
 		if ( true === ( $field['scanned_code'] ?? false ) ) {
 			$forbidden = self::SCANNED_CODE_FORBIDDEN;
-			$checked   = str_replace( "\t", '', $text ); // Left to the provider, which can name the cause: a mis-set scanner.
+		}
+		if ( true === ( $field['tab_to_provider'] ?? false ) ) {
+			$checked = str_replace( "\t", '', $text ); // The provider refuses it, and can name the cause: a mis-set scanner.
 		}
 
 		if ( 1 === preg_match( $forbidden, $checked ) ) {
