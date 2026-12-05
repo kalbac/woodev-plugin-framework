@@ -33,6 +33,7 @@ const {
 	wp,
 	wpEval,
 } = require( './helpers' );
+const { withoutSelfMovingOptions } = require( './snapshot-noise' );
 
 /* ------------------------------------------------------------------------------------------------------------ constants */
 
@@ -173,12 +174,12 @@ async function settleActivation() {
  * lists — a whole-rig fingerprint. The patterns drop what moves by itself: transients, WC sessions, the licence updater's
  * `woodev_<md5>` caches (gotcha `the-licence-updater-cache-options-change-by-themselves-during-a-rig-run`), cron, the
  * action scheduler, `wc_pending_batch_processes` (WooCommerce's own queue: placing an order schedules a log-cleanup batch) and
- * the delivery-sync stamp.
+ * the delivery-sync stamp. The runtime counters listed in `snapshot-noise.js` are dropped too.
  *
  * @returns {Record<string, string>}
  */
 function rigSnapshot() {
-	return JSON.parse(
+	const snapshot = JSON.parse(
 		wpEval(
 			`
 global $wpdb;
@@ -192,6 +193,8 @@ echo wp_json_encode( $out, JSON_UNESCAPED_UNICODE );
 `
 		)
 	);
+
+	return withoutSelfMovingOptions( snapshot );
 }
 
 /**

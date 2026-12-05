@@ -169,6 +169,22 @@ public function posting_noun(): Posting_Noun {
   `read_cards()` must answer for such a link after the deadline (#2097). One signal reaches 50 finished tasks at most, so
   keep signalling as results keep arriving; a task is read at most hourly, and five failed reads in a row end its late reads.
 
+## A marketplace adapter: a notification handler whose account is busy
+
+A `Jobs\Event_Handler` of your own that writes under the account claim (`Wpdb_Account_Store::claim()`) can find it held by the
+reconcile or a flush. Throw `Jobs\Account_Busy` (framework 2.1.39, `woodev/marketplace/jobs/class-account-busy.php`): the event
+waits `Job_Gate::BUSY_DELAY` without spending one of its five attempts, until it is 30 minutes old; after that it fails like any
+other. Do not return a text (the event would be done and lost), do not throw a plain exception (a long reconcile would use up the
+attempts) and never update the events table yourself.
+
+```php
+$token = $this->accounts->claim( $account->id(), Job_Gate::CLAIM_TTL );
+
+if ( null === $token ) {
+    throw new Account_Busy( 'The stock change waits for the account.' );
+}
+```
+
 ## A marketplace adapter: a send that may outlast the account claim
 
 For an export whose own reads, waits or several write requests may take longer than the account claim
