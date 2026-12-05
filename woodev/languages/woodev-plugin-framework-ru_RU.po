@@ -14701,3 +14701,23 @@ msgstr ""
 #, php-format
 msgid "Остаток на %1$s останется прежним: сайт перестанет его обновлять, а карточка продолжит продаваться. Если это не нужно, обнулите остаток в кабинете %1$s."
 msgstr ""
+
+#: marketplace/admin/product/class-panel-view.php:1445
+msgid "Нажмите, чтобы посмотреть замечание"
+msgstr ""
+
+#. translators: 1: marketplace name, 2: the name of the only credential field, «API-токен», 3: «личном кабинете …» (a link when the address is known).
+#: marketplace/settings/class-accounts-sections.php:329
+#, php-format
+msgid "Здесь подключаются аккаунты %1$s. Для каждого нужен %2$s — он выдаётся в %3$s. Добавьте аккаунт и сохраните: плагин проверит подключение и начнёт с ним работать. Несколько аккаунтов работают независимо друг от друга."
+msgstr ""
+
+#: marketplace/admin/pages/orders/class-site-orders-definition.php:395
+msgid "На этой странице отображаются заказы, поступившие с маркетплейса, и их статусы. Отсюда можно открыть заказ и выполнить доступные для него действия."
+msgstr ""
+
+#. translators: %s: the marketplace's word for shipments, «поставки».
+#: marketplace/admin/pages/shipments/class-shipments-definition.php:412
+#, php-format
+msgid "На этой странице отображаются %s маркетплейса: их состояние, товары и чего не хватает для передачи в доставку. Чтобы увидеть товары, раскройте строку."
+msgstr ""

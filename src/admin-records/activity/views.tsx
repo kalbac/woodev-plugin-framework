@@ -13,6 +13,7 @@
 
 import { Button } from '@wordpress/components';
 import { ProblemsLink } from '../../components/help-link';
+import { Badge } from '../cells';
 import type { TableHandle } from '../extensions';
 import { isOpenWait, isRowBusy, waitingLine } from './busy';
 import { healthNotice } from './messages';
@@ -22,19 +23,30 @@ import { ACTIVITY_STYLES } from './styles';
 import type { ActivityProcess, RowActivity } from './types';
 import { useActivityLoop } from './use-activity-loop';
 
-/** A process's label and PHP's own text; its progress is the busy row's bar, not a bar of its own. */
-function ProcessLine( { process }: { process: ActivityProcess } ) {
+/**
+ * A process's label and PHP's own text; its progress is the busy row's bar, not a bar of its own. Why a process failed is a
+ * paragraph, so the row shows only its label with a warning mark, as a badge of one line, and the badge's tooltip says why;
+ * screen readers get the sentence as text. A busy row's lines are for screen readers alone: nothing in them takes focus.
+ */
+function ProcessLine( { process, spoken }: { process: ActivityProcess; spoken: boolean } ) {
+	const folded = ! spoken && process.state === 'failed' && process.text !== '';
 	// A wait that leaves the row usable is written under the row's name (`table-model`); here it is for screen readers only.
-	const spoken = isOpenWait( process );
+	const wait = isOpenWait( process );
 
 	return (
 		<li
-			className={ `woodev-records__process${ spoken ? ' screen-reader-text' : '' }` }
+			className={ `woodev-records__process${ wait ? ' screen-reader-text' : '' }` }
 			data-state={ process.state }
-			style={ spoken ? undefined : ACTIVITY_STYLES.process }
+			style={ wait ? undefined : ACTIVITY_STYLES.process }
 		>
-			<span>{ process.label }</span>
-			{ process.text !== '' && <span>{ process.text }</span> }
+			{ folded ? (
+				<span className="woodev-records__failure">
+					<Badge value={ { label: process.label, tone: 'warning', tooltip: process.text } } icon="warning" />
+				</span>
+			) : (
+				<span>{ process.label }</span>
+			) }
+			{ process.text !== '' && <span className={ folded ? 'screen-reader-text' : undefined }>{ process.text }</span> }
 		</li>
 	);
 }
@@ -75,7 +87,7 @@ export function RowActivityView( { activity, reasonShown }: RowActivityViewProps
 			{ activity.processes.length > 0 && (
 				<ul style={ ACTIVITY_STYLES.processes }>
 					{ activity.processes.map( ( process ) => (
-						<ProcessLine key={ process.id } process={ process } />
+						<ProcessLine key={ process.id } process={ process } spoken={ busy } />
 					) ) }
 				</ul>
 			) }

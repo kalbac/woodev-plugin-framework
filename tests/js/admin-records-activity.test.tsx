@@ -421,6 +421,13 @@ describe( 'the busy row (#1937, the mechanism of «Заказы доставки
 		expect( marker( 'p2' ) ).toBeNull();
 		expect( rowCheckbox( 'p1' ) ).toBeEnabled();
 		expect( activityOf( 'p1' ) ).toHaveTextContent( 'Готово' );
+		// Why it failed is not a paragraph in the row: a warning badge with the process's label, the sentence in its tooltip and as
+		// text for screen readers alone.
+		const badge = activityOf( 'p2' ).querySelector< HTMLElement >( '.woodev-records__failure .woodev-records__badge' );
+		expect( badge ).toHaveClass( 'is-warning', 'has-tooltip' );
+		expect( badge ).toHaveAttribute( 'tabindex', '0' );
+		expect( activityOf( 'p2' ).querySelector( '.screen-reader-text' ) ).toHaveTextContent( 'Ошибка' );
+		expect( activityOf( 'p1' ).querySelector( '.woodev-records__failure' ) ).toBeNull();
 	} );
 
 	test( 'a lock without a process in flight is not busy', async () => {

@@ -8,6 +8,7 @@
 namespace Woodev\Framework\Marketplace\Admin\Pages\Products;
 
 use Woodev\Framework\Admin\Records\Activity_Normalizer;
+use Woodev\Framework\Marketplace\Admin\Shared\Sync_Reason_Text;
 use Woodev\Framework\Marketplace\Data\Bulk_Run_Store;
 use Woodev\Framework\Marketplace\Data\Link_Record;
 use Woodev\Framework\Marketplace\Diagnostics\Sync_Reason;
@@ -334,13 +335,46 @@ final class Site_Products_Activity {
 			if ( null !== $send['in_flight_rev'] ) {
 				$processes[] = $this->process( $id, 'running', $label, __( 'Отправляется', 'woodev-plugin-framework' ) );
 			} elseif ( '' !== trim( (string) $send['last_error'] ) ) {
-				$processes[] = $this->process( $id, 'failed', $label, __( 'Последняя попытка не удалась', 'woodev-plugin-framework' ) );
+				$processes[] = $this->process( $id, 'failed', $label, self::failure_text( $send ) );
 			} else {
 				$processes[] = $this->process( $id, 'queued', $label, __( 'Ждёт отправки', 'woodev-plugin-framework' ) );
 			}
 		}
 
 		return $processes;
+	}
+
+	/**
+	 * Says why a send failed. A reason with a code of its own is part of the product's state, so the list names it, in the words of the
+	 * product's dialog; a bare error of the marketplace stays among the diagnostics, which «Логирование» opens.
+	 *
+	 * @since 2.1.44
+	 *
+	 * @param array<string,mixed> $send Row of the sync state.
+	 * @return string
+	 */
+	private static function failure_text( array $send ): string {
+		$code = (string) ( $send['error_code'] ?? '' );
+
+		if ( '' === $code ) {
+			return __( 'Последняя попытка не удалась', 'woodev-plugin-framework' );
+		}
+
+		$text = wp_strip_all_tags( Sync_Reason_Text::sentence( new Sync_Reason( $code, [ 'message' => (string) $send['last_error'] ] ) ) );
+
+		return self::fit( $text );
+	}
+
+	/**
+	 * Cuts a process text to what the table accepts; the engine refuses a longer one and the whole list with it.
+	 *
+	 * @since 2.1.44
+	 *
+	 * @param string $text Text.
+	 * @return string
+	 */
+	private static function fit( string $text ): string {
+		return mb_strlen( $text ) > Activity_Normalizer::MAX_TEXT_LENGTH ? mb_substr( $text, 0, Activity_Normalizer::MAX_TEXT_LENGTH - 1 ) . '…' : $text;
 	}
 
 	/**
@@ -367,6 +401,8 @@ final class Site_Products_Activity {
 	/**
 	 * Marks a process that only waits for the marketplace's answer, when this marketplace lets the row stay usable meanwhile.
 	 *
+	 * @since 2.1.45
+	 *
 	 * @param array<string,mixed> $process Process.
 	 * @return array<string,mixed>
 	 */
@@ -375,7 +411,8 @@ final class Site_Products_Activity {
 	}
 
 	/**
-	 * Groups the variations' processes by label and state.
+	 * Groups the variations' processes by label and state. A group that failed also says why: the parent's row is closed over its
+	 * variations, so the count alone would leave its badge without a reason.
 	 *
 	 * @param array<int,array<string,mixed>> $children Activity of the variations.
 	 * @return array<int,array<string,mixed>>
@@ -389,12 +426,17 @@ final class Site_Products_Activity {
 				$key  = $process['label'] . '|' . $process['state'] . '|' . (int) $open;
 
 				$groups[ $key ] = $groups[ $key ] ?? [
-					'label' => $process['label'],
-					'state' => $process['state'],
-					'open'  => $open,
-					'count' => 0,
+					'label'   => $process['label'],
+					'state'   => $process['state'],
+					'open'    => $open,
+					'count'   => 0,
+					'reasons' => [],
 				];
 				++$groups[ $key ]['count'];
+
+				if ( 'failed' === $process['state'] && '' !== $process['text'] ) {
+					$groups[ $key ]['reasons'][ $process['text'] ] = $process['text'];
+				}
 			}
 		}
 
@@ -402,7 +444,13 @@ final class Site_Products_Activity {
 
 		foreach ( array_values( $groups ) as $index => $group ) {
 			/* translators: %d: number of variations. */
-			$text        = sprintf( _n( '%d вариант', '%d вариантов', $group['count'], 'woodev-plugin-framework' ), $group['count'] );
+			$text = sprintf( _n( '%d вариант', '%d вариантов', $group['count'], 'woodev-plugin-framework' ), $group['count'] );
+
+			if ( [] !== $group['reasons'] ) {
+				// One reason to a line: the badge's tooltip keeps the breaks.
+				$text = self::fit( $text . ': ' . implode( "\n", $group['reasons'] ) );
+			}
+
 			$process     = $this->process( 'group-' . $index, $group['state'], $group['label'], $text );
 			$processes[] = $group['open'] ? $this->waiting( $process ) : $process;
 		}
@@ -425,7 +473,7 @@ final class Site_Products_Activity {
 		$found = $this->db->get_results(
 			$this->db->prepare(
 				// A held price keeps the snapshot of an expired upload; nothing of it is being sent.
-				'SELECT link_id, kind, warehouse_id, CASE WHEN error_code = %s THEN NULL ELSE in_flight_rev END AS in_flight_rev, last_error FROM %i WHERE account_id = %d AND pending_payload IS NOT NULL AND (sent_payload IS NULL OR pending_payload <> sent_payload OR in_flight_rev IS NOT NULL) AND (pending_payload <> %s OR last_error IS NOT NULL) AND link_id IN (' . implode( ', ', array_fill( 0, count( $link_ids ), '%d' ) ) . ') ORDER BY link_id ASC, kind ASC, warehouse_id ASC', // phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- Only placeholders are concatenated.
+				'SELECT link_id, kind, warehouse_id, CASE WHEN error_code = %s THEN NULL ELSE in_flight_rev END AS in_flight_rev, error_code, last_error FROM %i WHERE account_id = %d AND pending_payload IS NOT NULL AND (sent_payload IS NULL OR pending_payload <> sent_payload OR in_flight_rev IS NOT NULL) AND (pending_payload <> %s OR last_error IS NOT NULL) AND link_id IN (' . implode( ', ', array_fill( 0, count( $link_ids ), '%d' ) ) . ') ORDER BY link_id ASC, kind ASC, warehouse_id ASC', // phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- Only placeholders are concatenated.
 				// A left warehouse's zero that has failed nothing is housekeeping, also while it waits for a switched-off warehouse.
 				array_merge( [ Sync_Reason::PRICE_GROUP_DIFFERS, $this->sync_table, $account_id, (string) wp_json_encode( Sync_State_Store::VACATE_PAYLOAD ) ], $link_ids )
 			),
@@ -438,6 +486,7 @@ final class Site_Products_Activity {
 				'kind'          => (string) $row['kind'],
 				'warehouse_id'  => (int) $row['warehouse_id'],
 				'in_flight_rev' => null === $row['in_flight_rev'] ? null : (int) $row['in_flight_rev'],
+				'error_code'    => (string) $row['error_code'],
 				'last_error'    => (string) $row['last_error'],
 			];
 		}

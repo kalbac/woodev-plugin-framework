@@ -789,7 +789,7 @@ final class Panel_Reader {
 				'name'     => function_exists( 'wc_get_formatted_variation' ) && $child instanceof \WC_Product_Variation ? wp_strip_all_tags( (string) wc_get_formatted_variation( $child, true, false ) ) : '',
 				'badge'    => Card_State_Badge::of( $state ),
 				'note'     => null === $record ? null : ( $notes[ (int) $record->link_id() ] ?? null ),
-				'offer_id' => null === $record || null === $record->offer_id() ? $this->contexts->offer_id( $account, $child, $record ?? Link_Record::offer( $account->id(), $child_id, (int) $child->get_parent_id(), '' ) ) : $this->articles->of_link( $account->id(), (string) $record->offer_id() ),
+				'offer_id' => null === $record || null === $record->offer_id() ? $this->articles->text( $this->contexts->offer_id( $account, $child, $record ?? Link_Record::offer( $account->id(), $child_id, (int) $child->get_parent_id(), '' ) ) ) : $this->articles->of_link( $account->id(), (string) $record->offer_id() ),
 				'notice'   => $this->sku_notice( $account, $child ),
 				'planned'  => null === $record || null === $record->frozen_offer_id(),
 				'pending'  => $this->renames_articles && null !== $record ? (string) $record->pending_offer_id() : '',

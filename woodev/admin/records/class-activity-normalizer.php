@@ -45,8 +45,12 @@ final class Activity_Normalizer {
 	/** Most processes one row may show. */
 	const MAX_PROCESSES = 10;
 
-	/** Longest label, process text or reason. */
-	const MAX_TEXT_LENGTH = 500;
+	/**
+	 * Longest label, process text or reason.
+	 *
+	 * @since 2.1.44 Public.
+	 */
+	public const MAX_TEXT_LENGTH = 500;
 
 	/** Most buttons the account line may carry, and the longest value of one button's payload. */
 	const MAX_LINE_ACTIONS      = 2;
@@ -355,7 +359,7 @@ final class Activity_Normalizer {
 			'id'    => $process['id'],
 			'state' => $process['state'],
 			'label' => $label,
-		] + self::progress( $process ) + [ 'text' => self::text( $process['text'] ?? '', 200 ) ]
+		] + self::progress( $process ) + [ 'text' => self::text( $process['text'] ?? '', self::MAX_TEXT_LENGTH ) ]
 			// Absent, not false, for a process that blocks its row: the shape of every provider that never says it stays as it was.
 			+ ( true === ( $process['keeps_row_open'] ?? false ) ? [ 'keeps_row_open' => true ] : [] );
 	}

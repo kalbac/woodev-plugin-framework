@@ -456,6 +456,26 @@ final class AccountDefaultsTest extends TestCase {
 		$this->assertArrayNotHasKey( 'show_if', $schema[ "account_{$following}_price_direction" ], 'so is the price direction' );
 	}
 
+	public function test_the_connection_text_speaks_of_one_credential_or_of_several(): void {
+		[ $adapter, $store ] = $this->adapter_and_store();
+
+		$this->assertStringContainsString( 'Для каждого нужны: UID продавца, Токен доступа — они выдаются в личном кабинете Acme.', $this->accounts_sections( $adapter, $store )->connection_description() );
+
+		$fields  = new Credential_Fields( 'cabinet_id', [ 'api_token' ], static function (): string {
+			return 'cabinet';
+		} );
+		$adapter = new Fake_Marketplace_Adapter(
+			null,
+			[
+				'id'                  => Sqlite_Tables::MARKETPLACE_ID,
+				'credential_fields'   => $fields,
+				'settings_descriptor' => new Fake_Settings_Descriptor( $fields, 'Acme', [ 'api_token' => new Credential_Field_Spec( 'API-токен', 'Токен' ) ] ),
+			]
+		);
+
+		$this->assertStringContainsString( 'Для каждого нужен API-токен — он выдаётся в личном кабинете Acme.', $this->accounts_sections( $adapter, $store )->connection_description() );
+	}
+
 	public function test_switching_a_group_saves_the_flag_and_a_price_switch_queues_the_recompute(): void {
 		[ $adapter, $store ] = $this->adapter_and_store();
 		$id                  = $store->save( new Account( 0, Sqlite_Tables::MARKETPLACE_ID, 'Old', true, [ 'merchant_uid' => '1', 'access_token' => 't1' ], null, [ 'price_rule' => [ 'markup' => '15' ] ] ) );

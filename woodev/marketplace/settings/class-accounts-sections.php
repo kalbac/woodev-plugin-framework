@@ -324,9 +324,16 @@ final class Accounts_Sections implements Connection_Section_Provider, Table_Back
 			$cabinet = '<a href="' . esc_url( $url ) . '" target="_blank" rel="noopener noreferrer">' . $cabinet . '</a>';
 		}
 
-		return sprintf(
+		if ( 1 === count( $labels ) ) {
+			/* translators: 1: marketplace name, 2: the name of the only credential field, «API-токен», 3: «личном кабинете …» (a link when the address is known). */
+			$text = esc_html__( 'Здесь подключаются аккаунты %1$s. Для каждого нужен %2$s — он выдаётся в %3$s. Добавьте аккаунт и сохраните: плагин проверит подключение и начнёт с ним работать. Несколько аккаунтов работают независимо друг от друга.', 'woodev-plugin-framework' );
+		} else {
 			/* translators: 1: marketplace name, 2: comma-separated credential field names, 3: «личном кабинете …» (a link when the address is known). */
-			esc_html__( 'Здесь подключаются аккаунты %1$s. Для каждого нужны: %2$s — они выдаются в %3$s. Добавьте аккаунт и сохраните: плагин проверит подключение и начнёт с ним работать. Несколько аккаунтов работают независимо друг от друга.', 'woodev-plugin-framework' ),
+			$text = esc_html__( 'Здесь подключаются аккаунты %1$s. Для каждого нужны: %2$s — они выдаются в %3$s. Добавьте аккаунт и сохраните: плагин проверит подключение и начнёт с ним работать. Несколько аккаунтов работают независимо друг от друга.', 'woodev-plugin-framework' );
+		}
+
+		return sprintf(
+			$text,
 			esc_html( $descriptor->marketplace_name() ),
 			esc_html( implode( ', ', $labels ) ),
 			$cabinet

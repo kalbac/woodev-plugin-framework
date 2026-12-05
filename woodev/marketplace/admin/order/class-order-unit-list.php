@@ -140,10 +140,10 @@ final class Order_Unit_List {
 		}
 
 		return sprintf(
-			'<tr%1$s><td>%2$s</td><td>%3$s</td><td>%4$s</td><td>%5$s</td>%6$s</tr>',
+			'<tr%1$s><td>%2$s</td><td class="woodev-mp-units__article"><span title="%3$s">%3$s</span></td><td>%4$s</td><td>%5$s</td>%6$s</tr>',
 			$unit->is_cancelled() ? ' class="woodev-mp-units__cancelled"' : '',
 			esc_html( $this->text->name( $unit ) ),
-			esc_html( $this->text->article( $account_id, $unit ) ),
+			esc_attr( $this->text->article( $account_id, $unit ) ),
 			$status,
 			esc_html( $this->text->amount( $unit ) ),
 			null === $buttons ? '' : '<td class="woodev-mp-units__actions">' . $buttons . '</td>'

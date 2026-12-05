@@ -412,6 +412,8 @@ final class Shipments_Definition {
 	 */
 	private static function messages( Shipment_Noun $noun ): array {
 		return [
+			/* translators: %s: the marketplace's word for shipments, «поставки». */
+			'description'             => sprintf( __( 'На этой странице отображаются %s маркетплейса: их состояние, товары и чего не хватает для передачи в доставку. Чтобы увидеть товары, раскройте строку.', 'woodev-plugin-framework' ), $noun->many() ),
 			/* translators: %s: the marketplace's word for shipments in the genitive, «поставок». */
 			'empty'                   => sprintf( __( 'Пока нет %s. Создайте первую или добавьте заказы на странице «Заказы».', 'woodev-plugin-framework' ), $noun->of_many() ),
 			'empty_filtered'          => __( 'По этим фильтрам ничего нет.', 'woodev-plugin-framework' ),
