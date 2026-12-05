@@ -805,17 +805,31 @@ final class SiteOrdersProviderTest extends Label_Test_Case {
 		$this->assertCount( 4, $body['facets']['posting_status'], 'The chosen status does not hide the others.' );
 	}
 
-	public function test_two_statuses_nobody_names_keep_their_codes_in_the_filter(): void {
-		$rows = new Site_Orders_Rows( [], '__return_true', '__return_false' );
+	public function test_statuses_shown_under_one_name_are_one_option_of_the_filter(): void {
+		$rows   = new Site_Orders_Rows( [], '__return_true', '__return_false' );
+		$counts = [ 'delivering' => 2, 'odd_one' => 1, 'odd_two' => 3 ];
 
 		$this->assertSame(
 			[
 				[ 'value' => 'delivering', 'label' => 'Доставляется', 'count' => 2 ],
-				[ 'value' => 'odd_one', 'label' => 'Другой статус (odd_one)', 'count' => 1 ],
-				[ 'value' => 'odd_two', 'label' => 'Другой статус (odd_two)', 'count' => 3 ],
+				[ 'value' => 'odd_one', 'label' => 'Другой статус', 'count' => 4 ],
 			],
-			$rows->posting_status_options( [ 'delivering' => 2, 'odd_one' => 1, 'odd_two' => 3 ] )
+			$rows->posting_status_options( $counts )
 		);
+		$this->assertSame( 'odd_two', $rows->posting_status_options( $counts, 'odd_two' )[1]['value'], 'The select keeps showing the chosen code.' );
+		$this->assertSame( [ 'odd_two', 'odd_one' ], $rows->same_named_statuses( 'odd_two', array_keys( $counts ) ) );
+	}
+
+	public function test_filtering_by_one_code_lists_every_order_shown_under_its_name(): void {
+		$this->stock( false );
+		$table = Sqlite_Tables::table( 'postings' );
+		$this->db->query( "UPDATE {$table} SET status_raw = 'odd_one' WHERE external_key = 'P-102'" );
+		$this->db->query( "UPDATE {$table} SET status_raw = 'odd_two' WHERE external_key = 'P-104'" );
+
+		$body = $this->list_body( [ 'filters' => [ 'posting_status' => 'odd_two' ] ] );
+
+		$this->assertEqualsCanonicalizing( [ $this->row_id( 102 ), $this->row_id( 104 ) ], array_column( $body['rows'], 'id' ) );
+		$this->assertContains( 'odd_two', array_column( $body['facets']['posting_status'], 'value' ) );
 	}
 
 	public function test_the_list_carries_the_data_status_of_the_account_only_when_the_table_has_one(): void {

@@ -7,7 +7,9 @@
 
 namespace Woodev\Framework\Marketplace\Admin\Pages\Products;
 
+use Woodev\Framework\Admin\Records\Records_Definition;
 use Woodev\Framework\Admin\Records\Standard_Messages;
+use Woodev\Framework\Marketplace\Admin\Shared\Detach_Warning_Text;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -85,9 +87,11 @@ final class Remote_Cards_Definition {
 	 * @param array<int,array{value:string,label:string}> $accounts    Accounts the user may open: the account selector's options.
 	 * @param string                                      $marketplace Merchant-facing marketplace name.
 	 * @param bool                                        $importable  Whether the adapter can import cards: only then the table offers «Импортировать» and selects rows.
+	 * @param bool                                        $grouped     Whether the rows are cards over units.
+	 * @param string                                      $detach_warning The adapter's warning of taking a link off, '' for the framework's. Added in 2.1.43.
 	 * @return array<string,mixed>
 	 */
-	public static function build( array $accounts, string $marketplace, bool $importable = false, bool $grouped = false ): array {
+	public static function build( array $accounts, string $marketplace, bool $importable = false, bool $grouped = false, string $detach_warning = '' ): array {
 		$definition = [
 			'context'      => [
 				'label'   => __( 'Аккаунт', 'woodev-plugin-framework' ),
@@ -103,7 +107,7 @@ final class Remote_Cards_Definition {
 				'max_per_page'     => 100,
 				'max_selection'    => $importable ? self::MAX_IMPORT : 1,
 			],
-			'row_actions'  => self::row_actions( $marketplace, $importable ),
+			'row_actions'  => self::row_actions( $marketplace, $importable, Detach_Warning_Text::text( $detach_warning, $marketplace ) ),
 			'bulk_actions' => self::bulk_actions( $marketplace, $importable ),
 			'activity'     => [
 				'refresh_ms'     => 10000,
@@ -144,10 +148,11 @@ final class Remote_Cards_Definition {
 	/**
 	 * @param string $marketplace Marketplace name.
 	 * @param bool   $importable  Whether the adapter can import cards.
+	 * @param string $detach_warning What «Отвязать» warns of.
 	 * @return array<int,array<string,mixed>>
 	 */
-	private static function row_actions( string $marketplace, bool $importable ): array {
-		$actions = [ self::open_remote( $marketplace ), self::open_product(), self::unlink(), self::link_to(), self::near_confirm(), self::near_dismiss() ];
+	private static function row_actions( string $marketplace, bool $importable, string $detach_warning ): array {
+		$actions = [ self::open_remote( $marketplace ), self::open_product(), self::unlink( $detach_warning ), self::link_to(), self::near_confirm(), self::near_dismiss() ];
 
 		return $importable ? array_merge( [ self::import( self::IMPORT ) ], $actions ) : $actions;
 	}
@@ -411,9 +416,10 @@ final class Remote_Cards_Definition {
 	 * «Отвязать»: the site forgets the card. It is the card's twin of the products table's «Снять связь»; the same service does it, and
 	 * nothing is sent to the marketplace.
 	 *
+	 * @param string $detach_warning What taking the link off warns of.
 	 * @return array<string,mixed>
 	 */
-	private static function unlink(): array {
+	private static function unlink( string $detach_warning ): array {
 		return [
 			'id'             => self::UNLINK,
 			'label'          => __( 'Отвязать', 'woodev-plugin-framework' ),
@@ -423,7 +429,7 @@ final class Remote_Cards_Definition {
 			'interaction'    => 'dialog',
 			'scope'          => 'selection',
 			'capability'     => 'edit_products',
-			'scope_sentence' => __( 'Сайт забудет карточку: товар можно будет выгрузить заново или связать с другой карточкой. Карточка на маркетплейсе не меняется.', 'woodev-plugin-framework' ),
+			'scope_sentence' => mb_substr( __( 'Сайт забудет карточку: товар можно будет выгрузить заново или связать с другой карточкой. Карточка на маркетплейсе не меняется.', 'woodev-plugin-framework' ) . ' ' . $detach_warning, 0, Records_Definition::MAX_STRING_LENGTH ),
 			'confirm_label'  => __( 'Отвязать', 'woodev-plugin-framework' ),
 		];
 	}

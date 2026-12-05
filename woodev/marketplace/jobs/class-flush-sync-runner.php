@@ -172,6 +172,7 @@ final class Flush_Sync_Runner {
 	public function register(): void {
 		add_action( $this->hook(), [ $this, 'handle' ] );
 		add_action( 'action_scheduler_init', [ $this, 'ensure_schedules' ] );
+		add_action( $this->names->hook( Posting_Jobs::ACCOUNT_SAVED ), [ $this, 'ensure_schedule_for' ] );
 	}
 
 	/**
@@ -224,12 +225,45 @@ final class Flush_Sync_Runner {
 
 		try {
 			foreach ( $this->accounts->all( $this->marketplace_id, true ) as $account ) {
-				if ( ! as_has_scheduled_action( $this->hook(), [ $account->id() ], $this->names->group() ) ) {
-					as_schedule_recurring_action( time() + self::INTERVAL, self::INTERVAL, $this->hook(), [ $account->id() ], $this->names->group() );
-				}
+				$this->schedule( $account->id(), time() + self::INTERVAL );
 			}
 		} catch ( \Throwable $e ) {
 			$this->log( 'flush_sync could not be scheduled: ' . $e->getMessage() );
+		}
+	}
+
+	/**
+	 * Creates the recurring flush of one account right after it was saved, its first run due at once, without waiting for
+	 * the hourly check of {@see self::ensure_schedules()}. A switched-off or foreign account and one that already has its
+	 * flush get nothing, so saving again queues nothing more.
+	 *
+	 * @since 2.1.43
+	 *
+	 * @param int|string $account_id Account id (the `account_saved` action's argument).
+	 * @return void
+	 */
+	public function ensure_schedule_for( $account_id ): void {
+		try {
+			$account = $this->accounts->get( (int) $account_id );
+
+			if ( null !== $account && $account->is_enabled() && $account->adapter_id() === $this->marketplace_id ) {
+				$this->schedule( $account->id(), time() );
+			}
+		} catch ( \Throwable $e ) {
+			$this->log( 'flush_sync could not be scheduled: ' . $e->getMessage() );
+		}
+	}
+
+	/**
+	 * Creates the recurring flush of an account that has none.
+	 *
+	 * @param int $account_id Account id.
+	 * @param int $first      When the first run is due, Unix time.
+	 * @return void
+	 */
+	private function schedule( int $account_id, int $first ): void {
+		if ( ! as_has_scheduled_action( $this->hook(), [ $account_id ], $this->names->group() ) ) {
+			as_schedule_recurring_action( $first, self::INTERVAL, $this->hook(), [ $account_id ], $this->names->group() );
 		}
 	}
 

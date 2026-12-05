@@ -237,7 +237,8 @@
 	z-index: 1;
 }
 
-.woodev-mp-buttons__row .woodev-mp-btn.is-armed {
+.woodev-mp-buttons__row .woodev-mp-btn.is-armed,
+.woodev-mp-variants__apply.button.is-armed {
 	border-color: #b32d2e;
 	color: #b32d2e;
 }

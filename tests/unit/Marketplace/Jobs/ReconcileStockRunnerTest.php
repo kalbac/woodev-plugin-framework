@@ -842,6 +842,7 @@ final class ReconcileStockRunnerTest extends Sync_Test_Case {
 	public function test_it_hooks_the_job_and_the_schedule_check(): void {
 		Actions\expectAdded( self::HOOK )->once();
 		Actions\expectAdded( 'action_scheduler_init' )->once();
+		Actions\expectAdded( 'woodev_fake_seller_account_saved' )->once();
 
 		$this->runner()->register();
 		$this->addToAssertionCount( 1 );
@@ -926,6 +927,35 @@ final class ReconcileStockRunnerTest extends Sync_Test_Case {
 		$this->runner()->ensure_schedules();
 
 		$this->assertSame( [ $this->account_id ], $this->daily_accounts() );
+	}
+
+	/**
+	 * Saving an account gives it the daily run and one pass due at once; saving it again queues nothing.
+	 *
+	 * @return void
+	 */
+	public function test_a_saved_account_gets_its_daily_run_and_one_first_pass(): void {
+		$runner = $this->runner();
+		$runner->ensure_schedule_for( (string) $this->account_id );
+		$runner->ensure_schedule_for( $this->account_id );
+
+		$this->assertSame( [ $this->account_id ], $this->daily_accounts() );
+		$this->assertSame( [ [ $this->account_id, 0, 0 ] ], array_column( $this->continuations(), 'args' ) );
+		$this->assertArrayNotHasKey( 'woodev_fake_seller_reconcile_stock_check', $this->transients, 'the hourly check is left alone' );
+	}
+
+	/**
+	 * A saved account that is switched off, syncs no stock or is unknown gets nothing.
+	 *
+	 * @return void
+	 */
+	public function test_a_saved_account_that_syncs_no_stock_gets_nothing(): void {
+		$runner = $this->runner();
+		$runner->ensure_schedule_for( $this->another_account( Wpdb_Account_Store::STOCK_OFF ) );
+		$runner->ensure_schedule_for( $this->another_account( Wpdb_Account_Store::STOCK_MARKETPLACE, false ) );
+		$runner->ensure_schedule_for( 404 );
+
+		$this->assertSame( [], $this->scheduler->of( self::HOOK ) );
 	}
 
 	/**

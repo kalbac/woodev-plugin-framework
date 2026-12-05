@@ -12,6 +12,7 @@ use Brain\Monkey\Functions;
 use PHPUnit\Framework\TestCase;
 use Woodev\Framework\Marketplace\Admin\Pages\Orders\Orders_Analytics_Query;
 use Woodev\Framework\Marketplace\Admin\Pages\Orders\Orders_Analytics_Report;
+use Woodev\Framework\Marketplace\Admin\Shared\Posting_Numbers;
 use Woodev\Framework\Marketplace\Admin\Shared\Posting_Status_Groups;
 use Woodev\Framework\Marketplace\Admin\Shared\Posting_Status_Names;
 use Woodev\Framework\Marketplace\Admin\Shared\Posting_Status_Sets;
@@ -78,9 +79,10 @@ final class OrdersAnalyticsReportTest extends TestCase {
 	 * @param array<int,string>          $accounts Account labels.
 	 * @param Posting_Status_Groups|null $explicit Another classification than {@see self::groups()}, when classified.
 	 * @param Analytics_Shop|null        $shop     The shop with the test's own rows added; the plain catalogue otherwise.
+	 * @param Posting_Numbers|null       $numbers  What names a posting.
 	 * @return Orders_Analytics_Report
 	 */
-	private function report( bool $hpos, ?Posting_Status_Names $names = null, bool $classify = true, array $accounts = [ 1 => 'Основной', 2 => 'Второй' ], ?Posting_Status_Groups $explicit = null, ?Analytics_Shop $shop = null ): Orders_Analytics_Report {
+	private function report( bool $hpos, ?Posting_Status_Names $names = null, bool $classify = true, array $accounts = [ 1 => 'Основной', 2 => 'Второй' ], ?Posting_Status_Groups $explicit = null, ?Analytics_Shop $shop = null, ?Posting_Numbers $numbers = null ): Orders_Analytics_Report {
 		$shop   = $shop ?? new Analytics_Shop( $hpos );
 		$groups = $classify ? ( $explicit ?? self::groups() ) : null;
 
@@ -95,7 +97,8 @@ final class OrdersAnalyticsReportTest extends TestCase {
 			static function ( int $id ): string {
 				return 'product:' . $id;
 			},
-			$groups
+			$groups,
+			$numbers
 		);
 	}
 
@@ -373,6 +376,49 @@ final class OrdersAnalyticsReportTest extends TestCase {
 		$this->assertSame( 2, $stuck['count'], 'P-101 (first seen the 1st, no date) and P-110; not P-111 (taken in two hours ago) or P-112 (first seen an hour ago).' );
 		$this->assertSame( [ 'P-101', 'P-110' ], array_column( $stuck['items'], 'posting' ), 'The oldest wait first.' );
 		$this->assertSame( 52, $stuck['items'][1]['hours'], 'Hours since 05.11 08:00, not since the import.' );
+	}
+
+	public function test_codes_shown_under_one_name_are_one_row_of_the_statuses(): void {
+		$names = new class() implements Posting_Status_Names {
+			public function posting_status_name( string $status ): string {
+				return in_array( $status, [ 'delivered', 'cancelled' ], true ) ? 'Выкуплен' : '';
+			}
+		};
+
+		$statuses = $this->report( true, $names )->build( $this->request() )['statuses'];
+		$rows     = array_values( array_filter( $statuses, static function ( array $row ): bool {
+			return 'Выкуплен' === $row['label'];
+		} ) );
+
+		$this->assertCount( 1, $rows );
+		$this->assertSame( 'cancelled', $rows[0]['code'], 'The first code stands for the name in the link.' );
+		$this->assertSame( 4, $rows[0]['count'] );
+		$this->assertSame( 4, array_sum( $rows[0]['accounts'] ) );
+	}
+
+	/**
+	 * @dataProvider storages
+	 */
+	public function test_a_stuck_posting_is_named_by_the_adapter_s_number_from_its_members( bool $hpos ): void {
+		$shop = new Analytics_Shop( $hpos );
+		$shop->db->query( "UPDATE " . Sqlite_Tables::table( 'postings' ) . " SET members = '{\"192458\":{},\"192459\":{}}'" );
+
+		$numbers = new class() implements Posting_Numbers {
+			public function posting_column_text( string $external_key, array $member_ids ): string {
+				return implode( ', ', $member_ids );
+			}
+		};
+		$silent  = new class() implements Posting_Numbers {
+			public function posting_column_text( string $external_key, array $member_ids ): string {
+				return '';
+			}
+		};
+
+		$named = $this->report( $hpos, null, true, [ 1 => 'Основной' ], null, $shop, $numbers )->build( $this->request() )['stuck'];
+		$keyed = $this->report( $hpos, null, true, [ 1 => 'Основной' ], null, $shop, $silent )->build( $this->request() )['stuck'];
+
+		$this->assertSame( '192458, 192459', $named['items'][0]['posting'] );
+		$this->assertSame( 'P-101', $keyed['items'][0]['posting'], 'No text from the adapter: the key.' );
 	}
 
 	/**

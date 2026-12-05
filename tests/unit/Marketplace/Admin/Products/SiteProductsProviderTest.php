@@ -580,6 +580,8 @@ final class SiteProductsProviderTest extends Products_Test_Case {
 		$text = function (): string {
 			return $this->by_id( $this->list_body() )[ $this->row_id( 20 ) ]['activity']['processes'][0]['text'];
 		};
+		$this->links()->insert_if_absent( Link_Record::offer( $this->account_id, 22, 20, 'KR-BLUE', [ 'card_state' => Link_Record::STATE_CREATED ] ) );
+
 		$held = strip_tags( Sync_Reason_Text::sentence( new Sync_Reason( Sync_Reason::PRICE_GROUP_DIFFERS ) ) );
 		$two  = sprintf( _n( '%d вариант', '%d вариантов', 2, 'woodev-plugin-framework' ), 2 );
 

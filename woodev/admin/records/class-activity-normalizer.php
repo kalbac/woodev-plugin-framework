@@ -46,7 +46,7 @@ final class Activity_Normalizer {
 	/**
 	 * Longest label, process text or reason.
 	 *
-	 * @since 2.1.43 Public.
+	 * @since 2.1.44 Public.
 	 */
 	public const MAX_TEXT_LENGTH = 500;
 

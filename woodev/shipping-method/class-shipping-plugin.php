@@ -339,6 +339,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Plugin' ) ) :
 
 			// checkout fields + handler backbone
 			require_once $path . '/checkout/class-checkout-fields.php';
+			require_once $path . '/checkout/class-foreign-currency-payments.php';
 			require_once $path . '/checkout/class-checkout-handler.php';
 
 			// SP-11 C-1 (#1087): the Checkout Blocks locality chooser. Its integration implements

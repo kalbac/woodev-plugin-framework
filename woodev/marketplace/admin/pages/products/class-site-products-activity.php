@@ -336,7 +336,7 @@ final class Site_Products_Activity {
 	 * Says why a send failed. A reason with a code of its own is part of the product's state, so the list names it, in the words of the
 	 * product's dialog; a bare error of the marketplace stays among the diagnostics, which «Логирование» opens.
 	 *
-	 * @since 2.1.43
+	 * @since 2.1.44
 	 *
 	 * @param array<string,mixed> $send Row of the sync state.
 	 * @return string
@@ -356,7 +356,7 @@ final class Site_Products_Activity {
 	/**
 	 * Cuts a process text to what the table accepts; the engine refuses a longer one and the whole list with it.
 	 *
-	 * @since 2.1.43
+	 * @since 2.1.44
 	 *
 	 * @param string $text Text.
 	 * @return string

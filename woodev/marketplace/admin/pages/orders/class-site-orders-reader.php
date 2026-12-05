@@ -220,8 +220,10 @@ final class Site_Orders_Reader {
 			$clauses[] = $this->db->prepare( $this->storage->status_column() . ' = %s', $filter->wc_status() ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- The column is one of two fixed names.
 		}
 
-		if ( '' !== $filter->posting_status() ) {
-			$clauses[] = $this->db->prepare( 'pg.status_raw = %s', $filter->posting_status() );
+		$statuses = $filter->posting_statuses();
+
+		if ( [] !== $statuses ) {
+			$clauses[] = $this->db->prepare( 'pg.status_raw IN (' . implode( ', ', array_fill( 0, count( $statuses ), '%s' ) ) . ')', $statuses ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- One placeholder per status.
 		}
 
 		if ( '' !== $filter->scheme() ) {
@@ -282,10 +284,14 @@ final class Site_Orders_Reader {
 	}
 
 	/**
+	 * Reads the ids of a grouped row's members.
+	 *
+	 * @since 2.1.43 Public: the analytics read names a posting by them too.
+	 *
 	 * @param mixed $stored The `members` column: a JSON object keyed by member id.
 	 * @return string[]
 	 */
-	private static function member_ids( $stored ): array {
+	public static function member_ids( $stored ): array {
 		$members = is_string( $stored ) && '' !== $stored ? json_decode( $stored, true ) : null;
 
 		return is_array( $members ) ? array_map( 'strval', array_keys( $members ) ) : [];

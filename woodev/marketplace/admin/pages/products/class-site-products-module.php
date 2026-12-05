@@ -12,6 +12,7 @@ use Woodev\Framework\Admin\Records\Records_Registry;
 use Woodev\Framework\Marketplace\Account\Account;
 use Woodev\Framework\Marketplace\Capabilities\Capability;
 use Woodev\Framework\Marketplace\Admin\Diagnostics\Logging;
+use Woodev\Framework\Marketplace\Admin\Shared\Detach_Warning_Text;
 use Woodev\Framework\Marketplace\Admin\Shared\Link_Notes;
 use Woodev\Framework\Marketplace\Capabilities\Marketplace_Adapter;
 use Woodev\Framework\Marketplace\Catalog\Export_Validator;
@@ -299,6 +300,7 @@ final class Site_Products_Module {
 				'withheld'    => $withheld,
 				'articles'    => $adapter instanceof Sellable_Units ? new Article_Display( $adapter, self::card_store( $plugin, $adapter, $db ) ) : null,
 				'notes'       => $adapter instanceof Link_Notes ? $adapter : null,
+				'detach_warning' => Detach_Warning_Text::own( $adapter ),
 			],
 			$runner,
 			$runs
@@ -416,6 +418,7 @@ final class Site_Products_Module {
 			[
 				'adapter_id'  => $adapter->id(),
 				'marketplace' => $adapter->settings_descriptor()->marketplace_name(),
+				'detach_warning' => Detach_Warning_Text::own( $adapter ),
 			],
 			$importer,
 			null,
