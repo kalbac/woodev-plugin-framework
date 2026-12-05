@@ -33,7 +33,7 @@ final class Foreign_Answer_Text {
 	 * The sentence for a bare `0` or `-1`: WordPress's own refusal in `admin-ajax.php` (a signed-out session, an expired
 	 * nonce). It is not a replaced answer, so the scripts do not write {@see self::template()} for it.
 	 *
-	 * @since 2.1.38
+	 * @since 2.1.39
 	 *
 	 * @return string
 	 */
