@@ -1766,7 +1766,8 @@ so the adapter can say what to change, and `Seller_Action_Runner` refuses it wha
 (`Seller_Action_Input::unsendable()`), so an adapter without that rule never sends one. On the order screen Enter in a `code`
 field sends nothing — a scanner types it after the code; the seller presses the button. A real Tab key in that field is typed
 into the value instead of moving the focus (Shift+Tab leaves it), and in a dialog with a code Enter on the confirm button is
-cancelled too: only a click or the space bar confirms. In the table the records engine passes a Tab on only for a field that
+cancelled too: only a click or the space bar confirms. The table's React dialog follows the same
+rules for a `scanned_code` field (Tab taken in the capture phase, before the Modal's own Tab handler). In the table the records engine passes a Tab on only for a field that
 says `tab_to_provider`; any other `scanned_code` field still refuses it.
 
 **Cancellation without reasons.** For a `Reasonless_Canceller` neither screen asks `reasons()`; both show a confirmation with

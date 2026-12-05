@@ -13,6 +13,7 @@ import { Button, Notice, Spinner } from '@wordpress/components';
 import { ProblemsLink } from '../../components/help-link';
 import { WoodevDialog } from '../../components/woodev-dialog';
 import { useEffect } from '@wordpress/element';
+import type { KeyboardEvent } from 'react';
 import type { TableHandle } from '../extensions';
 import type { Messages } from '../types';
 import { isOwnDownloadUrl } from './download';
@@ -151,6 +152,8 @@ function Footer( { flow, table, messages }: ActionDialogProps & { messages: Mess
 	const confirmLabel = plan?.confirm_label || action.confirm_label || action.label;
 	const cancel = actionMessage( messages, ACTION_MESSAGE_KEYS.cancel ) || action.label;
 	const close = actionMessage( messages, ACTION_MESSAGE_KEYS.close ) || cancel;
+	// Where a code is scanned, an Enter on the button may be the scanner's: only a click (or the space bar) confirms.
+	const scanned = action.fields.some( ( field ) => field.scanned_code );
 	// A field the merchant must fill (a category, say) keeps the forward button off until it is filled.
 	const incomplete = stage === 'input' && hasEmptyRequired( action, state.payload );
 
@@ -186,6 +189,11 @@ function Footer( { flow, table, messages }: ActionDialogProps & { messages: Mess
 					accessibleWhenDisabled
 					isBusy={ stage === 'applying' }
 					onClick={ () => void flow.confirm( table ) }
+					onKeyDown={ ( event: KeyboardEvent ) => {
+						if ( scanned && event.key === 'Enter' ) {
+							event.preventDefault();
+						}
+					} }
 				>
 					{ confirmLabel }
 				</Button>
