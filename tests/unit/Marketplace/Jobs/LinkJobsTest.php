@@ -31,12 +31,15 @@ use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace\Fake_Remote_Exception
 use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace\Fake_Sellable_Units;
 use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace\Paged_Link_Resolver;
 use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace\Scripted_Link_Resolver;
+use Woodev\Tests\Unit\Marketplace\Support\Sqlite_Options;
 
 /**
  * @covers \Woodev\Framework\Marketplace\Jobs\Link_Jobs
  * @covers \Woodev\Framework\Marketplace\Jobs\Link_Scheduler
  */
 final class LinkJobsTest extends Export_Test_Case {
+	use Sqlite_Options;
+
 	private const LINK    = 'woodev_fake_seller_link_cards';
 	private const REFRESH = 'woodev_fake_seller_refresh_cards';
 	private const ROWS    = 'woodev_fake_seller_refresh_card_rows';
@@ -44,12 +47,13 @@ final class LinkJobsTest extends Export_Test_Case {
 	private const PREFIX  = 'fake_seller_';
 
 	/**
-	 * The first statement of a write of the cards list: where a stalled run meets the run that took its claim over.
+	 * The write of the list's rows, and of the refresh's cursor: where a stalled run meets the run that took its claim over.
 	 */
-	private const LIST_WRITE = '/^(START TRANSACTION$|INSERT INTO \S*_cards )/';
+	private const ROWS_WRITE   = '/^INSERT INTO \S*_cards /';
+	private const CURSOR_WRITE = '/^INSERT INTO \S*options.*run_progress_refresh/s';
 
 	/**
-	 * Options and transients of the test, by name.
+	 * Transients of the test, by name.
 	 *
 	 * @var array<string,mixed>
 	 */
@@ -102,11 +106,9 @@ final class LinkJobsTest extends Export_Test_Case {
 			return true;
 		};
 
-		Functions\when( 'get_option' )->alias( $read );
+		$this->install_options( $this->db );
 		Functions\when( 'get_transient' )->alias( $read );
-		Functions\when( 'delete_option' )->alias( $drop );
 		Functions\when( 'delete_transient' )->alias( $drop );
-		Functions\when( 'update_option' )->alias( $save );
 		Functions\when( 'set_transient' )->alias( $save );
 
 		$this->shop = [
@@ -832,7 +834,7 @@ final class LinkJobsTest extends Export_Test_Case {
 
 		$this->assertCount( 1, $retry );
 		$this->assertSame( [ $this->account_id, 0, 0, 1 ], $retry[0]['args'], 'a wait does not count as a failed attempt' );
-		$this->assertNotNull( $this->wp_storage[ self::PREFIX . Link_Progress_Store::OPTION . 'link_' . $this->account_id ] ?? null, 'the pages already read are kept' );
+		$this->assertNotNull( $this->stored_option( self::PREFIX . Link_Progress_Store::OPTION . 'link_' . $this->account_id ), 'the pages already read are kept' );
 
 		$this->resolver->reads = [];
 		$this->now            += 40;
@@ -842,7 +844,7 @@ final class LinkJobsTest extends Export_Test_Case {
 		$this->assertSame( 1, $this->resolver->reads[0][2]['reads'], 'the list is read again from the cursor the first run left' );
 		$this->assertSame( 1, $this->links()->count( $this->account_id ) );
 		$this->assertSame( 1, $this->reports()->last_run( $this->account_id )['linked'] );
-		$this->assertArrayNotHasKey( self::PREFIX . Link_Progress_Store::OPTION . 'link_' . $this->account_id, $this->wp_storage, 'a finished run leaves no progress behind' );
+		$this->assertNull( $this->stored_option( self::PREFIX . Link_Progress_Store::OPTION . 'link_' . $this->account_id ), 'a finished run leaves no progress behind' );
 		$this->assertCount( 1, $this->scheduler->of( self::LINK ), 'no further retry' );
 	}
 
@@ -873,7 +875,7 @@ final class LinkJobsTest extends Export_Test_Case {
 		$this->assertSame( 1, $this->resolver->reads[0][2]['reads'] );
 		$this->assertSame( [ 'OW-TEST-1' ], $this->listed() );
 		$this->assertFalse( $this->card_store()->is_refreshing( $this->account_id ) );
-		$this->assertArrayNotHasKey( self::PREFIX . Link_Progress_Store::OPTION . 'refresh_' . $this->account_id, $this->wp_storage );
+		$this->assertNull( $this->stored_option( self::PREFIX . Link_Progress_Store::OPTION . 'refresh_' . $this->account_id ) );
 	}
 
 	/**
@@ -991,7 +993,7 @@ final class LinkJobsTest extends Export_Test_Case {
 		$this->assertSame( [ [], [ 'next' => 1 ] ], array_column( $paged->reads, 1 ), 'the second page gets the cursor the first left' );
 		$this->assertSame( self::NOW, $this->card_store()->refreshed_at( $this->account_id ) );
 		$this->assertFalse( $this->card_store()->is_refreshing( $this->account_id ) );
-		$this->assertArrayNotHasKey( self::PREFIX . Link_Progress_Store::OPTION . 'refresh_' . $this->account_id, $this->wp_storage, 'a finished refresh leaves no progress' );
+		$this->assertNull( $this->stored_option( self::PREFIX . Link_Progress_Store::OPTION . 'refresh_' . $this->account_id ), 'a finished refresh leaves no progress' );
 		$this->assertSame( [], $this->scheduler->of( self::REFRESH ), 'nothing left to continue' );
 	}
 
@@ -1267,14 +1269,14 @@ final class LinkJobsTest extends Export_Test_Case {
 		$paged          = new Paged_Link_Resolver();
 		$paged->pages   = [ [ $this->detail( 9, 'STALE' ) ] ];
 		$paged->on_page = function (): void {
-			$this->wp_storage[ $this->refresh_cursor() ] = [ 'owner' => 'another run' ];
-			$this->take_over_before( self::LIST_WRITE );
+			update_option( $this->refresh_cursor(), [ 'owner' => 'another run' ] );
+			$this->take_over_before( self::ROWS_WRITE );
 		};
 
 		$this->jobs( null, $paged )->refresh_cards( $this->account_id, 0 );
 
 		$this->assertSame( [], $this->listed() );
-		$this->assertSame( [ 'owner' => 'another run' ], $this->wp_storage[ $this->refresh_cursor() ] );
+		$this->assertSame( [ 'owner' => 'another run' ], $this->stored_option( $this->refresh_cursor() ) );
 		$this->assert_comes_back_later( self::REFRESH );
 	}
 
@@ -1286,7 +1288,7 @@ final class LinkJobsTest extends Export_Test_Case {
 	public function test_a_takeover_before_a_batch_of_a_whole_read_is_written_leaves_the_rows_alone(): void {
 		$this->resolver->snapshot = [ $this->detail( 9, 'STALE' ) ];
 		$this->resolver->on_read  = function (): void {
-			$this->take_over_before( self::LIST_WRITE );
+			$this->take_over_before( self::ROWS_WRITE );
 		};
 
 		$this->jobs()->refresh_cards( $this->account_id, 0 );
@@ -1303,7 +1305,7 @@ final class LinkJobsTest extends Export_Test_Case {
 	public function test_a_takeover_before_a_notified_row_is_written_leaves_it_alone(): void {
 		$paged         = new Paged_Link_Resolver();
 		$paged->single = [ 'LATE' => $this->detail( 9, 'LATE' ) ];
-		$this->take_over_before( self::LIST_WRITE );
+		$this->take_over_before( self::ROWS_WRITE );
 
 		$this->jobs( null, $paged )->refresh_card_rows( $this->account_id, [ 'LATE' ], 0 );
 
@@ -1320,7 +1322,7 @@ final class LinkJobsTest extends Export_Test_Case {
 		$paged          = new Paged_Link_Resolver();
 		$paged->pages   = [ [ $this->detail( 9, 'STALE' ) ] ];
 		$paged->on_page = function (): void {
-			$this->wp_storage[ $this->refresh_cursor() ] = [ 'owner' => 'another run' ];
+			update_option( $this->refresh_cursor(), [ 'owner' => 'another run' ] );
 			$this->db->update(
 				Sqlite_Tables::table( 'accounts' ),
 				[
@@ -1336,9 +1338,106 @@ final class LinkJobsTest extends Export_Test_Case {
 
 		$this->jobs( null, $paged )->refresh_cards( $this->account_id, 0 );
 
-		$this->assertSame( [ 'owner' => 'another run' ], $this->wp_storage[ $this->refresh_cursor() ] );
+		$this->assertSame( [ 'owner' => 'another run' ], $this->stored_option( $this->refresh_cursor() ) );
 		$this->assertSame( '', $this->card_store()->last_error( $this->account_id ) );
 		$this->assert_comes_back_later( self::REFRESH );
+	}
+
+	/**
+	 * `wpdb` reconnects after a dropped connection and repeats the statement on the new one, where no earlier lock or transaction
+	 * holds: a run that lost its claim meanwhile must still write nothing.
+	 *
+	 * @return void
+	 */
+	public function test_a_statement_repeated_after_a_reconnect_writes_nothing_for_a_run_that_lost_the_claim(): void {
+		$paged          = new Paged_Link_Resolver();
+		$paged->pages   = [ [ $this->detail( 9, 'STALE' ) ] ];
+		$paged->on_page = function (): void {
+			$this->reconnect_before( self::ROWS_WRITE );
+		};
+
+		$this->jobs( null, $paged )->refresh_cards( $this->account_id, 0 );
+
+		$this->assertSame( [], $this->listed() );
+		$this->assert_comes_back_later( self::REFRESH );
+	}
+
+	/**
+	 * A cursor the database does not hold is not in the object cache either: the next run would skip the page it names.
+	 *
+	 * @return void
+	 */
+	public function test_the_cache_never_holds_a_cursor_the_database_did_not_take(): void {
+		$paged          = new Paged_Link_Resolver();
+		$paged->pages   = [ [ $this->detail( 9, 'STALE' ) ], [] ];
+		$paged->on_page = function (): void {
+			$this->reconnect_before( '/^COMMIT$|^INSERT INTO \S*options.*run_progress_refresh/s' );
+		};
+
+		$this->jobs( null, $paged )->refresh_cards( $this->account_id, 0 );
+
+		$this->assertSame( $this->stored_option( $this->refresh_cursor() ) ?? false, get_option( $this->refresh_cursor() ) );
+		$this->assert_comes_back_later( self::REFRESH );
+	}
+
+	/**
+	 * A claim taken over between the rows of a page and its cursor leaves the new owner's cursor.
+	 *
+	 * @return void
+	 */
+	public function test_a_takeover_before_the_cursor_is_written_leaves_the_new_owners_cursor(): void {
+		$paged          = new Paged_Link_Resolver();
+		$paged->pages   = [ [ $this->detail( 9, 'PAGE' ) ], [] ];
+		$paged->on_page = function (): void {
+			update_option( $this->refresh_cursor(), [ 'owner' => 'another run' ] );
+			$this->take_over_before( self::CURSOR_WRITE );
+		};
+
+		$this->jobs( null, $paged )->refresh_cards( $this->account_id, 0 );
+
+		$this->assertSame( [ 'owner' => 'another run' ], $this->stored_option( $this->refresh_cursor() ) );
+		$this->assert_comes_back_later( self::REFRESH );
+	}
+
+	/**
+	 * A run that died between a write and its cache cleanup leaves an older cursor cached; the next run reads the database.
+	 *
+	 * @return void
+	 */
+	public function test_a_run_reads_the_cursor_from_the_database_not_from_an_older_cache(): void {
+		$paged = new Paged_Link_Resolver();
+
+		for ( $page = 1; $page <= Link_Jobs::PAGES_PER_RUN + 1; $page++ ) {
+			$paged->pages[] = $this->list_rows( 'P' . $page, 1 );
+		}
+
+		$this->jobs( null, $paged )->refresh_cards( $this->account_id, 0 );
+
+		$older                  = $this->stored_option( $this->refresh_cursor() );
+		$older['state']['page'] = [ 'next' => 1 ];
+
+		$this->option_cache[ $this->refresh_cursor() ] = $older;
+
+		$this->jobs( null, $paged )->refresh_cards( $this->account_id, 0 );
+
+		$this->assertSame( [ 'next' => Link_Jobs::PAGES_PER_RUN ], $paged->reads[ Link_Jobs::PAGES_PER_RUN ][1], 'the second run went on from the stored cursor' );
+	}
+
+	/**
+	 * Drops the connection right before a statement that matches the pattern — whatever transaction was open is rolled back — and
+	 * lets another run take the claim over before the statement is repeated.
+	 *
+	 * @param string $pattern Pattern of the statement.
+	 * @return void
+	 */
+	private function reconnect_before( string $pattern ): void {
+		$this->take_over_before( $pattern );
+
+		$take_over              = $this->db->before_query;
+		$this->db->before_query = function () use ( $take_over ): void {
+			$this->db->query( 'ROLLBACK' );
+			$take_over();
+		};
 	}
 
 	/**

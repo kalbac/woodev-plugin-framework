@@ -12,6 +12,7 @@ use Woodev\Framework\Marketplace\Account\Account_Part;
 use Woodev\Framework\Marketplace\Catalog\Article_Policy;
 use Woodev\Framework\Marketplace\Data\Wpdb_Card_Store;
 use Woodev\Framework\Marketplace\Data\Claim_Fence;
+use Woodev\Framework\Marketplace\Data\Claimed_Writes;
 use Woodev\Framework\Marketplace\Data\Link_Progress_Store;
 use Woodev\Framework\Marketplace\Data\Link_Record;
 use Woodev\Framework\Marketplace\Data\Link_Report_Store;
@@ -330,8 +331,9 @@ final class Link_Jobs {
 				$this->write_held(
 					$account->id(),
 					$fence,
-					function () use ( $account, $cards ): void {
-						$this->cards->upsert( $account->id(), $cards, $this->cards->current_run( $account->id() ), 0, (int) call_user_func( $this->clock ) );
+					function ( Claimed_Writes $writes ) use ( $account, $cards ): void {
+						$this->cards->forget_cached( $account->id() );
+						$this->cards->upsert( $account->id(), $cards, $this->cards->current_run( $account->id() ), 0, (int) call_user_func( $this->clock ), $writes );
 					}
 				);
 			},
@@ -635,6 +637,10 @@ final class Link_Jobs {
 	private function refresh_run( Account $account, Claim_Fence $fence ): void {
 		$account_id = $account->id();
 		$now        = (int) call_user_func( $this->clock );
+
+		$this->cards->forget_cached( $account_id );
+		$this->progress->forget_cached( $account_id, Link_Progress_Store::KIND_REFRESH );
+
 		$record     = $this->progress->load( $account_id, Link_Progress_Store::KIND_REFRESH, 0, $now );
 		$saved      = (int) ( $record['state']['run'] ?? 0 );
 		$run        = 0;
@@ -642,8 +648,8 @@ final class Link_Jobs {
 		$this->write_held(
 			$account_id,
 			$fence,
-			function () use ( $account_id, $now, $saved, &$run ): void {
-				$run = $this->cards->begin_refresh( $account_id, $now, $saved );
+			function ( Claimed_Writes $writes ) use ( $account_id, $now, $saved, &$run ): void {
+				$run = $this->cards->begin_refresh( $account_id, $now, $saved, $writes );
 			}
 		);
 
@@ -678,8 +684,8 @@ final class Link_Jobs {
 			$this->write_held(
 				$account_id,
 				$fence,
-				function () use ( $account_id, $record ): void {
-					$this->progress->save( $account_id, Link_Progress_Store::KIND_REFRESH, $record );
+				function ( Claimed_Writes $writes ) use ( $account_id, $record ): void {
+					$this->progress->save( $account_id, Link_Progress_Store::KIND_REFRESH, $record, $writes );
 				}
 			);
 
@@ -690,13 +696,7 @@ final class Link_Jobs {
 
 		// Null: a newer refresh finished meanwhile, or the claim was taken over; that run's list and cursor stand.
 		if ( null !== $this->cards->finish_refresh( $account_id, $run, (int) call_user_func( $this->clock ), $fence ) ) {
-			$this->cards->write_claimed(
-				$account_id,
-				$fence,
-				function () use ( $account_id ): void {
-					$this->progress->clear( $account_id, Link_Progress_Store::KIND_REFRESH );
-				}
-			);
+			$this->progress->clear( $account_id, Link_Progress_Store::KIND_REFRESH, $this->cards->claimed_writes( $account_id, $fence ) );
 		}
 	}
 
@@ -737,7 +737,7 @@ final class Link_Jobs {
 	}
 
 	/**
-	 * Writes one page of the list, the sign of life and the cursor behind it as one claimed write.
+	 * Writes one page of the list, then the sign of life, then the cursor behind it: a run cut off between them reads the page again.
 	 *
 	 * @param int                                                       $account_id Account id.
 	 * @param Claim_Fence                                               $fence      The run's claim.
@@ -745,18 +745,18 @@ final class Link_Jobs {
 	 * @param int                                                       $position   Place of the first of them in the marketplace's order.
 	 * @param array{started_at:int,scope:int,state:array<string,mixed>} $record     The progress record as it is after this page.
 	 * @return void
-	 * @throws Claim_Lost When the claim was taken over: nothing is written.
+	 * @throws Claim_Lost When the claim was taken over.
 	 */
 	private function write_page( int $account_id, Claim_Fence $fence, array $cards, int $position, array $record ): void {
 		$this->write_held(
 			$account_id,
 			$fence,
-			function () use ( $account_id, $cards, $position, $record ): void {
+			function ( Claimed_Writes $writes ) use ( $account_id, $cards, $position, $record ): void {
 				$now = (int) call_user_func( $this->clock );
 
-				$this->cards->upsert( $account_id, $cards, (int) $record['state']['run'], $position, $now );
-				$this->cards->touch( $account_id, $now );
-				$this->progress->save( $account_id, Link_Progress_Store::KIND_REFRESH, $record );
+				$this->cards->upsert( $account_id, $cards, (int) $record['state']['run'], $position, $now, $writes );
+				$this->cards->touch( $account_id, $now, $writes );
+				$this->progress->save( $account_id, Link_Progress_Store::KIND_REFRESH, $record, $writes );
 			}
 		);
 	}
@@ -779,8 +779,8 @@ final class Link_Jobs {
 			$this->write_held(
 				$account_id,
 				$fence,
-				function () use ( $account_id, $chunk, $run, $index ): void {
-					$this->cards->upsert( $account_id, $chunk, $run, 1 + $index * Wpdb_Card_Store::BATCH, (int) call_user_func( $this->clock ) );
+				function ( Claimed_Writes $writes ) use ( $account_id, $chunk, $run, $index ): void {
+					$this->cards->upsert( $account_id, $chunk, $run, 1 + $index * Wpdb_Card_Store::BATCH, (int) call_user_func( $this->clock ), $writes );
 				}
 			);
 		}
@@ -800,21 +800,24 @@ final class Link_Jobs {
 	}
 
 	/**
-	 * Extends the claim, then makes the writes of the cards list while the account row is locked under it
-	 * ({@see Wpdb_Card_Store::write_claimed()}): the read before them may have outlasted the claim, and the process may stall at any
-	 * point.
+	 * Extends the claim, makes writes of the cards list that each carry the claim ({@see Claimed_Writes}), and checks that the run
+	 * still holds it: the read before them may have outlasted the claim, and the process may stall at any point.
 	 *
 	 * @param int         $account_id Account id.
 	 * @param Claim_Fence $fence      The run's claim.
-	 * @param callable    $write      `function (): void`, writes rows, the list's record or its cursor.
+	 * @param callable    $write      `function ( Claimed_Writes ): void`, writes rows, the list's record or its cursor.
 	 * @return void
-	 * @throws Claim_Lost When another run holds the claim: nothing is written.
+	 * @throws Claim_Lost When the claim is not the run's: what it wrote after losing it changed nothing.
 	 */
 	private function write_held( int $account_id, Claim_Fence $fence, callable $write ): void {
 		$this->job->hold( $account_id, $fence );
 
-		if ( ! $this->cards->write_claimed( $account_id, $fence, $write ) ) {
-			throw new Claim_Lost( 'The account claim was taken over before a write of the cards list.' );
+		$writes = $this->cards->claimed_writes( $account_id, $fence );
+
+		$write( $writes );
+
+		if ( ! $writes->held() ) {
+			throw new Claim_Lost( 'The account claim was taken over during a write of the cards list.' );
 		}
 	}
 
