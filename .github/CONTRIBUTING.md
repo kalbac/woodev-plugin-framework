@@ -63,9 +63,11 @@ The hooks in [`.githooks/`](../.githooks) stop mistakes that would cost a review
 
 - `commit-msg` refuses a GitHub closing keyword (`closes`, `fixes`, `resolves` plus `#N`)
   anywhere except alone on its own line — GitHub runs them literally, even inside a quote.
-- `pre-push`, when the push touches `src/` or `woodev/`, rebuilds the JS bundles and runs the
-  translation-catalogue checks (about 20 seconds). It refuses a push whose committed bundles
-  differ from a fresh build.
+- `pre-push`, when the push touches `src/` or `woodev/`, rebuilds the JS bundles and `.min` files
+  and runs the translation-catalogue checks (about 20 seconds). It refuses a push whose committed
+  bundles or `.min` files differ from a fresh build. In a linked git worktree it builds only when a
+  bundle input changed; after any other change to a hand-written css/js under `woodev/` it runs
+  `npm run lint:min` instead.
 - `post-merge`, `post-checkout`, `post-commit` and `post-rewrite` run `composer dump-autoload`
   when git moved framework PHP files, so your class map is never stale.
 

@@ -24,8 +24,12 @@ outranks it — only a viewport map has no other anchor.
 its code; a region that repeats the city is dropped). `config.locality` stays the bare city: `trimAddressValue()` strips it
 from address suggestions and a longer string would stop matching.
 
-Not covered: the Checkout block host (`src/checkout-blocks/pickup-host.ts`) has no `getGeocodeQuery` and keeps the bare city;
-a geocoder FAILURE (no Geocoder entitlement on the key, network) was a silent fall-back to `defaultLocation` (Moscow) —
+The Checkout block host (`src/checkout-blocks/pickup-host.ts`) has the same `getGeocodeQuery()` since #1434, reading the
+native shipping address from the cart store: the region is the `countryData[ country ].states` label (a code outside the
+list is dropped), or the typed text where the country lists no states. The two hosts share no code (the classic one reads
+the DOM), so a change to the rules goes into both.
+
+A geocoder FAILURE (no Geocoder entitlement on the key, network) was a silent fall-back to `defaultLocation` (Moscow) —
 fixed in #1432, see [a-failed-city-geocode-must-not-fall-back-to-another-citys-default-location](a-failed-city-geocode-must-not-fall-back-to-another-citys-default-location.md).
 
 ## Related
