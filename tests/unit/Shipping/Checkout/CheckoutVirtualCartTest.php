@@ -334,6 +334,10 @@ final class CheckoutVirtualCartTest extends TestCase {
 				'customer'  => null,
 				'cart'      => WC()->cart,
 				'countries' => new class() {
+					public function get_base_country(): string {
+						return 'RU';
+					}
+
 					public function get_shipping_countries(): array {
 						return [ 'RU' => 'Россия' ];
 					}
