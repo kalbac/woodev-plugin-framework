@@ -145,15 +145,17 @@ final class Site_Orders_Shipments {
 	 * The plan over the asked orders. Calls no marketplace.
 	 *
 	 * @since 2.1.28
+	 * @since 2.1.43 The action of one order draws no counts and no sentence about them.
 	 *
 	 * @param Account             $account Account.
 	 * @param \WC_Order[]         $orders  Orders of the account.
 	 * @param array<string,mixed> $payload Fields.
+	 * @param string              $action  {@see self::ROW_ACTION} or {@see self::BULK_ACTION}.
 	 * @return array<string,mixed>
 	 * @throws Action_State_Exception When the account does not allow it or the shipment is not available.
 	 * @throws Action_Input_Exception When the input is refused.
 	 */
-	public function preview( Account $account, array $orders, array $payload ): array {
+	public function preview( Account $account, array $orders, array $payload, string $action = self::BULK_ACTION ): array {
 		list( $key ) = $this->read( $payload );
 
 		try {
@@ -185,23 +187,24 @@ final class Site_Orders_Shipments {
 			'eligible'  => $eligible,
 			'skipped'   => count( $report->skipped() ),
 			'groups'    => Shipment_Report_Groups::of( $report ),
-			'messages'  => [ 'summary' => self::counted_sentence() ],
-		];
+		] + self::counting( $action );
 	}
 
 	/**
 	 * Puts the goods of the asked orders into the chosen shipment.
 	 *
 	 * @since 2.1.28
+	 * @since 2.1.43 The action of one order draws no counts and no sentence about them.
 	 *
 	 * @param Account             $account Account.
 	 * @param \WC_Order[]         $orders  Orders of the account.
 	 * @param array<string,mixed> $payload Fields.
+	 * @param string              $action  {@see self::ROW_ACTION} or {@see self::BULK_ACTION}.
 	 * @return array<string,mixed> The engine's apply answer, without rows.
 	 * @throws Action_State_Exception When nothing was done.
 	 * @throws Action_Input_Exception When the input is refused.
 	 */
-	public function apply( Account $account, array $orders, array $payload ): array {
+	public function apply( Account $account, array $orders, array $payload, string $action = self::BULK_ACTION ): array {
 		list( $key, $name ) = $this->read( $payload );
 
 		try {
@@ -216,8 +219,7 @@ final class Site_Orders_Shipments {
 			'skipped'   => count( $report->skipped() ),
 			'failed'    => count( $report->failed() ),
 			'groups'    => Shipment_Report_Groups::of( $report ),
-			'messages'  => [ 'summary' => self::counted_sentence() ],
-		];
+		] + self::counting( $action );
 	}
 
 	/**
@@ -270,8 +272,14 @@ final class Site_Orders_Shipments {
 			'interaction'    => 'dialog',
 			'capability'     => $capability,
 			'confirm_label'  => __( 'Добавить', 'woodev-plugin-framework' ),
-			/* translators: %s: the marketplace's word for a shipment in the accusative, «поставку». */
-			'scope_sentence' => sprintf( __( 'Товары выбранных заказов будут добавлены в %s на маркетплейсе.', 'woodev-plugin-framework' ), $this->noun->acc() ),
+			'scope_sentence' => sprintf(
+				self::ROW_ACTION === $id
+					/* translators: %s: the marketplace's word for a shipment in the accusative, «поставку». */
+					? __( 'Товары этого заказа будут добавлены в %s на маркетплейсе.', 'woodev-plugin-framework' )
+					/* translators: %s: the marketplace's word for a shipment in the accusative, «поставку». */
+					: __( 'Товары выбранных заказов будут добавлены в %s на маркетплейсе.', 'woodev-plugin-framework' ),
+				$this->noun->acc()
+			),
 			'fields'         => [
 				[
 					'id'             => self::FIELD_TARGET,
@@ -325,6 +333,16 @@ final class Site_Orders_Shipments {
 		}
 
 		return [ $target, '' ];
+	}
+
+	/**
+	 * @param string $action Action id.
+	 * @return array<string,mixed> How a plan or a report shows its numbers: one order shows the reasons alone.
+	 */
+	private static function counting( string $action ): array {
+		return self::BULK_ACTION === $action
+			? [ 'messages' => [ 'summary' => self::counted_sentence() ] ]
+			: [ 'hide_counts' => true ];
 	}
 
 	/**

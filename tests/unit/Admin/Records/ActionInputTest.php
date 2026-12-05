@@ -165,6 +165,11 @@ class ActionInputTest extends TestCase {
 		$this->scanned_code_action( [ 'tab_to_provider' => true ] );
 	}
 
+	public function test_a_folded_help_is_declared_only_when_asked(): void {
+		$this->assertTrue( $this->scanned_code_action( [ 'help_collapsed' => true ] )['fields'][0]['help_collapsed'] );
+		$this->assertArrayNotHasKey( 'help_collapsed', $this->scanned_code_action( [ 'help_collapsed' => false ] )['fields'][0] );
+	}
+
 	/**
 	 * @param array<string,bool> $flags Flags of the `note` field.
 	 * @return array<string,mixed> The action with that field.

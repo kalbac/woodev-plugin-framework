@@ -16,6 +16,16 @@ $cell-padding: 8px;
 	@include row-busy.mark( '.woodev-records__row-busy' );
 	@include row-busy.veil( '.woodev-records__row-busy-veil' );
 
+	// What a usable row waits for (F1, #2240): a quiet line under its name, in place of a veil over the columns.
+	&__row-waiting {
+		display: block;
+		color: #646970;
+		font-size: 12px;
+		font-weight: 400;
+		line-height: 1.4;
+		white-space: normal;
+	}
+
 	// The filter labels of «Заказы доставки» (WooCommerce's `.woocommerce-filters-label`: 13px, normal weight, #3c434a) and the
 	// settings: sentence case, never upper case. A labelled `SelectControl`
 	// draws its label with the InputControl's own emotion class, `components-input-control__label`, and emotion writes that
@@ -532,6 +542,35 @@ $cell-padding: 8px;
 		}
 	}
 
+	// A card narrower than that (a 1024px window with the WordPress menu collapsed is 908px) must still read a name whole and show
+	// every row button (F4, #2240). The supplies and the cards tables give their name column a floor — by the column only each of
+	// them has — and the columns that can break between words do: the state's second line, a heading of three words, a list of posting
+	// numbers (between numbers, never inside one) and the «На сайте» link.
+	.woocommerce-table__table:has( .woodev-records__col-shipping ) .woodev-records__col-name,
+	.woocommerce-table__table:has( .woodev-records__col-on_site ) .woodev-records__col-name {
+		min-width: 20ch;
+	}
+
+	@container woodev-records-table (max-width: 999px) {
+
+		.woocommerce-table__table:has( .woodev-records__col-shipping ) .woodev-records__col-state,
+		.woocommerce-table__header.woodev-records__col-shipping,
+		.woocommerce-table__header.woodev-records__col-shipping .components-button,
+		.woodev-records__col-posting {
+			white-space: normal;
+		}
+
+		.woodev-records__col-on_site {
+			width: 18ch;
+		}
+
+		// A card's name takes a third line before it ends in «…»: two would not tell one long name from another here.
+		.woocommerce-table__table:has( .woodev-records__col-on_site ) .woodev-records__col-name .woodev-records__text:not( .is-full ) {
+			-webkit-line-clamp: 3;
+			line-clamp: 3;
+		}
+	}
+
 	// The photo: a small square in a 52px column, pinned beside the checkbox.
 	.woodev-records__col-image {
 		box-sizing: border-box;
@@ -929,6 +968,23 @@ $cell-padding: 8px;
 	.components-toggle-control__label {
 		font-size: 13px;
 		font-weight: 500;
+	}
+
+	// A long help folded under «Подробнее»: it reads like the help of a field.
+	.woodev-records__help-more {
+		color: #50575e;
+		font-size: 12px;
+		margin-top: 4px;
+
+		summary {
+			cursor: pointer;
+			width: max-content;
+		}
+
+		p {
+			font-size: 12px;
+			margin: 4px 0 0;
+		}
 	}
 
 	// The place of a field a switch has turned off (a label and a 40px box): keeping it means the dialog does not jump.

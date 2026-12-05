@@ -159,7 +159,12 @@ public function posting_noun(): Posting_Noun {
 - **«Экспортировать» right after «Сбросить состояние».** While an export task is open the products table refuses its cards,
   a reset one too. If your `submit()` itself forgets what you still waited for of a reset card, let your `Card_Lifecycle` also
   implement the marker `Flows\Releases_Reset_Imports` (`woodev/marketplace/flows/interface-releases-reset-imports.php`): the
-  reset then closes the card's open import items. Do not declare it if a second send could collide with the first.
+  reset then closes the card's open import items. Do not declare it if a second send could collide with the first. Since
+  2.1.43 it also leaves a waiting row of «Товары сайта» usable (no veil, a working checkbox, its own «Сбросить состояние»
+  button).
+- **A long hint of a seller action field.** Declare it with `'help_collapsed' => true` on the `Seller_Action_Field`
+  (`woodev/marketplace/admin/order/class-seller-action-field.php`, framework 2.1.43): the dialog folds it under «Подробнее»
+  instead of printing it whole. An older framework ignores the key.
 - **Results that arrive on the marketplace's own clock.** An open export task is polled every minute for ten minutes, then
   every five. Let your `Card_Lifecycle` implement `Flows\Import_Poll_Schedule`
   (`woodev/marketplace/flows/interface-import-poll-schedule.php`, framework 2.1.36) to name one slow interval, and fire

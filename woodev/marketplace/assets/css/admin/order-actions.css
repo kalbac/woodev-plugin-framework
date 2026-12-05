@@ -10,6 +10,19 @@
 	display: block;
 }
 
+div.woodev-mp-action__field {
+	margin: 1em 0;
+}
+
+.woodev-mp-action__more {
+	margin-bottom: 8px;
+}
+
+.woodev-mp-action__more summary {
+	cursor: pointer;
+	width: max-content;
+}
+
 .woodev-mp-action-dialog select {
 	max-width: 100%;
 }

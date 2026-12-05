@@ -14,7 +14,7 @@
 import { Button } from '@wordpress/components';
 import { ProblemsLink } from '../../components/help-link';
 import type { TableHandle } from '../extensions';
-import { isRowBusy } from './busy';
+import { isOpenWait, isRowBusy, waitingLine } from './busy';
 import { healthNotice } from './messages';
 import type { Ownership } from './ownership';
 import { accountBlockedReason, useActivityState, type ActivityState } from './state';
@@ -24,8 +24,15 @@ import { useActivityLoop } from './use-activity-loop';
 
 /** A process's label and PHP's own text; its progress is the busy row's bar, not a bar of its own. */
 function ProcessLine( { process }: { process: ActivityProcess } ) {
+	// A wait that leaves the row usable is written under the row's name (`table-model`); here it is for screen readers only.
+	const spoken = isOpenWait( process );
+
 	return (
-		<li className="woodev-records__process" data-state={ process.state } style={ ACTIVITY_STYLES.process }>
+		<li
+			className={ `woodev-records__process${ spoken ? ' screen-reader-text' : '' }` }
+			data-state={ process.state }
+			style={ spoken ? undefined : ACTIVITY_STYLES.process }
+		>
 			<span>{ process.label }</span>
 			{ process.text !== '' && <span>{ process.text }</span> }
 		</li>
@@ -47,15 +54,21 @@ export function RowActivityView( { activity, reasonShown }: RowActivityViewProps
 	// A busy row says it in the veil over the row (`table-model`), so its cell stays as tall as an idle one; the sentences stay
 	// for screen readers.
 	const busy = isRowBusy( { activity } );
+	const waiting = waitingLine( { activity } ) !== '';
+	// With nothing but waits the cell shows nothing at all.
+	const hidden = busy || ( waiting && activity.processes.every( isOpenWait ) );
 
 	return (
 		<span
-			className={ `woodev-records__activity${ busy ? ' screen-reader-text' : '' }` }
+			className={ `woodev-records__activity${ hidden ? ' screen-reader-text' : '' }` }
 			data-locked={ activity.locked }
-			style={ busy ? undefined : ACTIVITY_STYLES.row }
+			style={ hidden ? undefined : ACTIVITY_STYLES.row }
 		>
 			{ activity.reason !== '' && ! reasonShown && (
-				<span className="woodev-records__lock" style={ ACTIVITY_STYLES.lock }>
+				<span
+					className={ `woodev-records__lock${ waiting ? ' screen-reader-text' : '' }` }
+					style={ waiting ? undefined : ACTIVITY_STYLES.lock }
+				>
 					{ activity.reason }
 				</span>
 			) }

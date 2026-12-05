@@ -19,6 +19,8 @@ export interface ActivityProcess {
 	total: number | null;
 	percent: number | null;
 	text: string;
+	/** Work the row only waits for: it neither blocks the row nor draws the veil. Absent for every other process. */
+	keeps_row_open?: boolean;
 }
 
 /** What is going on with one row. Several processes can coexist; none hides another. */

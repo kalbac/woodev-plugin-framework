@@ -13867,6 +13867,20 @@ msgstr ""
 msgid "Добавить в %s"
 msgstr ""
 
+#: marketplace/admin/pages/orders/class-site-orders-seller.php
+msgid "Действие будет выполнено для этой позиции."
+msgstr ""
+
+#: marketplace/admin/pages/orders/class-site-orders-seller.php
+msgid "Действие будет выполнено для всех товаров этого заказа."
+msgstr ""
+
+#. translators: %s: the marketplace's word for a shipment in the accusative, «поставку».
+#: marketplace/admin/pages/orders/class-site-orders-shipments.php:278
+#, php-format
+msgid "Товары этого заказа будут добавлены в %s на маркетплейсе."
+msgstr ""
+
 #. translators: %s: the marketplace's word for a shipment in the accusative, «поставку».
 #: marketplace/admin/pages/orders/class-site-orders-shipments.php:274
 #, php-format

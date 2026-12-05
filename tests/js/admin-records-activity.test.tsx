@@ -350,6 +350,34 @@ describe( 'the busy row (#1937, the mechanism of «Заказы доставки
 		expect( activityOf( 'p1' ) ).not.toHaveClass( 'screen-reader-text' );
 	} );
 
+	test( 'a wait that keeps the row open leaves it usable and says what it waits for under the name (#2240)', async () => {
+		const waiting = locked( [ process( 'import', { state: 'waiting', label: 'Карточка', text: 'ждём ответа', keeps_row_open: true } ) ] );
+		serve( { rows: [ row( 'p1', 'Кружка', waiting ) ] } );
+		await renderTable( withSelection() );
+
+		expect( marker( 'p1' ) ).toBeNull();
+		expect( tableRow( 'p1' ).querySelector( '.woodev-records__row-busy-veil' ) ).toBeNull();
+		expect( rowCheckbox( 'p1' ) ).toBeEnabled();
+		expect( tableRow( 'p1' ).querySelector( '.woodev-records__row-waiting' ) ).toHaveTextContent( 'Карточка: ждём ответа' );
+		// The line under the name is the only visible copy: the actions cell keeps its sentences for screen readers.
+		expect( activityOf( 'p1' ) ).toHaveClass( 'screen-reader-text' );
+		// The lock itself still holds: only the veil and the checkbox are let go.
+		expect( exportButton( 'p1' ) ).toHaveAttribute( 'aria-disabled', 'true' );
+	} );
+
+	test( 'a send beside an open wait still makes the row busy', async () => {
+		const both = locked( [
+			process( 'import', { state: 'waiting', label: 'Карточка', keeps_row_open: true } ),
+			process( 'price', { label: 'Цены' } ),
+		] );
+		serve( { rows: [ row( 'p1', 'Кружка', both ) ] } );
+		await renderTable( withSelection() );
+
+		expect( rowCheckbox( 'p1' ) ).toBeDisabled();
+		expect( tableRow( 'p1' ).querySelector( '.woodev-records__row-busy-veil' ) ).toHaveTextContent( /^Цены…$/ );
+		expect( tableRow( 'p1' ).querySelector( '.woodev-records__row-waiting' ) ).toBeNull();
+	} );
+
 	test( 'a row ticked before it went busy is left out of what a bulk action receives', async () => {
 		const ticked = ( chosen: { selectedIds: string[] } ) => <output aria-label="bulk-ids">{ chosen.selectedIds.join( ',' ) }</output>;
 		serve( {

@@ -1405,6 +1405,12 @@ to the job and goes to the error log.
 (no schema change) and refuses a running run; the line then stays off both tabs until the next run. Untouched, it still leaves
 24 hours after the finish.
 
+**One object, no tiles (#2240, `2.1.43`).** The same `hide_counts` covers every dialog about one thing: a seller action on one
+order or one unit, «Добавить в поставку» of one order, a cancellation, every single-shipment action (the creation included) and
+the move of one unit's row, and a row's «Сбросить состояние». Only bulk actions keep the tiles and «Числа ниже — товары…». A row
+seller action without a `confirmation` opens with a sentence naming its reach, so the dialog is never empty. A
+`Seller_Action_Field` with `help_collapsed` folds its help under «Подробнее» (both dialogs).
+
 ## Export of grouped cards and marketplaces without a task number (#1999)
 
 Card WF2 of the Wildberries design (`2.1.21`). Three **optional** interfaces under `flows/`; an adapter that implements none behaves
@@ -1449,6 +1455,11 @@ rolls both back, and the table reports the cards as not reset, to be run again. 
 asking for that article and ends by itself (`done_with_errors`, since a skipped item is not an imported one). Without the
 interface nothing changes (Ozon). A task still being built counts as open too; the batch runner already drops a link reset before
 the request.
+
+**The waiting row stays usable (#2240, `2.1.43`).** The same marker also opts «Товары сайта» in: a process that only waits for
+the marketplace carries `keeps_row_open`, so the row has no veil or progress mark, its checkbox works, the wait is written under
+the product's name, and a product or variation row gets its own «Сбросить состояние» button. A card still queued to be sent,
+and a running price or stock send, keep the busy row.
 
 ## A marketplace with its own poll cadence (#2100, `2.1.36`)
 

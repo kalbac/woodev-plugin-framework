@@ -35,9 +35,11 @@ final class Site_Products_Definition {
 	 * @param string                                      $marketplace Merchant-facing marketplace name.
 	 * @param array<int,array{value:string,label:string}> $categories  Product categories for the filter.
 	 * @param string[]                                    $withheld    Action ids the adapter cannot serve (for example linking without the import capability).
+	 * @param bool                                        $waiting_reset Whether a row that waits for the marketplace may carry its own
+	 *                                                              «Сбросить состояние» (since 2.1.43).
 	 * @return array<string,mixed>
 	 */
-	public static function build( array $accounts, string $marketplace, array $categories, array $withheld = [] ): array {
+	public static function build( array $accounts, string $marketplace, array $categories, array $withheld = [], bool $waiting_reset = false ): array {
 		$state_options = [];
 
 		foreach ( State_Groups::labels() as $group => $label ) {
@@ -97,15 +99,18 @@ final class Site_Products_Definition {
 				'max_per_page'     => 100,
 				'max_selection'    => 200,
 			],
-			'row_actions'  => [
+			'row_actions'  => array_merge(
 				[
-					'id'          => 'edit',
-					'label'       => __( 'Изменить товар', 'woodev-plugin-framework' ),
-					'icon'        => 'edit',
-					'effect'      => 'read',
-					'interaction' => 'link',
+					[
+						'id'          => 'edit',
+						'label'       => __( 'Изменить товар', 'woodev-plugin-framework' ),
+						'icon'        => 'edit',
+						'effect'      => 'read',
+						'interaction' => 'link',
+					],
 				],
-			],
+				$waiting_reset ? [ self::waiting_reset() ] : []
+			),
 			'bulk_actions' => self::bulk_actions( $marketplace, $withheld ),
 			'children'     => [
 				'default_per_page' => 20,
@@ -119,6 +124,25 @@ final class Site_Products_Definition {
 			],
 			'messages'     => self::messages( $marketplace ),
 			'analytics'    => null,
+		];
+	}
+
+	/**
+	 * The button of a row that only waits for the marketplace's answer: the same «Сбросить состояние» as the bulk action, for
+	 * that one row, with the same window.
+	 *
+	 * @return array<string,mixed>
+	 */
+	private static function waiting_reset(): array {
+		return [
+			'id'             => Site_Products_Bulk::RESET_ROW,
+			'label'          => self::label_of( Site_Products_Bulk::RESET ),
+			'icon'           => 'image-rotate',
+			'effect'         => 'mutate',
+			'interaction'    => 'dialog',
+			'scope'          => 'selection',
+			'capability'     => self::EDIT,
+			'scope_sentence' => __( 'Товар снова станет «Не связан». На маркетплейсе ничего не меняется: карточка остаётся там как была.', 'woodev-plugin-framework' ),
 		];
 	}
 

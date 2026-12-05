@@ -361,7 +361,7 @@ final class Shipments_Provider implements Records_Provider, Provides_Field_Optio
 				'eligible'  => $report['eligible'],
 				'skipped'   => count( $report['report']->skipped() ),
 				'groups'    => Shipment_Report_Groups::of( $report['report'] ),
-			];
+			] + self::counting( $action );
 		}
 
 		if ( $this->is_unit_action( $action ) ) {
@@ -377,9 +377,10 @@ final class Shipments_Provider implements Records_Provider, Provides_Field_Optio
 		}
 
 		return [
-			'requested' => 1,
-			'eligible'  => 1,
-			'skipped'   => 0,
+			'requested'   => 1,
+			'eligible'    => 1,
+			'skipped'     => 0,
+			'hide_counts' => true, // One shipment: there is no selection to count.
 		];
 	}
 
@@ -409,7 +410,7 @@ final class Shipments_Provider implements Records_Provider, Provides_Field_Optio
 			}
 
 			if ( $this->is_move( $action ) ) {
-				return $this->apply_moves( $account, $ids, $payload );
+				return $this->apply_moves( $account, $ids, $payload ) + self::counting( $action );
 			}
 
 			if ( $this->is_unit_action( $action ) ) {
@@ -1077,14 +1078,23 @@ final class Shipments_Provider implements Records_Provider, Provides_Field_Optio
 	}
 
 	/**
-	 * @return array{requested:int,accepted:int,skipped:int,failed:int}
+	 * @param string $action A move.
+	 * @return array{hide_counts?:true} A move of one unit's row draws no counts; the bulk move does.
+	 */
+	private static function counting( string $action ): array {
+		return Shipments_Definition::BULK_MOVE === $action ? [] : [ 'hide_counts' => true ];
+	}
+
+	/**
+	 * @return array{requested:int,accepted:int,skipped:int,failed:int,hide_counts:true}
 	 */
 	private static function one_done(): array {
 		return [
-			'requested' => 1,
-			'accepted'  => 1,
-			'skipped'   => 0,
-			'failed'    => 0,
+			'requested'   => 1,
+			'accepted'    => 1,
+			'skipped'     => 0,
+			'failed'      => 0,
+			'hide_counts' => true,
 		];
 	}
 

@@ -103,7 +103,7 @@ final class Site_Products_Provider implements Records_Provider, Provides_Field_O
 	 * `adapter_id`, `marketplace` (merchant-facing name), `withheld` (action ids the adapter cannot serve), `articles` (how a
 	 * marketplace that sells units shows an article, else null), `notes` (what the plugin says about a link, else null).
 	 *
-	 * @var array{adapter_id:string,marketplace:string,withheld:string[],articles:Article_Display|null,notes:Link_Notes|null}
+	 * @var array{adapter_id:string,marketplace:string,withheld:string[],articles:Article_Display|null,notes:Link_Notes|null,waiting_rows_open:bool}
 	 */
 	private $config;
 
@@ -119,7 +119,7 @@ final class Site_Products_Provider implements Records_Provider, Provides_Field_O
 	 * @param Site_Products_Bulk      $bulk       Bulk actions.
 	 * @param Warehouse_Options       $warehouses Warehouses of an account.
 	 * @param License_Gate            $license    Licence gate.
-	 * @param array<string,mixed>     $config     `adapter_id`, `marketplace`, `withheld`; for an adapter that sells units, `articles`; for one that keeps notes about links, `notes`.
+	 * @param array<string,mixed>     $config     `adapter_id`, `marketplace`, `withheld`; for an adapter that sells units, `articles`; for one that keeps notes about links, `notes`; for one whose waiting rows stay usable, `waiting_rows_open` (since 2.1.43).
 	 * @param Bulk_Run_Runner|null    $runs       Bulk runs of the «все по фильтру» mode.
 	 * @param Bulk_Run_Store|null     $run_store  Their store.
 	 */
@@ -139,6 +139,7 @@ final class Site_Products_Provider implements Records_Provider, Provides_Field_O
 			'withheld'    => (array) ( $config['withheld'] ?? [] ),
 			'articles'    => ( $config['articles'] ?? null ) instanceof Article_Display ? $config['articles'] : null,
 			'notes'       => ( $config['notes'] ?? null ) instanceof Link_Notes ? $config['notes'] : null,
+			'waiting_rows_open' => ! empty( $config['waiting_rows_open'] ),
 		];
 	}
 
@@ -158,7 +159,7 @@ final class Site_Products_Provider implements Records_Provider, Provides_Field_O
 	 * @return array<string,mixed>
 	 */
 	public function get_definition( array $context ): array {
-		return Site_Products_Definition::build( $this->account_options(), $this->config['marketplace'], $this->category_options(), $this->config['withheld'] );
+		return Site_Products_Definition::build( $this->account_options(), $this->config['marketplace'], $this->category_options(), $this->config['withheld'], ! empty( $this->config['waiting_rows_open'] ) );
 	}
 
 	/**
@@ -340,9 +341,12 @@ final class Site_Products_Provider implements Records_Provider, Provides_Field_O
 			return $this->stop_preview( $context, $payload );
 		}
 
-		$call = $this->prepare( $context, $action, $ids, $payload );
+		$row    = Site_Products_Bulk::RESET_ROW === $action;
+		$action = self::planned( $action );
+		$call   = $this->prepare( $context, $action, $ids, $payload );
+		$result = $this->bulk->preview( $call['account'], $action, $call['offers'], $call['editable'], $call['warehouse'], $call['category'] );
 
-		return $this->bulk->preview( $call['account'], $action, $call['offers'], $call['editable'], $call['warehouse'], $call['category'] );
+		return $row ? [ 'hide_counts' => true ] + $result : $result;
 	}
 
 	/**
@@ -371,9 +375,12 @@ final class Site_Products_Provider implements Records_Provider, Provides_Field_O
 			return $this->hide_apply( $context, $payload );
 		}
 
-		$call = $this->prepare( $context, $action, $ids, $payload );
+		$row    = Site_Products_Bulk::RESET_ROW === $action;
+		$action = self::planned( $action );
+		$call   = $this->prepare( $context, $action, $ids, $payload );
+		$result = $this->bulk->apply( $call['account'], $action, $call['offers'], $call['editable'], $call['warehouse'], $call['category'] );
 
-		return $this->bulk->apply( $call['account'], $action, $call['offers'], $call['editable'], $call['warehouse'], $call['category'] );
+		return $row ? [ 'hide_counts' => true ] + $result : $result;
 	}
 
 	/**
@@ -543,6 +550,16 @@ final class Site_Products_Provider implements Records_Provider, Provides_Field_O
 			'options'     => array_slice( $options, 0, 100 ),
 			'next_cursor' => null,
 		];
+	}
+
+	/**
+	 * The action the bulk engine runs: a waiting row's own button is the bulk «Сбросить состояние» of one row.
+	 *
+	 * @param string $action Action id.
+	 * @return string
+	 */
+	private static function planned( string $action ): string {
+		return Site_Products_Bulk::RESET_ROW === $action ? Site_Products_Bulk::RESET : $action;
 	}
 
 	/**

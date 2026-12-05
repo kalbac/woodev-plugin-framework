@@ -2269,4 +2269,46 @@ final class SiteOrdersProviderTest extends Label_Test_Case {
 		$this->assertSame( [], $this->seller->calls );
 		$this->assertSame( [], $this->canceller->cancelled );
 	}
+
+	public function test_one_order_counts_nothing_and_a_bulk_action_counts_the_goods(): void {
+		$this->stock_with_seller_actions();
+		$definition = $this->definition();
+
+		$one  = Action_Response::preview( $definition->get_action( 'act-confirm' ), $this->provider()->preview( $this->context(), 'act-confirm', [ $this->row_id( 101 ) ], [] ) );
+		$many = Action_Response::preview( $definition->get_action( 'bulk-confirm' ), $this->provider()->preview( $this->context(), 'bulk-confirm', [ $this->row_id( 101 ), $this->row_id( 102 ) ], [] ) );
+		$done = $this->seller_apply( 'act-confirm', [ 101 ] );
+
+		$this->assertTrue( $one['counts_hidden'] );
+		$this->assertArrayNotHasKey( 'summary', $one['messages'] );
+		$this->assertTrue( $done['counts_hidden'] );
+		$this->assertArrayNotHasKey( 'summary', $done['messages'] );
+		$this->assertArrayNotHasKey( 'counts_hidden', $many );
+		$this->assertSame( 'После этого покупатель не сможет отменить заказ.', $one['scope']['sentence'], 'A declared confirmation stays.' );
+		$this->assertSame( 'Действие будет выполнено для всех товаров этого заказа.', $definition->get_action( 'act-receive' )['scope_sentence'], 'A dialog with no counts is not left empty.' );
+		$this->assertSame( 'Числа ниже — товары в выбранных заказах.', $many['messages']['summary'] );
+	}
+
+	public function test_a_cancellation_of_one_order_counts_nothing(): void {
+		$this->stock( false );
+		$action = $this->definition()->get_action( 'cancel' );
+
+		$plan = Action_Response::preview( $action, $this->provider()->preview( $this->context(), 'cancel', [ $this->row_id( 104 ) ], [] ) );
+
+		$this->assertTrue( $plan['counts_hidden'] );
+		$this->assertTrue( $plan['can_apply'] );
+	}
+
+	public function test_adding_one_order_to_a_shipment_speaks_of_that_order(): void {
+		$this->stock( false );
+		$this->with_shipments();
+		$definition = $this->definition();
+
+		$this->assertStringStartsWith( 'Товары этого заказа', $definition->get_action( 'ship-add' )['scope_sentence'] );
+		$this->assertStringStartsWith( 'Товары выбранных заказов', $definition->get_action( 'bulk-ship-add' )['scope_sentence'] );
+
+		$result = $this->provider()->apply( $this->context(), 'ship-add', [ $this->row_id( 101 ) ], [ 'target' => 'new', 'name' => 'Первая' ] );
+
+		$this->assertTrue( $result['hide_counts'] );
+		$this->assertArrayNotHasKey( 'messages', $result );
+	}
 }

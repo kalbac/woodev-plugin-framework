@@ -397,6 +397,29 @@ function Field( props: FieldProps ) {
 	}
 }
 
+/**
+ * A field whose long help is folded: the control is drawn without it and the sentence waits under «Подробнее». With no word
+ * for the fold from PHP the help stays in its usual place. The fold sits outside the control, whose help is a paragraph.
+ */
+function Folded( props: FieldProps ) {
+	const { field, messages } = props;
+	const more = actionMessage( messages, ACTION_MESSAGE_KEYS.helpMore );
+
+	if ( ! field.help_collapsed || field.help === '' || more === '' ) {
+		return <Field { ...props } />;
+	}
+
+	return (
+		<div>
+			<Field { ...props } field={ { ...field, help: '' } } />
+			<details className="woodev-records__help-more">
+				<summary>{ more }</summary>
+				<p>{ field.help }</p>
+			</details>
+		</div>
+	);
+}
+
 /** A `hidden` field holds a value the server chose (the run an account-line button concerns); it is never drawn. */
 export function FieldsForm( { fields, values, errors, ...rest }: FieldsFormProps ) {
 	const drawn = fields.filter( ( field ) => field.type !== 'hidden' );
@@ -412,7 +435,7 @@ export function FieldsForm( { fields, values, errors, ...rest }: FieldsFormProps
 					// The place stays, so the dialog does not jump when the switch is flipped.
 					<div key={ field.id } className="woodev-records__field-reserved" aria-hidden="true" />
 				) : (
-					<Field key={ field.id } { ...rest } field={ field } value={ values[ field.id ] } error={ errors[ field.id ] ?? '' } />
+					<Folded key={ field.id } { ...rest } field={ field } value={ values[ field.id ] } error={ errors[ field.id ] ?? '' } />
 				)
 			) }
 		</div>

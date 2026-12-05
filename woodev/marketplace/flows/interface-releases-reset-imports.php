@@ -19,6 +19,9 @@ defined( 'ABSPATH' ) || exit;
  * Without it the items stay open until the task closes them, at the latest at its deadline, and «Экспортировать» of the products
  * tables refuses the card until then.
  *
+ * Since 2.1.43 it also changes «Товары сайта»: a row that only waits for the marketplace's answer is not blocked there — no veil
+ * over it, its checkbox works — and a product or variation row of that kind carries its own «Сбросить состояние» button.
+ *
  * @since 2.1.26
  */
 interface Releases_Reset_Imports {

@@ -13,7 +13,7 @@
 import type { ReactNode } from 'react';
 import { Button, Popover, Spinner } from '@wordpress/components';
 import { useState } from '@wordpress/element';
-import { busyLabel, isRowBusy } from './activity/busy';
+import { busyLabel, isRowBusy, waitingLine } from './activity/busy';
 import { cellText, renderCell } from './cells';
 import { MESSAGE_KEYS, fillMessage, firstMessage, joinLabel, message } from './messages';
 import { searchFilter } from './query';
@@ -192,7 +192,7 @@ function BusyMarker( { label }: { label: string } ) {
 	return (
 		<>
 			<span className="woodev-records__row-busy-veil" role="status">
-				{ label }
+				<span>{ label }</span>
 			</span>
 			<span className="woodev-records__row-busy" aria-hidden="true" />
 		</>
@@ -202,21 +202,30 @@ function BusyMarker( { label }: { label: string } ) {
 function dataCells( input: TableModelInput, row: AdminRecord, key: string, isChild: boolean ): TableCell[] {
 	const named = nameColumnIndex( input.definition );
 	const markerAt = isRowBusy( row ) ? markerColumnIndex( input.definition ) : -1;
+	const waiting = waitingLine( row );
 
 	return input.definition.columns.map( ( column, index ) => {
 		const body =
 			column.cell_type === 'actions'
 				? input.renderActions( row, key )
 				: renderCell( column.cell_type, row.cells[ column.id ] );
-		const content =
-			index === markerAt ? (
+		let content: ReactNode = body;
+		if ( index === markerAt ) {
+			content = (
 				<>
 					<BusyMarker label={ busyLabel( row ) } />
 					{ body }
 				</>
-			) : (
-				body
 			);
+		} else if ( index === named && waiting !== '' ) {
+			// A row that only waits stays usable: it says so under its name, covering no column.
+			content = (
+				<>
+					{ body }
+					<span className="woodev-records__row-waiting">{ waiting }</span>
+				</>
+			);
+		}
 		const indent = isChild && index === named;
 
 		return cell( indent ? <span style={ STYLES.childCell }>{ content }</span> : content );

@@ -391,6 +391,10 @@ final class Shipments_Definition {
 			'help'     => $field->help(),
 		];
 
+		if ( $field->is_help_collapsed() ) {
+			$definition['help_collapsed'] = true;
+		}
+
 		if ( Seller_Action_Field::SELECT === $field->type() ) {
 			$definition['options']        = $field->options();
 			$definition['options_source'] = $field->has_options_source();
@@ -427,6 +431,7 @@ final class Shipments_Definition {
 			'children_loading'        => __( 'Загружаем товары…', 'woodev-plugin-framework' ),
 			'children_more'           => __( 'Показать ещё', 'woodev-plugin-framework' ),
 			'action_cancel'           => __( 'Отмена', 'woodev-plugin-framework' ),
+			'action_help_more'        => __( 'Подробнее', 'woodev-plugin-framework' ),
 			'action_close'            => __( 'Закрыть', 'woodev-plugin-framework' ),
 			'action_preview'          => __( 'Проверить', 'woodev-plugin-framework' ),
 			'action_planning'         => __( 'Проверяем…', 'woodev-plugin-framework' ),

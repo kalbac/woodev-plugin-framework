@@ -159,7 +159,8 @@
 	}
 
 	function draw( field ) {
-		var row   = make( 'p', 'woodev-mp-action__field' );
+		// A fold cannot stand inside a paragraph.
+		var row   = make( field.collapse ? 'div' : 'p', 'woodev-mp-action__field' );
 		var id    = 'woodev-mp-action-field-' + field.id;
 		var label = make( 'label', '', field.label + ( field.required ? ' *' : '' ) );
 		var input = control( field );
@@ -173,7 +174,14 @@
 		row.appendChild( label );
 		row.appendChild( input );
 
-		if ( field.help ) {
+		// A long help is folded: the line «Подробнее» opens it.
+		if ( field.help && field.collapse ) {
+			var more = make( 'details', 'woodev-mp-action__more' );
+
+			more.appendChild( make( 'summary', '', dialog.getAttribute( 'data-more' ) ) );
+			more.appendChild( make( 'span', 'description', field.help ) );
+			row.appendChild( more );
+		} else if ( field.help ) {
 			row.appendChild( make( 'span', 'description', field.help ) );
 		}
 
