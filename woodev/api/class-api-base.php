@@ -1820,10 +1820,11 @@ if ( ! class_exists( 'Woodev_API_Base' ) ) :
 		 *   `<api_key>VALUE</api_key>` are caught, and so are credential header
 		 *   lines ({@see self::redact_secret_header_lines()}) and a token after
 		 *   `Bearer`/`Basic`/`Token`/`OAuth`
-		 *   ({@see self::redact_bare_scheme_credentials()}). A JSON
-		 *   `"api_key":"VALUE"` pair (colon, not `=`), a sentence like "the key
-		 *   VALUE was rejected", and a bare token with no name or scheme are
-		 *   NOT. Pinned both directions by ApiBaseLogTextRedactionTest.
+		 *   ({@see self::redact_bare_scheme_credentials()}), and a JSON
+		 *   `"api_key":"VALUE"` pair ({@see self::redact_secret_json_fields()}).
+		 *   An unquoted `api_key: VALUE`, a sentence like "the key VALUE was
+		 *   rejected", and a bare token with no name or scheme are NOT. Pinned
+		 *   both directions by ApiBaseLogTextRedactionTest.
 		 * - It runs over the WHOLE message, not just an isolated parameter:
 		 *   harmless prose that happens to contain `name=value` shape is
 		 *   masked too (`the retry token=next is enabled`). An unquoted match ends
@@ -1912,6 +1913,9 @@ if ( ! class_exists( 'Woodev_API_Base' ) ) :
 				$secret_names = self::get_default_secret_param_names();
 			}
 
+			// JSON fields go first: the `name=value` scan reads on to the next space,
+			// so in compact JSON it could swallow a later field into its own value.
+			$text = self::redact_secret_json_fields( $text, $secret_names, $for_log );
 			$text = self::redact_secret_query_params( $text, array_unique( $secret_names ), $for_log );
 			$text = self::redact_secret_header_lines( $text, $for_log );
 
@@ -1946,6 +1950,48 @@ if ( ! class_exists( 'Woodev_API_Base' ) ) :
 			}
 
 			return $description;
+		}
+
+		/**
+		 * Masks the value of every secret-named JSON field written into free
+		 * text, such as a carrier's error body quoted in an exception message:
+		 * `rejected {"api_key":"VALUE"}` (#2158). Single-quoted pairs and bare
+		 * numbers are covered, and so is a string cut off before its closing quote.
+		 *
+		 * The text is scanned, never decoded, because the JSON sits inside prose.
+		 * An object or array under a secret name, and JSON escaped inside another
+		 * string (`{\"api_key\":…}`), are not recognised.
+		 *
+		 * @since 2.1.38
+		 *
+		 * @param string             $text         Free-form text.
+		 * @param array<int, string> $secret_names Field names that carry a credential.
+		 * @param bool               $for_log      Whether this text goes only to a log sink.
+		 *
+		 * @return string
+		 */
+		private static function redact_secret_json_fields( string $text, array $secret_names, bool $for_log ): string {
+			$canonical_secret_names = array_map( [ self::class, 'canonicalize_secret_param_name' ], $secret_names );
+
+			// Groups: 1 `"name":`, 3 the name, 4 opening quote, 5 value, 6 closing quote.
+			$pattern = '~(([\"\'])([\w.\-]++)\2\s*+:\s*+)'
+				. '(?|(\")((?:[^\"\\\\]++|\\\\.)*+)(\"|\\\\?\z)'
+				. '|(\')((?:[^\'\\\\]++|\\\\.)*+)(\'|\\\\?\z)'
+				. '|()(-?\d[\d.eE+\-]*+)())~s';
+
+			return (string) preg_replace_callback(
+				$pattern,
+				static function ( array $matches ) use ( $canonical_secret_names, $for_log ): string {
+					$is_secret = in_array( self::canonicalize_secret_param_name( $matches[3] ), $canonical_secret_names, true );
+
+					if ( ! $is_secret || '' === $matches[5] ) {
+						return $matches[0];
+					}
+
+					return $matches[1] . $matches[4] . self::mask_secret( $matches[5], $for_log ) . $matches[6];
+				},
+				$text
+			);
 		}
 
 		/**

@@ -452,6 +452,46 @@ namespace Woodev\Tests\Unit\Shipping\Location {
 			);
 		}
 
+		public function test_a_throwing_adapter_redacts_a_json_secret_in_a_previous_exception(): void {
+			$api       = new \RuntimeException( 'rejected: {"api_key":"' . self::SECRET . '"}', 403 );
+			$exception = new \RuntimeException( 'DaData delivery_ids request failed.', 0, $api );
+			$adapter   = new Location_Resolution_Cache_Spy_Adapter( null, $exception );
+			$plugin    = $this->plugin( $adapter, true, 'test_plugin' );
+			$cache     = new Location_Resolution_Cache_Probe( new Location_Resolution_Cache_Fake_Session() );
+			$record    = $this->record( 'dadata:fias-1' );
+
+			$captured = null;
+			Functions\expect( 'error_log' )
+				->once()
+				->with(
+					\Mockery::on(
+						static function ( $message ) use ( &$captured ) {
+							$captured = $message;
+							return true;
+						}
+					)
+				);
+
+			try {
+				$cache->resolve_for( $plugin, $record );
+				$this->fail( 'expected the adapter exception to propagate' );
+			} catch ( \RuntimeException $e ) {
+				$this->assertSame( $exception, $e );
+			}
+
+			$this->assertSame(
+				sprintf(
+					'[woodev] location adapter "%s" (plugin "%s") resolve() failed for locality "%s": %s',
+					get_class( $adapter ),
+					'test_plugin',
+					$record->key(),
+					'DaData delivery_ids request failed. <- RuntimeException (403): rejected: {"api_key":"'
+						. \Woodev_API_Base::mask_secret( self::SECRET, true ) . '"}'
+				),
+				$captured
+			);
+		}
+
 		/**
 		 * Control: a thrown message carrying NO secret must reach the rendered
 		 * error_log() line byte-for-byte — asserted on the COMPLETE rendered
