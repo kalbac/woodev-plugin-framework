@@ -9,14 +9,19 @@ namespace Woodev\Tests\Unit\Marketplace\Jobs;
 
 use Woodev\Framework\Marketplace\Account\Account;
 use Woodev\Framework\Marketplace\Intake\Notification_Account_Reader;
+use Woodev\Framework\Marketplace\Jobs\Account_Busy;
 use Woodev\Framework\Marketplace\Jobs\Drain_Events_Runner;
 use Woodev\Framework\Marketplace\Jobs\Drain_Scheduler;
 use Woodev\Framework\Marketplace\Jobs\Event_Handler;
 use Woodev\Framework\Marketplace\Jobs\Event_Handler_Registry;
 use Woodev\Framework\Marketplace\Jobs\License_Gate;
+use Woodev\Framework\Marketplace\Jobs\Job_Gate;
+use Woodev\Framework\Marketplace\Ledger\Event_Ledger;
 use Woodev\Framework\Marketplace\Ledger\Inbound_Event;
 use Woodev\Framework\Marketplace\Ledger\Wpdb_Event_Ledger;
 use Woodev\Tests\Unit\Marketplace\Data\Support\Sqlite_Tables;
+use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace\Fake_Clock;
+use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace\Fake_Event_Ledger;
 use Woodev\Tests\Unit\Marketplace\Support\Sync_Test_Case;
 
 /**
@@ -190,6 +195,164 @@ final class DrainEventsRunnerTest extends Sync_Test_Case {
 		$this->runner->run( $this->on );
 
 		$this->assertSame( [ 'retry', 'done' ], $this->column( 'status' ) );
+	}
+
+	/**
+	 * A busy account costs the event no attempt however long it stays busy: each pass puts the event back and asks for a drain
+	 * after the busy delay; the rest of the batch is worked, and once the account is free the event is applied.
+	 *
+	 * @return void
+	 */
+	public function test_a_busy_account_does_not_spend_the_attempts_of_the_event(): void {
+		$busy = true;
+		$this->handlers->register(
+			'order_changed',
+			$this->handler(
+				static function () use ( &$busy ): string {
+					if ( $busy ) {
+						throw new Account_Busy( 'the reconcile holds it' );
+					}
+
+					return 'applied';
+				}
+			)
+		);
+		$this->store( $this->on, 'a', 'order_changed' );
+		$this->store( $this->on, 'b' );
+
+		for ( $pass = 1; $pass <= Drain_Events_Runner::MAX_ATTEMPTS + 3; $pass++ ) {
+			$this->budget_clock       = (float) $this->now;
+			$this->scheduler->actions = [];
+
+			$this->runner->run( $this->on );
+
+			$this->assertSame( [ 'retry', 'done' ], $this->column( 'status' ), 'pass ' . $pass );
+			$this->assertSame( '0', (string) $this->column( 'attempts' )[0], 'pass ' . $pass );
+			$this->assertSame( [ 'single:' . self::HOOK . ':pending' ], $this->scheduler->summary() );
+			$this->assertSame( Job_Gate::BUSY_DELAY, $this->scheduler->actions[0]['delay'] );
+
+			$this->now += Job_Gate::BUSY_DELAY + 1;
+		}
+
+		$this->assertSame( 'account busy: the reconcile holds it', $this->column( 'result' )[0] );
+
+		$busy               = false;
+		$this->budget_clock = (float) $this->now;
+		$this->runner->run( $this->on );
+
+		$this->assertSame( [ 'done', 'done' ], $this->column( 'status' ) );
+	}
+
+	/**
+	 * A postponed event is not due before the busy delay is over.
+	 *
+	 * @return void
+	 */
+	public function test_a_postponed_event_waits_out_the_busy_delay(): void {
+		$calls = 0;
+		$this->handlers->register(
+			'order_created',
+			$this->handler(
+				static function () use ( &$calls ): string {
+					++$calls;
+					throw new Account_Busy( 'busy' );
+				}
+			)
+		);
+		$this->store( $this->on, 'a' );
+		$this->budget_clock = (float) $this->now;
+
+		$this->runner->run( $this->on );
+		$this->now += Job_Gate::BUSY_DELAY - 1;
+		$this->runner->run( $this->on );
+
+		$this->assertSame( 1, $calls );
+	}
+
+	/**
+	 * An event older than the cap is not put back for free: it fails the way any event does, up to `failed`.
+	 *
+	 * @return void
+	 */
+	public function test_an_event_past_the_busy_cap_takes_the_usual_failure_path(): void {
+		$this->register_busy_handler();
+		$this->store( $this->on, 'a' );
+		$this->now += Drain_Events_Runner::BUSY_MAX_AGE + 1;
+
+		for ( $attempt = 1; $attempt <= Drain_Events_Runner::MAX_ATTEMPTS; $attempt++ ) {
+			$this->budget_clock = (float) $this->now;
+			$this->runner->run( $this->on );
+
+			$this->assertSame( (string) $attempt, (string) $this->column( 'attempts' )[0] );
+			$this->now += Drain_Events_Runner::delay_after( $attempt ) + 1;
+		}
+
+		$this->assertSame( [ 'failed' ], $this->column( 'status' ) );
+		$this->assertStringContainsString( 'Account_Busy: busy', (string) $this->column( 'result' )[0] );
+	}
+
+	/**
+	 * A full batch of postponed events still asks for the next batch at once.
+	 *
+	 * @return void
+	 */
+	public function test_a_full_batch_of_busy_events_still_asks_for_the_next_one_at_once(): void {
+		$this->register_busy_handler();
+		$this->store_many( Drain_Events_Runner::BATCH_SIZE + 1 );
+		$this->budget_clock = (float) $this->now;
+
+		$this->runner->run( $this->on );
+
+		$this->assertCount( 1, $this->scheduler->actions );
+		$this->assertSame( 0, $this->scheduler->actions[0]['delay'] );
+	}
+
+	/**
+	 * A runner whose rows were reclaimed cannot put an event back.
+	 *
+	 * @return void
+	 */
+	public function test_a_lost_claim_cannot_postpone_the_event(): void {
+		$this->store( $this->on, 'a' );
+		$stale = $this->ledger->claim( $this->on, 1 );
+		$this->now += Wpdb_Event_Ledger::CLAIM_TTL + 1;
+		$this->ledger->claim( $this->on, 1 );
+		$event_id = (int) $stale->events()[0]->event_id();
+
+		$this->assertFalse( $this->ledger->defer( $event_id, $stale->token(), Job_Gate::BUSY_DELAY, 'late' ) );
+		$this->assertSame( [ 'processing' ], $this->column( 'status' ) );
+		$this->assertSame( '2', (string) $this->column( 'attempts' )[0] );
+	}
+
+	/**
+	 * A ledger that cannot postpone gets an ordinary retry.
+	 *
+	 * @return void
+	 */
+	public function test_a_ledger_that_cannot_postpone_retries_a_busy_event(): void {
+		$this->register_busy_handler();
+		$ledger = new Fake_Event_Ledger( new Fake_Clock() );
+		$ledger->record( new Inbound_Event( $this->on, 'order_created', 'a', [], new \DateTimeImmutable( '@' . self::NOW ), '203.0.113.7', true ) );
+
+		$this->runner_with( $ledger )->run( $this->on );
+
+		$this->assertSame( 'retry', $ledger->status_of( 1 ) );
+	}
+
+	/**
+	 * Registers a handler of `order_created` whose account is always busy.
+	 *
+	 * @return void
+	 */
+	private function register_busy_handler(): void {
+		$this->handlers->register(
+			'order_created',
+			$this->handler(
+				static function (): string {
+					throw new Account_Busy( 'busy' );
+				}
+			)
+		);
 	}
 
 	/**
@@ -460,11 +623,11 @@ final class DrainEventsRunnerTest extends Sync_Test_Case {
 	/**
 	 * Builds a runner over a ledger.
 	 *
-	 * @param Wpdb_Event_Ledger $ledger  Ledger.
+	 * @param Event_Ledger      $ledger  Ledger.
 	 * @param License_Gate|null $license Licence gate.
 	 * @return Drain_Events_Runner
 	 */
-	private function runner_with( Wpdb_Event_Ledger $ledger, ?License_Gate $license = null ): Drain_Events_Runner {
+	private function runner_with( Event_Ledger $ledger, ?License_Gate $license = null ): Drain_Events_Runner {
 		return new Drain_Events_Runner(
 			$ledger,
 			new Notification_Account_Reader( $this->db, Sqlite_Tables::table( 'accounts' ) ),
