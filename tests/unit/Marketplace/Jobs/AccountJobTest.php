@@ -443,6 +443,55 @@ final class AccountJobTest extends Export_Test_Case {
 	}
 
 	/**
+	 * A failed run records its give-up while the claim is still its own, and is handed the claim; a job that gives up before taking
+	 * one gets none (#2178).
+	 *
+	 * @return void
+	 */
+	public function test_a_failed_run_gives_up_before_releasing_its_claim(): void {
+		$seen    = [];
+		$give_up = function ( string $text, ?Claim_Fence $fence = null ) use ( &$seen ): void {
+			$seen[] = null === $fence ? null : $this->job_gate()->still_holds( $this->account_id, $fence );
+		};
+		$retry   = static function (): bool {
+			return true;
+		};
+
+		$this->job()->run( $this->account_id, self::CONTEXT, $retry, $give_up, 0, $this->throwing( new \RuntimeException( 'boom' ) ) );
+		$this->job()->run( 999999, self::CONTEXT, $retry, $give_up, 0, $this->throwing( new \RuntimeException( 'unused' ) ) );
+
+		$this->assertSame( [ true, null ], $seen );
+		$this->assertNotNull( $this->job_gate()->claim( $this->account_id ), 'the claim was released afterwards' );
+	}
+
+	/**
+	 * A give-up that cannot be recorded is logged, and not repeated without the claim.
+	 *
+	 * @return void
+	 */
+	public function test_a_give_up_that_cannot_be_recorded_is_not_repeated(): void {
+		$calls = 0;
+
+		$this->job()->run(
+			$this->account_id,
+			self::CONTEXT,
+			static function (): bool {
+				return true;
+			},
+			static function () use ( &$calls ): void {
+				++$calls;
+
+				throw new \RuntimeException( 'the database is gone' );
+			},
+			0,
+			$this->throwing( new \RuntimeException( 'boom' ) )
+		);
+
+		$this->assertSame( 1, $calls );
+		$this->assertNotNull( $this->job_gate()->claim( $this->account_id ) );
+	}
+
+	/**
 	 * A lost claim retries soon and records nothing for the merchant.
 	 *
 	 * @return void

@@ -219,17 +219,19 @@ final class Wpdb_Card_Store {
 	 * Records why a refresh failed and ends the «refreshing» mark. The rows stay: the screen keeps showing the last list.
 	 *
 	 * @since 2.1.13
+	 * @since 2.1.39 `$writes`.
 	 *
-	 * @param int    $account_id Account id.
-	 * @param string $text       Text for the merchant.
+	 * @param int                 $account_id Account id.
+	 * @param string              $text       Text for the merchant.
+	 * @param Claimed_Writes|null $writes     The claimed writes of the run; null for a failure recorded without a claim.
 	 * @return void
 	 */
-	public function fail( int $account_id, string $text ): void {
+	public function fail( int $account_id, string $text, ?Claimed_Writes $writes = null ): void {
 		$meta                  = $this->meta( $account_id );
 		$meta['refreshing_at'] = 0;
 		$meta['error']         = $text;
 
-		$this->save_meta( $account_id, $meta );
+		$this->save_meta( $account_id, $meta, $writes );
 	}
 
 	/**
