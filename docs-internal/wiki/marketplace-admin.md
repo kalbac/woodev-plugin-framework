@@ -655,9 +655,10 @@ The screen is five tabs on the plugin's own page, not one tab with a row of sect
 - **Stores.** Each owner of an account-keyed table has `delete_account( $account_id, $limit )` (bounded `DELETE … LIMIT` through `Ledger\Account_Rows`); links, tasks, postings and documents also have `count_for_account()` for the preview.
 - **Adapter capability.** An adapter that implements `Deletion\Account_Data_Cleaner` (like `Order_Canceller`) is asked for `erase_account_data( Account, $limit )` (its own data outside the framework's tables, in batches) and, once before the row goes, `unsubscribe_notifications( Account )`;
   when that returns false (or throws) the merchant is told to remove the notification address in the marketplace cabinet.
-- **Stock warning.** «У аккаунта выключен импорт заказов…» shows when the account has postings and its order intake is off
-  (`Effective_Settings::orders_enabled()`, own or from «Общие»). `import_enabled` is the auto-import of new cards and plays no
-  part (#2027; releases 2.1.5–2.1.37 asked it).
+- **Stock warning.** Decided by the postings, never by an account switch (#2027): it shows when the account has postings
+  without a WooCommerce order whose lines hold `qty_applied > 0` (`Order_Registry::count_holding_stock_without_order()`,
+  the `stock_postings` counter). Order creation switched on later does not remove it: a cart accounted registry-only stays
+  on that path. Releases 2.1.5–2.1.37 asked `import_enabled`, the auto-import of new cards.
 - **Progress** is one option per account under the plugin's option family (`account_deletion_{id}`); at the end it becomes a one-day transient, because the account row is gone. A `running` record that has not moved for 15 minutes reads as `failed`.
 
 ## Records engine

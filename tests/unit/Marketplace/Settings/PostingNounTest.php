@@ -16,7 +16,6 @@ use Woodev\Framework\Marketplace\Admin\Shared\Posting_Action_Gate;
 use Woodev\Framework\Marketplace\Admin\Shared\Posting_Allowed_Actions;
 use Woodev\Framework\Marketplace\Capabilities\Marketplace_Adapter;
 use Woodev\Framework\Marketplace\Deletion\Account_Deletion_Preview;
-use Woodev\Framework\Marketplace\Settings\Effective_Settings;
 use Woodev\Framework\Marketplace\Settings\Posting_Noun;
 use Woodev\Framework\Marketplace\Settings\Posting_Wording;
 use Woodev\Framework\Marketplace\Settings\Settings_Descriptor;
@@ -106,7 +105,6 @@ final class PostingNounTest extends TestCase {
 					return 3;
 				},
 			],
-			Effective_Settings::for_adapter( 'wildberries' ),
 			false,
 			new Posting_Noun( self::FORMS )
 		);
@@ -124,14 +122,16 @@ final class PostingNounTest extends TestCase {
 		Functions\when( 'get_option' )->justReturn( [] );
 
 		$describe = static function ( bool $has_warehouses ): array {
+			$three    = static function (): int {
+				return 3;
+			};
 			$counters = [
-				'postings' => static function (): int {
-					return 3;
-				},
+				'postings'       => $three,
+				'stock_postings' => $three,
 			];
-			$preview  = new Account_Deletion_Preview( $counters, Effective_Settings::for_adapter( 'avito' ), true, null, true, $has_warehouses );
+			$preview  = new Account_Deletion_Preview( $counters, true, null, true, $has_warehouses );
 
-			return $preview->describe( new Account( 1, 'avito', 'Основной', true, [], null, [ 'orders_enabled' => false, 'override_orders' => true ] ) );
+			return $preview->describe( new Account( 1, 'avito', 'Основной', true, [], null, [] ) );
 		};
 
 		$with    = (string) json_encode( $describe( true ), JSON_UNESCAPED_UNICODE );

@@ -8,7 +8,6 @@
 namespace Woodev\Framework\Marketplace\Deletion;
 
 use Woodev\Framework\Marketplace\Account\Account;
-use Woodev\Framework\Marketplace\Settings\Effective_Settings;
 use Woodev\Framework\Marketplace\Settings\Posting_Noun;
 
 defined( 'ABSPATH' ) || exit;
@@ -26,13 +25,6 @@ final class Account_Deletion_Preview {
 	 * @var array<string,callable>
 	 */
 	private $counters;
-
-	/**
-	 * Resolver of the account's order intake switch (`orders_enabled`; `import_enabled` is the auto-import of new cards).
-	 *
-	 * @var Effective_Settings
-	 */
-	private $settings;
 
 	/**
 	 * Whether the marketplace has push notifications.
@@ -69,17 +61,17 @@ final class Account_Deletion_Preview {
 	 * @since 2.1.23 Takes the posting noun.
 	 * @since 2.1.29 Takes whether the orders keep the buyer's data.
 	 * @since 2.1.36 Takes whether the marketplace has warehouses.
+	 * @since 2.1.38 Reads no account switch: the `stock_postings` counter decides the stock warning.
 	 *
-	 * @param array<string,callable> $counters         Keys `links`, `tasks`, `postings`, `documents`, each `function ( int $account_id ): int`.
-	 * @param Effective_Settings     $settings         Resolver of `orders_enabled`.
+	 * @param array<string,callable> $counters         Keys `links`, `tasks`, `postings`, `documents` and `stock_postings` (postings without a WooCommerce order that hold
+	 *                                                 written-off stock), each `function ( int $account_id ): int`.
 	 * @param bool                   $has_push         Whether the marketplace has push notifications.
 	 * @param Posting_Noun|null      $noun             The marketplace's word for a posting; null for «отправление».
 	 * @param bool                   $keeps_buyer_data Whether the marketplace's orders may keep the buyer's data (an adapter with delivery schemes).
 	 * @param bool                   $has_warehouses   Whether the marketplace holds stock in warehouses.
 	 */
-	public function __construct( array $counters, Effective_Settings $settings, bool $has_push, ?Posting_Noun $noun = null, bool $keeps_buyer_data = false, bool $has_warehouses = true ) {
+	public function __construct( array $counters, bool $has_push, ?Posting_Noun $noun = null, bool $keeps_buyer_data = false, bool $has_warehouses = true ) {
 		$this->counters         = $counters;
-		$this->settings         = $settings;
 		$this->has_push         = $has_push;
 		$this->noun             = $noun ?? Posting_Noun::shipment();
 		$this->keeps_buyer_data = $keeps_buyer_data;
@@ -110,7 +102,7 @@ final class Account_Deletion_Preview {
 			'counts'       => $counts,
 			'kept'         => $this->kept(),
 			'enabled_note' => $account->is_enabled() ? $this->enabled_note() : '',
-			'warnings'     => $this->warnings( $account, $numbers['postings'] ),
+			'warnings'     => $this->warnings( $this->count( 'stock_postings', $account->id() ) ),
 		];
 	}
 
@@ -163,23 +155,33 @@ final class Account_Deletion_Preview {
 		$numbers = [];
 
 		foreach ( array_keys( $this->labels() ) as $key ) {
-			$numbers[ $key ] = isset( $this->counters[ $key ] ) ? max( 0, (int) call_user_func( $this->counters[ $key ], $account_id ) ) : 0;
+			$numbers[ $key ] = $this->count( $key, $account_id );
 		}
 
 		return $numbers;
 	}
 
 	/**
+	 * Asks one counter; 0 when the preview was given none for the key.
+	 *
+	 * @param string $key        Counter key.
+	 * @param int    $account_id Account id.
+	 * @return int
+	 */
+	private function count( string $key, int $account_id ): int {
+		return isset( $this->counters[ $key ] ) ? max( 0, (int) call_user_func( $this->counters[ $key ], $account_id ) ) : 0;
+	}
+
+	/**
 	 * The warnings that apply to the account.
 	 *
-	 * @param Account $account  Account.
-	 * @param int     $postings Postings the account has.
+	 * @param int $stock_postings Postings without a WooCommerce order that hold written-off stock.
 	 * @return string[]
 	 */
-	private function warnings( Account $account, int $postings ): array {
+	private function warnings( int $stock_postings ): array {
 		$warnings = [];
 
-		if ( $postings > 0 && ! $this->settings->orders_enabled( $account ) ) {
+		if ( $stock_postings > 0 ) {
 			$warnings[] = sprintf( $this->unrecorded_stock_warning(), $this->noun->many(), $this->noun->of_one() );
 		}
 
@@ -191,17 +193,17 @@ final class Account_Deletion_Preview {
 	}
 
 	/**
-	 * The warning that the postings are the only record of the written-off stock, with the marketplace's words still to fill in.
+	 * The warning that postings without a WooCommerce order are the only record of the written-off stock, with the marketplace's words still to fill in.
 	 *
 	 * @return string
 	 */
 	private function unrecorded_stock_warning(): string {
 		if ( ! $this->has_warehouses ) {
 			/* translators: 1: the marketplace's word for several postings, «отправления», 2: the word for one in the genitive, «отправления». */
-			return __( 'У аккаунта выключен импорт заказов, поэтому %1$s в плагине — единственный учёт списанных остатков. После удаления отмена старого %2$s не вернёт остаток на сайте.', 'woodev-plugin-framework' );
+			return __( 'У аккаунта есть %1$s без заказа WooCommerce со списанными остатками: другого учёта этих списаний нет. После удаления отмена старого %2$s не вернёт остаток на сайте.', 'woodev-plugin-framework' );
 		}
 
 		/* translators: 1: the marketplace's word for several postings, «отправления», 2: the word for one in the genitive, «отправления». */
-		return __( 'У аккаунта выключен импорт заказов, поэтому %1$s в плагине — единственный учёт списанных остатков. После удаления отмена старого %2$s не вернёт остаток на склад.', 'woodev-plugin-framework' );
+		return __( 'У аккаунта есть %1$s без заказа WooCommerce со списанными остатками: другого учёта этих списаний нет. После удаления отмена старого %2$s не вернёт остаток на склад.', 'woodev-plugin-framework' );
 	}
 }
