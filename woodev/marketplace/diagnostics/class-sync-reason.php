@@ -31,6 +31,14 @@ final class Sync_Reason {
 	public const LAST_ERROR       = 'last_error';
 
 	/**
+	 * A send is postponed until its next attempt: a card that is not ready, a retry after an error or a rate limit. Takes the place
+	 * of {@see self::RATE_LIMITED} in {@see Why_Not_Syncing}, which cannot tell these apart.
+	 *
+	 * @since 2.1.38
+	 */
+	public const RETRY_SCHEDULED = 'retry_scheduled';
+
+	/**
 	 * The chosen warehouse is switched off by the marketplace.
 	 *
 	 * @since 2.1.25
@@ -78,7 +86,7 @@ final class Sync_Reason {
 	 * @since 2.0.29
 	 *
 	 * @param string               $code   One of the class constants.
-	 * @param array<string,scalar> $params Parameters of the sentence: `state` for a pending card, `seconds` for a rate limit, `message`
+	 * @param array<string,scalar> $params Parameters of the sentence: `state` for a pending card, `seconds` for a postponed send and a rate limit, `message`
 	 *                                     for the last marketplace error and for a price that did not take effect.
 	 */
 	public function __construct( string $code, array $params = [] ) {

@@ -55,6 +55,10 @@ final class SyncReasonTextTest extends TestCase {
 				'42 с.',
 			],
 			[
+				new Sync_Reason( Sync_Reason::RETRY_SCHEDULED, [ 'seconds' => 17 ] ),
+				'17 с.',
+			],
+			[
 				new Sync_Reason( Sync_Reason::LAST_ERROR, [ 'message' => 'SKU mismatch' ] ),
 				'SKU mismatch',
 			],
@@ -96,6 +100,21 @@ final class SyncReasonTextTest extends TestCase {
 			$this->assertSame( [ $code ], [ $reasons[0]->code() ] );
 			$this->assertSame( [ $sentence ], Sync_Reason_Text::sentences( $reasons ) );
 		}
+	}
+
+	public function test_a_postponed_send_is_not_blamed_on_a_rate_limit(): void {
+		$link    = new Product_Link( 1, 10, 0, 'SKU-10', [], Product_Link::STATE_CREATED, [ 'sync_stock' => true ] );
+		$account = new Account( 1, 'fake', 'Shop', true );
+		$reasons = Why_Not_Syncing::reasons(
+			$link,
+			$account,
+			[
+				'default_warehouse_id' => 5,
+				'retry_after_seconds'  => 31,
+			]
+		);
+
+		$this->assertSame( [ 'Отправка отложена — следующая попытка через 31 с.' ], Sync_Reason_Text::sentences( $reasons ) );
 	}
 
 	public function test_falls_back_to_code_for_unknown_future_reason(): void {
