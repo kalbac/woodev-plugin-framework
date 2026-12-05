@@ -92,6 +92,26 @@ namespace Woodev\Tests\Unit\Shipping\Order {
 		}
 
 		/**
+		 * #819, the error contract of `Shipping_API`: returning is success. The handler asks the
+		 * answer nothing, so a refusal the API adapter does not throw is recorded as a cancellation.
+		 */
+		public function test_a_returned_cancel_answer_is_not_inspected(): void {
+			$response = Mockery::mock( '\Woodev_API_Response' ); // any call on it fails the test.
+
+			$api = Mockery::mock( '\Woodev\Framework\Shipping\Api\Shipping_API' );
+			$api->shouldReceive( 'cancel_order' )->once()->andReturn( $response );
+			$api->shouldNotReceive( 'get_response' );
+
+			$order_handler = Mockery::mock( Shipping_Order_Handler::class );
+			$order_handler->shouldReceive( 'get' )->andReturn( 'CARRIER-1' );
+			$order_handler->shouldReceive( 'set' )->once()->with( Mockery::type( '\WC_Order' ), 'carrier_order_id', '' );
+
+			$result = $this->handler( $api, $order_handler )->cancel( $this->order_expecting_the_cancellation_marker() );
+
+			$this->assertTrue( $result->is_success() );
+		}
+
+		/**
 		 * #1037: the framework records ITS OWN fact of the cancellation — the unix time in
 		 * `_woodev_shipment_cancelled_at` — and never a raw carrier status.
 		 */
