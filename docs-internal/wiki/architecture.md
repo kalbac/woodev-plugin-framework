@@ -225,7 +225,10 @@ setting uses decides which checkout it can reach:
 |---|---|---|
 | Controls | `priority` (order), `hidden`, `required` | presence (`unset`) |
 | Reaches | classic **and** block checkout | classic only |
-| Used by | field-order preset, `region_field=remove`, `postcode_field=remove` | the same two `remove` values, structurally |
+| Used by | field-order preset, `region_field=remove`, `postcode_field=remove`, the settlement invariant (city shown and required) | the same two `remove` values, structurally |
+
+A locale entry the policy creates for the shop base country starts from the default locale, as core's
+own copy would (#2180, gotcha `a-partial-country-locale-entry-stops-woocommerce-seeding-it-from-default`).
 
 Anything that must reach the block checkout has to travel through A — the block checkout never sees
 `woocommerce_checkout_fields` at all (gotcha
