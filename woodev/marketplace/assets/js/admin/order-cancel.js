@@ -40,7 +40,17 @@
 			.then( read );
 	}
 
-	// An answer that is neither a success nor explains itself was replaced on the way: its status is all there is to show.
+	// WordPress's own bare refusal means a stale session: `0` with 400 (nobody to handle the request), `-1` with 403 (the
+	// nonce). Any other answer that is neither a success nor explains itself was replaced on the way: its status is all there
+	// is to show.
+	function unexplained( answer, status ) {
+		if ( ( status === 400 && answer === 0 ) || ( status === 403 && answer === -1 ) ) {
+			return dialog.getAttribute( 'data-stale' );
+		}
+
+		return dialog.getAttribute( 'data-foreign' ).replace( '%d', status );
+	}
+
 	function read( response ) {
 		return response.json().catch( function () {
 			return null;
@@ -49,7 +59,7 @@
 				return answer;
 			}
 
-			return { success: false, data: { message: dialog.getAttribute( 'data-foreign' ).replace( '%d', response.status ) } };
+			return { success: false, data: { message: unexplained( answer, response.status ) } };
 		} );
 	}
 

@@ -575,6 +575,7 @@ final class Product_Tab {
 					'working' => __( 'Выполняем…', 'woodev-plugin-framework' ),
 					'failed'  => __( 'Не получилось: страница не ответила. Обновите её и повторите.', 'woodev-plugin-framework' ),
 					'foreign' => Foreign_Answer_Text::template(),
+					'stale'   => Foreign_Answer_Text::stale_session(),
 					'pickAction'   => __( 'Выберите действие.', 'woodev-plugin-framework' ),
 					'pickVariants' => __( 'Отметьте варианты, с которыми нужно что-то сделать.', 'woodev-plugin-framework' ),
 				],
