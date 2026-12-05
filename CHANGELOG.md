@@ -1,6 +1,16 @@
 # Changelog
 
 All notable changes to Woodev Plugin Framework are documented here.
+## [2.1.44] — 2026-12-05
+### Bug Fixes
+- **shipping**: No payment on receipt at checkout for a foreign-currency order (#2238) (#2239)
+
+- **marketplace**: First sync on account save, orders analytics names, unlink warning (#2241) (#2243)
+
+- **marketplace**: Order box, product panel and list texts (#2240 F2, F3, F5, F7-F9) (#2242)
+
+
+
 ## [2.1.42] — 2026-12-05
 ### Bug Fixes
 - **shipping**: Export an order placed in another currency in the shop currency (#2209) (#2236)
