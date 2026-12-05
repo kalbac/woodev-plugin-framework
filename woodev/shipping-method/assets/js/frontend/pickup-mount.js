@@ -1267,12 +1267,15 @@
 	var resolvedLocalityKey = {};
 
 	/**
-	 * The city text the address replacement itself last wrote, per field id (cards #2125/#2128).
-	 * A KNOWN programmatic write: {@see resolveLocalityKey}'s stale-text guard must not read it as
-	 * the customer's own edit, or the next map query would look the point's town up by text
-	 * instead of using the settlement record's key. Any other text still trips the guard.
+	 * The city texts the address replacement itself wrote (cards #2125/#2128), per pickup field
+	 * id and then per city field id: `{ pickupFieldId: { billing_city: 'text' } }`. A KNOWN
+	 * programmatic write: {@see resolveLocalityKey}'s stale-text guard must not read it as the
+	 * customer's own edit, or the next map query would look the point's town up by text instead
+	 * of using the settlement record's key. Any other text still trips the guard.
 	 *
-	 * @type {Object<string, {cityFieldId: string, text: string}>}
+	 * Both city fields can hold such a text at once: a column swap copies it ({@see copyReplacedCityText}).
+	 *
+	 * @type {Object<string, Object<string, string>>}
 	 */
 	var replacedCityText = {};
 
@@ -1285,17 +1288,52 @@
 	 * @returns {boolean}
 	 */
 	function writtenByReplacement( config, city ) {
-		var memo = replacedCityText[ config.fieldId ];
+		var marks = replacedCityText[ config.fieldId ];
 
-		return !! memo && memo.cityFieldId === resolveAddressTarget( config ) + '_city' && memo.text === city;
+		return !! marks && marks[ resolveAddressTarget( config ) + '_city' ] === city;
 	}
 
 	/**
-	 * Revokes the known-write memo ({@see replacedCityText}) on a buyer's own input into a city
+	 * Remembers that the address replacement wrote `text` into the city field `cityFieldId`
+	 * on behalf of the pickup field `fieldId` ({@see replacedCityText}).
+	 *
+	 * @param {string} fieldId
+	 * @param {string} cityFieldId
+	 * @param {string} text
+	 * @returns {void}
+	 */
+	function rememberReplacedCityText( fieldId, cityFieldId, text ) {
+		replacedCityText[ fieldId ] = replacedCityText[ fieldId ] || {};
+		replacedCityText[ fieldId ][ cityFieldId ] = text;
+	}
+
+	/**
+	 * Handles `woodev_location_value_carried` (card #2140): `location-cascade.js` copied a field's
+	 * text into the other address column when «Ship to a different address» was toggled. A copy
+	 * of a text the replacement wrote is just as much a known write, so the mark goes with it.
+	 * The source keeps its own mark: toggling back reads the untouched source field again.
+	 *
+	 * @param {CustomEvent} event `detail: { fromFieldId, toFieldId, value }`.
+	 * @returns {void}
+	 */
+	function copyReplacedCityText( event ) {
+		var detail = event && event.detail ? event.detail : {};
+
+		Object.keys( replacedCityText ).forEach( function( fieldId ) {
+			if ( replacedCityText[ fieldId ][ detail.fromFieldId ] === detail.value ) {
+				rememberReplacedCityText( fieldId, detail.toFieldId, detail.value );
+			}
+		} );
+	}
+
+	/**
+	 * Revokes the known-write mark ({@see replacedCityText}) on a buyer's own input into a city
 	 * field, so only the UNTOUCHED programmatic text is trusted: any `input` (same-text retype
-	 * and autofill included) revokes it, a `change` revokes every memo whose text is not the
+	 * and autofill included) revokes it, a `change` revokes a mark whose text is not the
 	 * field's new value (away-and-back included; an unchanged `change` is WooCommerce churn and
-	 * keeps it). The replacement's own events fire inside {@see applyingSelection} and are ignored.
+	 * keeps it). Only the edited field's mark goes: a buyer's edit of the billing City says
+	 * nothing about an untouched shipping one. The replacement's own events fire inside
+	 * {@see applyingSelection} and are ignored.
 	 *
 	 * @param {Event} event
 	 * @returns {void}
@@ -1312,12 +1350,10 @@
 		}
 
 		Object.keys( replacedCityText ).forEach( function( fieldId ) {
-			var memo = replacedCityText[ fieldId ];
+			var marks = replacedCityText[ fieldId ];
 
-			// Only an event from the very city field the text was written to counts: a buyer's
-			// edit of the billing City says nothing about an untouched shipping pickup memo.
-			if ( memo.cityFieldId === target.id && ( 'input' === event.type || memo.text !== target.value ) ) {
-				delete replacedCityText[ fieldId ];
+			if ( 'input' === event.type || marks[ target.id ] !== target.value ) {
+				delete marks[ target.id ];
 			}
 		} );
 	}
@@ -1623,7 +1659,7 @@
 		}
 
 		if ( has( target + '_city' ) ) {
-			replacedCityText[ config.fieldId ] = { cityFieldId: target + '_city', text: locality };
+			rememberReplacedCityText( config.fieldId, target + '_city', locality );
 			writeAndFireChange( target + '_city', locality, locality );
 		}
 
@@ -2297,6 +2333,9 @@
 	// {@see handleLocationApplied}'s own docblock for why no jQuery world applies here) —
 	// bound once, module scope, exactly like the `woodev_modal_closed` listener below.
 	document.body.addEventListener( 'woodev_location_applied', handleLocationApplied );
+
+	// Card #2140: `location-cascade.js` copied a city text into the other address column.
+	document.body.addEventListener( 'woodev_location_value_carried', copyReplacedCityText );
 
 	// Cards #2125/#2128: the buyer's own typing or edit ends the trust in the text the address
 	// replacement wrote ({@see revokeReplacedCityText}). A select2 pick reports through jQuery only.
