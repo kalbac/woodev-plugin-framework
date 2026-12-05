@@ -54,6 +54,7 @@ final class ToolsControllerTest extends TestCase {
 				return $value instanceof \WP_Error;
 			}
 		);
+		Functions\when( 'wp_date' )->alias( static fn ( string $format, int $time ): string => gmdate( $format, $time ) );
 	}
 
 	public function test_a_run_without_the_confirm_flag_is_refused_and_nothing_runs(): void {
@@ -188,6 +189,21 @@ final class ToolsControllerTest extends TestCase {
 		$this->assertArrayNotHasKey( 'scope', $by_id['migrate'] );
 	}
 
+	public function test_the_state_carries_the_last_run_line_of_the_chosen_account(): void {
+		$state = $this->controller()->get_state( $this->request( '', [ 'account_id' => '3' ] ) )->get_data();
+		$by_id = array_column( $state['tools'], null, 'id' );
+
+		$this->assertSame( 'Последний запуск: 19.02.2027 14:05 — аккаунт 3', $by_id['migrate']['last_run'] );
+		$this->assertSame( '', $by_id['push']['last_run'] );
+		$this->assertSame( [], $this->ran );
+	}
+
+	public function test_the_state_without_an_account_carries_no_last_run_line(): void {
+		$state = $this->controller()->get_state( $this->request( '', [] ) )->get_data();
+
+		$this->assertSame( [ '', '', '' ], array_column( $state['tools'], 'last_run' ) );
+	}
+
 	public function test_the_state_lists_the_accounts_to_choose_from(): void {
 		$state = $this->controller()->get_state( $this->request( '', [] ) )->get_data();
 
@@ -230,7 +246,12 @@ final class ToolsControllerTest extends TestCase {
 			[
 				$this->tool( 'push', false, true ),
 				$this->tool( 'rerun', true, true ),
-				$this->tool( 'migrate', false, false ),
+				$this->tool( 'migrate', false, false )->with_last_run(
+					static fn ( int $account_id ): array => [
+						'time'    => 1803045900,
+						'outcome' => 'аккаунт ' . $account_id,
+					]
+				),
 			]
 		);
 

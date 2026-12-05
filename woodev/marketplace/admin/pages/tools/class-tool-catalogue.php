@@ -104,7 +104,7 @@ final class Tool_Catalogue {
 	 * @since 2.1.5
 	 *
 	 * @param int $account_id Account the merchant chose; 0 when none is chosen yet.
-	 * @return array<int,array{id:string,title:string,description:string,button:string,takes_claim:bool,disabled:bool,disabled_reason:string}>
+	 * @return array<int,array{id:string,title:string,description:string,button:string,takes_claim:bool,disabled:bool,disabled_reason:string,last_run:string}>
 	 */
 	public function list( int $account_id ): array {
 		$rows = [];
@@ -116,6 +116,7 @@ final class Tool_Catalogue {
 				[
 					'disabled'        => $state['disabled'],
 					'disabled_reason' => $state['reason'],
+					'last_run'        => $tool->last_run_line( $account_id ),
 				]
 			);
 		}
