@@ -2403,6 +2403,20 @@ marketplace's one; the account line names the closed parts when the full sentenc
 Local work (price recompute, stock recording) is not gated. Sentences come from `Admin\Shared\Part_Text` everywhere;
 diagnostics list every part, and «why not syncing» names a closed one.
 
+## A notification event that finds its account busy (#1810, `2.1.39`)
+
+An `Event_Handler` that needs the account claim and finds it held throws `Jobs\Account_Busy`. `Drain_Events_Runner` then puts the
+event back (`retry`, due after `Job_Gate::BUSY_DELAY`), gives back the attempt the claim counted and asks for a drain, so waiting
+for the reconcile or a flush never uses the event's five attempts.
+
+- **Bounded by age.** An event received more than `Drain_Events_Runner::BUSY_MAX_AGE` (30 min) ago is not put back for free:
+  `Account_Busy` then counts as an ordinary failure (the ladder of `Backoff`, `failed` after the fifth).
+- **Ledger part.** The write is the optional `Ledger\Defers_Events::defer()` (`Wpdb_Event_Ledger` implements it), fenced by the
+  claim token like `retry()`. `Event_Ledger` itself is unchanged; over a ledger without the part the event takes the failure path.
+- **One drain pends per account**, so the runner asks after the batch: at once after a full batch, otherwise after the busy delay
+  when something was put back. A run that ran out of budget keeps its own `REQUEUE_SECONDS` requeue.
+- The event is handled again from the start: throw before the work, or only after work that is safe to repeat.
+
 ## Related
 
 - [ADR-013](../adr/013-marketplace-layer-and-react-admin-in-the-framework.md) — ownership decision

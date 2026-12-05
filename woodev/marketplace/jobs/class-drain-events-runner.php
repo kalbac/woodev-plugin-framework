@@ -8,6 +8,7 @@
 namespace Woodev\Framework\Marketplace\Jobs;
 
 use Woodev\Framework\Marketplace\Intake\Notification_Account_Reader;
+use Woodev\Framework\Marketplace\Ledger\Defers_Events;
 use Woodev\Framework\Marketplace\Ledger\Event_Ledger;
 use Woodev\Framework\Marketplace\Ledger\Inbound_Event;
 
@@ -21,6 +22,8 @@ defined( 'ABSPATH' ) || exit;
  * - A handler that throws sets the event to `retry` with the ladder of {@see Backoff}; the fifth failed attempt makes it
  *   `failed` with the text. The runner never throws out: a failure of the ledger itself leaves the rows `processing` until
  *   their lease expires and the next run takes them over.
+ * - A handler that throws {@see Account_Busy} costs the event no attempt: it is put back for {@see Job_Gate::BUSY_DELAY} and a
+ *   drain is asked for, until the event is {@see self::BUSY_MAX_AGE} old; from then on it fails like any other.
  * - Every state change carries the claim token (the ledger's rule), so a runner whose rows were reclaimed discards its result.
  * - It stops starting events after 20 seconds and asks for another run; whatever it did not start keeps its lease.
  * - While the licence is not in force nothing is claimed and no handler runs: the events stay `new` in the ledger (the intake
@@ -35,6 +38,13 @@ final class Drain_Events_Runner {
 	public const MAX_ATTEMPTS          = 5;
 	public const REQUEUE_SECONDS       = 125;
 	public const LICENSE_RETRY_SECONDS = 3600;
+
+	/**
+	 * Longest an event may wait for a busy account without spending attempts, in seconds since it was received.
+	 *
+	 * @since 2.1.39
+	 */
+	public const BUSY_MAX_AGE = 1800;
 
 	/**
 	 * Event ledger.
@@ -163,9 +173,10 @@ final class Drain_Events_Runner {
 	 * @return void
 	 */
 	private function drain( int $account_id ): void {
-		$started = $this->now();
-		$batch   = $this->ledger->claim( $account_id, self::BATCH_SIZE );
-		$events  = $batch->events();
+		$started  = $this->now();
+		$batch    = $this->ledger->claim( $account_id, self::BATCH_SIZE );
+		$events   = $batch->events();
+		$deferred = false;
 
 		foreach ( $events as $event ) {
 			if ( $this->now() - $started > self::BUDGET_SECONDS ) {
@@ -174,11 +185,14 @@ final class Drain_Events_Runner {
 				return;
 			}
 
-			$this->process( $event, $batch->token() );
+			$deferred = $this->process( $event, $batch->token() ) || $deferred;
 		}
 
+		// One drain may be pending per account, so the sooner need is asked for first.
 		if ( count( $events ) >= self::BATCH_SIZE ) {
 			$this->scheduler->schedule_later( $account_id, 0 );
+		} elseif ( $deferred ) {
+			$this->scheduler->schedule_later( $account_id, Job_Gate::BUSY_DELAY );
 		}
 	}
 
@@ -187,21 +201,53 @@ final class Drain_Events_Runner {
 	 *
 	 * @param Inbound_Event $event Claimed event.
 	 * @param string        $token Claim token.
-	 * @return void
+	 * @return bool True when the event was put back to wait for its busy account.
 	 */
-	private function process( Inbound_Event $event, string $token ): void {
+	private function process( Inbound_Event $event, string $token ): bool {
 		$event_id = (int) $event->event_id();
 
 		try {
 			$result = $this->handlers->for_type( $event->type() )->handle( $event );
+		} catch ( Account_Busy $e ) {
+			return $this->wait_for_account( $event, $token, $e );
 		} catch ( \Throwable $e ) {
 			$this->record_failure( $event, $token, $e );
 
-			return;
+			return false;
 		}
 
 		// False means the rows were reclaimed while the handler ran: another runner owns the event now, our result is void.
 		$this->ledger->complete( $event_id, $token, $result );
+
+		return false;
+	}
+
+	/**
+	 * Puts an event of a busy account back without an attempt; an event that waited too long fails like any other.
+	 *
+	 * @param Inbound_Event $event Claimed event.
+	 * @param string        $token Claim token.
+	 * @param Account_Busy  $busy  What the handler threw.
+	 * @return bool True when the event was put back.
+	 */
+	private function wait_for_account( Inbound_Event $event, string $token, Account_Busy $busy ): bool {
+		if ( ! $this->ledger instanceof Defers_Events || ! $this->may_still_wait( $event ) ) {
+			$this->record_failure( $event, $token, $busy );
+
+			return false;
+		}
+
+		return $this->ledger->defer( (int) $event->event_id(), $token, Job_Gate::BUSY_DELAY, 'account busy: ' . $busy->getMessage() );
+	}
+
+	/**
+	 * Tells whether an event is young enough to wait for its account for free.
+	 *
+	 * @param Inbound_Event $event Claimed event.
+	 * @return bool
+	 */
+	private function may_still_wait( Inbound_Event $event ): bool {
+		return $this->now() - $event->received_at()->getTimestamp() <= self::BUSY_MAX_AGE;
 	}
 
 	/**
