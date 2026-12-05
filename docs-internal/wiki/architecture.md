@@ -231,7 +231,9 @@ setting uses decides which checkout it can reach:
 | Used by | field-order preset, `region_field=remove`, `postcode_field=remove`, the settlement invariant (city shown and required) | the same two `remove` values, structurally |
 
 A locale entry the policy creates for the shop base country starts from the default locale, as core's
-own copy would (#2180, gotcha `a-partial-country-locale-entry-stops-woocommerce-seeding-it-from-default`).
+own copy would (#2180, gotcha `a-partial-country-locale-entry-stops-woocommerce-seeding-it-from-default`). A state or
+postcode the default locale has hidden and optional is repeated in every shipping country's entry that
+does not show it (#2218).
 
 Anything that must reach the block checkout has to travel through A — the block checkout never sees
 `woocommerce_checkout_fields` at all (gotcha

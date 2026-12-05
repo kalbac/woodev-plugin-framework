@@ -28,6 +28,18 @@ Inheriting the default is only half: the settlement invariant also writes `city.
 and a city the editor hid stays hidden in the block's own default fields. `required` without
 `hidden = false` is the same dead button, so the invariant writes both.
 
+## The other shipping countries (#2218)
+
+Seeding covers the base country only. For any other country the block checkout fills the keys the
+entry leaves out from its own default fields, and Checkout Field Editor (free, 2.2.2) leaves a
+disabled state or postcode there `hidden: true, required: true`, while the default *locale* has it
+hidden and optional. Its own locale filter (priority 999) only touches countries that already have an
+entry. So a buyer outside the base country could not order, with or without our plugins.
+
+✅ for every shipping country, repeat `hidden`/`required` of `state` and `postcode` when the default
+locale has the field hidden **and** optional; leave a country that says `hidden: false`
+(`Checkout_Field_Policy::inherit_hidden_fields()`).
+
 Test a locale filter with a third party that edits `default` only; an empty shop will not show this.
 Run `get_country_locale()` from WP-CLI and the invariant is absent: with no cart nothing needs
 shipping, so only a browser order shows the real locale.

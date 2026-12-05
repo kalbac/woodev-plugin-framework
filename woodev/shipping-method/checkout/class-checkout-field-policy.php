@@ -258,10 +258,11 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Checkout\\Checkout_Field_Po
 		 */
 		public function filter_country_locale( $locale ): array {
 			$countries = $this->shipping_countries();
+			$locale    = $this->seed_base_country( (array) $locale, $countries );
 
 			return self::locale_contribution(
 				$this->effective(),
-				$this->seed_base_country( (array) $locale, $countries ),
+				$this->inherit_hidden_fields( $locale, $countries ),
 				$countries,
 				Checkout_Config::cart_needs_shipping()
 			);
@@ -295,10 +296,79 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Checkout\\Checkout_Field_Po
 				return $locale;
 			}
 
-			// phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- WooCommerce's own filter, applied the way WC_Countries::get_country_locale() applies it.
-			$locale[ $base_country ] = apply_filters( 'woocommerce_get_country_locale_default', WC()->countries->get_default_address_fields() );
+			$locale[ $base_country ] = $this->default_locale();
 
 			return $locale;
+		}
+
+		/**
+		 * The default locale, as `WC_Countries::get_country_locale()` is about to build it.
+		 *
+		 * @since 2.1.40
+		 *
+		 * @return array<string, array<string, mixed>>
+		 */
+		private function default_locale(): array {
+			// phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- WooCommerce's own filter, applied the way WC_Countries::get_country_locale() applies it.
+			return (array) apply_filters( 'woocommerce_get_country_locale_default', WC()->countries->get_default_address_fields() );
+		}
+
+		/**
+		 * Repeats a region or postcode the default locale has hidden and optional in the entry of
+		 * every shipping country.
+		 *
+		 * The block checkout fills what a country's entry leaves out from its own default fields,
+		 * where a field editor can have left the same field hidden but required: a buyer outside the
+		 * base country could not place the order (#2218). A country whose entry shows the field
+		 * (`hidden` false) keeps its own rules.
+		 *
+		 * @since 2.1.40
+		 *
+		 * @param array<string, array<string, array<string, mixed>>> $locale             the locale array so far.
+		 * @param string[]                                           $shipping_countries every shipping country of the store.
+		 *
+		 * @return array<string, array<string, array<string, mixed>>>
+		 */
+		private function inherit_hidden_fields( array $locale, array $shipping_countries ): array {
+			if ( [] === $shipping_countries ) {
+				return $locale;
+			}
+
+			$hidden_fields = self::hidden_optional_fields( $this->default_locale(), [ 'state', 'postcode' ] );
+
+			foreach ( $shipping_countries as $country ) {
+				foreach ( $hidden_fields as $field ) {
+					if ( false === ( $locale[ $country ][ $field ]['hidden'] ?? null ) ) {
+						continue;
+					}
+
+					$locale[ $country ][ $field ]['hidden']   = true;
+					$locale[ $country ][ $field ]['required'] = false;
+				}
+			}
+
+			return $locale;
+		}
+
+		/**
+		 * Which of the given fields a locale entry has both hidden and optional.
+		 *
+		 * @since 2.1.40
+		 *
+		 * @param array<string, array<string, mixed>> $entry  one locale entry.
+		 * @param string[]                            $fields field keys to look at.
+		 *
+		 * @return string[]
+		 */
+		private static function hidden_optional_fields( array $entry, array $fields ): array {
+			return array_values(
+				array_filter(
+					$fields,
+					static function ( string $field ) use ( $entry ): bool {
+						return ! empty( $entry[ $field ]['hidden'] ) && empty( $entry[ $field ]['required'] );
+					}
+				)
+			);
 		}
 
 		/**
