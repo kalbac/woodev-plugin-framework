@@ -520,8 +520,8 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Checkout\\Checkout_Handler'
 			// a-process-static-once-per-request-gate-checks-only-the-first-plugin.md).
 			add_filter( 'woocommerce_available_payment_gateways', [ self::class, 'apply_gateway_coordination' ] );
 			// Which existing order a Store API request pays; coordination has no other way to know it (#2238).
-			add_filter( 'rest_request_before_callbacks', [ Foreign_Currency_Payments::class, 'enter_rest_request' ], 10, 3 );
-			add_filter( 'rest_request_after_callbacks', [ Foreign_Currency_Payments::class, 'leave_rest_request' ], 10, 3 );
+			// Last, so that it runs the route only when nobody else dispatched it.
+			add_filter( 'rest_dispatch_request', [ Foreign_Currency_Payments::class, 'dispatch_rest_request' ], PHP_INT_MAX, 4 );
 
 			// Static for the same reason: one callback however many plugins register (#1087).
 			add_filter( 'woocommerce_cart_shipping_packages', [ self::class, 'add_location_provenance_to_packages' ] );

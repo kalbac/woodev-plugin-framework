@@ -29,50 +29,43 @@ if ( ! class_exists( __NAMESPACE__ . '\\Foreign_Currency_Payments' ) ) :
 	 */
 	final class Foreign_Currency_Payments {
 		/**
-		 * The order the Store API request being handled pays, 0 outside such a request.
+		 * The order the Store API request being dispatched pays, 0 outside such a request.
 		 *
 		 * @var int
 		 */
 		private static $store_api_order_id = 0;
 
 		/**
-		 * Remembers the order of a Store API payment request. Taken from the dispatched request, not the address, so
-		 * a batched or internal request counts too.
+		 * Runs a Store API payment of an existing order, and whatever it dispatches itself, knowing which order is
+		 * being paid. Taken from the dispatched request, not the address, so a batched or internal request counts too.
+		 *
+		 * The callback is run here, on `rest_dispatch_request`, because only that lets a `finally` forget the order:
+		 * an exception skips `rest_request_after_callbacks`, and the next request of the same process would pay it.
 		 *
 		 * @since 2.1.43
 		 *
-		 * @param mixed $response passed through.
-		 * @param mixed $handler  unused.
-		 * @param mixed $request  the dispatched REST request.
+		 * @param mixed                $result  what an earlier filter dispatched; null to run the route.
+		 * @param mixed                $request the dispatched REST request.
+		 * @param string               $route   unused.
+		 * @param array<string, mixed> $handler the matched route handler.
 		 * @return mixed
 		 */
-		public static function enter_rest_request( $response, $handler, $request ) {
+		public static function dispatch_rest_request( $result, $request, $route, $handler ) {
 			$order_id = self::store_api_order_id( $request );
 
-			if ( 0 !== $order_id ) {
-				self::$store_api_order_id = $order_id;
+			if ( null !== $result || ( 0 === $order_id && 0 === self::$store_api_order_id ) ) {
+				return $result;
 			}
 
-			return $response;
-		}
+			$outer_order_id           = self::$store_api_order_id;
+			self::$store_api_order_id = $order_id;
 
-		/**
-		 * Forgets that order once its request is answered.
-		 *
-		 * @since 2.1.43
-		 *
-		 * @param mixed $response passed through.
-		 * @param mixed $handler  unused.
-		 * @param mixed $request  the dispatched REST request.
-		 * @return mixed
-		 */
-		public static function leave_rest_request( $response, $handler, $request ) {
-
-			if ( 0 !== self::store_api_order_id( $request ) ) {
-				self::$store_api_order_id = 0;
+			try {
+				// Never null, or the server would run the callback a second time.
+				return rest_ensure_response( call_user_func( $handler['callback'], $request ) );
+			} finally {
+				self::$store_api_order_id = $outer_order_id;
 			}
-
-			return $response;
 		}
 
 		/**
@@ -121,23 +114,46 @@ if ( ! class_exists( __NAMESPACE__ . '\\Foreign_Currency_Payments' ) ) :
 		}
 
 		/**
-		 * The order of the pay-for-order page. The `order-pay` query var comes from the client, so it counts only on
-		 * the checkout page, with that order's key and outside a wc-ajax handler: those always work on the cart.
+		 * The order of the pay-for-order page. The `order-pay` query var comes from the client, so it counts only where
+		 * an existing order can be paid, with that order's key and outside a wc-ajax handler: those always work on the
+		 * cart.
 		 *
 		 * @return \WC_Order|null
 		 */
 		private static function pay_page_order(): ?\WC_Order {
 
-			if ( ! function_exists( 'is_checkout_pay_page' ) || ! is_checkout_pay_page() || self::is_running_wc_ajax() ) {
+			if ( ! self::is_paying_by_address() || self::is_running_wc_ajax() ) {
 				return null;
 			}
 
 			$order = self::order( absint( get_query_var( 'order-pay' ) ) );
 
-			// phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- only compared with the order key.
-			$key = (string) wc_clean( wp_unslash( $_GET['key'] ?? '' ) );
+			return null !== $order && hash_equals( (string) $order->get_order_key(), self::requested_order_key() ) ? $order : null;
+		}
 
-			return null !== $order && hash_equals( (string) $order->get_order_key(), $key ) ? $order : null;
+		/**
+		 * The pay-for-order page, or the `wp` action, where WooCommerce takes the pay form from any address
+		 * (`WC_Form_Handler::pay_action()`) and a cart is never checked out.
+		 *
+		 * @return bool
+		 */
+		private static function is_paying_by_address(): bool {
+
+			if ( ! function_exists( 'is_checkout_pay_page' ) ) {
+				return false;
+			}
+
+			return is_checkout_pay_page() || ( is_wc_endpoint_url( 'order-pay' ) && doing_action( 'wp' ) );
+		}
+
+		/**
+		 * @return string the order key of the address, empty when it names none.
+		 */
+		private static function requested_order_key(): string {
+			// phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- only compared with the order key.
+			$key = $_GET['key'] ?? '';
+
+			return is_string( $key ) ? (string) wc_clean( wp_unslash( $key ) ) : '';
 		}
 
 		/**

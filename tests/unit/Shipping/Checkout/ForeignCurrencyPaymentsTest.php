@@ -149,15 +149,31 @@ final class ForeignCurrencyPaymentsTest extends TestCase {
 	}
 
 	/** @return void */
+	public function test_the_pay_form_posted_to_another_address_answers_with_the_order(): void {
+		$this->buyer_currency = 'RUB';
+		$this->chosen         = [];
+		$this->pay_page_of( 'USD' );
+		Functions\when( 'is_checkout_pay_page' )->justReturn( false );
+		Functions\when( 'doing_action' )->alias( static fn( $hook ) => 'wp' === $hook );
+
+		$this->assertSame( [ 'bacs' ], $this->offered() );
+	}
+
+	/** @return void */
+	public function test_an_array_order_key_is_not_a_key(): void {
+		$this->pay_page_of( 'RUB' );
+		$_GET['key'] = [ 'forged' ];
+
+		$this->assertSame( [ 'bacs' ], $this->offered() );
+	}
+
+	/** @return void */
 	public function test_a_store_api_payment_of_a_foreign_order_answers_with_the_order_not_the_cart(): void {
 		$this->buyer_currency = 'RUB';
 		$this->chosen         = [];
-		$this->existing_order( 'USD' );
-		$request = $this->rest_request( '/wc/store/v1/checkout/15' );
+		$this->existing_orders( [ 15 => 'USD' ] );
 
-		Foreign_Currency_Payments::enter_rest_request( null, [], $request );
-		$during = $this->offered();
-		Foreign_Currency_Payments::leave_rest_request( null, [], $request );
+		$during = $this->dispatch( '/wc/store/v1/checkout/15', fn() => $this->offered() );
 
 		$this->assertSame( [ 'bacs' ], $during );
 		$this->assertSame( array_keys( self::GATEWAYS ), $this->offered(), 'the cart answers again afterwards' );
@@ -165,18 +181,93 @@ final class ForeignCurrencyPaymentsTest extends TestCase {
 
 	/** @return void */
 	public function test_a_store_api_payment_of_a_shop_currency_order_ignores_a_foreign_cart(): void {
-		$this->existing_order( 'RUB' );
+		$this->existing_orders( [ 15 => 'RUB' ] );
 
-		Foreign_Currency_Payments::enter_rest_request( null, [], $this->rest_request( '/wc/store/v1/checkout/15' ) );
+		$during = $this->dispatch( '/wc/store/v1/checkout/15', fn() => $this->offered() );
 
-		$this->assertSame( array_keys( self::GATEWAYS ), $this->offered() );
+		$this->assertSame( array_keys( self::GATEWAYS ), $during );
+	}
+
+	/** @return void */
+	public function test_an_order_payment_that_throws_does_not_leave_its_order_behind(): void {
+		$this->existing_orders( [ 15 => 'RUB' ] );
+
+		try {
+			$this->dispatch(
+				'/wc/store/v1/checkout/15',
+				static function (): void {
+					throw new \RuntimeException( 'a gateway hook failed' );
+				}
+			);
+			$this->fail( 'the exception must reach the caller' );
+		} catch ( \RuntimeException $exception ) {
+			$next = $this->dispatch( '/wc/store/v1/checkout', fn() => $this->offered() );
+		}
+
+		$this->assertNull( $next, 'the cart checkout is dispatched by the server, not here' );
+		$this->assertSame( [ 'bacs' ], $this->offered(), 'the foreign cart answers for itself' );
+	}
+
+	/** @return void */
+	public function test_requests_nested_in_an_order_payment_do_not_change_which_order_it_pays(): void {
+		$this->buyer_currency = 'RUB';
+		$this->existing_orders(
+			[
+				15 => 'USD',
+				16 => 'RUB',
+			]
+		);
+
+		$seen = $this->dispatch(
+			'/wc/store/v1/checkout/15',
+			fn() => [
+				'cart'        => $this->dispatch( '/wc/store/v1/checkout', fn() => $this->offered() ),
+				'after cart'  => $this->offered(),
+				'order'       => $this->dispatch( '/wc/store/v1/checkout/16', fn() => $this->offered() ),
+				'after order' => $this->offered(),
+			]
+		);
+
+		$this->assertSame(
+			[
+				'cart'        => array_keys( self::GATEWAYS ),
+				'after cart'  => [ 'bacs' ],
+				'order'       => array_keys( self::GATEWAYS ),
+				'after order' => [ 'bacs' ],
+			],
+			$seen
+		);
+	}
+
+	/** @return void */
+	public function test_a_request_another_filter_dispatched_is_left_alone(): void {
+		$request = $this->rest_request( '/wc/store/v1/checkout/15' );
+		$handler = [
+			'callback' => function (): void {
+				$this->fail( 'the route must not run twice' );
+			},
+		];
+
+		$this->assertSame( 'done', Foreign_Currency_Payments::dispatch_rest_request( 'done', $request, '', $handler ) );
 	}
 
 	/** @return void */
 	public function test_the_store_api_cart_checkout_still_answers_with_the_cart(): void {
-		Foreign_Currency_Payments::enter_rest_request( null, [], $this->rest_request( '/wc/store/v1/checkout' ) );
-
+		$this->assertNull( $this->dispatch( '/wc/store/v1/checkout', fn() => 'run here' ) );
 		$this->assertSame( [ 'bacs' ], $this->offered() );
+	}
+
+	/**
+	 * Dispatches a REST request the way `WP_REST_Server` does: the filter first, which may run the route itself.
+	 *
+	 * @param string   $route    REST route.
+	 * @param callable $callback the route.
+	 * @return mixed what the filter answered; null when it left the route to the server.
+	 */
+	private function dispatch( string $route, callable $callback ) {
+		Functions\when( 'rest_ensure_response' )->returnArg();
+
+		return Foreign_Currency_Payments::dispatch_rest_request( null, $this->rest_request( $route ), $route, [ 'callback' => $callback ] );
 	}
 
 	/**
@@ -192,7 +283,7 @@ final class ForeignCurrencyPaymentsTest extends TestCase {
 	 * @return void
 	 */
 	private function pay_page_of( string $currency ): void {
-		$this->existing_order( $currency );
+		$this->existing_orders( [ 15 => $currency ] );
 		$this->query_vars = [ 'order-pay' => '15' ];
 		$_GET['key']      = 'wc_order_key';
 
@@ -203,20 +294,24 @@ final class ForeignCurrencyPaymentsTest extends TestCase {
 	}
 
 	/**
-	 * @param string $currency currency of order 15, delivered by the framework method.
+	 * @param array<int, string> $currencies currency of every existing order, each delivered by the framework method.
 	 * @return void
 	 */
-	private function existing_order( string $currency ): void {
+	private function existing_orders( array $currencies ): void {
 		$line = Mockery::mock( 'WC_Order_Item_Shipping' );
 		$line->shouldReceive( 'get_instance_id' )->andReturn( 0 );
 		$line->shouldReceive( 'get_method_id' )->andReturn( 'carrier_courier' );
 
-		$order = Mockery::mock( 'WC_Order' );
-		$order->shouldReceive( 'get_currency' )->andReturn( $currency );
-		$order->shouldReceive( 'get_order_key' )->andReturn( 'wc_order_key' );
-		$order->shouldReceive( 'get_shipping_methods' )->andReturn( [ $line ] );
+		$orders = [];
 
-		Functions\when( 'wc_get_order' )->justReturn( $order );
+		foreach ( $currencies as $id => $currency ) {
+			$orders[ $id ] = Mockery::mock( 'WC_Order' );
+			$orders[ $id ]->shouldReceive( 'get_currency' )->andReturn( $currency );
+			$orders[ $id ]->shouldReceive( 'get_order_key' )->andReturn( 'wc_order_key' );
+			$orders[ $id ]->shouldReceive( 'get_shipping_methods' )->andReturn( [ $line ] );
+		}
+
+		Functions\when( 'wc_get_order' )->alias( static fn( $id ) => $orders[ $id ] ?? false );
 	}
 
 	/**
