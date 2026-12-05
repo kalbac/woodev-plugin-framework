@@ -11,15 +11,18 @@ The framework puts them back for the carrier, and they render after «Email».
 
 `Checkout_Handler::inject()` added a missing field with only the keys the descriptor owns. Without
 `priority` WooCommerce cannot place the field in PHP, and the row gets no `data-priority` for
-`address-i18n.js` to sort by. `class`, `autocomplete` and `validate` are lost the same way.
+`address-i18n.js` to sort by. The layout `class` is lost the same way.
 
 ## Fix
 
 ❌ `$existing = $checkout_fields[ $section ][ $id ] ?? [];`
 
-✅ fall back to `WC()->countries->get_default_address_fields()` (unprefixed keys; add
-`country_field` to `state`, as `get_address_fields()` does). Leave `required` out, so putting a
-field back never changes what the server demands.
+❌ fall back to the whole stock template: a restored `state`/`postcode` then carries WooCommerce's
+`validate`, and an order that placed before can be refused (a typed region name need not match
+WooCommerce's list).
+
+✅ take only `priority` and `class` from `WC()->countries->get_default_address_fields()`
+(unprefixed keys).
 
 ## Related
 

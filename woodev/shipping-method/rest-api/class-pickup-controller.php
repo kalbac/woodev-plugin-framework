@@ -1515,7 +1515,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Rest_Api\\Pickup_Controller
 		 * sentence to show the shopper when there is one ({@see Pickup_Selection_Service::unavailable_message()}),
 		 * otherwise the generic {@see self::upstream_error()}.
 		 *
-		 * @since 2.1.38
+		 * @since 2.1.39
 		 *
 		 * @param \Woodev_API_Exception $e What the point source threw.
 		 *

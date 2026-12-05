@@ -51,6 +51,13 @@ class CheckoutHandlerRemovedFieldTest extends TestCase {
 								'required' => true,
 								'priority' => 80,
 							],
+							'postcode' => [
+								'label'    => 'Postcode / ZIP',
+								'class'    => [ 'form-row-wide', 'address-field' ],
+								'validate' => [ 'postcode' ],
+								'required' => true,
+								'priority' => 90,
+							],
 						];
 					}
 				},
@@ -58,16 +65,15 @@ class CheckoutHandlerRemovedFieldTest extends TestCase {
 		);
 	}
 
-	public function test_a_removed_city_comes_back_with_the_stock_priority_and_markup(): void {
+	public function test_a_removed_city_comes_back_with_the_stock_priority_and_layout(): void {
 		$out = $this->inject( Field::create( 'billing_city' )->set_section( 'billing' ), [ 'billing' => [] ] );
 
 		$city = $out['billing']['billing_city'];
 		$this->assertSame( 70, $city['priority'] );
 		$this->assertSame( [ 'form-row-wide', 'address-field' ], $city['class'] );
-		$this->assertSame( 'Town / City', $city['label'] );
 	}
 
-	public function test_a_removed_state_comes_back_in_the_shipping_section_with_its_country_field(): void {
+	public function test_a_removed_state_comes_back_in_the_shipping_section_in_its_stock_place(): void {
 		$out = $this->inject(
 			Field::create( 'shipping_state' )->set_type( 'select' )->set_section( 'shipping' ),
 			[ 'shipping' => [] ]
@@ -75,9 +81,31 @@ class CheckoutHandlerRemovedFieldTest extends TestCase {
 
 		$state = $out['shipping']['shipping_state'];
 		$this->assertSame( 80, $state['priority'] );
-		$this->assertSame( 'shipping_country', $state['country_field'] );
-		$this->assertSame( [ 'state' ], $state['validate'] );
 		$this->assertSame( 'select', $state['type'] );
+	}
+
+	/**
+	 * `validate` would make WooCommerce refuse values an order was placed with before the field
+	 * came back in place.
+	 *
+	 * @dataProvider validated_fields
+	 */
+	public function test_a_restored_field_carries_no_stock_validation( string $id, int $priority ): void {
+		$out = $this->inject( Field::create( $id )->set_section( 'billing' ), [ 'billing' => [] ] );
+
+		$this->assertSame( $priority, $out['billing'][ $id ]['priority'] );
+		$this->assertArrayNotHasKey( 'validate', $out['billing'][ $id ] );
+		$this->assertArrayNotHasKey( 'country_field', $out['billing'][ $id ] );
+	}
+
+	/**
+	 * @return array<string, array{string, int}>
+	 */
+	public function validated_fields(): array {
+		return [
+			'state'    => [ 'billing_state', 80 ],
+			'postcode' => [ 'billing_postcode', 90 ],
+		];
 	}
 
 	public function test_putting_a_field_back_does_not_make_it_required(): void {
