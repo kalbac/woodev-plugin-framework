@@ -7,16 +7,17 @@
  * @package woodev-plugin-framework
  */
 
-import { __ } from '@wordpress/i18n';
+import { __, sprintf } from '@wordpress/i18n';
 import type { WcTableHeader, WcTableRowCell } from '../wc-globals';
-import { formatCount, formatMoney, formatShare } from './format';
-import type { AnalyticsCarrier, AnalyticsMethod } from './types';
+import { deliveryTimeColumnLabel, deliveryTimeOf } from './delivery-time';
+import { DASH, formatCount, formatDays, formatMoney, formatShare } from './format';
+import type { AnalyticsCarrier, AnalyticsMethod, AnalyticsMetrics } from './types';
 
 function cell( display: string, value: string | number ): WcTableRowCell {
 	return { display, value };
 }
 
-function carrierHeaders(): WcTableHeader[] {
+function carrierHeaders( exactTime: boolean ): WcTableHeader[] {
 	return [
 		{ key: 'carrier', label: __( 'Перевозчик', 'woodev-plugin-framework' ), required: true },
 		{ key: 'orders', label: __( 'Заказы', 'woodev-plugin-framework' ) },
@@ -26,7 +27,9 @@ function carrierHeaders(): WcTableHeader[] {
 		{ key: 'in_progress', label: __( 'В работе', 'woodev-plugin-framework' ) },
 		{ key: 'returned', label: __( 'Отказ / возврат', 'woodev-plugin-framework' ) },
 		{ key: 'failed', label: __( 'Не доставлено', 'woodev-plugin-framework' ) },
+		{ key: 'cancelled', label: __( 'Отменено', 'woodev-plugin-framework' ) },
 		{ key: 'unknown', label: __( 'Нет статуса', 'woodev-plugin-framework' ) },
+		{ key: 'delivery_time', label: deliveryTimeColumnLabel( exactTime ) },
 	];
 }
 
@@ -35,7 +38,26 @@ function withShare( count: number, share: number | null ): string {
 	return `${ formatCount( count ) } · ${ formatShare( share ) }`;
 }
 
-export function carrierRows( carriers: AnalyticsCarrier[], currency: string ): WcTableRowCell[][] {
+/** A carrier's average delivery time with its sample, «4,5 · по 12»; «—» while no delivered order can measure it. */
+function timeCell( metrics: AnalyticsMetrics, exactTime: boolean ): WcTableRowCell {
+	const { days, sample } = deliveryTimeOf( metrics, exactTime );
+
+	if ( null === days ) {
+		return cell( DASH, -1 );
+	}
+
+	return cell(
+		sprintf(
+			/* translators: 1: average days to delivery, 2: how many delivered orders it is based on. */
+			__( '%1$s · по %2$s', 'woodev-plugin-framework' ),
+			formatDays( days ),
+			formatCount( sample )
+		),
+		days
+	);
+}
+
+export function carrierRows( carriers: AnalyticsCarrier[], currency: string, exactTime: boolean ): WcTableRowCell[][] {
 	return carriers.map( ( { label, current: m } ) => [
 		cell( label, label ),
 		cell( formatCount( m.orders ), m.orders ),
@@ -45,7 +67,9 @@ export function carrierRows( carriers: AnalyticsCarrier[], currency: string ): W
 		cell( formatCount( m.outcomes.in_progress ), m.outcomes.in_progress ),
 		cell( withShare( m.outcomes.returned, m.returned_share ), m.outcomes.returned ),
 		cell( withShare( m.outcomes.failed, m.failed_share ), m.outcomes.failed ),
+		cell( formatCount( m.outcomes.cancelled ), m.outcomes.cancelled ),
 		cell( formatCount( m.outcomes.unknown ), m.outcomes.unknown ),
+		timeCell( m, exactTime ),
 	] );
 }
 
@@ -66,9 +90,11 @@ interface TablesProps {
 	methods: AnalyticsMethod[];
 	currency: string;
 	loading: boolean;
+	/** Whether the delivery-time column reads the exact handover-to-delivery figure. */
+	exactTime: boolean;
 }
 
-export function Tables( { carriers, methods, currency, loading }: TablesProps ) {
+export function Tables( { carriers, methods, currency, loading, exactTime }: TablesProps ) {
 	const TableCard = window.wc?.components?.TableCard;
 
 	if ( ! TableCard ) {
@@ -88,8 +114,8 @@ export function Tables( { carriers, methods, currency, loading }: TablesProps ) 
 			<TableCard
 				className="woodev-analytics__table"
 				title={ __( 'По перевозчикам', 'woodev-plugin-framework' ) }
-				headers={ carrierHeaders() }
-				rows={ carrierRows( carriers, currency ) }
+				headers={ carrierHeaders( exactTime ) }
+				rows={ carrierRows( carriers, currency, exactTime ) }
 				rowsPerPage={ Math.max( carriers.length, 1 ) }
 				totalRows={ carriers.length }
 				isLoading={ loading }

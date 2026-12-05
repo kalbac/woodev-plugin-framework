@@ -299,6 +299,27 @@ describe( 'AnalyticsTab', () => {
 		expect( screen.getByText( /^От передачи до вручения, дней:/ ).closest( '[data-reverse-trend]' ) ).toHaveAttribute( 'data-reverse-trend', 'true' );
 	} );
 
+	it( 'shows the averages, the delivery share of the revenue and the cancelled shipments (#1654)', async () => {
+		( fetchAnalytics as jest.Mock ).mockResolvedValue( {
+			...RESPONSE,
+			totals: {
+				current: metrics( { outcomes: { in_progress: 2, delivered: 6, returned: 1, failed: 1, cancelled: 3, unknown: 0 } } ),
+				previous: metrics(),
+				delta: { avg_order: 5, cancelled: 50 },
+			},
+		} );
+		render( <AnalyticsTab /> );
+		await screen.findByText( /Заказы: 10/ );
+
+		const plain = ( pattern: RegExp ) => screen.getByText( pattern ).textContent?.replace( /\s/g, ' ' );
+
+		expect( plain( /^Средний чек:/ ) ).toContain( '1 000 ₽ (5)' );
+		expect( plain( /^Средняя оплата доставки:/ ) ).toContain( '150 ₽' );
+		expect( plain( /^Оплачено за доставку:/ ) ).toContain( '15 % от выручки' );
+		expect( plain( /^Отменено:/ ) ).toContain( 'Отменено: 3 (50) входят в заказы, выручку и оплату доставки' );
+		expect( screen.getByText( /^Отменено:/ ).closest( '[data-reverse-trend]' ) ).toHaveAttribute( 'data-reverse-trend', 'true' );
+	} );
+
 	it( 'the time tile stays the order-to-delivery figure until a status log has an exact sample (#1564)', async () => {
 		( fetchAnalytics as jest.Mock ).mockResolvedValue( RESPONSE );
 		render( <AnalyticsTab /> );
