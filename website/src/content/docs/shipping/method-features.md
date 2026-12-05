@@ -43,6 +43,26 @@ The last step rounds the customer's cost to two decimals, a half going up (`191.
 
 The order amount that free delivery, a percentage markup and the [order-amount limits](#order-amount-limits) are measured on is the cart subtotal less the coupon discounts — the way WooCommerce's own Free shipping measures it. With prices shown including tax, the tax on the discount is taken off too. It is the same amount with a coupon and without one. The one exception is the free-delivery threshold, which the merchant can switch to the subtotal before discounts (see below).
 
+### A buyer who pays in another currency
+
+A multi-currency plugin puts the buyer's currency on the shipping package, while the merchant's threshold and limits are in the shop currency, and the plugin converts the finished rate afterwards. While the active currency (`get_woocommerce_currency()`) differs from the shop's `woocommerce_currency` option, the framework measures the free-delivery threshold and the order-amount limits on shop-currency amounts. Nothing to do for that.
+
+The package your `rate_package()` receives is converted only if the method asks for it. Without the declaration it carries the buyer's amounts, and so do a percentage markup on the order amount, the declared value and everything else you read from it. To work in the shop currency, declare:
+
+```php
+$this->supports[] = self::FEATURE_SHOP_CURRENCY;
+```
+
+**The contract of that declaration:** `contents_cost`, `cart_subtotal` and the money values of every `contents` line arrive in the shop currency, and you quote in the shop currency. If the carrier's calculator takes a currency, send the one `get_option( 'woocommerce_currency' )` names, never `get_woocommerce_currency()` (that is the buyer's), or the declared value goes out in the wrong currency and the returned cost is converted a second time. The products on the lines still answer `get_price()` in the buyer's currency, and so do the totals of an order placed in it.
+
+FOX — Currency Switcher works without any code. For another plugin, convert the amount yourself:
+
+```php
+add_filter( 'woodev_shipping_amount_in_shop_currency', function ( float $converted, float $buyer_amount ): float {
+	return my_currency_to_shop_currency( $buyer_amount );
+}, 10, 2 );
+```
+
 ```php
 <?php
 // In the constructor of your method, before parent::__construct():

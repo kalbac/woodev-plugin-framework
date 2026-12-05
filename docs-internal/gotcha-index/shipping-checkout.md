@@ -30,6 +30,8 @@
 - [shipping/checkout] **The order takes the SESSION's rate after recalculation: check it on `woocommerce_after_checkout_validation`, never from `$_POST` or at `checkout_process`.** → [the-order-takes-the-shipping-method-from-the-session-not-the-post](../gotchas/the-order-takes-the-shipping-method-from-the-session-not-the-post.md) (#1825)
 - [shipping/checkout] **A locale filter that creates a partial entry for the base country stops WooCommerce copying `default` into it: another plugin's hidden-and-optional field turns hidden-and-required on block checkout.** → [a-partial-country-locale-entry-stops-woocommerce-seeding-it-from-default](../gotchas/a-partial-country-locale-entry-stops-woocommerce-seeding-it-from-default.md) (#1647)
 
+- [shipping/checkout] **A multi-currency plugin puts the buyer's currency on the shipping package and converts the finished rate itself; the method must calculate in the shop currency.** → [a-shipping-package-carries-the-buyers-currency](../gotchas/a-shipping-package-carries-the-buyers-currency-while-the-method-settings-do-not.md)
+
 ## Related
 
 - [../GOTCHAS.md](../GOTCHAS.md) — the topic map

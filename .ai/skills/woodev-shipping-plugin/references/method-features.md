@@ -97,6 +97,17 @@ account and the calculator returned nothing for every tariff, so the method vani
 retries once without the refused service, remembers it for 24 h, writes an order note and an admin notice
 (`Cdek_Refused_Services`, `Cdek_Service_Rules` in the plugin; s167). Encode documented incompatibilities in your own rules class.
 
+## Currency of the package (#2183, 2.1.40)
+
+When a multi-currency plugin lets the buyer pay in another currency, the framework measures the free-shipping
+threshold and the order-amount limits in the SHOP currency by itself (`Shop_Currency`: FOX out of the box, others
+through `woodev_shipping_amount_in_shop_currency`). The package `rate_package()` gets is converted ONLY for a method
+that declares `FEATURE_SHOP_CURRENCY` (a new plugin should). Declaring it means: quote in the shop currency — a
+calculator that takes a currency gets `get_option( 'woocommerce_currency' )`, NEVER `get_woocommerce_currency()` (the
+buyer's: the declared value would be sent under the wrong code and the returned cost converted twice). Do not read
+`WC()->cart` totals or `$line['data']->get_price()` for money in a quote: those stay in the buyer's currency. An
+ORDER placed in a foreign currency keeps its totals in it; the framework does not convert them for export.
+
 ## The merchant price options every calculated-rate method offers
 
 A merchant expects the SAME price controls in every carrier's method settings. Forgotten twice — Yandex, then Russian Post

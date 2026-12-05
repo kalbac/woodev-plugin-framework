@@ -216,6 +216,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Plugin' ) ) :
 			// the licence gate (#1270): the method's calculate_shipping() and the shipment handler both ask it
 			require_once $path . '/class-license-gate.php';
 			require_once $path . '/class-order-amount.php';
+			require_once $path . '/class-shop-currency.php';
 			require_once $path . '/class-rate-failure-recovery.php';
 			// additional carrier services (#1145): the method's declaration seam builds them
 			require_once $path . '/class-carrier-service.php';

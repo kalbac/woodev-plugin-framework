@@ -276,6 +276,21 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Method' ) ) :
 		const FEATURE_CITY_LIMIT = 'city-limit';
 
 		/**
+		 * The carrier quotes in the SHOP currency: while the buyer pays in another one, {@see self::rate_package()}
+		 * receives the package with its amounts converted back ({@see Shop_Currency}), and the cost it returns is in the
+		 * shop currency. A carrier asked to quote in a currency must be asked for the shop currency
+		 * (`get_option( 'woocommerce_currency' )`, never `get_woocommerce_currency()`). The products on the lines are
+		 * the exception: their prices answer in the active currency.
+		 *
+		 * OFF unless declared: a method written to read the buyer's amounts keeps receiving them, also when another
+		 * plugin on the site brought a newer framework copy. The framework's own checks (the free-shipping threshold,
+		 * the order-amount limits) are measured in the shop currency either way.
+		 *
+		 * @since 2.1.40
+		 */
+		const FEATURE_SHOP_CURRENCY = 'shop-currency';
+
+		/**
 		 * Instance setting holding the codes of the chosen additional services — a plain list of strings, the
 		 * v1 CDEK plugin's key and shape (`services`), so a migration carries it 1:1 (#1145). Only the codes
 		 * are stored; a service's parameter is computed, never typed.
@@ -1417,6 +1432,10 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Method' ) ) :
 				\Woodev_API_Request_Purpose::RATES,
 				function () use ( $package ): ?Shipping_Rate {
 
+					// the framework's own checks read the shop-currency amounts; the carrier gets them only if it asked to
+					$shop_package = $this->package_in_shop_currency( $package );
+					$package      = $this->supports_shop_currency() ? $shop_package : $package;
+
 					$packed = $this->supports_box_packing()
 						? $this->pack_package( $package )
 						: null;
@@ -1431,7 +1450,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Method' ) ) :
 					// the merchant's price features come first, on the carrier's own price: markup, free shipping,
 					// rounding; then the declared delivery period gets its extra days
 					if ( null !== $rate ) {
-						$rate = $this->apply_price_features( $rate, $package );
+						$rate = $this->apply_price_features( $rate, $package, $shop_package );
 						$rate = $this->apply_delivery_days( $rate );
 					}
 
@@ -1759,7 +1778,12 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Method' ) ) :
 		 * or the WooCommerce-aware packer is unavailable; rate without dimensional
 		 * data in that case.
 		 *
+		 * CURRENCY: while the buyer pays in another currency the package carries the buyer's amounts, unless the method
+		 * declared {@see self::FEATURE_SHOP_CURRENCY}; then it carries shop-currency ones and the cost must be quoted
+		 * in the shop currency.
+		 *
 		 * @since 2.0.0
+		 * @since 2.1.40 A method that declared {@see self::FEATURE_SHOP_CURRENCY} receives shop-currency amounts.
 		 *
 		 * @param array                      $package Package data.
 		 * @param \Woodev_Packer_Result|null $packed  Packed parcels, or null (see above).
@@ -2611,6 +2635,20 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Method' ) ) :
 		}
 
 		/**
+		 * The package with its amounts in the shop currency ({@see Shop_Currency}), for what is compared with the
+		 * method's own settings and for a carrier that declared {@see self::FEATURE_SHOP_CURRENCY}.
+		 *
+		 * The admin order wizard's package is left alone: it is built from an order, not from a buyer's cart, so the
+		 * currency active in the manager's request says nothing about its amounts.
+		 *
+		 * @param array $package WooCommerce shipping package.
+		 * @return array
+		 */
+		private function package_in_shop_currency( array $package ): array {
+			return $this->admin_rate_calculation ? $package : Shop_Currency::package( $package );
+		}
+
+		/**
 		 * Whether the order amount of `$package` is inside the merchant's bounds; an amount equal to a bound is inside.
 		 *
 		 * The amount is {@see self::price_order_amount()}: the same one the markup and the free-shipping threshold use,
@@ -2624,7 +2662,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Method' ) ) :
 		 */
 		private function order_amount_within_limits( array $package ): bool {
 
-			$amount = $this->price_order_amount( $package );
+			$amount = $this->price_order_amount( $this->package_in_shop_currency( $package ) );
 			$min    = $this->get_min_order_amount();
 			$max    = $this->get_max_order_amount();
 
@@ -2642,6 +2680,19 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Method' ) ) :
 		 */
 		public function supports_city_limit(): bool {
 			return $this->supports( self::FEATURE_CITY_LIMIT );
+		}
+
+		/**
+		 * Determines whether the carrier takes the package in the shop currency and quotes in it.
+		 *
+		 * Named predicate over {@see self::FEATURE_SHOP_CURRENCY}.
+		 *
+		 * @since 2.1.40
+		 *
+		 * @return bool
+		 */
+		public function supports_shop_currency(): bool {
+			return $this->supports( self::FEATURE_SHOP_CURRENCY );
 		}
 
 		/**
@@ -2885,12 +2936,15 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Method' ) ) :
 		 * {@see self::calculate_rate()}.
 		 *
 		 * @since 2.0.19
+		 * @since 2.1.40 The free-shipping threshold is measured in the shop currency; a percentage markup stays on the
+		 *              package the carrier priced.
 		 *
-		 * @param Shipping_Rate $rate    the carrier's rate.
-		 * @param array         $package WooCommerce shipping package.
+		 * @param Shipping_Rate $rate         the carrier's rate.
+		 * @param array         $package      the package `rate_package()` received.
+		 * @param array         $shop_package the same package in the shop currency, for the free-shipping threshold.
 		 * @return Shipping_Rate the same rate when the method declared none of the three features.
 		 */
-		private function apply_price_features( Shipping_Rate $rate, array $package ): Shipping_Rate {
+		private function apply_price_features( Shipping_Rate $rate, array $package, array $shop_package ): Shipping_Rate {
 
 			if ( ! $this->supports_markup() && ! $this->supports_free_shipping() && ! $this->supports_rounding() ) {
 				return $rate;
@@ -2898,7 +2952,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Method' ) ) :
 
 			$order_amount    = $this->price_order_amount( $package );
 			$threshold       = $this->get_free_shipping_threshold();
-			$checked_amount  = $this->threshold_order_amount( $package );
+			$checked_amount  = $this->threshold_order_amount( $shop_package );
 			$above_threshold = $threshold > 0 && $checked_amount > $threshold;
 			$at_threshold    = $threshold > 0 && $checked_amount === $threshold;
 			$price           = self::rate_cost_total( $rate );
@@ -3337,6 +3391,8 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Method' ) ) :
 		 *               by the `cod` flag unless the method declared {@see self::FEATURE_GATEWAY_DEPENDENT_PRICE}.
 		 *               The instance settings are the saved row, not the array WooCommerce writes into on read.
 		 * @since 2.1.39 With `woocommerce_shipping_{id}_instance_option` hooked, the filtered settings are keyed too.
+		 * @since 2.1.40 While the buyer pays in another currency, the converted shop-currency amounts are keyed too, and
+		 *              whether the carrier declared {@see self::FEATURE_SHOP_CURRENCY}.
 		 *
 		 * @param array $package WooCommerce shipping package.
 		 *
@@ -3349,6 +3405,16 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Method' ) ) :
 			$context['method']   = (string) $this->get_id();
 			$context['instance'] = property_exists( $this, 'instance_id' ) ? (int) $this->instance_id : 0;
 			$context['settings'] = $this->saved_instance_settings();
+
+			// the same buyer-currency amounts convert differently once the exchange rate moves, so the converted amounts
+			// (the threshold's, and the carrier's if it takes them) are keyed too; without a conversion the key stays as it was
+			$calculated = $this->package_in_shop_currency( $package );
+
+			if ( $calculated !== $package ) {
+				$context['shop_amounts'] = Shop_Currency::money_values( $calculated );
+				// which of the two packages the carrier prices: a method that has just switched must not reuse the old quote
+				$context['shop_currency_carrier'] = $this->supports_shop_currency();
+			}
 
 			// a shop filter may answer a setting differently per buyer; without one the key stays what it was
 			$filtered = $this->filtered_instance_settings( $context['settings'] );
