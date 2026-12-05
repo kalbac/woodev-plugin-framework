@@ -180,6 +180,10 @@ path that returns `null` or throws reports its reason: `Shipping_Method::report_
   «rate calculation failed» entry. The framework's own two reasons are `license_inactive` and that failure.
 - `report_hidden()` is a no-op for a visitor without `manage_woocommerce` and outside a rate calculation, so calling it costs
   nothing for a guest. The hint is drawn on the classic checkout and, as a Store API extension, on the block checkout.
+- **The admin order wizard shows the same reason** (#1818, 2.1.39) under a carrier's «no tariffs» line, when none of its methods
+  gave a rate. Nothing extra to implement: report it on the refusal path. An admin REST request has no session, so the reason is
+  held on the method instance (`Shipping_Method::get_admin_hidden_reason()`). A refusal that never reaches `report_hidden()`
+  (your own `is_available_for_package()` override that only logs) stays unexplained there too.
 - **It shows only while THAT plugin's «Логирование» (`enable_debug`) is on** (operator, 14.10.2026): non-IT merchants read the line
   as a breakage of their shop. The log line is written regardless.
 - A reason you cannot attach to a decision point is not reported (Yandex's `ambiguous_geo_id`, whose method only sees `null`) —
