@@ -118,6 +118,29 @@
 	}
 }
 
+// #2194: the reason of each order a bulk action failed on, folded under the error notice's sentence.
+.woodev-orders-bulk-failures {
+	margin-top: wd.$gap-xs;
+
+	summary {
+		cursor: pointer;
+	}
+
+	// A whole page of orders may fail at once: the list scrolls instead of pushing the table off the screen.
+	ul {
+		list-style: disc;
+		margin: wd.$gap-xs 0 0;
+		max-height: 240px;
+		overflow-y: auto;
+		padding-left: wd.$gap-lg;
+	}
+
+	// A carrier's message may carry a long unbroken id or address.
+	li {
+		overflow-wrap: anywhere;
+	}
+}
+
 .woodev-orders-bulk {
 	align-items: stretch;
 	// ⚠ WooCommerce's own `.woocommerce-table__actions` grows its direct children, so

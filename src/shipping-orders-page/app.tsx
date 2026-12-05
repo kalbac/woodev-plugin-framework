@@ -63,6 +63,8 @@ import {
 	performOrderAction,
 } from './rest';
 import { ActionInputModal } from './action-input-modal';
+import { BulkFailureList, describeBulkFailures } from './bulk-failures';
+import type { BulkFailureLine } from './bulk-failures';
 import { ToolbarDialog } from './toolbar-dialog';
 import { isPollCancelled, pollUntilReady } from './document-poll';
 import type {
@@ -843,6 +845,9 @@ function bulkActionsFor( rows: OrderRow[] | null ): BulkAction[] {
 		...bulkDocumentActionsFor( rows ),
 	];
 }
+
+/** What the bulk notices show: the server's sentences, and under the error one the reason of each failed order (#2194). */
+type BulkNotice = BulkActionResult[ 'messages' ] & { failures?: BulkFailureLine[] };
 
 /** Why an order is missing from a bulk document, in the merchant's words (codes: `Document_Controller::SKIP_CODES`). */
 function skippedReason( code: string ): string {
@@ -1676,7 +1681,7 @@ export default function OrdersPage() {
 	 * failure), and `actionNotice` only ever holds one. Both render — inline here, and as
 	 * a snackbar each, same as `actionNotice` — when both are present.
 	 */
-	const [ bulkNotice, setBulkNotice ] = useState<BulkActionResult[ 'messages' ] | null>( null );
+	const [ bulkNotice, setBulkNotice ] = useState<BulkNotice | null>( null );
 	/**
 	 * #874 — the ids currently checked in the `cb` column, page-scoped: cleared whenever a
 	 * new page of `rows` is fetched (below), so a stale id from a page the merchant has
@@ -2340,10 +2345,12 @@ export default function OrdersPage() {
 		const generation = fetchGeneration.current;
 
 		const clearBusy = () => releaseRows( ids, token );
+		// The rows as sent: a failed order is named from them even if the table has moved on by the answer.
+		const sentRows = rows || [];
 
 		performBulkOrderAction( action, ids )
 			.then( ( res: BulkActionResult ) => {
-				setBulkNotice( res.messages );
+				setBulkNotice( { ...res.messages, failures: describeBulkFailures( res.failures || [], sentRows ) } );
 
 				if ( res.messages.success ) {
 					dispatch( noticesStore ).createSuccessNotice( res.messages.success, { type: 'snackbar' } );
@@ -2751,6 +2758,7 @@ export default function OrdersPage() {
 					onRemove={ () => setBulkNotice( ( current ) => current && { ...current, error: undefined } ) }
 				>
 					{ bulkNotice.error }
+					<BulkFailureList lines={ bulkNotice.failures || [] } />
 				</Notice>
 			) }
 			{ bulkNotice?.warning && (

@@ -757,6 +757,12 @@ export function fetchActionFieldOptions(
 	} );
 }
 
+/** One order a bulk action was attempted on and did not go through (#872): the reason, ready to show the merchant. */
+export interface BulkActionFailure {
+	id: number;
+	message: string;
+}
+
 /**
  * `POST /shipping/orders/bulk/<action>`'s success envelope (#874, brief §3) — HTTP 200
  * even on a partial failure, since a bulk request routinely mixes orders the server's own
@@ -783,6 +789,8 @@ export interface BulkActionResult {
 	 * numeric fields above. Either may be absent.
 	 */
 	messages: { success?: string; error?: string; warning?: string };
+	/** One entry per order counted in `failed`. Optional like `locked`: an older server sends none. */
+	failures?: BulkActionFailure[];
 	/**
 	 * #1000 — the orders skipped because another manager is editing them in the wizard, each with
 	 * the server's own reason («Этот заказ уже редактируется пользователем …»). Optional: an older
