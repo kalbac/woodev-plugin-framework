@@ -1900,6 +1900,24 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Pickup\\Pickup_Handler' ) )
 		}
 
 		/**
+		 * What the Store API adapter may tell the shopper about a failed
+		 * {@see self::prepare_store_api_selection()}, or `''` for its own «choose a point» refusal.
+		 *
+		 * @since 2.1.38
+		 *
+		 * @param \Throwable $exception What the preparation threw.
+		 *
+		 * @return string Plain text, never the exception's own.
+		 */
+		public function store_api_failure_message( \Throwable $exception ): string {
+			if ( ! $exception instanceof \Woodev_API_Exception ) {
+				return '';
+			}
+
+			return Pickup_Selection_Service::unavailable_message( $exception, $this->plugin_id );
+		}
+
+		/**
 		 * Announces and remembers a previously allowed Store API command.
 		 *
 		 * @since 2.0.2

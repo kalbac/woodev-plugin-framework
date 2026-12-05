@@ -24,6 +24,7 @@ use Woodev\Tests\Unit\TestCase;
 
 require_once dirname( __DIR__, 4 ) . '/woodev/class-plugin-exception.php';
 require_once dirname( __DIR__, 4 ) . '/woodev/api/class-api-exception.php';
+require_once dirname( __DIR__, 4 ) . '/woodev/api/class-api-rate-limit-exception.php';
 require_once dirname( __DIR__, 4 ) . '/woodev/shipping-method/location/class-locality-key.php';
 require_once dirname( __DIR__, 4 ) . '/woodev/shipping-method/location/class-location-record.php';
 require_once dirname( __DIR__, 4 ) . '/woodev/shipping-method/pickup/class-pickup-point.php';
@@ -1208,6 +1209,83 @@ final class PickupControllerTest extends TestCase {
 		$this->assertSame( 502, $result->get_error_data()['status'] );
 		$this->assertStringNotContainsString( 'carrier.example', $result->get_error_message() );
 		$this->assertCount( 1, $controller->logged_failures );
+	}
+
+	// ---- a source that cannot answer for now (#1614) ----
+
+	/** A controller whose source throws $failure from both fetches. */
+	private function failing_controller( \Woodev_API_Exception $failure, string $strategy = Point_Source::STRATEGY_BULK ): Pickup_Controller_Probe {
+		$throw = static function () use ( $failure ) {
+			throw $failure;
+		};
+
+		return new Pickup_Controller_Probe(
+			'test-plugin',
+			new Pickup_Controller_Test_Source( $strategy, $throw, $throw ),
+			static fn() => 0,
+			static fn() => 'bacs',
+			static fn() => 'carrier_pickup'
+		);
+	}
+
+	/**
+	 * @return array<string, array{0: string, 1: array<string, string>}>
+	 */
+	public static function storefront_routes(): array {
+		return [
+			'points' => [ 'handle_points_request', [ 'locality' => 'Москва' ] ],
+			'point'  => [ 'handle_point_request', [ 'id' => 'P1' ] ],
+			'select' => [ 'handle_select_request', [ 'field_id' => 'pvz', 'point_id' => 'P1' ] ],
+		];
+	}
+
+	/**
+	 * @dataProvider storefront_routes
+	 *
+	 * @param array<string, string> $params
+	 */
+	public function test_a_spent_budget_tells_the_shopper_points_are_temporarily_unavailable( string $route, array $params ): void {
+		$controller = $this->failing_controller( new \Woodev_API_Rate_Limit_Exception( 'budget spent: token=abc123' ) );
+
+		$result = $controller->$route( new WP_REST_Request( $params ) );
+
+		$this->assertSame( 'woodev_pickup_unavailable', $result->get_error_code() );
+		$this->assertSame( 503, $result->get_error_data()['status'] );
+		$this->assertStringStartsWith( 'Pickup points are temporarily unavailable.', $result->get_error_message() );
+		$this->assertStringNotContainsString( 'token=abc123', $result->get_error_message() );
+		$this->assertCount( 1, $controller->logged_failures );
+	}
+
+	public function test_a_carrier_plugin_words_the_message_for_its_own_refusal(): void {
+		$failure = new \Woodev_API_Exception( 'maintenance' );
+
+		Filters\expectApplied( 'woodev_shipping_pickup_unavailable_message' )
+			->once()
+			->with( '', $failure, 'test-plugin' )
+			->andReturn( ' Карта вернётся завтра. ' );
+
+		$result = $this->failing_controller( $failure )->handle_points_request( new WP_REST_Request( [ 'locality' => 'Москва' ] ) );
+
+		$this->assertSame( 'woodev_pickup_unavailable', $result->get_error_code() );
+		$this->assertSame( 'Карта вернётся завтра.', $result->get_error_message() );
+	}
+
+	public function test_a_plugin_may_keep_the_general_failure_for_a_rate_limit(): void {
+		Filters\expectApplied( 'woodev_shipping_pickup_unavailable_message' )->andReturn( '' );
+
+		$result = $this->failing_controller( new \Woodev_API_Rate_Limit_Exception( 'slow down' ) )
+			->handle_points_request( new WP_REST_Request( [ 'locality' => 'Москва' ] ) );
+
+		$this->assertSame( 'woodev_pickup_upstream_error', $result->get_error_code() );
+	}
+
+	public function test_a_non_string_filter_answer_keeps_the_default_message(): void {
+		Filters\expectApplied( 'woodev_shipping_pickup_unavailable_message' )->andReturn( null );
+
+		$result = $this->failing_controller( new \Woodev_API_Rate_Limit_Exception( 'slow down' ) )
+			->handle_points_request( new WP_REST_Request( [ 'locality' => 'Москва' ] ) );
+
+		$this->assertStringStartsWith( 'Pickup points are temporarily unavailable.', $result->get_error_message() );
 	}
 
 	/**

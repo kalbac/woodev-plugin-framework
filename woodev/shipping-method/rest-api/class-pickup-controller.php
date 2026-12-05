@@ -42,8 +42,9 @@
  * let that exception propagate uncaught — they stay pure, WC-free dispatch, matching
  * {@see Field_Source_Controller::get_field_source()}'s shape — and it is the REST
  * callbacks that catch it and translate it into a `502 WP_Error` with a customer-safe
- * Russian message, never the carrier's own message (see {@see self::log_carrier_failure()}
- * for where that goes instead).
+ * message, never the carrier's own message (see {@see self::log_carrier_failure()}
+ * for where that goes instead). The public routes answer a spent budget or throttling
+ * with a `503` carrying a sentence for the shopper ({@see self::storefront_error()}).
  *
  * @since 2.0.2
  */
@@ -589,7 +590,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Rest_Api\\Pickup_Controller
 				$point = $this->from_source( true, fn() => $this->source->fetch_details( $point_id ), true );
 			} catch ( \Woodev_API_Exception $e ) {
 				$this->log_carrier_failure( $e, 'point selection' );
-				return $this->upstream_error();
+				return $this->storefront_error( $e );
 			}
 
 			if ( null === $point ) {
@@ -651,7 +652,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Rest_Api\\Pickup_Controller
 				$data = $this->get_points_data( $params );
 			} catch ( \Woodev_API_Exception $e ) {
 				$this->log_carrier_failure( $e, 'points fetch' );
-				return $this->upstream_error();
+				return $this->storefront_error( $e );
 			}
 
 			return rest_ensure_response( $data );
@@ -689,7 +690,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Rest_Api\\Pickup_Controller
 				$point = $this->get_point_data( $id );
 			} catch ( \Woodev_API_Exception $e ) {
 				$this->log_carrier_failure( $e, 'point details fetch' );
-				return $this->upstream_error();
+				return $this->storefront_error( $e );
 			}
 
 			if ( null === $point ) {
@@ -1507,6 +1508,28 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Rest_Api\\Pickup_Controller
 			$cleaned = wc_clean( wp_unslash( $value ) );
 
 			return is_string( $cleaned ) ? $this->cap_length( $cleaned, self::MAX_PARAM_LENGTH ) : $cleaned;
+		}
+
+		/**
+		 * The storefront's answer to a failed source call: a `503 woodev_pickup_unavailable` carrying the
+		 * sentence to show the shopper when there is one ({@see Pickup_Selection_Service::unavailable_message()}),
+		 * otherwise the generic {@see self::upstream_error()}.
+		 *
+		 * @since 2.1.38
+		 *
+		 * @param \Woodev_API_Exception $e What the point source threw.
+		 *
+		 * @return \WP_Error
+		 */
+		private function storefront_error( \Woodev_API_Exception $e ): \WP_Error {
+
+			$message = Pickup_Selection_Service::unavailable_message( $e, $this->plugin_id );
+
+			if ( '' === $message ) {
+				return $this->upstream_error();
+			}
+
+			return new \WP_Error( 'woodev_pickup_unavailable', $message, [ 'status' => 503 ] );
 		}
 
 		/**

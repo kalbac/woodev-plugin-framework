@@ -34,6 +34,9 @@ use Woodev\Tests\Unit\Shipping\Order\Order_Persistence_Test_Map_Provider;
 use Woodev\Tests\Unit\TestCase;
 
 require_once __DIR__ . '/StoreApiPickupTest.php';
+require_once dirname( __DIR__, 4 ) . '/woodev/class-plugin-exception.php';
+require_once dirname( __DIR__, 4 ) . '/woodev/api/class-api-exception.php';
+require_once dirname( __DIR__, 4 ) . '/woodev/api/class-api-rate-limit-exception.php';
 
 /** One carrier's scope: its own session key and its own pickup method. */
 final class C3_Scope implements Selection_Scope {
@@ -115,6 +118,8 @@ final class StoreApiPickupFlowTest extends TestCase {
 	private array $points = [];
 	/** @var array<string, int> Carrier detail requests, by plugin id. */
 	private array $fetches = [];
+	/** @var \Throwable|null What every carrier's detail request throws, when set. */
+	private ?\Throwable $carrier_failure = null;
 
 	protected function setUp(): void {
 		parent::setUp();
@@ -210,6 +215,9 @@ final class StoreApiPickupFlowTest extends TestCase {
 		$source = \Mockery::mock( Point_Source::class );
 		$source->shouldReceive( 'fetch_details' )->andReturnUsing( function ( $id ) use ( $plugin ) {
 			++$this->fetches[ $plugin ];
+			if ( null !== $this->carrier_failure ) {
+				throw $this->carrier_failure;
+			}
 			return isset( $this->points[ $id ] ) ? Pickup_Point::from_array( $this->points[ $id ] ) : null;
 		} );
 		$scope = new C3_Scope( $plugin . '_selection', $method );
@@ -318,6 +326,22 @@ final class StoreApiPickupFlowTest extends TestCase {
 	/** @return array<int, array> The payloads one framework hook was fired with. */
 	private function fired( string $hook ): array {
 		return array_values( array_map( static fn( array $event ) => $event[1], array_filter( $this->hooks, static fn( array $event ) => $event[0] === $hook ) ) );
+	}
+
+	// ----- A source that cannot answer -------------------------------------------------------------
+
+	public function test_a_spent_budget_refuses_the_confirmation_in_the_shoppers_words(): void {
+		$this->carrier_failure = new \Woodev_API_Rate_Limit_Exception( 'budget spent: token=abc123' );
+
+		$this->expectExceptionMessage( 'Pickup points are temporarily unavailable.' );
+		$this->confirm();
+	}
+
+	public function test_any_other_carrier_failure_keeps_the_choose_a_point_refusal(): void {
+		$this->carrier_failure = new \Woodev_API_Exception( 'token=abc123' );
+
+		$this->expectExceptionMessage( 'You have not chosen a pickup point.' );
+		$this->confirm();
 	}
 
 	// ----- Rapid address updates ------------------------------------------------------------------
