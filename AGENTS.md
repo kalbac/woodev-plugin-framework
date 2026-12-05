@@ -151,7 +151,7 @@ npx markdownlint-cli2 "website/src/content/docs/**/*.{md,mdx}"  # lint public do
   way while merely describing plans; a deliberate `Closes #123` on its own line still works.
   `post-merge`/`post-checkout`/`post-commit`/`post-rewrite` run `composer dump-autoload` when a
   git operation moved framework sources (#802) — `vendor/` is gitignored, so git never refreshes
-  that snapshot itself. **`pre-push` rebuilds the bundles and runs `lint:i18n`/`lint:i18n-sources`/`lint:mo`/`lint:js-i18n`
+  that snapshot itself. **`pre-push` rebuilds the bundles and `.min` files (a worktree with no bundle input changed runs `lint:min` instead, #2118) and runs `lint:i18n`/`lint:i18n-sources`/`lint:mo`/`lint:js-i18n`
   by EXIT CODE when a push touches `src/` or `woodev/`** (~22 s; skipped otherwise) — those two gate
   families were 7 of the 8 first-try CI reds since 05.09, because a worker may not build bundles and
   both gates read msgids out of the BUILT one (s134). All hooks are committed `100755`: POSIX git silently IGNORES a

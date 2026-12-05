@@ -134,6 +134,14 @@ carry the sha-push recipe; the coordinator follows it too.
 A worker that rebuilt and committed only the `settings-page` bundle left the pre-push hook refusing in the primary checkout too.
 Commit **both** bundles (or let the coordinator run the full `npm run build` there). A brief for a settings-page change names both.
 
+## Which pushes build in a worktree (#1057, #2118)
+
+`pre-push` in a linked worktree builds only when a bundle input changed: `src/`, `package.json`, `package-lock.json`,
+`tsconfig.json`, or a `woodev/` file that `src/` imports (`bundle_imports` in the hook; `tests/js/pre-push-hook.test.js`
+fails when the list and the imports differ). Any other change to a hand-written css/js under `woodev/` runs `lint:min`:
+`.min` files are minified one by one, so unlike the bundles a worktree answers for them as CI does — run
+`npm run build:min` there and commit the result.
+
 For the msgid side of the same restored-build trap, see
 [lint-i18n-sources-reads-the-built-bundle-so-a-restored-build-hides-missing-js-msgids](lint-i18n-sources-reads-the-built-bundle-so-a-restored-build-hides-missing-js-msgids.md).
 
