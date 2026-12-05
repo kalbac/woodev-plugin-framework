@@ -419,14 +419,15 @@ final class Site_Orders_Provider implements Records_Provider, Provides_Field_Opt
 		}
 
 		if ( $this->is_shipment_action( $action ) ) {
-			return $this->shipments->preview( $call['account'], $this->orders_of_call( $call ), $payload );
+			return $this->shipments->preview( $call['account'], $this->orders_of_call( $call ), $payload, $action );
 		}
 
+		// A cancellation and a label request concern one order: there is no selection to count.
 		if ( Site_Orders_Definition::CANCEL === $action ) {
-			return $this->cancel_plan( $call );
+			return $this->cancel_plan( $call ) + [ 'hide_counts' => true ];
 		}
 
-		return $this->label_plan( $call );
+		return $this->label_plan( $call ) + [ 'hide_counts' => true ];
 	}
 
 	/**
@@ -456,16 +457,16 @@ final class Site_Orders_Provider implements Records_Provider, Provides_Field_Opt
 		}
 
 		if ( $this->is_shipment_action( $action ) ) {
-			$result = $this->shipments->apply( $call['account'], $this->orders_of_call( $call ), $payload );
+			$result = $this->shipments->apply( $call['account'], $this->orders_of_call( $call ), $payload, $action );
 
 			return $result + [ 'rows' => $this->build_rows( $call['account'], $call['targets'] ) ];
 		}
 
 		if ( Site_Orders_Definition::CANCEL === $action ) {
-			return $this->cancel_apply( $call, $payload );
+			return $this->cancel_apply( $call, $payload ) + [ 'hide_counts' => true ];
 		}
 
-		return $this->label_apply( $call );
+		return $this->label_apply( $call ) + [ 'hide_counts' => true ];
 	}
 
 	/**

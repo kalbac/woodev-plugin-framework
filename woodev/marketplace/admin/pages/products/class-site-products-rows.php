@@ -158,19 +158,29 @@ final class Site_Products_Rows {
 	 */
 	private function row( int $account_id, int $product_id, string $name, array $cells, array $offers, array $activity, bool $has_children, int $edit_id = 0 ): array {
 		$edit = (string) call_user_func( $this->edit_url, $edit_id > 0 ? $edit_id : $product_id );
-		$link = '' === $edit ? [] : [ 'url' => $edit ];
+		$link    = '' === $edit ? [] : [ 'url' => $edit ];
+		$actions = [
+			[
+				'id'      => 'edit',
+				'enabled' => '' !== $edit,
+				'reason'  => '' !== $edit ? '' : __( 'Нет права изменять этот товар.', 'woodev-plugin-framework' ),
+			] + $link,
+		];
+
+		// A row that only waits offers its own reset. A variable product's row stands for every variation, the ones that wait
+		// for nothing included, so it offers none: the merchant opens it and resets the waiting one.
+		if ( ! $has_children && in_array( true, array_column( $activity['processes'] ?? [], 'keeps_row_open' ), true ) ) {
+			$actions[] = [
+				'id'      => Site_Products_Bulk::RESET_ROW,
+				'enabled' => true,
+			];
+		}
 
 		return [
 			'id'           => Site_Products_Ids::row_id( $account_id, $product_id ),
 			'revision'     => substr( md5( (string) wp_json_encode( [ $name, $offers ] ) ), 0, 16 ),
 			'cells'        => [ 'image' => $this->image_cell( $product_id, $name ) ] + $cells,
-			'actions'      => [
-				[
-					'id'      => 'edit',
-					'enabled' => '' !== $edit,
-					'reason'  => '' !== $edit ? '' : __( 'Нет права изменять этот товар.', 'woodev-plugin-framework' ),
-				] + $link,
-			],
+			'actions'      => $actions,
 			'selectable'   => true,
 			'has_children' => $has_children,
 			'activity'     => $activity,

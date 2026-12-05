@@ -71,6 +71,19 @@
 		font-weight: 600;
 		text-align: center;
 		pointer-events: none;
+
+		// The label stands on its own ground (#2240): it lies over whatever columns are in the middle of the row, and without
+		// one it reads as a single run with their text. It never leaves the veil: a label longer than the row ends in «…».
+		> span {
+			// `overflow: hidden` also lets this flex item shrink to the veil.
+			overflow: hidden;
+			padding: 4px 12px;
+			border-radius: wd.$radius-sm;
+			background: #fff;
+			box-shadow: 0 0 0 1px wd.$border;
+			white-space: nowrap;
+			text-overflow: ellipsis;
+		}
 	}
 }
 

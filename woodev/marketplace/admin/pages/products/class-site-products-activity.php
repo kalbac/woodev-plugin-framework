@@ -78,6 +78,13 @@ final class Site_Products_Activity {
 	private $recover;
 
 	/**
+	 * Whether a row that only waits for the marketplace stays usable ({@see \Woodev\Framework\Marketplace\Flows\Releases_Reset_Imports}).
+	 *
+	 * @var bool
+	 */
+	private $waiting_rows_open;
+
+	/**
 	 * Creates the reader.
 	 *
 	 * @since 2.1.4
@@ -89,8 +96,9 @@ final class Site_Products_Activity {
 	 * @param callable|null       $clock          Returns the Unix time; the system clock when null.
 	 * @param Bulk_Run_Store|null $runs     The bulk runs; the account line says nothing about them when null.
 	 * @param callable|null       $recover        `function ( int $account_id ): void` — the recovery check the line's read makes for a run in progress.
+	 * @param bool                $waiting_rows_open Whether the processes that only wait for the marketplace leave their row usable, since 2.1.45.
 	 */
-	public function __construct( Task_Ledger $ledger, \wpdb $db, string $sync_table, string $accounts_table, ?callable $clock = null, ?Bulk_Run_Store $runs = null, ?callable $recover = null ) {
+	public function __construct( Task_Ledger $ledger, \wpdb $db, string $sync_table, string $accounts_table, ?callable $clock = null, ?Bulk_Run_Store $runs = null, ?callable $recover = null, bool $waiting_rows_open = false ) {
 		$this->ledger         = $ledger;
 		$this->db             = $db;
 		$this->sync_table     = $sync_table;
@@ -98,6 +106,7 @@ final class Site_Products_Activity {
 		$this->clock          = $clock ?? 'time';
 		$this->runs           = $runs;
 		$this->recover        = $recover;
+		$this->waiting_rows_open = $waiting_rows_open;
 	}
 
 	/**
@@ -287,7 +296,10 @@ final class Site_Products_Activity {
 			return [];
 		}
 
-		return [ $this->process( 'card-' . $link_id, $states[ $state ][0], __( 'Карточка', 'woodev-plugin-framework' ), $states[ $state ][1] ) ];
+		$process = $this->process( 'card-' . $link_id, $states[ $state ][0], __( 'Карточка', 'woodev-plugin-framework' ), $states[ $state ][1] );
+
+		// A queued card is about to be sent; only what was sent already waits for the marketplace.
+		return [ Link_Record::STATE_QUEUED === $state ? $process : $this->waiting( $process ) ];
 	}
 
 	/**
@@ -300,7 +312,7 @@ final class Site_Products_Activity {
 		$processes = [];
 
 		foreach ( $tasks as $task ) {
-			$processes[] = $this->process( 'task-' . (int) $task['task_id'], 'waiting', __( 'Результат выгрузки', 'woodev-plugin-framework' ), __( 'Маркетплейс ещё не ответил по этому товару', 'woodev-plugin-framework' ) );
+			$processes[] = $this->waiting( $this->process( 'task-' . (int) $task['task_id'], 'waiting', __( 'Результат выгрузки', 'woodev-plugin-framework' ), __( 'Маркетплейс ещё не ответил по этому товару', 'woodev-plugin-framework' ) ) );
 		}
 
 		return $processes;
@@ -387,6 +399,18 @@ final class Site_Products_Activity {
 	}
 
 	/**
+	 * Marks a process that only waits for the marketplace's answer, when this marketplace lets the row stay usable meanwhile.
+	 *
+	 * @since 2.1.45
+	 *
+	 * @param array<string,mixed> $process Process.
+	 * @return array<string,mixed>
+	 */
+	private function waiting( array $process ): array {
+		return $this->waiting_rows_open ? $process + [ 'keeps_row_open' => true ] : $process;
+	}
+
+	/**
 	 * Groups the variations' processes by label and state. A group that failed also says why: the parent's row is closed over its
 	 * variations, so the count alone would leave its badge without a reason.
 	 *
@@ -398,11 +422,13 @@ final class Site_Products_Activity {
 
 		foreach ( $children as $child ) {
 			foreach ( $child['processes'] as $process ) {
-				$key = $process['label'] . '|' . $process['state'];
+				$open = ! empty( $process['keeps_row_open'] );
+				$key  = $process['label'] . '|' . $process['state'] . '|' . (int) $open;
 
 				$groups[ $key ] = $groups[ $key ] ?? [
 					'label'   => $process['label'],
 					'state'   => $process['state'],
+					'open'    => $open,
 					'count'   => 0,
 					'reasons' => [],
 				];
@@ -425,7 +451,8 @@ final class Site_Products_Activity {
 				$text = self::fit( $text . ': ' . implode( "\n", $group['reasons'] ) );
 			}
 
-			$processes[] = $this->process( 'group-' . $index, $group['state'], $group['label'], $text );
+			$process     = $this->process( 'group-' . $index, $group['state'], $group['label'], $text );
+			$processes[] = $group['open'] ? $this->waiting( $process ) : $process;
 		}
 
 		return array_slice( $processes, 0, Activity_Normalizer::MAX_PROCESSES );

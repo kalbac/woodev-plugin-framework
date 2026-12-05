@@ -160,6 +160,15 @@ class ActivityContractTest extends TestCase {
 		$this->assertStringNotContainsString( 'secret-token', json_encode( $out ) );
 	}
 
+	public function test_the_mark_of_a_wait_that_leaves_the_row_open_travels_only_when_set(): void {
+		$open  = Activity_States::process( 'obs-1', [ 'keeps_row_open' => true ] );
+		$plain = Activity_States::process( 'obs-2', [ 'keeps_row_open' => 1 ] );
+		$out   = Activity_Normalizer::row( $this->definition, [ 'processes' => [ $open, $plain ] ] );
+
+		$this->assertTrue( $out['processes'][0]['keeps_row_open'] );
+		$this->assertArrayNotHasKey( 'keeps_row_open', $out['processes'][1] );
+	}
+
 	public function test_markup_in_a_reason_or_label_is_stripped(): void {
 		$out = Activity_Normalizer::row(
 			$this->definition,

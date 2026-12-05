@@ -106,7 +106,7 @@ final class Site_Products_Provider implements Records_Provider, Provides_Field_O
 	 * marketplace that sells units shows an article, else null), `notes` (what the plugin says about a link, else null),
 	 * `detach_warning` (the adapter's warning of taking a link off, else '').
 	 *
-	 * @var array{adapter_id:string,marketplace:string,withheld:string[],articles:Article_Display|null,notes:Link_Notes|null,detach_warning:string}
+	 * @var array{adapter_id:string,marketplace:string,withheld:string[],articles:Article_Display|null,notes:Link_Notes|null,detach_warning:string,waiting_rows_open:bool}
 	 */
 	private $config;
 
@@ -122,7 +122,7 @@ final class Site_Products_Provider implements Records_Provider, Provides_Field_O
 	 * @param Site_Products_Bulk      $bulk       Bulk actions.
 	 * @param Warehouse_Options       $warehouses Warehouses of an account.
 	 * @param License_Gate            $license    Licence gate.
-	 * @param array<string,mixed>     $config     `adapter_id`, `marketplace`, `withheld`; for an adapter that sells units, `articles`; for one that keeps notes about links, `notes`; for one that words the warning of taking a link off, `detach_warning` (since 2.1.44).
+	 * @param array<string,mixed>     $config     `adapter_id`, `marketplace`, `withheld`; for an adapter that sells units, `articles`; for one that keeps notes about links, `notes`; for one that words the warning of taking a link off, `detach_warning` (since 2.1.44); for one whose waiting rows stay usable, `waiting_rows_open` (since 2.1.45).
 	 * @param Bulk_Run_Runner|null    $runs       Bulk runs of the «все по фильтру» mode.
 	 * @param Bulk_Run_Store|null     $run_store  Their store.
 	 */
@@ -143,6 +143,7 @@ final class Site_Products_Provider implements Records_Provider, Provides_Field_O
 			'articles'    => ( $config['articles'] ?? null ) instanceof Article_Display ? $config['articles'] : null,
 			'notes'       => ( $config['notes'] ?? null ) instanceof Link_Notes ? $config['notes'] : null,
 			'detach_warning' => (string) ( $config['detach_warning'] ?? '' ),
+			'waiting_rows_open' => ! empty( $config['waiting_rows_open'] ),
 		];
 	}
 
@@ -162,7 +163,7 @@ final class Site_Products_Provider implements Records_Provider, Provides_Field_O
 	 * @return array<string,mixed>
 	 */
 	public function get_definition( array $context ): array {
-		return Site_Products_Definition::build( $this->account_options(), $this->config['marketplace'], $this->category_options(), $this->config['withheld'], $this->config['detach_warning'] );
+		return Site_Products_Definition::build( $this->account_options(), $this->config['marketplace'], $this->category_options(), $this->config['withheld'], $this->config['detach_warning'], $this->config['waiting_rows_open'] );
 	}
 
 	/**
@@ -344,15 +345,19 @@ final class Site_Products_Provider implements Records_Provider, Provides_Field_O
 			return $this->stop_preview( $context, $payload );
 		}
 
-		$call = $this->prepare( $context, $action, $ids, $payload );
+		$row    = Site_Products_Bulk::RESET_ROW === $action;
+		$action = self::planned( $action );
+		$call   = $this->prepare( $context, $action, $ids, $payload );
+		$result = $this->bulk->preview( $call['account'], $action, $call['offers'], $call['editable'], $call['warehouse'], $call['category'] );
 
-		return $this->bulk->preview( $call['account'], $action, $call['offers'], $call['editable'], $call['warehouse'], $call['category'] );
+		return $row ? [ 'hide_counts' => true ] + $result : $result;
 	}
 
 	/**
 	 * Replans from current state and applies an action.
 	 *
 	 * @since 2.1.4
+	 * @since 2.1.45 An accepted reset of a waiting row answers with the rows as they are now.
 	 *
 	 * @param array<string,string> $context Resolved context.
 	 * @param string               $action  Action id.
@@ -375,9 +380,19 @@ final class Site_Products_Provider implements Records_Provider, Provides_Field_O
 			return $this->hide_apply( $context, $payload );
 		}
 
-		$call = $this->prepare( $context, $action, $ids, $payload );
+		$row    = Site_Products_Bulk::RESET_ROW === $action;
+		$action = self::planned( $action );
+		$call   = $this->prepare( $context, $action, $ids, $payload );
+		$result = $this->bulk->apply( $call['account'], $action, $call['offers'], $call['editable'], $call['warehouse'], $call['category'] );
 
-		return $this->bulk->apply( $call['account'], $action, $call['offers'], $call['editable'], $call['warehouse'], $call['category'] );
+		if ( ! $row ) {
+			return $result;
+		}
+
+		$result = [ 'hide_counts' => true ] + $result;
+
+		// The row's wait ended with the reset: without its rows the badge and the button would stay until the next refresh.
+		return $result['accepted'] > 0 ? $result + [ 'rows' => $this->rows_after_reset( $call['account'], $ids ) ] : $result;
 	}
 
 	/**
@@ -549,6 +564,16 @@ final class Site_Products_Provider implements Records_Provider, Provides_Field_O
 			'options'     => array_slice( $options, 0, 100 ),
 			'next_cursor' => null,
 		];
+	}
+
+	/**
+	 * The action the bulk engine runs: a waiting row's own button is the bulk «Сбросить состояние» of one row.
+	 *
+	 * @param string $action Action id.
+	 * @return string
+	 */
+	private static function planned( string $action ): string {
+		return Site_Products_Bulk::RESET_ROW === $action ? Site_Products_Bulk::RESET : $action;
 	}
 
 	/**
@@ -904,6 +929,23 @@ final class Site_Products_Provider implements Records_Provider, Provides_Field_O
 		}
 
 		return $rows;
+	}
+
+	/**
+	 * The rows a reset of the asked ones redraws: each of them, and the variable product above a variation.
+	 *
+	 * @since 2.1.45
+	 *
+	 * @param Account  $account Account.
+	 * @param string[] $row_ids Row ids that were reset.
+	 * @return array<int,array<string,mixed>>
+	 */
+	private function rows_after_reset( Account $account, array $row_ids ): array {
+		$products = $this->products_of( $account->id(), $row_ids );
+		$parents  = array_column( $this->reader->kinds( $products['variations'] ), 'parent' );
+		$listed   = array_values( array_unique( array_map( 'intval', array_merge( $products['listed'], $parents ) ) ) );
+
+		return array_merge( $this->parent_rows( $account, $listed ), $this->variation_rows( $account, $products['variations'] ) );
 	}
 
 	/**

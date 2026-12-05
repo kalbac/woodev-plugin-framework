@@ -285,12 +285,14 @@ final class Site_Products_Module {
 		$withheld = self::withheld_actions( $adapter );
 		$runner   = self::bulk_runner( $plugin, $accounts, $db );
 		$runs     = new Bulk_Run_Store( $db, $table( 'bulk_runs' ) );
+		// A marketplace that forgets a reset card's wait lets the merchant act past a row that only waits for its answer.
+		$waiting = Capability::has_catalog( $adapter ) && $adapter->card_lifecycle() instanceof Releases_Reset_Imports;
 
 		return new Site_Products_Provider(
 			$accounts,
 			$reader,
 			new Site_Products_Selection( $reader ),
-			new Site_Products_Activity( $ledger, $db, $table( 'sync_state' ), $table( 'accounts' ), null, $runs, [ $runner, 'recover' ] ),
+			new Site_Products_Activity( $ledger, $db, $table( 'sync_state' ), $table( 'accounts' ), null, $runs, [ $runner, 'recover' ], $waiting ),
 			$bulk,
 			new Warehouse_Options( new Wpdb_Catalog_Cache( $db, $table( 'catalog_cache' ) ) ),
 			$license,
@@ -298,6 +300,7 @@ final class Site_Products_Module {
 				'adapter_id'  => $adapter->id(),
 				'marketplace' => $adapter->settings_descriptor()->marketplace_name(),
 				'withheld'    => $withheld,
+				'waiting_rows_open' => $waiting,
 				'articles'    => $adapter instanceof Sellable_Units ? new Article_Display( $adapter, self::card_store( $plugin, $adapter, $db ) ) : null,
 				'notes'       => $adapter instanceof Link_Notes ? $adapter : null,
 				'detach_warning' => Detach_Warning_Text::own( $adapter ),

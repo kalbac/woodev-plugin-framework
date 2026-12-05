@@ -85,15 +85,24 @@ final class Seller_Action_Field {
 	private $options_source;
 
 	/**
+	 * Whether the dialog folds the help under «Подробнее».
+	 *
+	 * @var bool
+	 */
+	private $help_collapsed;
+
+	/**
 	 * Declares a field.
 	 *
 	 * @since 2.1.27
+	 * @since 2.1.45 Takes `help_collapsed`.
 	 *
 	 * @param string              $id    Field id: lower-case letters, digits, `_` and `-`, at most 32.
 	 * @param string              $label Label, translated.
 	 * @param string              $type  One of {@see self::TEXT}, {@see self::TEXTAREA}, {@see self::CODE}, {@see self::SELECT}.
-	 * @param array<string,mixed> $args  Optional: `required` (bool), `help` (string), `options` (value => label) or
-	 *                                   `options_source` (true) for a list.
+	 * @param array<string,mixed> $args  Optional: `required` (bool), `help` (string), `help_collapsed` (bool: the dialog folds a
+	 *                                   long help under «Подробнее»), `options` (value => label) or `options_source` (true) for
+	 *                                   a list.
 	 * @throws \InvalidArgumentException When the declaration cannot work.
 	 */
 	public function __construct( string $id, string $label, string $type = self::TEXT, array $args = [] ) {
@@ -121,6 +130,7 @@ final class Seller_Action_Field {
 		$this->help           = (string) ( $args['help'] ?? '' );
 		$this->options        = $options;
 		$this->options_source = $source;
+		$this->help_collapsed = '' !== $this->help && true === ( $args['help_collapsed'] ?? false );
 	}
 
 	/**
@@ -166,6 +176,15 @@ final class Seller_Action_Field {
 	 */
 	public function help(): string {
 		return $this->help;
+	}
+
+	/**
+	 * @since 2.1.45
+	 *
+	 * @return bool Whether the dialog folds the help under «Подробнее»; false when there is no help.
+	 */
+	public function is_help_collapsed(): bool {
+		return $this->help_collapsed;
 	}
 
 	/**

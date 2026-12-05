@@ -64,6 +64,14 @@ final class Site_Products_Bulk {
 	public const RESET           = 'reset';
 
 	/**
+	 * «Сбросить состояние» as the button of one waiting row; the provider runs it as {@see self::RESET}. Row and bulk actions share
+	 * one id space, hence an id of its own.
+	 *
+	 * @since 2.1.45
+	 */
+	public const RESET_ROW = 'reset_row';
+
+	/**
 	 * The two price actions of #1797: drop a link's own price (a v1 migration leaves them on thousands of products), and pull the
 	 * marketplace's prices into the shop once.
 	 *

@@ -404,6 +404,7 @@ final class Site_Orders_Definition {
 			'date_from'              => __( 'С', 'woodev-plugin-framework' ),
 			'date_to'                => __( 'По', 'woodev-plugin-framework' ),
 			'action_cancel'          => __( 'Отмена', 'woodev-plugin-framework' ),
+			'action_help_more'       => __( 'Подробнее', 'woodev-plugin-framework' ),
 			'action_close'           => __( 'Закрыть', 'woodev-plugin-framework' ),
 			'action_preview'         => __( 'Проверить', 'woodev-plugin-framework' ),
 			'action_planning'        => __( 'Проверяем заказ…', 'woodev-plugin-framework' ),

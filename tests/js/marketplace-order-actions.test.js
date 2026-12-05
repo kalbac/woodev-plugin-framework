@@ -9,7 +9,7 @@ const SCRIPT = path.join( __dirname, '../../woodev/marketplace/assets/js/admin/o
 
 const DIALOG = `
 	<dialog id="woodev-mp-action-dialog" data-url="https://x.test/ajax" data-button=".woodev-mp-action" data-sending="Sending"
-		data-loading="Loading" data-choose="Choose" data-close="Close" data-code-hint="Keys hint" data-failed="No answer" data-foreign="Replaced (HTTP %d)"
+		data-loading="Loading" data-choose="Choose" data-close="Close" data-code-hint="Keys hint" data-more="More" data-failed="No answer" data-foreign="Replaced (HTTP %d)"
 		data-stale="Stale">
 		<h2 id="woodev-mp-action-title"></h2>
 		<p id="woodev-mp-action-text"></p>
@@ -135,6 +135,20 @@ describe( 'seller action dialog', () => {
 
 		expect( document.querySelector( '[data-field="sgtin"]' ).hasAttribute( 'aria-describedby' ) ).toBe( false );
 		expect( document.getElementById( 'woodev-mp-action-fields' ).textContent ).not.toContain( 'Keys hint' );
+	} );
+
+	test( 'a help that asks to be folded sits closed under the field, and the keyboard hint of a code stays in sight', () => {
+		button( { ...CONFIG, fields: [ { ...CONFIG.fields[ 0 ], help: 'Where to find the code', collapse: true } ] } ).click();
+
+		const input = document.querySelector( '[data-field="sgtin"]' );
+		const more = document.querySelector( '#woodev-mp-action-fields details' );
+		const hint = document.getElementById( input.getAttribute( 'aria-describedby' ) );
+
+		expect( more.open ).toBe( false );
+		expect( more.querySelector( 'summary' ).textContent ).toBe( 'More' );
+		expect( more.querySelector( '.description' ).textContent ).toBe( 'Where to find the code' );
+		expect( hint.textContent ).toBe( 'Keys hint' );
+		expect( hint.closest( 'details' ) ).toBeNull();
 	} );
 
 	test( 'a scanner that types Tab between the parts of a code keeps the whole code in the field and sends nothing', async () => {

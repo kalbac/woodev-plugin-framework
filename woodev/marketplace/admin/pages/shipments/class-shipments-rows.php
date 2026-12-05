@@ -186,6 +186,9 @@ final class Shipments_Rows {
 	}
 
 	/**
+	 * The title, the marketplace's number (when the title is not the number) and the kind. The number and the kind are `full`: a
+	 * merchant reads the supply number whole, so neither is ever cut to «…».
+	 *
 	 * @param Shipment_Contents $contents Shipment.
 	 * @return array<int,array<string,mixed>>
 	 */
@@ -194,11 +197,11 @@ final class Shipments_Rows {
 		$cell     = [ self::text( $shipment->title() ) ];
 
 		if ( '' !== $shipment->name() ) {
-			$cell[] = self::text( $shipment->id() );
+			$cell[] = self::text( $shipment->id() ) + [ 'full' => true ];
 		}
 
 		if ( '' !== $shipment->kind_label() ) {
-			$cell[] = self::text( $shipment->kind_label() );
+			$cell[] = self::text( $shipment->kind_label() ) + [ 'full' => true ];
 		}
 
 		return $cell;

@@ -484,4 +484,28 @@ final class ShipmentsPageTest extends Shipments_Test_Case {
 			$this->list_body( $query )['rows']
 		);
 	}
+
+	public function test_creating_a_shipment_counts_nothing_and_a_bulk_move_does(): void {
+		$create = $this->provider()->preview( $this->context(), 'create', [], [ 'name' => 'Понедельник' ] );
+		$done   = $this->provider()->apply( $this->context(), 'create', [], [ 'name' => 'Понедельник' ] );
+
+		$this->assertTrue( $create['hide_counts'] );
+		$this->assertTrue( $done['hide_counts'] );
+
+		$this->stocked();
+		$rows    = $this->child_rows( 'S-1' );
+		$payload = [ 'target' => Wpdb_Shipment_Store::key( 'S-2' ) ];
+
+		$this->assertTrue( $this->provider()->preview( $this->context(), 'move', [ $rows[0]['id'] ], $payload )['hide_counts'] );
+		$this->assertArrayNotHasKey( 'hide_counts', $this->provider()->preview( $this->context(), 'bulk-move', [ $rows[0]['id'] ], $payload ) );
+	}
+
+	public function test_the_number_of_a_shipment_is_never_cut(): void {
+		$this->stocked();
+
+		$cell = $this->list_body( [ 'search' => 'S-1' ] )['rows'][0]['cells']['name'];
+
+		$this->assertSame( 'S-1', $cell[1]['value'] );
+		$this->assertTrue( $cell[1]['full'] );
+	}
 }

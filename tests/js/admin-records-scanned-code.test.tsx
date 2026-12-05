@@ -74,16 +74,17 @@ function action(
 	};
 }
 
-function Dialog( { opened }: { opened: ActionDescriptor } ) {
+function Dialog( { opened, shown }: { opened: ActionDescriptor; shown: TableHandle } ) {
 	const flow = useActionFlow();
 	// eslint-disable-next-line react-hooks/exhaustive-deps
-	useEffect( () => flow.begin( opened, [ 'r1' ], 'r1', table ), [] );
+	useEffect( () => flow.begin( opened, [ 'r1' ], 'r1', shown ), [] );
 
-	return <ActionDialog flow={ flow } table={ table } />;
+	return <ActionDialog flow={ flow } table={ shown } />;
 }
 
-async function open( opened: ActionDescriptor ) {
-	render( <Dialog opened={ opened } /> );
+async function open( opened: ActionDescriptor, messages: Record< string, string > = {} ) {
+	const shown = { ...table, messages: { ...table.messages, ...messages } };
+	render( <Dialog opened={ opened } shown={ shown } /> );
 	const dialog = await screen.findByRole( 'dialog' );
 
 	return {
@@ -172,6 +173,28 @@ describe( 'scanned code in an action dialog', () => {
 		expect( input ).toHaveAccessibleDescription(
 			'Код с упаковки Подсказка про клавиши'
 		);
+	} );
+
+	test( 'a long help declared as folded waits under «Подробнее», the keyboard hint stays on screen (#2240)', async () => {
+		const { dialog, input } = await open(
+			action( {}, { scanned_code: true, help: 'Длинная инструкция про сканер', help_collapsed: true } ),
+			{ action_help_more: 'Подробнее' }
+		);
+		const fold = within( dialog ).getByText( 'Подробнее' ).closest( 'details' ) as HTMLDetailsElement;
+
+		expect( fold.open ).toBe( false );
+		expect( fold ).toHaveTextContent( 'Длинная инструкция про сканер' );
+		expect( within( dialog ).getAllByText( 'Длинная инструкция про сканер' ) ).toHaveLength( 1 );
+		expect( input ).toHaveAccessibleDescription( 'Подсказка про клавиши' );
+	} );
+
+	test( 'without a word for the fold the help stays where it was', async () => {
+		const { dialog } = await open(
+			action( {}, { help: 'Длинная инструкция', help_collapsed: true } )
+		);
+
+		expect( dialog.querySelector( 'details' ) ).toBeNull();
+		expect( within( dialog ).getByText( 'Длинная инструкция' ) ).toBeVisible();
 	} );
 
 	test( 'Shift+Tab leaves the field, Enter on confirm is cancelled and a click sends the code as typed', async () => {

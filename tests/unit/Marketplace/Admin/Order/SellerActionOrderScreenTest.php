@@ -486,8 +486,18 @@ final class SellerActionOrderScreenTest extends TestCase {
 
 		ob_start();
 		$this->buttons()->print_dialog();
+		$html = (string) ob_get_clean();
 
-		$this->assertStringContainsString( 'data-code-hint="Tab записывается в код, Shift+Tab — выйти из поля. Enter код не отправляет: кнопку подтверждения нажимайте пробелом."', (string) ob_get_clean() );
+		$this->assertStringContainsString( 'data-code-hint="Tab записывается в код, Shift+Tab — выйти из поля. Enter код не отправляет: кнопку подтверждения нажимайте пробелом."', $html );
+		$this->assertStringContainsString( 'data-more="Подробнее"', $html );
+	}
+
+	public function test_a_field_folds_its_help_only_when_asked_and_when_there_is_help(): void {
+		$long = new \Woodev\Framework\Marketplace\Admin\Order\Seller_Action_Field( 'code', 'Код', 'code', [ 'help' => 'Отсканируйте код.', 'help_collapsed' => true ] );
+		$bare = new \Woodev\Framework\Marketplace\Admin\Order\Seller_Action_Field( 'code', 'Код', 'code', [ 'help_collapsed' => true ] );
+		$open = new \Woodev\Framework\Marketplace\Admin\Order\Seller_Action_Field( 'code', 'Код', 'code', [ 'help' => 'Отсканируйте код.' ] );
+
+		$this->assertSame( [ true, false, false ], [ $long->is_help_collapsed(), $bare->is_help_collapsed(), $open->is_help_collapsed() ] );
 	}
 
 	/**

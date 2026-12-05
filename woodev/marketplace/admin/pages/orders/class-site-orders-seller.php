@@ -199,6 +199,7 @@ final class Site_Orders_Seller {
 	 * The plan of an action over the asked orders. Calls no marketplace.
 	 *
 	 * @since 2.1.27
+	 * @since 2.1.45 An action on one order or one unit draws no counts and no sentence about them.
 	 *
 	 * @param Account             $account   Account.
 	 * @param string              $engine_id Action id.
@@ -221,14 +222,14 @@ final class Site_Orders_Seller {
 			'eligible'  => count( $plan->targets() ),
 			'skipped'   => count( $plan->skipped() ),
 			'groups'    => $this->groups( [], $plan->skipped() ),
-			'messages'  => [ 'summary' => self::counted_sentence() ],
-		];
+		] + self::counting( $engine_id );
 	}
 
 	/**
 	 * Applies an action to the asked orders.
 	 *
 	 * @since 2.1.27
+	 * @since 2.1.45 An action on one order or one unit draws no counts and no sentence about them.
 	 *
 	 * @param Account             $account   Account.
 	 * @param string              $engine_id Action id.
@@ -252,8 +253,7 @@ final class Site_Orders_Seller {
 			'skipped'   => count( $report->skipped() ),
 			'failed'    => count( $report->failed() ),
 			'groups'    => $this->groups( $report->failed(), $report->skipped() ),
-			'messages'  => [ 'summary' => self::counted_sentence() ],
-		];
+		] + self::counting( $engine_id );
 	}
 
 	/**
@@ -315,10 +315,28 @@ final class Site_Orders_Seller {
 			'interaction'    => 'dialog',
 			'scope'          => 'selection',
 			'capability'     => $capability,
-			'scope_sentence' => mb_substr( $action->confirmation(), 0, Records_Definition::MAX_STRING_LENGTH ),
+			'scope_sentence' => mb_substr( self::reach( $action, $prefix ), 0, Records_Definition::MAX_STRING_LENGTH ),
 			'confirm_label'  => $action->label(),
 			'fields'         => array_map( [ self::class, 'field' ], $action->fields() ),
 		];
+	}
+
+	/**
+	 * The sentence a dialog opens with: the action's own confirmation. The dialog of one order or one unit draws no counts,
+	 * so without a confirmation it would be empty: it then says what the action reaches.
+	 *
+	 * @param Seller_Action $action Action.
+	 * @param string        $prefix Id prefix of the place.
+	 * @return string
+	 */
+	private static function reach( Seller_Action $action, string $prefix ): string {
+		if ( '' !== $action->confirmation() || self::BULK_PREFIX === $prefix ) {
+			return $action->confirmation();
+		}
+
+		return self::UNIT_PREFIX === $prefix
+			? __( 'Действие будет выполнено для этой позиции.', 'woodev-plugin-framework' )
+			: __( 'Действие будет выполнено для всех товаров этого заказа.', 'woodev-plugin-framework' );
 	}
 
 	/**
@@ -343,6 +361,10 @@ final class Site_Orders_Seller {
 			'required' => $field->is_required(),
 			'help'     => $field->help(),
 		];
+
+		if ( $field->is_help_collapsed() ) {
+			$definition['help_collapsed'] = true;
+		}
 
 		if ( Seller_Action_Field::CODE === $field->type() ) {
 			$definition['scanned_code']    = true;
@@ -415,6 +437,19 @@ final class Site_Orders_Seller {
 		$text = '№ ' . $order->get_order_number() . ( '' === $unit ? '' : ': ' . $unit );
 
 		return mb_substr( $text, 0, Action_Response::MAX_SHORT_LENGTH );
+	}
+
+	/**
+	 * How a plan or a report shows its numbers: only a bulk action has a selection to count, so one order or one unit shows
+	 * the reasons alone.
+	 *
+	 * @param string $engine_id Action id.
+	 * @return array<string,mixed>
+	 */
+	private static function counting( string $engine_id ): array {
+		return 0 === strpos( $engine_id, self::BULK_PREFIX )
+			? [ 'messages' => [ 'summary' => self::counted_sentence() ] ]
+			: [ 'hide_counts' => true ];
 	}
 
 	/**
