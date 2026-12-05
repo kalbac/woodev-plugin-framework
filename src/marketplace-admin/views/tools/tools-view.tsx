@@ -4,7 +4,8 @@
  *
  * The page is ONE white card (the wrapper rule of every marketplace page) with an intro sentence on top; each tool is a card
  * inside it, as on Woodev → Настройки → Доставка → «Инструменты»: its title, its description and its button. The button shows
- * the tool's own label and still opens the preview first; nothing runs before the confirm.
+ * the tool's own label and still opens the preview first; nothing runs before the confirm. A card also carries the server's
+ * sentence about the last run, when the plugin gives one; it is read with the page and read again after a run.
  *
  * Every sentence comes from the server's `messages`; a running background run on the account is read again every few
  * seconds until it ends, and disables the tools that take the claim.
@@ -142,6 +143,7 @@ export function ToolsView( { menu }: PageViewProps ) {
 						<div key={ tool.id } className="woodev-group woodev-tools-view__tool" data-tool={ tool.id }>
 							<h3 className="woodev-group__title">{ tool.title }</h3>
 							<p className="woodev-group__desc">{ tool.description }</p>
+							{ tool.last_run && <p className="woodev-group__desc woodev-tools-view__last-run">{ tool.last_run }</p> }
 							{ tool.disabled && <Notice status="warning" isDismissible={ false }>{ tool.disabled_reason }<ProblemsLink status="warning" /></Notice> }
 							<Button variant="secondary" disabled={ ! canPreview( tool, accountId ) || pending } onClick={ () => openPreview( tool ) }>
 								{ tool.button }

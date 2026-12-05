@@ -615,6 +615,11 @@ $marketplace-label-col: 280px;
 	}
 }
 
+// When the tool last ran and how it ended: a quiet line between the description and the button.
+.woodev-tools-view .woodev-tools-view__last-run {
+	color: #50575e;
+}
+
 // The preview of a tool sits inside its card, under the first button.
 .woodev-tools-view .woodev-tools-view__preview {
 	margin: wd.$gap 0 0;

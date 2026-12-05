@@ -10421,6 +10421,12 @@ msgstr ""
 msgid "Сейчас по аккаунту идёт фоновая работа. Инструмент станет доступен, когда она закончится."
 msgstr ""
 
+#. translators: 1: date and time of the run, 2: how it ended.
+#: marketplace/admin/pages/tools/class-tool.php:224
+#, php-format
+msgid "Последний запуск: %1$s — %2$s"
+msgstr ""
+
 #: marketplace/admin/pages/tools/class-tool-runner.php:88
 #: marketplace/admin/pages/tools/class-tools-controller.php:318
 msgid "Такого инструмента нет."

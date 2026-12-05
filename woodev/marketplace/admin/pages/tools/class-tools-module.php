@@ -102,7 +102,7 @@ final class Tools_Module {
 			$registry,
 			$activity,
 			$runner,
-			new Tool_Catalogue( $registry, $activity, $hold )
+			new Tool_Catalogue( $registry, $activity, $hold, [ $plugin, 'log_error' ] )
 		);
 	}
 

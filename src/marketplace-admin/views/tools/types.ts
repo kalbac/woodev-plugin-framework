@@ -17,6 +17,8 @@ export interface ToolRow {
 	takes_claim: boolean;
 	disabled: boolean;
 	disabled_reason: string;
+	/** The sentence about the last run on the chosen account; empty when there is none. */
+	last_run: string;
 }
 
 /** The account line: whether a background run holds the account claim. */
