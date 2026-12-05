@@ -30,6 +30,8 @@ $shop_package = Shop_Currency::package( $package );
 - **Contract of the opt-in:** quote in the shop currency; a calculator currency comes from
   `get_option( 'woocommerce_currency' )`.
 - Without the opt-in a percentage markup on the order amount and the declared value stay in the buyer's currency.
+- The opt-in itself is part of the cache identity (`shop_currency_carrier`): both modes see the same converted
+  amounts, so without it the release that switches a method on keeps serving the old mode's quote.
 - The raw package and the currency code do not identify the conversion, so the rate-cache key carries the converted
   amounts (`shop_amounts`); without them a moved exchange rate hits a stale rate.
 - The framework converts inside the method only. Rewriting the package on `woocommerce_cart_shipping_packages`

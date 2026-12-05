@@ -360,6 +360,67 @@ final class ShopCurrencyTest extends TestCase {
 	}
 
 	/**
+	 * Keeps what is written to transients, so a second quote can hit the first one's rate.
+	 *
+	 * @return void
+	 */
+	private function keep_transients(): void {
+		$transients = [];
+
+		Functions\when( 'get_transient' )->alias(
+			static function ( $key ) use ( &$transients ) {
+				return $transients[ $key ] ?? false;
+			}
+		);
+		Functions\when( 'set_transient' )->alias(
+			static function ( $key, $value ) use ( &$transients ): bool {
+				$transients[ $key ] = $value;
+
+				return true;
+			}
+		);
+	}
+
+	/**
+	 * A release that switches the opt-in on (or a rollback that switches it off) prices another package: the rate
+	 * cached in the old mode must not answer. The markup is 10% of 12.50 off and of 1000 on.
+	 *
+	 * @return array<string, array{0: bool, 1: float, 2: float}>
+	 */
+	public function mode_switches(): array {
+		return [
+			'the method opts in'  => [ false, 101.25, 200.0 ],
+			'the method opts out' => [ true, 200.0, 101.25 ],
+		];
+	}
+
+	/**
+	 * @dataProvider mode_switches
+	 *
+	 * @param bool  $opted_in_first whether the first quote is made with the opt-in.
+	 * @param float $before         its cost.
+	 * @param float $after          the cost after the switch.
+	 * @return void
+	 */
+	public function test_a_cached_rate_does_not_survive_a_switched_opt_in( bool $opted_in_first, float $before, float $after ): void {
+		$this->keep_transients();
+		$this->pay_in( 'USD', 0.0125 );
+
+		$quote = function ( bool $opted_in ): float {
+			$features = [ Shipping_Method::FEATURE_MARKUP, Shipping_Method::FEATURE_RATE_CACHE ];
+
+			if ( $opted_in ) {
+				$features[] = Shipping_Method::FEATURE_SHOP_CURRENCY;
+			}
+
+			return (float) $this->cost( $this->method( $features, [ 'fee' => '10%' ] ), $this->package( 12.5 ) );
+		};
+
+		$this->assertSame( $before, $quote( $opted_in_first ) );
+		$this->assertSame( $after, $quote( ! $opted_in_first ) );
+	}
+
+	/**
 	 * The conversion moves while the buyer's package and currency stay the same.
 	 *
 	 * @return array<string, array{0: string}>
@@ -381,20 +442,7 @@ final class ShopCurrencyTest extends TestCase {
 	 * @return void
 	 */
 	public function test_a_cached_rate_does_not_survive_a_changed_conversion( string $converter ): void {
-		$transients = [];
-
-		Functions\when( 'get_transient' )->alias(
-			static function ( $key ) use ( &$transients ) {
-				return $transients[ $key ] ?? false;
-			}
-		);
-		Functions\when( 'set_transient' )->alias(
-			static function ( $key, $value ) use ( &$transients ): bool {
-				$transients[ $key ] = $value;
-
-				return true;
-			}
-		);
+		$this->keep_transients();
 
 		$this->active_currency = 'USD';
 

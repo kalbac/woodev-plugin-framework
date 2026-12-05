@@ -3391,7 +3391,8 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Method' ) ) :
 		 *               by the `cod` flag unless the method declared {@see self::FEATURE_GATEWAY_DEPENDENT_PRICE}.
 		 *               The instance settings are the saved row, not the array WooCommerce writes into on read.
 		 * @since 2.1.39 With `woocommerce_shipping_{id}_instance_option` hooked, the filtered settings are keyed too.
-		 * @since 2.1.40 While the buyer pays in another currency, the converted shop-currency amounts are keyed too.
+		 * @since 2.1.40 While the buyer pays in another currency, the converted shop-currency amounts are keyed too, and
+		 *              whether the carrier declared {@see self::FEATURE_SHOP_CURRENCY}.
 		 *
 		 * @param array $package WooCommerce shipping package.
 		 *
@@ -3411,6 +3412,8 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Method' ) ) :
 
 			if ( $calculated !== $package ) {
 				$context['shop_amounts'] = Shop_Currency::money_values( $calculated );
+				// which of the two packages the carrier prices: a method that has just switched must not reuse the old quote
+				$context['shop_currency_carrier'] = $this->supports_shop_currency();
 			}
 
 			// a shop filter may answer a setting differently per buyer; without one the key stays what it was
