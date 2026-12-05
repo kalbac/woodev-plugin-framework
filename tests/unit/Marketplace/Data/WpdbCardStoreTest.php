@@ -14,6 +14,7 @@ use Woodev\Framework\Marketplace\Data\Claim_Fence;
 use Woodev\Framework\Marketplace\Data\Link_Record;
 use Woodev\Framework\Marketplace\Data\Wpdb_Card_Store;
 use Woodev\Tests\Unit\Marketplace\Data\Support\Sqlite_Tables;
+use Woodev\Tests\Unit\Marketplace\Support\Sqlite_Options;
 use Woodev\Tests\Unit\Marketplace\Support\Sqlite_Wpdb;
 
 /**
@@ -29,17 +30,12 @@ final class WpdbCardStoreTest extends TestCase {
 	private const NOW     = 1794139200;
 	private const FAMILY  = 'woodev_fake-seller_';
 
+	use Sqlite_Options;
+
 	/**
 	 * @var Sqlite_Wpdb
 	 */
 	private $db;
-
-	/**
-	 * Options, name => value.
-	 *
-	 * @var array<string,mixed>
-	 */
-	private $options = [];
 
 	/**
 	 * @var int
@@ -50,31 +46,12 @@ final class WpdbCardStoreTest extends TestCase {
 		parent::setUp();
 		Monkey\setUp();
 
-		$this->options = [];
-		$this->now     = self::NOW;
-		$this->db      = new Sqlite_Wpdb();
+		$this->now = self::NOW;
+		$this->db  = new Sqlite_Wpdb();
 		Sqlite_Tables::install( $this->db );
+		$this->install_options( $this->db );
 
 		Functions\when( 'wp_json_encode' )->alias( 'json_encode' );
-		Functions\when( 'get_option' )->alias(
-			function ( string $name, $fallback = false ) {
-				return array_key_exists( $name, $this->options ) ? $this->options[ $name ] : $fallback;
-			}
-		);
-		Functions\when( 'update_option' )->alias(
-			function ( string $name, $value ): bool {
-				$this->options[ $name ] = $value;
-
-				return true;
-			}
-		);
-		Functions\when( 'delete_option' )->alias(
-			function ( string $name ): bool {
-				unset( $this->options[ $name ] );
-
-				return true;
-			}
-		);
 	}
 
 	protected function tearDown(): void {
@@ -461,7 +438,7 @@ final class WpdbCardStoreTest extends TestCase {
 		$this->refresh( [ $this->row( 'O-1' ) ] );
 		$this->refresh( [ $this->row( 'O-2' ) ], self::OTHER );
 
-		$this->assertSame( [ self::FAMILY . 'cards_list_' . self::ACCOUNT, self::FAMILY . 'cards_list_' . self::OTHER ], array_keys( $this->options ) );
+		$this->assertSame( [ self::FAMILY . 'cards_list_' . self::ACCOUNT, self::FAMILY . 'cards_list_' . self::OTHER ], $this->option_names() );
 
 		$store = $this->store();
 		while ( $store->delete_account( self::ACCOUNT, 1 ) > 0 ) { // phpcs:ignore Generic.CodeAnalysis.EmptyStatement.DetectedWhile -- Drains in batches.
@@ -470,7 +447,14 @@ final class WpdbCardStoreTest extends TestCase {
 
 		$this->assertFalse( $store->has_list( self::ACCOUNT ) );
 		$this->assertTrue( $store->has_list( self::OTHER ) );
-		$this->assertSame( [ self::FAMILY . 'cards_list_' . self::OTHER ], array_keys( $this->options ) );
+		$this->assertSame( [ self::FAMILY . 'cards_list_' . self::OTHER ], $this->option_names() );
+	}
+
+	/**
+	 * @return string[] Names of the stored options.
+	 */
+	private function option_names(): array {
+		return array_column( $this->db->rows( 'SELECT option_name FROM wp_options ORDER BY option_name' ), 'option_name' );
 	}
 
 	public function test_a_refused_write_throws(): void {
@@ -509,18 +493,7 @@ final class WpdbCardStoreTest extends TestCase {
 	}
 
 	public function test_a_fenced_sweep_of_a_run_whose_claim_was_taken_over_deletes_nothing(): void {
-		$accounts = Sqlite_Tables::table( 'accounts' );
-		$this->db->insert(
-			$accounts,
-			[
-				'account_id'         => self::ACCOUNT,
-				'external_id'        => 'cab-7',
-				'secret_enc'         => '',
-				'notification_token' => str_repeat( 'n', 32 ),
-				'claim_token'        => str_repeat( 'b', 32 ),
-				'claim_until'        => gmdate( 'Y-m-d H:i:s', self::NOW + 120 ),
-			]
-		);
+		$accounts = $this->claimed_account( str_repeat( 'b', 32 ) );
 		$this->refresh( [ $this->row( 'KEPT' ) ] );
 
 		$store = $this->store();
@@ -531,5 +504,72 @@ final class WpdbCardStoreTest extends TestCase {
 		$this->assertSame( [ 'KEPT' ], self::articles( $store->page( self::ACCOUNT, null, '', 1, 20 ) ) );
 
 		$this->assertSame( 1, $store->finish_refresh( self::ACCOUNT, $run, self::NOW, new Claim_Fence( $accounts, str_repeat( 'b', 32 ) ) ), 'the owner sweeps' );
+	}
+
+	public function test_claimed_rows_and_records_are_written_only_while_the_claim_is_the_runs_and_has_not_expired(): void {
+		$accounts = $this->claimed_account( str_repeat( 'b', 32 ) );
+		$store    = $this->store();
+		$other    = $store->claimed_writes( self::ACCOUNT, new Claim_Fence( $accounts, str_repeat( 'a', 32 ) ) );
+		$owner    = $store->claimed_writes( self::ACCOUNT, new Claim_Fence( $accounts, str_repeat( 'b', 32 ) ) );
+
+		$store->upsert( self::ACCOUNT, [ $this->row( 'LATE' ) ], 1, 1, self::NOW, $other );
+		$store->touch( self::ACCOUNT, self::NOW, $other );
+
+		$this->assertSame( 0, $store->count( self::ACCOUNT ) );
+		$this->assertFalse( $store->is_refreshing( self::ACCOUNT ) );
+
+		$store->upsert( self::ACCOUNT, [ $this->row( 'ONE' ), $this->row( 'TWO', '', [ 'price' => '10' ] ) ], 1, 1, self::NOW, $owner );
+		$store->upsert( self::ACCOUNT, [ $this->row( 'TWO', 'Renamed' ) ], 1, 0, self::NOW, $owner );
+		$store->touch( self::ACCOUNT, self::NOW, $owner );
+
+		$this->assertSame( [ 'ONE', 'TWO' ], self::articles( $store->page( self::ACCOUNT, null, '', 1, 20 ) ), 'a known card keeps its place' );
+		$this->assertSame( 'Renamed', $store->find( self::ACCOUNT, Wpdb_Card_Store::key( 'TWO' ) )['name'] );
+		$this->assertTrue( $store->is_refreshing( self::ACCOUNT ) );
+
+		$this->now += 121;
+
+		$store->upsert( self::ACCOUNT, [ $this->row( 'EXPIRED' ) ], 1, 3, $this->now, $owner );
+
+		$this->assertSame( 2, $store->count( self::ACCOUNT ) );
+		$this->assertFalse( $owner->held() );
+	}
+
+	public function test_a_takeover_between_the_sweep_and_the_record_leaves_the_record_alone(): void {
+		$accounts = $this->claimed_account( str_repeat( 'b', 32 ) );
+		$this->refresh( [ $this->row( 'KEPT' ) ] );
+
+		$store = $this->store();
+		$run   = $store->begin_refresh( self::ACCOUNT, self::NOW + 60 );
+
+		$this->db->before_query_pattern = '/^(START TRANSACTION$|INSERT INTO \S*options)/';
+		$this->db->before_query         = function () use ( $accounts ): void {
+			$this->db->update( $accounts, [ 'claim_token' => str_repeat( 'c', 32 ) ], [ 'account_id' => self::ACCOUNT ] );
+		};
+
+		$this->assertNull( $store->finish_refresh( self::ACCOUNT, $run, self::NOW + 60, new Claim_Fence( $accounts, str_repeat( 'b', 32 ) ) ) );
+		$this->assertSame( self::NOW, $store->refreshed_at( self::ACCOUNT ) );
+	}
+
+	/**
+	 * An account row claimed for two minutes.
+	 *
+	 * @param string $token Claim token on the row.
+	 * @return string The accounts table.
+	 */
+	private function claimed_account( string $token ): string {
+		$accounts = Sqlite_Tables::table( 'accounts' );
+		$this->db->insert(
+			$accounts,
+			[
+				'account_id'         => self::ACCOUNT,
+				'external_id'        => 'cab-7',
+				'secret_enc'         => '',
+				'notification_token' => str_repeat( 'n', 32 ),
+				'claim_token'        => $token,
+				'claim_until'        => gmdate( 'Y-m-d H:i:s', self::NOW + 120 ),
+			]
+		);
+
+		return $accounts;
 	}
 }

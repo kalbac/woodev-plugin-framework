@@ -215,6 +215,58 @@ class CardStoreTest extends TestCase {
 		$this->assertSame( [], $this->found( '' ) );
 	}
 
+	/**
+	 * The fenced statements are real SQL only here: the rows as a `SELECT` that carries the claim, and the options written the same
+	 * way into the real options table.
+	 */
+	public function test_claimed_rows_and_records_are_stored_only_under_the_claim_on_the_account_row(): void {
+		global $wpdb;
+
+		$accounts = $this->schema->table_name( 'accounts', $wpdb->prefix );
+		$wpdb->insert(
+			$accounts,
+			[
+				'account_id'         => self::ACCOUNT,
+				'external_id'        => 'cab-3',
+				'secret_enc'         => '',
+				'notification_token' => str_repeat( 'n', 32 ),
+				'claim_token'        => str_repeat( 'b', 32 ),
+				'claim_until'        => gmdate( 'Y-m-d H:i:s', time() + 120 ),
+			]
+		);
+		$store = $this->store();
+		$other = $store->claimed_writes( self::ACCOUNT, new \Woodev\Framework\Marketplace\Data\Claim_Fence( $accounts, str_repeat( 'a', 32 ) ) );
+		$owner = $store->claimed_writes( self::ACCOUNT, new \Woodev\Framework\Marketplace\Data\Claim_Fence( $accounts, str_repeat( 'b', 32 ) ) );
+		$rows  = [ array_merge( $this->row( 'C-1', 'Кружка' ), [ 'price' => null ] ) ];
+
+		for ( $i = 2; $i <= Wpdb_Card_Store::BATCH; $i++ ) {
+			$rows[] = $this->row( 'C-' . $i, 'Карточка ' . $i );
+		}
+
+		$store->upsert( self::ACCOUNT, $rows, 1, 1, 1700000000, $other );
+		$store->touch( self::ACCOUNT, time(), $other );
+
+		$this->assertSame( 0, $store->count( self::ACCOUNT ) );
+		$this->assertFalse( $store->is_refreshing( self::ACCOUNT ) );
+
+		$store->upsert( self::ACCOUNT, $rows, 1, 1, 1700000000, $owner );
+		$store->upsert( self::ACCOUNT, [ $this->row( 'C-2', 'Чашка' ) ], 1, 0, 1700000100, $owner );
+		$store->touch( self::ACCOUNT, time(), $owner );
+		$store->touch( self::ACCOUNT, time() + 1, $owner );
+
+		$this->assertSame( Wpdb_Card_Store::BATCH, $store->count( self::ACCOUNT ) );
+		$this->assertNull( $store->find( self::ACCOUNT, Wpdb_Card_Store::key( 'C-1' ) )['price'] );
+		$this->assertSame( '1200.00', $store->find( self::ACCOUNT, Wpdb_Card_Store::key( 'C-3' ) )['price'] );
+		$this->assertSame( [ 'C-2' ], $this->found( 'Чашка' ) );
+		$this->assertSame( [ 'C-1', 'C-2' ], array_column( $store->page( self::ACCOUNT, null, '', 1, 2 )['cards'], 'offer_id' ) );
+		$this->assertTrue( $store->is_refreshing( self::ACCOUNT ) );
+
+		$owner->delete_option( 'woodev_itest-cards_cards_list_' . self::ACCOUNT );
+
+		$this->assertFalse( $store->is_refreshing( self::ACCOUNT ) );
+		$this->assertTrue( $owner->held() );
+	}
+
 	private function drop_tables(): void {
 		global $wpdb;
 

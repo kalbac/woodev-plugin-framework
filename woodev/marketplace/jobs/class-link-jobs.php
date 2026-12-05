@@ -12,6 +12,7 @@ use Woodev\Framework\Marketplace\Account\Account_Part;
 use Woodev\Framework\Marketplace\Catalog\Article_Policy;
 use Woodev\Framework\Marketplace\Data\Wpdb_Card_Store;
 use Woodev\Framework\Marketplace\Data\Claim_Fence;
+use Woodev\Framework\Marketplace\Data\Claimed_Writes;
 use Woodev\Framework\Marketplace\Data\Link_Progress_Store;
 use Woodev\Framework\Marketplace\Data\Link_Record;
 use Woodev\Framework\Marketplace\Data\Link_Report_Store;
@@ -327,8 +328,14 @@ final class Link_Jobs {
 			function ( Account $account, Claim_Fence $fence ) use ( $source, $offer_ids ): void {
 				$cards = $source->list_cards( $account, $this->scheduler->rows_hook(), $offer_ids );
 
-				$this->job->hold( $account->id(), $fence ); // The read may have outlasted the claim.
-				$this->cards->upsert( $account->id(), $cards, $this->cards->current_run( $account->id() ), 0, (int) call_user_func( $this->clock ) );
+				$this->write_held(
+					$account->id(),
+					$fence,
+					function ( Claimed_Writes $writes ) use ( $account, $cards ): void {
+						$this->cards->forget_cached( $account->id() );
+						$this->cards->upsert( $account->id(), $cards, $this->cards->current_run( $account->id() ), 0, (int) call_user_func( $this->clock ), $writes );
+					}
+				);
 			},
 			max( 0, (int) $put_offs )
 		);
@@ -627,26 +634,27 @@ final class Link_Jobs {
 		return $entries;
 	}
 
-	/**
-	 * Refreshes the stored list of the cabinet's cards: a part of at most {@see self::PAGES_PER_RUN} pages for a resolver that pages,
-	 * the whole cabinet for one that does not; the sweep of the cards it did not see after the last page.
-	 *
-	 * The saved cursor carries the generation of its traversal. A run goes on from the cursor only under that same generation; when
-	 * the store gives a new one (no cursor, an expired one, an abandoned traversal) the read starts again from the first page.
-	 *
-	 * @param Account     $account Account.
-	 * @param Claim_Fence $fence   The run's claim.
-	 * @return void
-	 * @throws \Throwable Whatever interrupted the run (a governor wait, a lost claim), after its progress was kept.
-	 */
 	private function refresh_run( Account $account, Claim_Fence $fence ): void {
 		$account_id = $account->id();
 		$now        = (int) call_user_func( $this->clock );
+
+		$this->cards->forget_cached( $account_id );
+		$this->progress->forget_cached( $account_id, Link_Progress_Store::KIND_REFRESH );
+
 		$record     = $this->progress->load( $account_id, Link_Progress_Store::KIND_REFRESH, 0, $now );
 		$saved      = (int) ( $record['state']['run'] ?? 0 );
-		$run        = $this->cards->begin_refresh( $account_id, $now, $saved );
+		$run        = 0;
+
+		$this->write_held(
+			$account_id,
+			$fence,
+			function ( Claimed_Writes $writes ) use ( $account_id, $now, $saved, &$run ): void {
+				$run = $this->cards->begin_refresh( $account_id, $now, $saved, $writes );
+			}
+		);
+
 		// Only the keys of this job: a record an older framework left holds the adapter's whole read, which must not be saved again.
-		$state      = $run === $saved ? [
+		$state  = $run === $saved ? [
 			'run'      => $run,
 			'page'     => (array) ( $record['state']['page'] ?? [] ),
 			'position' => max( 1, (int) ( $record['state']['position'] ?? 1 ) ),
@@ -655,35 +663,40 @@ final class Link_Jobs {
 			'page'     => [],
 			'position' => 1,
 		];
-		$before     = $state;
-		$renew      = function () use ( $account_id, $fence ): void {
-			$this->job->hold( $account_id, $fence );
-		};
+		$before = $state;
 
 		try {
 			if ( $this->resolver instanceof Card_List_Source ) {
-				if ( ! $this->refresh_pages( $account, $this->resolver, $run, $renew, $state, $record ) ) {
+				if ( ! $this->refresh_pages( $account, $fence, $this->resolver, $state, $record ) ) {
 					$this->continue_refresh( $account_id );
 					return;
 				}
 			} else {
-				$this->refresh_whole( $account, $run, $renew, $state );
+				$this->refresh_whole( $account, $fence, $state );
 			}
 		} catch ( Claim_Lost $e ) {
 			throw $e; // The cursor is the new claim owner's now: a run that lost the claim must not write over it.
 		} catch ( \Throwable $e ) {
 			$this->note_progress( $before, $state );
 			$record['state'] = $state;
-			$this->progress->save( $account_id, Link_Progress_Store::KIND_REFRESH, $record );
+
+			// A run that lost the claim meanwhile ends here as `Claim_Lost`: it comes back later and gives nothing up.
+			$this->write_held(
+				$account_id,
+				$fence,
+				function ( Claimed_Writes $writes ) use ( $account_id, $record ): void {
+					$this->progress->save( $account_id, Link_Progress_Store::KIND_REFRESH, $record, $writes );
+				}
+			);
 
 			throw $e;
 		}
 
-		$renew();
+		$this->job->hold( $account_id, $fence );
 
 		// Null: a newer refresh finished meanwhile, or the claim was taken over; that run's list and cursor stand.
 		if ( null !== $this->cards->finish_refresh( $account_id, $run, (int) call_user_func( $this->clock ), $fence ) ) {
-			$this->progress->clear( $account_id, Link_Progress_Store::KIND_REFRESH );
+			$this->progress->clear( $account_id, Link_Progress_Store::KIND_REFRESH, $this->cards->claimed_writes( $account_id, $fence ) );
 		}
 	}
 
@@ -692,16 +705,15 @@ final class Link_Jobs {
 	 * limit goes on from the last page it wrote.
 	 *
 	 * @param Account                                                   $account Account.
+	 * @param Claim_Fence                                               $fence   The run's claim.
 	 * @param Card_List_Source                                          $source  The resolver, read by page.
-	 * @param int                                                       $run     The refresh's generation.
-	 * @param callable                                                  $renew   Extends the claim or throws.
 	 * @param array<string,mixed>                                       $state   `run`, `page` (the adapter's cursor) and `position`; updated.
-	 * @param array{started_at:int,scope:int,state:array<string,mixed>} $record  The progress record, saved after every page.
+	 * @param array{started_at:int,scope:int,state:array<string,mixed>} $record  The progress record, saved with every page.
 	 * @return bool True when the last page was read.
 	 * @throws \Throwable Whatever interrupted the read.
 	 */
-	private function refresh_pages( Account $account, Card_List_Source $source, int $run, callable $renew, array &$state, array $record ): bool {
-		$account_id = $account->id();
+	private function refresh_pages( Account $account, Claim_Fence $fence, Card_List_Source $source, array &$state, array $record ): bool {
+		$renew = $this->renewal( $account->id(), $fence );
 
 		for ( $read = 0; $read < self::PAGES_PER_RUN; $read++ ) {
 			if ( $read > 0 ) {
@@ -710,15 +722,11 @@ final class Link_Jobs {
 
 			$page  = $source->list_page( $account, $this->scheduler->refresh_hook(), $renew, $state['page'] );
 			$cards = (array) ( $page['cards'] ?? [] );
-			$now   = (int) call_user_func( $this->clock );
+			$next  = array_merge( $state, [ 'position' => $state['position'] + count( $cards ) ] );
 
-			$renew(); // The read may have outlasted the claim: a run that lost it writes nothing.
-			$this->cards->upsert( $account_id, $cards, $run, (int) $state['position'], $now );
-			$this->cards->touch( $account_id, $now );
-
-			$state['position'] += count( $cards );
-			$record['state']    = $state;
-			$this->progress->save( $account_id, Link_Progress_Store::KIND_REFRESH, $record );
+			$record['state'] = $next;
+			$this->write_page( $account->id(), $fence, $cards, (int) $state['position'], $record );
+			$state = $next;
 
 			if ( ! empty( $page['done'] ) ) {
 				return true;
@@ -729,22 +737,87 @@ final class Link_Jobs {
 	}
 
 	/**
+	 * Writes one page of the list, then the sign of life, then the cursor behind it: a run cut off between them reads the page again.
+	 *
+	 * @param int                                                       $account_id Account id.
+	 * @param Claim_Fence                                               $fence      The run's claim.
+	 * @param array<int,array<string,mixed>>                            $cards      The page's list rows.
+	 * @param int                                                       $position   Place of the first of them in the marketplace's order.
+	 * @param array{started_at:int,scope:int,state:array<string,mixed>} $record     The progress record as it is after this page.
+	 * @return void
+	 * @throws Claim_Lost When the claim was taken over.
+	 */
+	private function write_page( int $account_id, Claim_Fence $fence, array $cards, int $position, array $record ): void {
+		$this->write_held(
+			$account_id,
+			$fence,
+			function ( Claimed_Writes $writes ) use ( $account_id, $cards, $position, $record ): void {
+				$now = (int) call_user_func( $this->clock );
+
+				$this->cards->upsert( $account_id, $cards, (int) $record['state']['run'], $position, $now, $writes );
+				$this->cards->touch( $account_id, $now, $writes );
+				$this->progress->save( $account_id, Link_Progress_Store::KIND_REFRESH, $record, $writes );
+			}
+		);
+	}
+
+	/**
 	 * Reads the cabinet in one piece from a resolver that cannot page it, and writes it in batches.
 	 *
 	 * @param Account             $account Account.
-	 * @param int                 $run     The refresh's generation.
-	 * @param callable            $renew   Extends the claim or throws.
-	 * @param array<string,mixed> $state   `page` is the resolver's cursor; updated.
+	 * @param Claim_Fence         $fence   The run's claim.
+	 * @param array<string,mixed> $state   `run`, and `page`, the resolver's cursor; updated.
 	 * @return void
 	 * @throws \Throwable Whatever interrupted the read.
 	 */
-	private function refresh_whole( Account $account, int $run, callable $renew, array &$state ): void {
-		$cards = $this->resolver->snapshot( $account, $this->scheduler->refresh_hook(), $renew, $state['page'] );
+	private function refresh_whole( Account $account, Claim_Fence $fence, array &$state ): void {
+		$account_id = $account->id();
+		$run        = (int) $state['run'];
+		$cards      = $this->resolver->snapshot( $account, $this->scheduler->refresh_hook(), $this->renewal( $account_id, $fence ), $state['page'] );
 
 		foreach ( array_chunk( $cards, Wpdb_Card_Store::BATCH ) as $index => $chunk ) {
-			$renew(); // After the read and between batches: a run that lost the claim writes nothing.
+			$this->write_held(
+				$account_id,
+				$fence,
+				function ( Claimed_Writes $writes ) use ( $account_id, $chunk, $run, $index ): void {
+					$this->cards->upsert( $account_id, $chunk, $run, 1 + $index * Wpdb_Card_Store::BATCH, (int) call_user_func( $this->clock ), $writes );
+				}
+			);
+		}
+	}
 
-			$this->cards->upsert( $account->id(), $chunk, $run, 1 + $index * Wpdb_Card_Store::BATCH, (int) call_user_func( $this->clock ) );
+	/**
+	 * What an adapter's read calls between its requests to keep the claim.
+	 *
+	 * @param int         $account_id Account id.
+	 * @param Claim_Fence $fence      The run's claim.
+	 * @return callable `function (): void`, extends the claim or throws.
+	 */
+	private function renewal( int $account_id, Claim_Fence $fence ): callable {
+		return function () use ( $account_id, $fence ): void {
+			$this->job->hold( $account_id, $fence );
+		};
+	}
+
+	/**
+	 * Extends the claim, makes writes of the cards list that each carry the claim ({@see Claimed_Writes}), and checks that the run
+	 * still holds it: the read before them may have outlasted the claim, and the process may stall at any point.
+	 *
+	 * @param int         $account_id Account id.
+	 * @param Claim_Fence $fence      The run's claim.
+	 * @param callable    $write      `function ( Claimed_Writes ): void`, writes rows, the list's record or its cursor.
+	 * @return void
+	 * @throws Claim_Lost When the claim is not the run's: what it wrote after losing it changed nothing.
+	 */
+	private function write_held( int $account_id, Claim_Fence $fence, callable $write ): void {
+		$this->job->hold( $account_id, $fence );
+
+		$writes = $this->cards->claimed_writes( $account_id, $fence );
+
+		$write( $writes );
+
+		if ( ! $writes->held() ) {
+			throw new Claim_Lost( 'The account claim was taken over during a write of the cards list.' );
 		}
 	}
 

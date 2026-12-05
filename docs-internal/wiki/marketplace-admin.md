@@ -1158,8 +1158,16 @@ article and name, counts); nothing loads the whole list. Measured on 10 000 / 50
   only after the last page, so the screen never empties mid-refresh. A failed refresh keeps the last list and its time. The
   generation is saved in the cursor and reused only when a run goes on from that cursor; a traversal started over (give-up, expired
   cursor) gets a new one above both counters, or the abandoned pages' cards would survive its sweep. `finish_refresh()` refuses a
-  generation not above the last finished one, fences its sweep on the account claim (`Claim_Fence`), and the job renews the claim
-  after every read before it writes; the batch upsert itself is check-then-write, not SQL-fenced.
+  generation not above the last finished one and fences its sweep on the account claim (`Claim_Fence`).
+- **Late runs (#1869).** Every write of a refresh or of a notification read — rows, the list's record (generations, times,
+  mark) and the cursor — carries the account claim in its own statement (`Data\Claimed_Writes`, the `Wpdb_Link_Store` scheme);
+  rows go as `INSERT … SELECT … UNION ALL … WHERE EXISTS`. No transaction around them: `wpdb` reconnects and repeats a
+  statement outside it. Options are written by SQL, not `update_option()`, and their cache is only dropped; a claimed run
+  drops it before it reads. A page is written rows → record → cursor, so a cut-off run reads the page again. `Link_Jobs`
+  renews the claim before each write and asks after it whether the claim is still held; a run that lost it ends as
+  `Claim_Lost` and comes back later, also when another error interrupted it. `fail()` and `mark_refreshing()` are not
+  claimed (the button, the daily run, and `give_up` after `Account_Job` released the claim). The fences assume InnoDB, the
+  WordPress default; MyISAM tables are not supported or verified.
 - **Notifications.** For a `Card_List_Source`, `Jobs\Card_List_Event_Handler` wraps the handler of each `card_event_types()` type:
   it queues `refresh_card_rows( account, [article] )` (only when the account has a list; deduplicated against **pending** actions
   only, so a read already running gets one follow-up behind it) and hands the event on. The job reads

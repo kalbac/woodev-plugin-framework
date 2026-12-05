@@ -292,6 +292,7 @@ final class Sqlite_Wpdb extends \wpdb {
 		if ( false !== strpos( $sql, 'ON DUPLICATE KEY UPDATE' ) ) {
 			// The conflict target is the table's key: the cards list (#1863) is keyed by the article's hash, the throttle by its bucket.
 			$target = 1 === preg_match( '/^INSERT INTO \S*_cards /', $sql ) ? 'account_id, card_key' : 'account_id, bucket';
+			$target = 1 === preg_match( '/^INSERT INTO \S*options\S* /', $sql ) ? 'option_name' : $target;
 			$sql    = str_replace( 'ON DUPLICATE KEY UPDATE', 'ON CONFLICT(' . $target . ') DO UPDATE SET', $sql );
 			$sql    = (string) preg_replace( '/VALUES\((\w+)\)/', 'excluded.$1', $sql );
 		}

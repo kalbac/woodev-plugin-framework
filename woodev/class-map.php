@@ -286,6 +286,7 @@ return [
 	'Woodev\\Framework\\Marketplace\\Data\\Bulk_Run' => 'woodev/marketplace/data/class-bulk-run.php',
 	'Woodev\\Framework\\Marketplace\\Data\\Bulk_Run_Store' => 'woodev/marketplace/data/class-bulk-run-store.php',
 	'Woodev\\Framework\\Marketplace\\Data\\Claim_Fence' => 'woodev/marketplace/data/class-claim-fence.php',
+	'Woodev\\Framework\\Marketplace\\Data\\Claimed_Writes' => 'woodev/marketplace/data/class-claimed-writes.php',
 	'Woodev\\Framework\\Marketplace\\Data\\Lifecycle' => 'woodev/marketplace/data/class-lifecycle.php',
 	'Woodev\\Framework\\Marketplace\\Data\\Link_Progress_Store' => 'woodev/marketplace/data/class-link-progress-store.php',
 	'Woodev\\Framework\\Marketplace\\Data\\Link_Record' => 'woodev/marketplace/data/class-link-record.php',

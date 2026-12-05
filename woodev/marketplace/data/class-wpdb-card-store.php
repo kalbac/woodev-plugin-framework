@@ -253,13 +253,15 @@ final class Wpdb_Card_Store {
 	 * one. Reusing an abandoned generation would let the rows of the abandoned pages survive the new traversal's sweep (#1868).
 	 *
 	 * @since 2.1.13
+	 * @since 2.1.39 `$writes`.
 	 *
-	 * @param int $account_id Account id.
-	 * @param int $now        Unix time.
-	 * @param int $resume     The generation of the saved cursor the caller goes on from; 0 for a traversal from the first page.
+	 * @param int                 $account_id Account id.
+	 * @param int                 $now        Unix time.
+	 * @param int                 $resume     The generation of the saved cursor the caller goes on from; 0 for a traversal from the first page.
+	 * @param Claimed_Writes|null $writes The claimed writes of the run, or null.
 	 * @return int The generation: `$resume` when it may go on, else a new one above every earlier one.
 	 */
-	public function begin_refresh( int $account_id, int $now, int $resume = 0 ): int {
+	public function begin_refresh( int $account_id, int $now, int $resume = 0, ?Claimed_Writes $writes = null ): int {
 		$meta = $this->meta( $account_id );
 
 		if ( $resume <= 0 || $resume !== $meta['running'] || $meta['running'] <= $meta['generation'] ) {
@@ -268,7 +270,7 @@ final class Wpdb_Card_Store {
 
 		$meta['refreshing_at'] = $now;
 
-		$this->save_meta( $account_id, $meta );
+		$this->save_meta( $account_id, $meta, $writes );
 
 		return $meta['running'];
 	}
@@ -277,16 +279,18 @@ final class Wpdb_Card_Store {
 	 * Renews the «refreshing» mark: a long refresh gives a sign of life with every page.
 	 *
 	 * @since 2.1.13
+	 * @since 2.1.39 `$writes`.
 	 *
-	 * @param int $account_id Account id.
-	 * @param int $now        Unix time.
+	 * @param int                 $account_id Account id.
+	 * @param int                 $now        Unix time.
+	 * @param Claimed_Writes|null $writes     The claimed writes of the run, or null.
 	 * @return void
 	 */
-	public function touch( int $account_id, int $now ): void {
+	public function touch( int $account_id, int $now, ?Claimed_Writes $writes = null ): void {
 		$meta                  = $this->meta( $account_id );
 		$meta['refreshing_at'] = $now;
 
-		$this->save_meta( $account_id, $meta );
+		$this->save_meta( $account_id, $meta, $writes );
 	}
 
 	/**
@@ -308,6 +312,7 @@ final class Wpdb_Card_Store {
 	 * Writes list rows: new cards are added, known ones replaced. Batches of {@see self::BATCH}.
 	 *
 	 * @since 2.1.13
+	 * @since 2.1.39 `$writes`.
 	 *
 	 * @param int                            $account_id Account id.
 	 * @param array<int,array<string,mixed>> $cards      List rows ({@see \Woodev\Framework\Marketplace\Flows\Card_List_Source}).
@@ -315,10 +320,11 @@ final class Wpdb_Card_Store {
 	 * @param int                            $position   Place of the first card in the marketplace's order, from 1; 0 keeps the place a
 	 *                                                   known card had (a notification), and a new one goes first.
 	 * @param int                            $now        Unix time.
+	 * @param Claimed_Writes|null            $writes     The claimed writes of the run: a batch is stored only while the claim is the run's.
 	 * @return int Rows written.
 	 * @throws Persistence_Exception When the database refuses a batch.
 	 */
-	public function upsert( int $account_id, array $cards, int $run, int $position, int $now ): int {
+	public function upsert( int $account_id, array $cards, int $run, int $position, int $now, ?Claimed_Writes $writes = null ): int {
 		$written = 0;
 		$updated = gmdate( 'Y-m-d H:i:s', $now );
 
@@ -338,7 +344,7 @@ final class Wpdb_Card_Store {
 				continue;
 			}
 
-			if ( false === $this->db->query( $this->upsert_sql( $values ) ) ) { // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.DirectDatabaseQuery -- Every value is prepared in self::row().
+			if ( false === $this->db->query( $this->upsert_sql( $values, $writes ) ) ) { // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.DirectDatabaseQuery -- Every value is prepared in self::row().
 				throw Persistence_Exception::database( 'the cards list', (string) $this->db->last_error );
 			}
 
@@ -353,8 +359,8 @@ final class Wpdb_Card_Store {
 	 *
 	 * Nothing is swept or recorded for a generation that is not above the last finished one: a run that lost its account claim and
 	 * came back after a newer refresh finished must not delete that refresh's rows or move the generation back. With a fence the
-	 * sweep itself is conditional on the account claim, as the fenced writes of {@see Wpdb_Link_Store} are, and a run whose claim
-	 * was taken over records nothing.
+	 * sweep and the record are conditional on the account claim ({@see Claimed_Writes}), and a run whose claim was taken over
+	 * records nothing.
 	 *
 	 * @since 2.1.13
 	 *
@@ -366,6 +372,8 @@ final class Wpdb_Card_Store {
 	 * @throws \RuntimeException When the database refuses the sweep; the refresh then stays unfinished and its next run sweeps.
 	 */
 	public function finish_refresh( int $account_id, int $run, int $now, ?Claim_Fence $fence = null ): ?int {
+		$writes = null === $fence ? null : $this->claimed_writes( $account_id, $fence );
+
 		if ( $run <= $this->meta( $account_id )['generation'] ) {
 			return null;
 		}
@@ -385,10 +393,52 @@ final class Wpdb_Card_Store {
 			$swept  += $deleted;
 		} while ( $deleted >= self::SWEEP );
 
-		if ( null !== $fence && ! $this->claim_held( $account_id, $fence ) ) {
+		if ( null !== $writes && ! $writes->held() ) {
 			return null;
 		}
 
+		$this->record_refresh( $account_id, $run, $now, $writes );
+
+		return null === $writes || $writes->held() ? $swept : null;
+	}
+
+	/**
+	 * The writes of a run that holds the account claim: what {@see self::upsert()}, {@see self::begin_refresh()} and
+	 * {@see self::touch()} take, so that a run whose claim was taken over changes nothing.
+	 *
+	 * @since 2.1.39
+	 *
+	 * @param int         $account_id Account id.
+	 * @param Claim_Fence $fence      The run's claim.
+	 * @return Claimed_Writes
+	 */
+	public function claimed_writes( int $account_id, Claim_Fence $fence ): Claimed_Writes {
+		return new Claimed_Writes( $this->db, $fence, $account_id, $this->clock );
+	}
+
+	/**
+	 * Drops the cached record of an account: a run that took the claim reads the database, whatever an earlier run that died
+	 * between a write and its cache cleanup left in the object cache.
+	 *
+	 * @since 2.1.39
+	 *
+	 * @param int $account_id Account id.
+	 * @return void
+	 */
+	public function forget_cached( int $account_id ): void {
+		Claimed_Writes::forget_cached( $this->meta_name( $account_id ) );
+	}
+
+	/**
+	 * Records a refresh as the last finished one.
+	 *
+	 * @param int                 $account_id Account id.
+	 * @param int                 $run        The refresh's generation.
+	 * @param int                 $now        Unix time.
+	 * @param Claimed_Writes|null $writes     The claimed writes of the run, or null.
+	 * @return void
+	 */
+	private function record_refresh( int $account_id, int $run, int $now, ?Claimed_Writes $writes ): void {
 		$meta                  = $this->meta( $account_id );
 		$meta['generation']    = $run;
 		$meta['running']       = 0;
@@ -396,22 +446,7 @@ final class Wpdb_Card_Store {
 		$meta['refreshing_at'] = 0;
 		$meta['error']         = '';
 
-		$this->save_meta( $account_id, $meta );
-
-		return $swept;
-	}
-
-	/**
-	 * Whether the run still holds the account claim.
-	 *
-	 * @param int         $account_id Account id.
-	 * @param Claim_Fence $fence      The run's claim.
-	 * @return bool
-	 */
-	private function claim_held( int $account_id, Claim_Fence $fence ): bool {
-		$sql = $this->db->prepare( 'SELECT COUNT(*) FROM %i WHERE account_id = %d AND claim_token = %s AND claim_until > %s', $fence->table(), $account_id, $fence->token(), gmdate( 'Y-m-d H:i:s', $this->now() ) );
-
-		return 1 === (int) $this->db->get_var( $sql ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.DirectDatabaseQuery -- Prepared above.
+		$this->save_meta( $account_id, $meta, $writes );
 	}
 
 	/**
@@ -824,19 +859,39 @@ final class Wpdb_Card_Store {
 	/**
 	 * The upsert of a batch. A notification (position 0) keeps the place a known card had in the marketplace's order.
 	 *
-	 * @param string[] $values Prepared `VALUES` tuples.
+	 * @param string[]            $values Prepared `VALUES` tuples.
+	 * @param Claimed_Writes|null $writes The claimed writes of the run, or null.
 	 * @return string
 	 */
-	private function upsert_sql( array $values ): string {
+	private function upsert_sql( array $values, ?Claimed_Writes $writes ): string {
 		$update = [];
 
 		foreach ( array_diff( self::COLUMNS, [ 'account_id', 'card_key', 'position' ] ) as $column ) {
 			$update[] = $column . ' = VALUES(' . $column . ')';
 		}
 
-		$update[] = 'position = CASE WHEN VALUES(position) = 0 THEN position ELSE VALUES(position) END';
+		$update[] = 'position = CASE WHEN VALUES(position) = 0 THEN ' . $this->table . '.position ELSE VALUES(position) END';
+		$source   = null === $writes ? 'VALUES ' . implode( ',', $values ) : $this->claimed_source( $values, $writes );
 
-		return 'INSERT INTO ' . $this->table . ' (' . implode( ',', self::COLUMNS ) . ') VALUES ' . implode( ',', $values ) . ' ON DUPLICATE KEY UPDATE ' . implode( ', ', $update );
+		return 'INSERT INTO ' . $this->table . ' (' . implode( ',', self::COLUMNS ) . ') ' . $source . ' ON DUPLICATE KEY UPDATE ' . implode( ', ', $update );
+	}
+
+	/**
+	 * The rows of a batch as a `SELECT` that yields them only while the run holds its claim: a `VALUES` list takes no condition. The
+	 * empty first arm names the columns and gives them the table's types.
+	 *
+	 * @param string[]       $values Prepared `VALUES` tuples.
+	 * @param Claimed_Writes $writes The claimed writes of the run.
+	 * @return string
+	 */
+	private function claimed_source( array $values, Claimed_Writes $writes ): string {
+		$arms = [ 'SELECT ' . implode( ',', self::COLUMNS ) . ' FROM ' . $this->table . ' WHERE 1 = 0' ];
+
+		foreach ( $values as $tuple ) {
+			$arms[] = 'SELECT ' . substr( $tuple, 1, -1 );
+		}
+
+		return 'SELECT batch.* FROM (' . implode( ' UNION ALL ', $arms ) . ') AS batch WHERE ' . $writes->condition();
 	}
 
 	/**
@@ -915,10 +970,17 @@ final class Wpdb_Card_Store {
 	 *
 	 * @param int                 $account_id Account id.
 	 * @param array<string,mixed> $meta       Record.
+	 * @param Claimed_Writes|null $writes     The claimed writes of the run; null for a write made without a claim.
 	 * @return void
 	 */
-	private function save_meta( int $account_id, array $meta ): void {
-		update_option( $this->meta_name( $account_id ), $meta, false );
+	private function save_meta( int $account_id, array $meta, ?Claimed_Writes $writes = null ): void {
+		if ( null === $writes ) {
+			update_option( $this->meta_name( $account_id ), $meta, false );
+
+			return;
+		}
+
+		$writes->save_option( $this->meta_name( $account_id ), $meta );
 	}
 
 	/**
