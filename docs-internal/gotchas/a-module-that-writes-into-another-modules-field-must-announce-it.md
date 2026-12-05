@@ -76,6 +76,19 @@ function handlePickupAddressReplacing( event ) {
 Rig-verified in one run (#339): announced write → record survives, next search carries
 `within`; a hand edit right after → record invalidated, `within` gone.
 
+## The mirror case: the owner's silent write loses the writer's mark (#2140)
+
+`pickup-mount.js` remembers which city field holds a text its address replacement wrote, so the
+map keeps addressing by the settlement record's key (#2125). Toggling «Ship to a different
+address» makes `location-cascade.js` copy that text into the other column with a silent write
+(no `change`), so the mark stayed on the old field and the next map query looked the point's
+town up by text. A silent write needs its own announcement too:
+`woodev_location_value_carried`, `{ fromFieldId, toFieldId, value }`, and the listener **copies**
+the mark — the source field keeps its text, and toggling back reads it again.
+
+A test of such a swap needs `replaceAddress.billingOnly: false`: under `true` the pickup mount
+never reads the shipping City, and the test passes without proving anything.
+
 ## Related
 
 - [a-locality-display-name-is-not-an-identifier](a-locality-display-name-is-not-an-identifier.md) — why the two spellings differ at all.

@@ -1276,6 +1276,7 @@
 
 			if ( '' === cascadeKey( el.value ) && '' !== carried ) {
 				writeSilently( entry, node.fieldId, carried );
+				announceCarriedValue( previousAllNodes, node, carried );
 				return;
 			}
 
@@ -1287,6 +1288,34 @@
 				entry.unresolved[ node.level ] = null;
 				carryBlocked = true;
 			}
+		} );
+	}
+
+	/**
+	 * Fires `woodev_location_value_carried` after a column swap copied a level's text into the
+	 * incoming field (card #2140): the silent write dispatches no `change`, so a module that
+	 * remembers something about the source field's text ({@see pickup-mount.js}) has no other
+	 * way to learn that the text now lives in a second field too.
+	 *
+	 * Nothing is fired for a level with no outgoing field — the text then came from the record.
+	 *
+	 * @param {Array<{level: ?string, fieldId: string}>} previousAllNodes
+	 * @param {{level: ?string, fieldId: string}} node The incoming node just written.
+	 * @param {string} value The copied text.
+	 * @returns {void}
+	 */
+	function announceCarriedValue( previousAllNodes, node, value ) {
+		previousAllNodes.forEach( function( previous ) {
+			if ( previous.level !== node.level ) {
+				return;
+			}
+
+			document.body.dispatchEvent(
+				new CustomEvent( 'woodev_location_value_carried', {
+					detail: { fromFieldId: previous.fieldId, toFieldId: node.fieldId, value: value },
+					bubbles: true,
+				} )
+			);
 		} );
 	}
 
