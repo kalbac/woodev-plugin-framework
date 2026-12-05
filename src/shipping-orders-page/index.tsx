@@ -13,12 +13,17 @@
  * @package woodev-plugin-framework
  */
 
+import apiFetch from '@wordpress/api-fetch';
 import { addFilter } from '@wordpress/hooks';
 import { __ } from '@wordpress/i18n';
+import { nameForeignAnswers } from '../components/foreign-answer';
 import PageTabs from './page-tabs';
 import { addDeliveryReport, REPORT_FILTER, REPORT_FILTER_NAMESPACE } from './analytics/report-registration';
 import type { WcAdminPage } from './wc-globals';
 import './style.scss';
+
+// Every request of the orders page, its wizard and analytics included: a replaced answer names its HTTP status.
+apiFetch.use( nameForeignAnswers( /woodev\/v1\/shipping\/orders/ ) );
 
 addFilter(
 	'woocommerce_admin_pages_list',
