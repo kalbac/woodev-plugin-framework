@@ -4697,6 +4697,8 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Checkout\\Checkout_Handler'
 		 * callback can still answer that question without hardcoding any plugin's field id.
 		 *
 		 * @since 2.0.2
+		 * @since 2.1.43 Removes payment on receipt for a framework delivery in a foreign currency
+		 *              ({@see Foreign_Currency_Payments}).
 		 *
 		 * @param mixed $available_gateways the available payment gateways WooCommerce resolved so far
 		 *
@@ -4723,12 +4725,13 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Checkout\\Checkout_Handler'
 			 * Formalizes, as a framework contract, a decision carrier plugins previously had
 			 * to make by hand — e.g. a pickup carrier unsetting its own COD gateway when the
 			 * chosen pickup point does not accept cash (issue #713). The framework makes NO
-			 * such decision itself: `$available_gateways` is returned unchanged unless a
-			 * consumer removes or modifies an entry — neither
+			 * such decision for them: neither
 			 * {@see \Woodev\Framework\Shipping\Shipping_Method::supports_cod()} (nor the other
 			 * two capability predicates) being `false`, nor `$chosen_method` or
 			 * `$pickup_point` being `null`, removes anything here by itself. A consumer that
-			 * wants that behaviour implements it in this filter.
+			 * wants that behaviour implements it in this filter. The one removal of the
+			 * framework's own comes after the filter: payment on receipt in a foreign
+			 * currency ({@see Foreign_Currency_Payments}).
 			 *
 			 * @since 2.0.2
 			 *
@@ -4742,7 +4745,8 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Checkout\\Checkout_Handler'
 			 */
 			$available_gateways = apply_filters( 'woodev_shipping_available_payment_gateways', $available_gateways, $chosen_method, $pickup_point );
 
-			return is_array( $available_gateways ) ? $available_gateways : [];
+			// After the filter, so a consumer cannot offer what the export would refuse (#2238).
+			return Foreign_Currency_Payments::filter( is_array( $available_gateways ) ? $available_gateways : [] );
 		}
 
 		/**

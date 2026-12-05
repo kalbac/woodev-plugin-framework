@@ -57,15 +57,22 @@ if ( ! class_exists( __NAMESPACE__ . '\\Order_Currency' ) ) :
 		 * @return bool
 		 */
 		public static function is_foreign( \WC_Order $order ): bool {
+			// The order is not asked while the shop names no currency.
+			return '' !== self::shop() && self::is_foreign_code( (string) $order->get_currency() );
+		}
+
+		/**
+		 * Whether a currency code is another currency than the shop's.
+		 *
+		 * @since 2.1.43
+		 *
+		 * @param string $currency ISO code.
+		 * @return bool false for an empty code and while the shop names no currency.
+		 */
+		public static function is_foreign_code( string $currency ): bool {
 			$shop = self::shop();
 
-			if ( '' === $shop ) {
-				return false;
-			}
-
-			$currency = (string) $order->get_currency();
-
-			return '' !== $currency && $currency !== $shop;
+			return '' !== $shop && '' !== $currency && $currency !== $shop;
 		}
 
 		/**
@@ -164,7 +171,7 @@ if ( ! class_exists( __NAMESPACE__ . '\\Order_Currency' ) ) :
 				return null;
 			}
 
-			$method = self::shipping_method( $order );
+			$method = self::delivery_method( $order );
 
 			if ( self::is_paid_on_receipt( $order, $method ) ) {
 				return sprintf(
@@ -225,10 +232,12 @@ if ( ! class_exists( __NAMESPACE__ . '\\Order_Currency' ) ) :
 		 * The framework shipping method the order is delivered by: its zone instance, or the registered method of the
 		 * shipping line when that instance has since been removed from its zone.
 		 *
+		 * @since 2.1.43
+		 *
 		 * @param \WC_Order $order the order.
 		 * @return Shipping_Method|null null when no shipping line leads to one.
 		 */
-		private static function shipping_method( \WC_Order $order ): ?Shipping_Method {
+		public static function delivery_method( \WC_Order $order ): ?Shipping_Method {
 			$lines = $order->get_shipping_methods();
 
 			foreach ( $lines as $line ) {
@@ -248,6 +257,20 @@ if ( ! class_exists( __NAMESPACE__ . '\\Order_Currency' ) ) :
 			}
 
 			return null;
+		}
+
+		/**
+		 * The framework shipping method behind a chosen rate: its zone instance, or the registered method.
+		 *
+		 * @since 2.1.43
+		 *
+		 * @param string $rate_id `method_id:instance_id`, as WooCommerce names a chosen rate.
+		 * @return Shipping_Method|null null for a method that is not the framework's.
+		 */
+		public static function rate_method( string $rate_id ): ?Shipping_Method {
+			$parts = explode( ':', $rate_id );
+
+			return self::zone_method( (int) ( $parts[1] ?? 0 ) ) ?? self::registered_method( $parts[0] );
 		}
 
 		/**

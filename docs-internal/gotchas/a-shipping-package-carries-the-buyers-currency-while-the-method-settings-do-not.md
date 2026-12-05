@@ -46,6 +46,11 @@ $shop_package = Shop_Currency::package( $package );
   currency; other plugins: `woodev_shipping_order_currency_rate`). Export conversion follows the same opt-in; a foreign
   cash-on-delivery order is refused for every carrier on the base export (owner, 05.12.2026). The admin wizard converts
   both ways server-side (`order_id` on the rates route), per method and only for the opted-in ones.
+- Checkout refuses what export refuses (#2238): `Checkout\Foreign_Currency_Payments` removes payment on receipt while a
+  framework delivery is chosen and `get_woocommerce_currency()` (on order-pay: the order's currency) is not the shop's.
+  The cart side reads the SESSION's chosen rates: a Store API request has no `$_POST['shipping_method']`. FOX without
+  multiple-currency mode answers the shop currency on checkout, Store API and `checkout_process` (1.5.8 source), so
+  display-only currencies keep cash on delivery.
 - No rate = refuse, never pass the amount through: `to_shop()` / `from_shop()` throw. The method of an order is looked up
   by its zone instance and, once that instance is removed, among the registered methods, or the refusal disappears.
 - The export asks the shop currency (`get_option`) before it reads the order: a unit test calling `export()` must stub
