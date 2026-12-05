@@ -9,7 +9,7 @@
 
 namespace Woodev\Framework\Shipping\Admin\Orders;
 
-use Woodev\Framework\Shipping\Order\{Order_Lock, Order_Marker};
+use Woodev\Framework\Shipping\Order\{Order_Currency, Order_Lock, Order_Marker};
 use Woodev\Framework\Shipping\Location\Location_Record;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -936,7 +936,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Admin\\Orders\\Order_Editor
 					$repriced = true;
 				}
 
-				if ( $this->price_line( $item, $line ) ) {
+				if ( $this->price_line( $order, $item, $line ) ) {
 					$repriced = true;
 				}
 
@@ -967,11 +967,12 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Admin\\Orders\\Order_Editor
 		 *
 		 * @since 2.0.2
 		 *
-		 * @param \WC_Order_Item_Product $item the line.
-		 * @param array<string, mixed>   $line the validated wanted line.
+		 * @param \WC_Order              $order the order, for its currency.
+		 * @param \WC_Order_Item_Product $item  the line.
+		 * @param array<string, mixed>   $line  the validated wanted line.
 		 * @return bool whether the line's quantity or price was changed.
 		 */
-		private function price_line( \WC_Order_Item_Product $item, array $line ): bool {
+		private function price_line( \WC_Order $order, \WC_Order_Item_Product $item, array $line ): bool {
 			$quantity = (int) $line['quantity'];
 			$saved    = $item->get_id() > 0 && (int) $item->get_quantity() > 0;
 
@@ -980,7 +981,8 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Admin\\Orders\\Order_Editor
 			} elseif ( $saved ) {
 				$unit = (float) $item->get_subtotal() / (int) $item->get_quantity();
 			} else {
-				$unit = (float) wc_get_price_excluding_tax( $line['product'] );
+				// the product's price is in the shop currency; the order may be stored in another (#2209)
+				$unit = Order_Currency::from_shop( $order, (float) wc_get_price_excluding_tax( $line['product'] ) );
 			}
 
 			if ( $saved && $quantity === (int) $item->get_quantity() ) {
@@ -1456,6 +1458,24 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Admin\\Orders\\Order_Editor
 		}
 
 		/**
+		 * What the wizard needs to work on an order stored in another currency (#2209).
+		 *
+		 * @param \WC_Order $order the order.
+		 * @return array{rate: float, symbol: string}|null `null` for an order in the shop currency; `rate` 0 when the order keeps none.
+		 */
+		private static function foreign_currency( \WC_Order $order ): ?array {
+
+			if ( ! Order_Currency::is_foreign( $order ) ) {
+				return null;
+			}
+
+			return [
+				'rate'   => (float) Order_Currency::rate( $order ),
+				'symbol' => html_entity_decode( (string) get_woocommerce_currency_symbol( (string) $order->get_currency() ), ENT_QUOTES, 'UTF-8' ),
+			];
+		}
+
+		/**
 		 * The prefill the wizard opens an edit with.
 		 *
 		 * @since 2.0.2
@@ -1545,6 +1565,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Admin\\Orders\\Order_Editor
 					'is_paid'     => (bool) $order->is_paid(),
 					'total'       => (string) $order->get_total(),
 					'currency'    => (string) $order->get_currency(),
+					'foreign'     => self::foreign_currency( $order ),
 				],
 				'carrier'        => null !== $provider ? $provider->get_id() : '',
 				'customer'       => [

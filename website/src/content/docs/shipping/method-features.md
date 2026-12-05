@@ -53,7 +53,7 @@ The package your `rate_package()` receives is converted only if the method asks 
 $this->supports[] = self::FEATURE_SHOP_CURRENCY;
 ```
 
-**The contract of that declaration:** `contents_cost`, `cart_subtotal` and the money values of every `contents` line arrive in the shop currency, and you quote in the shop currency. If the carrier's calculator takes a currency, send the one `get_option( 'woocommerce_currency' )` names, never `get_woocommerce_currency()` (that is the buyer's), or the declared value goes out in the wrong currency and the returned cost is converted a second time. The products on the lines still answer `get_price()` in the buyer's currency, and so do the totals of an order placed in it.
+**The contract of that declaration:** `contents_cost`, `cart_subtotal` and the money values of every `contents` line arrive in the shop currency, and you quote in the shop currency. If the carrier's calculator takes a currency, send the one `get_option( 'woocommerce_currency' )` names, never `get_woocommerce_currency()` (that is the buyer's), or the declared value goes out in the wrong currency and the returned cost is converted a second time. The products on the lines still answer `get_price()` in the buyer's currency.
 
 FOX — Currency Switcher works without any code. For another plugin, convert the amount yourself:
 
@@ -62,6 +62,34 @@ add_filter( 'woodev_shipping_amount_in_shop_currency', function ( float $convert
 	return my_currency_to_shop_currency( $buyer_amount );
 }, 10, 2 );
 ```
+
+### Exporting an order placed in another currency
+
+Such an order stores the buyer's amounts. They are converted by the exchange rate saved in the order itself, never by today's. FOX saves it without any code; another plugin names it — how many units of the order currency one unit of the shop currency was worth:
+
+```php
+add_filter( 'woodev_shipping_order_currency_rate', function ( ?float $rate, WC_Order $order ): ?float {
+	$saved = $order->get_meta( '_my_currency_rate' );
+
+	return is_numeric( $saved ) ? (float) $saved : $rate;
+}, 10, 2 );
+```
+
+For a method that declares `FEATURE_SHOP_CURRENCY`, `resolve_insurance_for_order()` and `resolve_services_for_order()` value the order in the shop currency. Everything your order request reads off the order itself is still in the order currency, so convert it:
+
+```php
+use Woodev\Framework\Shipping\Order\{Carrier_Order_Lines, Order_Currency};
+
+// Item prices, ready for the carrier.
+$lines = Carrier_Order_Lines::from_order_in_shop_currency( $order );
+
+// Any other amount.
+$shipping = Order_Currency::to_shop( $order, (float) $order->get_shipping_total() );
+```
+
+The base export (`Abstract_Shipment_Handler::export()`) refuses, with a message for the merchant, a foreign-currency order that is paid on receipt, and one without a saved rate when the method takes shop-currency amounts. If your plugin creates shipments by a path of its own, ask `Order_Currency::export_refusal( $order )` there.
+
+The admin order wizard edits such an order in its own currency: it asks the carriers in the shop currency and shows their prices converted back.
 
 ```php
 <?php
@@ -225,7 +253,7 @@ $insurance = $this->resolve_insurance_for_order( $order, $items );
 // The declared value is 0.0 when insurance is off.
 ```
 
-The declared value is the value of the goods after discounts, without tax, shipping and fees, in the store currency. The carrier's API owns any conversion to its own currency. `$items` is optional: pass the shipment's product lines for a split order, or leave it out for the whole order.
+The declared value is the value of the goods after discounts, without tax, shipping and fees, in the store currency (for an order placed in another currency see [exporting such an order](#exporting-an-order-placed-in-another-currency)). The carrier's API owns any conversion to its own currency. `$items` is optional: pass the shipment's product lines for a split order, or leave it out for the whole order.
 
 "Payment on receipt" means the gateways returned by the filter `woodev_shipping_insurance_cod_gateways`, which defaults to `[ 'cod' ]`. The same list decides the `cod` flag of the [rate cache](../methods-and-rates/#cache-rates) key. Add the id of another cash-on-delivery gateway there:
 

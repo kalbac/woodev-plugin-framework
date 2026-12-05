@@ -69,6 +69,8 @@ export function buildRatesRequest( data: WizardData ): Record<string, unknown> |
 		items,
 		destination: { country, state, city, postcode, address: address_1, address_2, ...( '' !== phone ? { phone } : {} ) },
 		customer_id: data.customer.id,
+		// The lines of an order in another currency are priced in it: the server converts them (#2209).
+		...( data.foreignOrder ? { order_id: data.foreignOrder.id } : {} ),
 	};
 
 	if ( data.settlementRecord ) {

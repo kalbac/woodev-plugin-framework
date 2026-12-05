@@ -20,11 +20,11 @@ import type { PickedProduct } from './api';
 import { FieldErrorList, TextField, errorsFor } from './fields';
 import RemoteSearch from './remote-search';
 import type { StepProps } from './step-props';
-import { formatMoney, itemsSubtotal, newItem } from './wizard-data';
+import { formatMoney, itemsSubtotal, newItem, orderSymbol } from './wizard-data';
 import { getWizardContext } from '../rest';
 
 export default function StepItems( { data, setData, errors }: StepProps ) {
-	const symbol = getWizardContext().wizard.currency?.symbol || '';
+	const symbol = orderSymbol( data, getWizardContext().wizard.currency?.symbol );
 	const { items } = data;
 
 	const addProduct = ( picked: PickedProduct ) =>
@@ -42,7 +42,7 @@ export default function StepItems( { data, setData, errors }: StepProps ) {
 				};
 			}
 
-			return { ...d, items: [ ...d.items, newItem( picked ) ] };
+			return { ...d, items: [ ...d.items, newItem( picked, d.foreignOrder ) ] };
 		} );
 
 	const patchLine = ( key: string, patch: { quantity?: string; price?: string } ) =>

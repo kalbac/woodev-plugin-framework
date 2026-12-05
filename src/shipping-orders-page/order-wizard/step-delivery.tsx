@@ -76,7 +76,7 @@ import { isPickupRuntimeAvailable, pointAddressLine } from './pickup-session';
 import type { PickupPoint, PickupWizardConfig } from './pickup-session';
 import type { StepProps } from './step-props';
 import type { CarrierField, FieldErrors, RateGroup, RateOption, RatesResponse, WizardData } from './types';
-import { formatMoney } from './wizard-data';
+import { formatMoney, orderSymbol } from './wizard-data';
 
 type Phase = 'idle' | 'loading' | 'ready' | 'failed';
 
@@ -227,7 +227,7 @@ function CarrierFields( { schema, values, errors, onChange }: CarrierFieldsProps
 
 export default function StepDelivery( { data, setData, errors, delivery }: StepProps ) {
 	const { nonce, wizard } = getWizardContext();
-	const symbol = wizard.currency?.symbol || '';
+	const symbol = orderSymbol( data, wizard.currency?.symbol );
 	const [ rates, setRates ] = useState<RatesState>( { phase: 'idle', response: null, error: '' } );
 	const [ attempt, setAttempt ] = useState( 0 );
 	const [ gone, setGone ] = useState( false );

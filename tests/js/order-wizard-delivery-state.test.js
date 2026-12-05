@@ -531,3 +531,26 @@ describe( 'an order loaded for edit meets the rates (#972, O4)', () => {
 		expect( isDirty( loaded, setPickupPoint( requoted, { id: 'P-2' } ) ) ).toBe( true );
 	} );
 } );
+
+describe( 'an order stored in another currency (#2209)', () => {
+	const load = ( foreign ) =>
+		prefillToData( {
+			order: { id: 31, currency: 'USD', foreign },
+			billing: {},
+			shipping: { country: 'RU' },
+			items: [ { item_id: 1, product_id: 12, variation_id: 0, name: 'Кружка', quantity: 1, price: '12.5' } ],
+		} );
+
+	test( 'names the order in the rates request, so the server can convert its prices', () => {
+		expect( buildRatesRequest( load( { rate: 0.0125, symbol: '$' } ) ).order_id ).toBe( 31 );
+		expect( buildRatesRequest( load( null ) ) ).not.toHaveProperty( 'order_id' );
+	} );
+
+	test( 'prices an added product in the order currency, and leaves it to the server without a rate', () => {
+		const product = { product_id: 7, name: 'Чайник', price: '800' };
+
+		expect( newItem( product, load( { rate: 0.0125, symbol: '$' } ).foreignOrder ).price ).toBe( '10' );
+		expect( newItem( product, load( { rate: 0, symbol: '$' } ).foreignOrder ).price ).toBe( '' );
+		expect( newItem( product ).price ).toBe( '800' );
+	} );
+} );

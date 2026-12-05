@@ -16,6 +16,7 @@ namespace Woodev\Framework\Shipping\Rest_Api;
 use Woodev\Framework\Shipping\Admin\Orders\{Admin_Rate_Calculator, Orders_Registry};
 use Woodev\Framework\Shipping\Fee_Payments;
 use Woodev\Framework\Shipping\Location\Location_Record;
+use Woodev\Framework\Shipping\Order\Order_Currency;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -77,7 +78,8 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Rest_Api\\Rates_Controller'
 		 * the destination (typed fields and/or a `Location_Record::to_array()` shape, plus the recipient's
 		 * optional `phone`, which a carrier then reads from `$package['destination']['phone']`) and the
 		 * chosen customer, and — once the manager has chosen one — the payment method. Nothing is
-		 * read from a cart or a session.
+		 * read from a cart or a session. `order_id` names the order being edited when it is stored in
+		 * another currency: its line prices come in, and its tariffs go out, in that currency.
 		 *
 		 * @since 2.0.2
 		 *
@@ -135,6 +137,12 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Rest_Api\\Rates_Controller'
 							'validate_callback' => 'rest_validate_request_arg',
 						],
 						'customer_id' => [
+							'type'              => 'integer',
+							'minimum'           => 0,
+							'default'           => 0,
+							'validate_callback' => 'rest_validate_request_arg',
+						],
+						'order_id'       => [
 							'type'              => 'integer',
 							'minimum'           => 0,
 							'default'           => 0,
@@ -216,6 +224,16 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Rest_Api\\Rates_Controller'
 				return $lines;
 			}
 
+			$order = $this->resolve_foreign_order( absint( $request->get_param( 'order_id' ) ) );
+
+			if ( $order instanceof \WP_Error ) {
+				return $order;
+			}
+
+			if ( null !== $order ) {
+				$lines = $this->lines_in_shop_currency( $order, $lines );
+			}
+
 			$destination = $this->calculator->normalize_destination(
 				(array) $request->get_param( 'destination' ),
 				$record
@@ -235,7 +253,9 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Rest_Api\\Rates_Controller'
 				return $pickup;
 			}
 
-			return rest_ensure_response( $this->calculator->calculate( $lines, $destination, $record, $customer_id, $payment_method, $pickup ) );
+			$rates = $this->calculator->calculate( $lines, $destination, $record, $customer_id, $payment_method, $pickup );
+
+			return rest_ensure_response( null === $order ? $rates : $this->rates_in_order_currency( $order, $rates ) );
 		}
 
 		/**
@@ -322,6 +342,77 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Rest_Api\\Rates_Controller'
 			}
 
 			return $method;
+		}
+
+		/**
+		 * The edited order, when it is stored in another currency: the carriers are asked in the shop currency, so
+		 * its prices have to be converted both ways.
+		 *
+		 * @param int $order_id the `order_id` param, 0 for a new order.
+		 * @return \WC_Order|null|\WP_Error `null` when nothing needs converting.
+		 */
+		private function resolve_foreign_order( int $order_id ) {
+			$order = $order_id > 0 ? wc_get_order( $order_id ) : false;
+
+			if ( ! $order instanceof \WC_Order || ! Order_Currency::is_foreign( $order ) ) {
+				return null;
+			}
+
+			if ( null !== Order_Currency::rate( $order ) ) {
+				return $order;
+			}
+
+			return new \WP_Error(
+				'woodev_rates_no_exchange_rate',
+				sprintf(
+					/* translators: 1: the order currency code, 2: the shop currency code. */
+					__( 'Тарифы рассчитать нельзя: заказ оформлен в валюте %1$s, а курс к валюте магазина (%2$s) в нём не сохранён.', 'woodev-plugin-framework' ),
+					(string) $order->get_currency(),
+					Order_Currency::shop()
+				),
+				[ 'status' => 422 ]
+			);
+		}
+
+		/**
+		 * The edited unit prices in the shop currency; a line without one already takes the product's own.
+		 *
+		 * @param \WC_Order                                                                 $order the edited order.
+		 * @param array<int, array{product: \WC_Product, quantity: int, price: float|null}> $lines resolved lines.
+		 * @return array<int, array{product: \WC_Product, quantity: int, price: float|null}>
+		 */
+		private function lines_in_shop_currency( \WC_Order $order, array $lines ): array {
+
+			foreach ( $lines as $index => $line ) {
+				if ( null !== $line['price'] ) {
+					$lines[ $index ]['price'] = round( Order_Currency::to_shop( $order, $line['price'] ), wc_get_rounding_precision() );
+				}
+			}
+
+			return $lines;
+		}
+
+		/**
+		 * The tariffs' prices in the currency of the order, which is what the wizard writes on its shipping line.
+		 *
+		 * @param \WC_Order            $order the edited order.
+		 * @param array<string, mixed> $rates an {@see Admin_Rate_Calculator::calculate()} answer.
+		 * @return array<string, mixed>
+		 */
+		private function rates_in_order_currency( \WC_Order $order, array $rates ): array {
+			$decimals = wc_get_price_decimals();
+
+			foreach ( $rates['providers'] as $group => $provider ) {
+				foreach ( $provider['rates'] as $index => $rate ) {
+					foreach ( [ 'cost', 'carrier_cost' ] as $key ) {
+						if ( isset( $rate[ $key ] ) ) {
+							$rates['providers'][ $group ]['rates'][ $index ][ $key ] = round( Order_Currency::from_shop( $order, (float) $rate[ $key ] ), $decimals );
+						}
+					}
+				}
+			}
+
+			return $rates;
 		}
 
 		/**

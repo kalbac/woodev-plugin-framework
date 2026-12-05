@@ -77,6 +77,9 @@ namespace Woodev\Tests\Unit\Shipping\Order {
 		protected function setUp(): void {
 			parent::setUp();
 
+			// the export and the prefill read the shop currency (#2209); none named = nothing to convert
+			\Brain\Monkey\Functions\when( 'get_option' )->justReturn( false );
+
 			Location_Provider_Registry::instance()->reset_for_tests();
 		}
 
@@ -104,6 +107,28 @@ namespace Woodev\Tests\Unit\Shipping\Order {
 			$api->shouldReceive( $method )->andThrow( new \Woodev_API_Exception( $text ) );
 
 			return $api;
+		}
+
+		/** #2209: the order's amounts are the buyer's, and the carrier would collect them as the shop's. */
+		public function test_a_cash_on_delivery_order_in_another_currency_never_reaches_the_carrier(): void {
+			\Brain\Monkey\Functions\when( 'get_option' )->justReturn( 'RUB' );
+
+			$api = Mockery::mock( '\Woodev\Framework\Shipping\Api\Shipping_API' );
+			$api->shouldNotReceive( 'create_order' );
+
+			$order = Mockery::mock( '\WC_Order' );
+			$order->shouldReceive( 'get_id' )->andReturn( 7 );
+			$order->shouldReceive( 'get_currency' )->andReturn( 'USD' );
+			$order->shouldReceive( 'get_payment_method' )->andReturn( 'cod' );
+			$order->shouldReceive( 'get_shipping_methods' )->andReturn( [] );
+			$order->shouldReceive( 'get_meta' )->andReturn( '' );
+
+			$order_handler = Mockery::mock( Shipping_Order_Handler::class )->shouldIgnoreMissing( '' );
+
+			$result = $this->handler( $api, $order_handler )->export( $order );
+
+			$this->assertFalse( $result->is_success() );
+			$this->assertStringContainsString( 'оплатой при получении', $result->get_message() );
 		}
 
 		// ----- the value object -----

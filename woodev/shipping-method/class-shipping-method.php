@@ -282,11 +282,16 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Method' ) ) :
 		 * (`get_option( 'woocommerce_currency' )`, never `get_woocommerce_currency()`). The products on the lines are
 		 * the exception: their prices answer in the active currency.
 		 *
+		 * The same holds for the export of an order placed in another currency: the declared value and the services
+		 * resolved for it come in the shop currency, and the carrier's own order request must convert whatever it reads
+		 * off the order itself ({@see Order\Order_Currency}, {@see Order\Carrier_Order_Lines::from_order_in_shop_currency()}).
+		 *
 		 * OFF unless declared: a method written to read the buyer's amounts keeps receiving them, also when another
 		 * plugin on the site brought a newer framework copy. The framework's own checks (the free-shipping threshold,
 		 * the order-amount limits) are measured in the shop currency either way.
 		 *
 		 * @since 2.1.40
+		 * @since 2.1.41 Covers the export of a foreign-currency order.
 		 */
 		const FEATURE_SHOP_CURRENCY = 'shop-currency';
 
@@ -3754,6 +3759,8 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Method' ) ) :
 		 * exclude tax and include discounts, matching the cart's line_total and CDEK's item cost.
 		 *
 		 * @since 2.0.2
+		 * @since 2.1.41 For a method that declared {@see self::FEATURE_SHOP_CURRENCY}, an order placed in another
+		 *              currency is valued in the shop currency ({@see Order\Order_Currency}).
 		 *
 		 * @param \WC_Order                     $order Order being shipped.
 		 * @param \WC_Order_Item_Product[]|null $items Shipment lines, or null for all shippable lines.
@@ -3764,7 +3771,40 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Method' ) ) :
 				return $this->resolve_insurance( '', 0.0 );
 			}
 
-			return $this->resolve_insurance( (string) $order->get_payment_method(), Shipping_Helper::get_package_declared_value( [ 'contents' => self::order_contents( $order, $items ) ] ) );
+			return $this->resolve_insurance( (string) $order->get_payment_method(), Shipping_Helper::get_package_declared_value( [ 'contents' => $this->exported_contents( $order, $items ) ] ) );
+		}
+
+		/**
+		 * The order's lines in the currency this method's export is made in.
+		 *
+		 * @param \WC_Order                     $order Order being shipped.
+		 * @param \WC_Order_Item_Product[]|null $items Shipment lines, or null for all shippable lines.
+		 * @return array<int, array{line_total: mixed}>
+		 */
+		private function exported_contents( \WC_Order $order, ?array $items ): array {
+			$contents = self::order_contents( $order, $items );
+
+			if ( ! $this->exports_converted_amounts( $order ) ) {
+				return $contents;
+			}
+
+			$decimals = wc_get_price_decimals();
+
+			foreach ( $contents as $index => $line ) {
+				$contents[ $index ]['line_total'] = round( Order\Order_Currency::to_shop( $order, (float) $line['line_total'] ), $decimals );
+			}
+
+			return $contents;
+		}
+
+		/**
+		 * Whether the export of this order gives the carrier other numbers than the order stores.
+		 *
+		 * @param \WC_Order $order Order being shipped.
+		 * @return bool
+		 */
+		private function exports_converted_amounts( \WC_Order $order ): bool {
+			return $this->supports_shop_currency() && null !== Order\Order_Currency::rate( $order );
 		}
 
 		/**
@@ -3817,6 +3857,19 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Method' ) ) :
 				'enabled' => $enabled,
 				'declared_value' => $enabled ? $declared_value : 0.0,
 			];
+		}
+
+		/**
+		 * Whether a gateway takes the money when the recipient gets the parcel, by the site's list of such gateways
+		 * (`woodev_shipping_insurance_cod_gateways`).
+		 *
+		 * @since 2.1.41
+		 *
+		 * @param string $payment Payment gateway id, or empty when not chosen.
+		 * @return bool
+		 */
+		public function is_payment_on_receipt_gateway( string $payment ): bool {
+			return $this->is_cod_gateway( $payment );
 		}
 
 		/**
@@ -4002,7 +4055,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Method' ) ) :
 				return [];
 			}
 
-			$package = [ 'contents' => self::order_contents( $order, $items ) ];
+			$package = [ 'contents' => $this->exported_contents( $order, $items ) ];
 			$subject = [
 				'context'        => 'order',
 				'package'        => $package,
@@ -4064,7 +4117,8 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Method' ) ) :
 		 */
 		private function apply_quoted_services( array $quoted, array $subject ): array {
 
-			if ( null === $subject['items'] ) {
+			// a whole order keeps the quoted value, unless the quote may have been made in the buyer's currency
+			if ( null === $subject['items'] && ! $this->exports_converted_amounts( $subject['order'] ) ) {
 				return $quoted;
 			}
 

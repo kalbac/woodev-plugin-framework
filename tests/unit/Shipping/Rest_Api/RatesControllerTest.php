@@ -192,6 +192,98 @@ namespace Woodev\Tests\Unit\Shipping\Rest_Api {
 		}
 
 		/**
+		 * An order stored in dollars at 0.0125 dollar a rouble, in a rouble shop.
+		 *
+		 * @param array<string, string> $meta order meta.
+		 * @return void
+		 */
+		private function foreign_order( array $meta ): void {
+			$order = Mockery::mock( '\WC_Order' );
+			$order->shouldReceive( 'get_currency' )->andReturn( 'USD' );
+			$order->shouldReceive( 'get_meta' )->andReturnUsing( static fn( $key ) => $meta[ $key ] ?? '' );
+
+			Functions\when( 'wc_get_order' )->justReturn( $order );
+			Functions\when( 'get_option' )->justReturn( 'RUB' );
+			Functions\when( 'apply_filters' )->alias( static fn( $tag, $value = null ) => $value );
+			Functions\when( 'wc_get_price_decimals' )->justReturn( 2 );
+			Functions\when( 'wc_get_rounding_precision' )->justReturn( 6 );
+		}
+
+		/**
+		 * #2209: the lines of an order in another currency are quoted in the shop currency, the tariffs come back in the order's.
+		 *
+		 * @covers ::get_rates
+		 *
+		 * @return void
+		 */
+		public function test_an_order_in_another_currency_is_quoted_in_the_shop_currency_and_answered_in_its_own(): void {
+			$this->foreign_order(
+				[
+					'_woocs_order_rate'          => '0.0125',
+					'_woocs_order_base_currency' => 'RUB',
+				]
+			);
+			Functions\when( 'wc_get_product' )->justReturn( $this->product( 12 ) );
+
+			$this->calculator->shouldReceive( 'normalize_destination' )->andReturn( [ 'country' => 'RU' ] );
+			$this->calculator->shouldReceive( 'calculate' )
+				->once()
+				->withArgs( static fn( array $lines ): bool => 2000.0 === $lines[0]['price'] )
+				->andReturn(
+					[
+						'providers' => [
+							[
+								'rates' => [
+									[
+										'cost'         => 400.0,
+										'carrier_cost' => 320.0,
+									],
+								],
+							],
+						],
+					]
+				);
+
+			$response = $this->controller()->get_rates(
+				$this->request(
+					[
+						'order_id' => 5,
+						'items'    => [
+							[
+								'product_id' => 12,
+								'quantity'   => 1,
+								'price'      => 25,
+							],
+						],
+					]
+				)
+			);
+
+			$this->assertSame(
+				[
+					'cost'         => 5.0,
+					'carrier_cost' => 4.0,
+				],
+				$response['providers'][0]['rates'][0]
+			);
+		}
+
+		/**
+		 * @covers ::get_rates
+		 *
+		 * @return void
+		 */
+		public function test_an_order_in_another_currency_without_a_rate_gets_no_tariffs(): void {
+			$this->foreign_order( [] );
+			Functions\when( 'wc_get_product' )->justReturn( $this->product( 12 ) );
+			$this->calculator->shouldNotReceive( 'calculate' );
+
+			$response = $this->controller()->get_rates( $this->request( [ 'order_id' => 5 ] ) );
+
+			$this->assertSame( 'woodev_rates_no_exchange_rate', $response->get_error_code() );
+		}
+
+		/**
 		 * @covers ::get_rates_permissions_check
 		 *
 		 * @return void
