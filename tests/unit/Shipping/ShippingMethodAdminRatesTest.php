@@ -471,6 +471,8 @@ namespace Woodev\Tests\Unit\Shipping {
 			Functions\when( 'is_admin' )->justReturn( true );
 			Functions\when( 'wp_doing_ajax' )->justReturn( true );
 			Functions\when( 'did_action' )->justReturn( 1 );
+			// outside the admin seam the rate code reads the shopper's own stored location
+			$this->store->shouldReceive( 'get_chain' )->andReturn( null );
 
 			$method = $this->method();
 
