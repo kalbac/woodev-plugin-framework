@@ -24,7 +24,7 @@
 | [`shipping/location`](gotcha-index/shipping-location.md) | 26 | Location provider layer |
 | [`rig/*`](gotcha-index/rig.md) | 37 | Local verification rig |
 | [`framework/wiring`](gotcha-index/framework-wiring.md) | 4 | Responsibilities that moved |
-| [`testing/*`](gotcha-index/testing.md) | 62 | Testing patterns |
+| [`testing/*`](gotcha-index/testing.md) | 63 | Testing patterns |
 | [`js/*`](gotcha-index/js.md) | 9 | JavaScript language traps |
 | [`testing/js`](gotcha-index/testing-js.md) | 10 | JavaScript testing pitfalls |
 | [`api/*`](gotcha-index/api.md) | 10 | API layer |
