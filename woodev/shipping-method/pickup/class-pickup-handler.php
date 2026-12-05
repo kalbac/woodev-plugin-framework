@@ -1903,7 +1903,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Pickup\\Pickup_Handler' ) )
 		 * What the Store API adapter may tell the shopper about a failed
 		 * {@see self::prepare_store_api_selection()}, or `''` for its own «choose a point» refusal.
 		 *
-		 * @since 2.1.38
+		 * @since 2.1.39
 		 *
 		 * @param \Throwable $exception What the preparation threw.
 		 *

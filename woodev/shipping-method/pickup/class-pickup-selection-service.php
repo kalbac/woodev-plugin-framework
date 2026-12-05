@@ -27,7 +27,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Pickup\\Pickup_Selection_Se
 		 * gets a framework default; a carrier plugin replaces it, or names any other failure of its own,
 		 * through `woodev_shipping_pickup_unavailable_message`. The exception's own text is never used.
 		 *
-		 * @since 2.1.38
+		 * @since 2.1.39
 		 *
 		 * @param \Woodev_API_Exception $exception What the point source threw.
 		 * @param string                $plugin_id The owning plugin id.
@@ -42,7 +42,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Pickup\\Pickup_Selection_Se
 			/**
 			 * Filters what the shopper reads when the pickup point source could not answer.
 			 *
-			 * @since 2.1.38
+			 * @since 2.1.39
 			 *
 			 * @param string                $message   Plain text. Default: a «temporarily unavailable» sentence for a
 			 *                                         rate-limit refusal, `''` (the generic failure text) otherwise.
