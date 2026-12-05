@@ -22,6 +22,11 @@
  * A click that reached the button, a keyboard activation and a press that started while the
  * button was already disabled are never repeated.
  *
+ * WooCommerce 11.4 (core PR 69896) disables the button already on the postcode or city keystroke,
+ * so the press starts on a disabled button and the guard stays out of it (measured on 11.4.0-beta.1).
+ * It is still needed below 11.4.
+ * TODO(#2164): remove the guard once the minimum supported WooCommerce is 11.4.
+ *
  * @package woodev-plugin-framework
  */
 

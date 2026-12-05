@@ -194,7 +194,40 @@ test.describe( 'scenario 1 on the block checkout', () => {
  * presses «Place order» straight away. The press takes focus from the field, core pushes the address at once, the checkout turns
  * «calculating» and the button is disabled before the mouse is released — the click is lost. The framework's guard
  * (`src/checkout-blocks/place-order-guard.ts`) carries that one press out when the button is enabled again.
+ *
+ * WooCommerce 11.4 greys the button on the keystroke itself: a press on it places nothing, with the guard or without, and the
+ * buyer presses again once it is enabled.
  */
+
+/** A human press, not an instant one: the button may be disabled while the mouse is held. */
+async function pressAndRelease( page, button ) {
+	await button.scrollIntoViewIfNeeded();
+
+	const box = await button.boundingBox();
+
+	await page.mouse.move( box.x + ( box.width / 2 ), box.y + ( box.height / 2 ) );
+	await page.mouse.down();
+	await page.waitForTimeout( 100 );
+	await page.mouse.up();
+}
+
+/** The buyer's press right after an edit; where WooCommerce had already greyed the button, the press they make once it is back. */
+async function placeOrderRightAfterAnEdit( page, checkoutPosts ) {
+	const button = page.locator( '.wc-block-components-checkout-place-order-button' );
+
+	await button.scrollIntoViewIfNeeded();
+
+	const wasGreyed = await button.isDisabled();
+
+	await pressAndRelease( page, button );
+
+	if ( wasGreyed ) {
+		await expect( button ).toBeEnabled( { timeout: 60_000 } );
+		expect( checkoutPosts, 'a press on the greyed button places nothing' ).toHaveLength( 0 );
+		await pressAndRelease( page, button );
+	}
+}
+
 test.describe( 'the first «Place order» press right after a postcode edit (#1279)', () => {
 	test( 'places the order', async ( { page } ) => {
 		await openBlockCheckout( page );
@@ -222,17 +255,12 @@ test.describe( 'the first «Place order» press right after a postcode edit (#12
 		await expect( page.locator( '.wc-block-components-checkout-place-order-button' ) ).toBeEnabled( { timeout: 60_000 } );
 		await page.waitForTimeout( 5000 );
 
-		// The edit the buyer makes last, and the press that follows it — a human press, not an instant one.
+		// The edit the buyer makes last, and the press that follows it.
 		await postcode.click();
 		await page.keyboard.press( 'End' );
 		await page.keyboard.press( 'Backspace' );
 		await page.keyboard.type( '5' );
 
-		const button = page.locator( '.wc-block-components-checkout-place-order-button' );
-
-		await button.scrollIntoViewIfNeeded();
-
-		const box = await button.boundingBox();
 		const checkoutPosts = [];
 
 		page.on( 'request', ( request ) => {
@@ -243,10 +271,7 @@ test.describe( 'the first «Place order» press right after a postcode edit (#12
 			}
 		} );
 
-		await page.mouse.move( box.x + ( box.width / 2 ), box.y + ( box.height / 2 ) );
-		await page.mouse.down();
-		await page.waitForTimeout( 100 );
-		await page.mouse.up();
+		await placeOrderRightAfterAnEdit( page, checkoutPosts );
 
 		await page.waitForURL( /order-received\/\d+/, { timeout: 90_000 } );
 
