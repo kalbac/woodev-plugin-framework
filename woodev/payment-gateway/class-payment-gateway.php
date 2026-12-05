@@ -179,17 +179,6 @@ if ( ! class_exists( 'Woodev_Payment_Gateway' ) ) :
 		}
 
 		/**
-		 * Returns true if this gateway supports the removed eCheck payment type.
-		 *
-		 * @return bool false — eCheck removed in v2.0.0
-		 * @deprecated v2.0.0 eCheck payment type removed
-		 * @since 1.0.0
-		 */
-		public function is_echeck_gateway() {
-			return false;
-		}
-
-		/**
 		 * @var Woodev_Payment_Gateway_Plugin the parent plugin class
 		 */
 		private $plugin;

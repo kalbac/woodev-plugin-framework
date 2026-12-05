@@ -173,8 +173,8 @@ abstract class Woodev_Payment_Gateway extends WC_Payment_Gateway {
 
 > **Pre-ADR-005 history:** the repair made at the time also restored `is_echeck_gateway()` as a
 > `@deprecated` method returning `false`. ADR-005 forbids such a stub, so it is not part of the
-> correct example. The code still holds it (and `Payment_Token::is_echeck()`) until
-> [#1638](https://github.com/kalbac/woodev-plugin-framework/issues/1638) removes both.
+> correct example. [#1552](https://github.com/kalbac/woodev-plugin-framework/issues/1552) removed
+> it together with `Payment_Token::is_echeck()`.
 
 ## Detection rule
 

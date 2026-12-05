@@ -1260,7 +1260,7 @@
    `display: none` here loses and the ✕ stays on screen. Verified on the rig: with the un-flagged
    version of this rule in place, the computed display was still `flex`. This is the same
    "`display` is the one allowed exception to the no-`!important` rule" case the file docblock
-   records — see gotcha `hostile-theme-display-none-needs-important`. The sibling
+   records — see gotcha `hostile-theme-button-display-none-needs-important`. The sibling
    `.woodev-pickup-search__results[hidden]` guard needs no flag: it is a `<div>`, and the div reset
    is not `!important`. */
 .woodev-pickup-stage.woodev-pickup-stage button.woodev-pickup-search__reset[hidden] {
