@@ -1871,7 +1871,7 @@ describe( 'PickupPicker — a cart with no resolved locality (#1110)', () => {
 describe( 'createHost — the map geocodes city plus region, so a namesake city cannot win (#1434)', () => {
 	const RU_STATES = { 'RU-KYA': 'Красноярский край', 'RU-MOW': 'Москва' };
 
-	const geocodeQueryFor = ( city: string, state: string, states: Record< string, string > = {} ): string => {
+	const hostFor = ( city: string, state: string, states: Record< string, string > = {} ): PickupSessionHost => {
 		mockStore.shipping = { ...HOME, city, state };
 		( window as unknown as { wc: Record< string, unknown > } ).wc.wcSettings = {
 			getSetting: ( name: string, fallback: unknown ) => ( name === 'countryData' ? { RU: { states } } : fallback ),
@@ -1883,7 +1883,7 @@ describe( 'createHost — the map geocodes city plus region, so a namesake city 
 			config,
 			trigger: null,
 			onClose: () => undefined,
-		} ).getGeocodeQuery();
+		} );
 	};
 
 	it.each( [
@@ -1894,7 +1894,11 @@ describe( 'createHost — the map geocodes city plus region, so a namesake city 
 		[ 'no code the list does not hold', 'Казань', 'RU-XXX', RU_STATES, 'Казань' ],
 		[ 'nothing for a blank city', '  ', 'RU-KYA', RU_STATES, '' ],
 	] )( 'sends %s', ( _case, city, state, states, expected ) => {
-		expect( geocodeQueryFor( city, state, states ) ).toBe( expected );
+		expect( hostFor( city, state, states ).getGeocodeQuery() ).toBe( expected );
+	} );
+
+	it( 'keeps the locality the bare city, which the address search relies on', () => {
+		expect( hostFor( 'Берёзовка', 'RU-KYA', RU_STATES ).getLocality() ).toBe( 'Берёзовка' );
 	} );
 } );
 
