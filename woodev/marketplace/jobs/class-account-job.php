@@ -18,7 +18,8 @@ defined( 'ABSPATH' ) || exit;
  *
  * 1. The job gate: a disabled or deleted account ends the job with a recorded text, a lapsed licence or a paused account waits.
  * 2. The account claim ({@see Job_Gate::claim()}); a busy account waits {@see Job_Gate::BUSY_DELAY}.
- * 3. The work, handed the account and the claim; the claim is released afterwards, whatever happened.
+ * 3. The work, handed the account and the claim; the claim is released afterwards, whatever happened — after a failure of the work
+ *    is turned into its retry or recorded text.
  * 4. Every failure becomes a retry or a recorded text, by the adapter's {@see Error_Classifier}: a refused credential pauses the
  *    account, a wait is not an attempt, a server error retries on the {@see Backoff} ladder up to {@see self::MAX_ATTEMPTS}; any
  *    other refusal is given up with its text. Nothing is thrown out of the job.
@@ -152,7 +153,9 @@ final class Account_Job {
 	 * @param string   $context    Hook name, for the client's context and the error ring.
 	 * @param callable $retry      `function ( int $delay, int $attempt, int $put_offs ): bool`, schedules the job again with both counters. A
 	 *                             callback that takes two arguments still works, but it drops the put-offs and so the ceiling.
-	 * @param callable $give_up    `function ( string $text ): void`, records the failure for the merchant.
+	 * @param callable $give_up    `function ( string $text, ?Claim_Fence $fence = null ): void`, records the failure for the merchant. When the
+	 *                             work failed, it is called before the claim is released and gets it, so its writes can carry it (@since
+	 *                             2.1.39); null when the job gives up before taking the claim.
 	 * @param int      $attempt    Failed attempts so far.
 	 * @param callable $work       `function ( Account, Claim_Fence ): void`.
 	 * @param int      $put_offs   Waits so far (throttle, licence, pause), carried like the attempt; 0 for a new job.
@@ -183,6 +186,11 @@ final class Account_Job {
 
 			try {
 				$work( $account, $fence );
+			} catch ( Claim_Lost $exception ) {
+				throw $exception;
+			} catch ( \Throwable $exception ) {
+				// Decided before the release, so that a run that gives up records it while the claim is still its own.
+				$this->after_claimed_throwable( $account_id, $context, $exception, $attempt, $put_offs, $retry, $give_up, $fence );
 			} finally {
 				$this->gate->release( $account_id, $fence );
 			}
@@ -218,6 +226,35 @@ final class Account_Job {
 	public function hold( int $account_id, Claim_Fence $fence ): void {
 		if ( ! $this->gate->still_holds( $account_id, $fence ) ) {
 			throw new Claim_Lost( 'The account claim was taken over.' );
+		}
+	}
+
+	/**
+	 * Decides what a failure of the work turns into while the run still holds its claim.
+	 *
+	 * @param int         $account_id Account id.
+	 * @param string      $context    Hook name.
+	 * @param \Throwable  $exception  The failure.
+	 * @param int         $attempt    Failed attempts so far.
+	 * @param int         $put_offs   Waits so far.
+	 * @param callable    $retry      Schedules the job again.
+	 * @param callable    $give_up    Records the failure.
+	 * @param Claim_Fence $fence      The run's claim.
+	 * @return void
+	 * @throws Claim_Lost When recording the failure finds the claim taken over.
+	 */
+	private function after_claimed_throwable( int $account_id, string $context, \Throwable $exception, int $attempt, int $put_offs, callable $retry, callable $give_up, Claim_Fence $fence ): void {
+		$give_up_claimed = static function ( string $text ) use ( $give_up, $fence ): void {
+			$give_up( $text, $fence );
+		};
+
+		try {
+			$this->after_throwable( $account_id, $context, $exception, $attempt, $put_offs, $retry, $give_up_claimed );
+		} catch ( Claim_Lost $lost ) {
+			throw $lost;
+		} catch ( \Throwable $unrecorded ) {
+			// Not handled a second time: that would give up again, without the claim.
+			$this->report( $account_id, $context, 'The failure could not be recorded: ' . $unrecorded->getMessage() );
 		}
 	}
 

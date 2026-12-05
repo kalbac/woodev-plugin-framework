@@ -760,14 +760,7 @@ final class LinkJobsTest extends Export_Test_Case {
 	private function take_over_before( string $pattern ): void {
 		$this->db->before_query_pattern = $pattern;
 		$this->db->before_query         = function (): void {
-			$this->db->update(
-				Sqlite_Tables::table( 'accounts' ),
-				[
-					'claim_token' => 'another-run',
-					'claim_until' => '2100-01-01 00:00:00',
-				],
-				[ 'account_id' => $this->account_id ]
-			);
+			$this->take_over_now();
 		};
 	}
 
@@ -1438,6 +1431,123 @@ final class LinkJobsTest extends Export_Test_Case {
 			$this->db->query( 'ROLLBACK' );
 			$take_over();
 		};
+	}
+
+	/**
+	 * A link run interrupted after the claim was taken over leaves the new owner's cursor and records nothing (#2178).
+	 *
+	 * @return void
+	 */
+	public function test_a_link_failure_after_a_takeover_keeps_the_new_owners_cursor(): void {
+		$this->resolver->on_read = function (): void {
+			update_option( $this->link_cursor(), [ 'owner' => 'another run' ] );
+			$this->take_over_now();
+
+			throw Fake_Remote_Exception::of( Remote_Error::FAIL, 'timed out' );
+		};
+
+		$this->jobs()->link_cards( $this->account_id );
+
+		$this->assertSame( [ 'owner' => 'another run' ], $this->stored_option( $this->link_cursor() ) );
+		$this->assertNull( $this->reports()->last_run( $this->account_id ) );
+		$this->assert_comes_back_later( self::LINK );
+	}
+
+	/**
+	 * A claim taken over right before the report of near pairs is written leaves the new owner's report (#2178).
+	 *
+	 * @return void
+	 */
+	public function test_a_takeover_before_the_report_is_written_leaves_the_new_owners_report(): void {
+		$newer = [ [ 'wc_product_id' => 555 ] ];
+
+		$this->reports()->replace_near_matches( $this->account_id, $newer );
+		$this->take_over_before( '/^INSERT INTO \S*options.*near_matches_/s' );
+
+		$this->jobs()->link_cards( $this->account_id );
+
+		$this->assertSame( $newer, $this->reports()->near_matches( $this->account_id ) );
+		$this->assertNull( $this->reports()->last_run( $this->account_id ) );
+		$this->assert_comes_back_later( self::LINK );
+	}
+
+	/**
+	 * A claim taken over right before the summary is written: the statement carries the claim and changes nothing (#2178).
+	 *
+	 * @return void
+	 */
+	public function test_a_takeover_before_the_summary_statement_writes_no_summary(): void {
+		$this->take_over_before( '/^INSERT INTO \S*options.*link_run_/s' );
+
+		$this->jobs()->link_cards( $this->account_id );
+
+		$this->assertNull( $this->reports()->last_run( $this->account_id ) );
+		$this->assert_comes_back_later( self::LINK );
+	}
+
+	/**
+	 * A link run that gives up after the claim was taken over leaves the new owner's cursor and summary (#2178).
+	 *
+	 * @return void
+	 */
+	public function test_a_link_give_up_after_a_takeover_leaves_the_new_owners_records(): void {
+		$this->resolver->on_read = function (): void {
+			$this->take_over_before( '/^DELETE FROM \S*options.*run_progress_link/s' );
+
+			throw Fake_Remote_Exception::of( Remote_Error::FAIL, 'denied' );
+		};
+
+		$this->jobs()->link_cards( $this->account_id );
+
+		$this->assertNotNull( $this->stored_option( $this->link_cursor() ) );
+		$this->assertNull( $this->reports()->last_run( $this->account_id ) );
+		$this->assert_comes_back_later( self::LINK );
+	}
+
+	/**
+	 * The same for a refresh: its cursor and the list's record are the new owner's (#2178).
+	 *
+	 * @return void
+	 */
+	public function test_a_refresh_give_up_after_a_takeover_leaves_the_new_owners_records(): void {
+		$paged          = new Paged_Link_Resolver();
+		$paged->pages   = [ [ $this->detail( 9, 'STALE' ) ] ];
+		$paged->on_page = function (): void {
+			$this->take_over_before( '/^DELETE FROM \S*options.*run_progress_refresh/s' );
+
+			throw Fake_Remote_Exception::of( Remote_Error::FAIL, 'denied' );
+		};
+
+		$this->jobs( null, $paged )->refresh_cards( $this->account_id, 0 );
+
+		$this->assertNotNull( $this->stored_option( $this->refresh_cursor() ) );
+		$this->assertSame( '', $this->card_store()->last_error( $this->account_id ) );
+		$this->assert_comes_back_later( self::REFRESH );
+	}
+
+	/**
+	 * Lets another run take the account claim over.
+	 *
+	 * @return void
+	 */
+	private function take_over_now(): void {
+		$this->db->update(
+			Sqlite_Tables::table( 'accounts' ),
+			[
+				'claim_token' => 'another-run',
+				'claim_until' => '2100-01-01 00:00:00',
+			],
+			[ 'account_id' => $this->account_id ]
+		);
+	}
+
+	/**
+	 * The option that holds the cursor of the account's link run.
+	 *
+	 * @return string
+	 */
+	private function link_cursor(): string {
+		return self::PREFIX . Link_Progress_Store::OPTION . 'link_' . $this->account_id;
 	}
 
 	/**

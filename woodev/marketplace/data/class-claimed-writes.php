@@ -111,8 +111,8 @@ final class Claimed_Writes {
 	 *
 	 * @since 2.1.39
 	 *
-	 * @param string              $name  Option name.
-	 * @param array<string,mixed> $value Value.
+	 * @param string       $name  Option name.
+	 * @param array<mixed> $value Value.
 	 * @return void
 	 * @throws Persistence_Exception When the database refuses the write.
 	 */

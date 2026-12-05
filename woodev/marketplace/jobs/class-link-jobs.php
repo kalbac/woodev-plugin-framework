@@ -244,15 +244,8 @@ final class Link_Jobs {
 			function ( int $delay, int $failures, int $waits ) use ( $account_id, $category_id ): bool {
 				return $this->scheduler->retry_link( $account_id, $category_id, $failures, $delay, $waits );
 			},
-			function ( string $text ) use ( $account_id ): void {
-				$this->progress->clear( $account_id, Link_Progress_Store::KIND_LINK );
-				$this->reports->save_run(
-					$account_id,
-					[
-						'finished_at' => (int) call_user_func( $this->clock ),
-						'error'       => $text,
-					]
-				);
+			function ( string $text, ?Claim_Fence $fence = null ) use ( $account_id ): void {
+				$this->give_up_link( $account_id, $text, $fence );
 			},
 			$attempt,
 			function ( Account $account, Claim_Fence $fence ) use ( $category_id ): void {
@@ -282,9 +275,8 @@ final class Link_Jobs {
 			function ( int $delay, int $failures, int $waits ) use ( $account_id ): bool {
 				return $this->scheduler->retry_refresh( $account_id, $failures, $delay, $waits );
 			},
-			function ( string $text ) use ( $account_id ): void {
-				$this->progress->clear( $account_id, Link_Progress_Store::KIND_REFRESH );
-				$this->cards->fail( $account_id, $text );
+			function ( string $text, ?Claim_Fence $fence = null ) use ( $account_id ): void {
+				$this->give_up_refresh( $account_id, $text, $fence );
 			},
 			$attempt,
 			function ( Account $account, Claim_Fence $fence ): void {
@@ -366,6 +358,73 @@ final class Link_Jobs {
 	}
 
 	/**
+	 * Records that a link run gave up: its cursor goes, the summary says why.
+	 *
+	 * @param int              $account_id Account id.
+	 * @param string           $text       Text for the merchant.
+	 * @param Claim_Fence|null $fence      The claim of the failed run; null when the job gave up before taking one.
+	 * @return void
+	 * @throws Claim_Lost When the claim was taken over: nothing was recorded.
+	 */
+	private function give_up_link( int $account_id, string $text, ?Claim_Fence $fence ): void {
+		$this->write_outcome(
+			$account_id,
+			$fence,
+			function ( ?Claimed_Writes $writes ) use ( $account_id, $text ): void {
+				$this->progress->clear( $account_id, Link_Progress_Store::KIND_LINK, $writes );
+				$this->reports->save_run(
+					$account_id,
+					[
+						'finished_at' => (int) call_user_func( $this->clock ),
+						'error'       => $text,
+					],
+					$writes
+				);
+			}
+		);
+	}
+
+	/**
+	 * Records that a refresh gave up: its cursor goes, the list keeps the reason.
+	 *
+	 * @param int              $account_id Account id.
+	 * @param string           $text       Text for the merchant.
+	 * @param Claim_Fence|null $fence      The claim of the failed run; null when the job gave up before taking one.
+	 * @return void
+	 * @throws Claim_Lost When the claim was taken over: nothing was recorded.
+	 */
+	private function give_up_refresh( int $account_id, string $text, ?Claim_Fence $fence ): void {
+		$this->write_outcome(
+			$account_id,
+			$fence,
+			function ( ?Claimed_Writes $writes ) use ( $account_id, $text ): void {
+				$this->progress->clear( $account_id, Link_Progress_Store::KIND_REFRESH, $writes );
+				$this->cards->forget_cached( $account_id );
+				$this->cards->fail( $account_id, $text, $writes );
+			}
+		);
+	}
+
+	/**
+	 * Writes the outcome of a job that gave up: under the claim of the run that failed, or plainly when none was taken.
+	 *
+	 * @param int              $account_id Account id.
+	 * @param Claim_Fence|null $fence      The run's claim, or null.
+	 * @param callable         $write      `function ( ?Claimed_Writes ): void`.
+	 * @return void
+	 * @throws Claim_Lost When the claim was taken over.
+	 */
+	private function write_outcome( int $account_id, ?Claim_Fence $fence, callable $write ): void {
+		if ( null === $fence ) {
+			$write( null );
+
+			return;
+		}
+
+		$this->write_held( $account_id, $fence, $write );
+	}
+
+	/**
 	 * Tells the job when an interrupted run kept more than it started with, so a long walk with now and then a wait is not cut off.
 	 *
 	 * @param array<string,mixed> $before The saved state the run started from.
@@ -393,7 +452,9 @@ final class Link_Jobs {
 		$renew      = function () use ( $account_id, $fence ): void {
 			$this->job->hold( $account_id, $fence );
 		};
-		$record     = $this->progress->load( $account_id, Link_Progress_Store::KIND_LINK, (int) $category_id, (int) call_user_func( $this->clock ) );
+
+		$this->progress->forget_cached( $account_id, Link_Progress_Store::KIND_LINK );
+		$record = $this->progress->load( $account_id, Link_Progress_Store::KIND_LINK, (int) $category_id, (int) call_user_func( $this->clock ) );
 
 		$state  = $record['state'] + [
 			'catalogue' => [],
@@ -417,41 +478,86 @@ final class Link_Jobs {
 
 			$tally = $this->link_exact( $account_id, $matched, $details, $fence, $renew );
 		} catch ( \Throwable $e ) {
-			// A governor wait or a lost claim comes back later: keep the pages and detail requests already answered.
+			// A governor wait comes back later: keep the pages and detail requests already answered.
 			$this->note_progress( $before, $state );
 			$record['state'] = $state;
-			$this->progress->save( $account_id, Link_Progress_Store::KIND_LINK, $record );
+			$this->keep_progress( $account_id, $fence, Link_Progress_Store::KIND_LINK, $record );
 
 			throw $e;
 		}
 
-		$entries = $this->near_entries( $matched['near'], $details );
+		$summary = [
+			'cards'          => count( $cards ),
+			'linked'         => $tally['linked'],
+			'already_linked' => $tally['already_linked'],
+			'busy'           => $tally['busy'],
+			'near_matches'   => count( $matched['near'] ),
+			'ambiguous'      => $matched['ambiguous'],
+			'category_id'    => (int) $category_id,
+			'error'          => '',
+		];
 
-		if ( null !== $category_id ) {
-			$entries = array_merge( $this->near_entries_outside( $account_id, $products ), $entries );
-		}
+		$this->write_report( $account_id, $fence, $category_id, $products, $matched, $details, $summary );
+	}
 
-		$dropped = $this->reports->replace_near_matches( $account_id, $entries );
-
-		if ( null !== $this->units ) {
-			$this->reports->replace_conflicts( $account_id, self::conflict_entries( $matched['conflicts'] ), null === $category_id ? null : array_map( 'intval', array_column( $products, 'id' ) ) );
-		}
-
-		$this->progress->clear( $account_id, Link_Progress_Store::KIND_LINK );
-		$this->reports->save_run(
+	/**
+	 * Writes what a finished link run found, then its summary, and only then drops its cursor — each under the run's claim.
+	 *
+	 * @param int                               $account_id  Account id.
+	 * @param Claim_Fence                       $fence       The run's claim.
+	 * @param int|null                          $category_id Product category the run covered, or null for the whole shop.
+	 * @param array<int,array<string,mixed>>    $products    The shop products the run covered.
+	 * @param array<string,mixed>               $matched     Result of the matcher.
+	 * @param array<string,array<string,mixed>> $details     Card details by `offer_id`.
+	 * @param array<string,mixed>               $summary     The run's summary, without `finished_at` and `near_dropped`.
+	 * @return void
+	 * @throws Claim_Lost When the claim was taken over.
+	 */
+	private function write_report( int $account_id, Claim_Fence $fence, ?int $category_id, array $products, array $matched, array $details, array $summary ): void {
+		$this->write_held(
 			$account_id,
-			[
-				'finished_at'    => (int) call_user_func( $this->clock ),
-				'cards'          => count( $cards ),
-				'linked'         => $tally['linked'],
-				'already_linked' => $tally['already_linked'],
-				'busy'           => $tally['busy'],
-				'near_matches'   => count( $matched['near'] ),
-				'near_dropped'   => $dropped,
-				'ambiguous'      => $matched['ambiguous'],
-				'category_id'    => (int) $category_id,
-				'error'          => '',
-			]
+			$fence,
+			function ( Claimed_Writes $writes ) use ( $account_id, $category_id, $products, $matched, $details, $summary ): void {
+				$this->reports->forget_cached( $account_id );
+
+				$entries = $this->near_entries( $matched['near'], $details );
+
+				if ( null !== $category_id ) {
+					$entries = array_merge( $this->near_entries_outside( $account_id, $products ), $entries );
+				}
+
+				$summary['near_dropped'] = $this->reports->replace_near_matches( $account_id, $entries, $writes );
+
+				if ( null !== $this->units ) {
+					$covered = null === $category_id ? null : array_map( 'intval', array_column( $products, 'id' ) );
+					$this->reports->replace_conflicts( $account_id, self::conflict_entries( $matched['conflicts'] ), $covered, $writes );
+				}
+
+				$summary['finished_at'] = (int) call_user_func( $this->clock );
+
+				$this->reports->save_run( $account_id, $summary, $writes );
+				$this->progress->clear( $account_id, Link_Progress_Store::KIND_LINK, $writes );
+			}
+		);
+	}
+
+	/**
+	 * Keeps the cursor of an interrupted run, under its claim.
+	 *
+	 * @param int                                                       $account_id Account id.
+	 * @param Claim_Fence                                               $fence      The run's claim.
+	 * @param string                                                    $kind       {@see Link_Progress_Store::KIND_LINK} or {@see Link_Progress_Store::KIND_REFRESH}.
+	 * @param array{started_at:int,scope:int,state:array<string,mixed>} $record     The progress record.
+	 * @return void
+	 * @throws Claim_Lost When the claim was taken over: the cursor is the new owner's.
+	 */
+	private function keep_progress( int $account_id, Claim_Fence $fence, string $kind, array $record ): void {
+		$this->write_held(
+			$account_id,
+			$fence,
+			function ( Claimed_Writes $writes ) use ( $account_id, $kind, $record ): void {
+				$this->progress->save( $account_id, $kind, $record, $writes );
+			}
 		);
 	}
 
@@ -557,7 +663,7 @@ final class Link_Jobs {
 		}
 
 		if ( Card_Linker::KEY_TOO_LONG === $outcome ) {
-			$this->reports->set_import_note( $account_id, (string) $card['offer_id'], Card_Linker::message( $outcome ) );
+			$this->note_card( $account_id, $fence, (string) $card['offer_id'], Card_Linker::message( $outcome ) );
 		}
 
 		if ( Card_Linker::LINKED === $outcome ) {
@@ -567,6 +673,27 @@ final class Link_Jobs {
 		} else {
 			++$tally['busy'];
 		}
+	}
+
+	/**
+	 * Keeps what the merchant should know about a card that was not linked, under the run's claim.
+	 *
+	 * @param int         $account_id Account id.
+	 * @param Claim_Fence $fence      The run's claim.
+	 * @param string      $offer_id   Article of the card.
+	 * @param string      $text       The sentence the merchant reads.
+	 * @return void
+	 * @throws Claim_Lost When the claim was taken over.
+	 */
+	private function note_card( int $account_id, Claim_Fence $fence, string $offer_id, string $text ): void {
+		$this->write_held(
+			$account_id,
+			$fence,
+			function ( Claimed_Writes $writes ) use ( $account_id, $offer_id, $text ): void {
+				$this->reports->forget_cached( $account_id );
+				$this->reports->set_import_note( $account_id, $offer_id, $text, '', $writes );
+			}
+		);
 	}
 
 	/**
@@ -681,13 +808,7 @@ final class Link_Jobs {
 			$record['state'] = $state;
 
 			// A run that lost the claim meanwhile ends here as `Claim_Lost`: it comes back later and gives nothing up.
-			$this->write_held(
-				$account_id,
-				$fence,
-				function ( Claimed_Writes $writes ) use ( $account_id, $record ): void {
-					$this->progress->save( $account_id, Link_Progress_Store::KIND_REFRESH, $record, $writes );
-				}
-			);
+			$this->keep_progress( $account_id, $fence, Link_Progress_Store::KIND_REFRESH, $record );
 
 			throw $e;
 		}
@@ -800,12 +921,12 @@ final class Link_Jobs {
 	}
 
 	/**
-	 * Extends the claim, makes writes of the cards list that each carry the claim ({@see Claimed_Writes}), and checks that the run
+	 * Extends the claim, makes writes of the jobs' records (the cards list, the cursors, the reports) that each carry the claim ({@see Claimed_Writes}), and checks that the run
 	 * still holds it: the read before them may have outlasted the claim, and the process may stall at any point.
 	 *
 	 * @param int         $account_id Account id.
 	 * @param Claim_Fence $fence      The run's claim.
-	 * @param callable    $write      `function ( Claimed_Writes ): void`, writes rows, the list's record or its cursor.
+	 * @param callable    $write      `function ( Claimed_Writes ): void`, writes rows, a record or a cursor.
 	 * @return void
 	 * @throws Claim_Lost When the claim is not the run's: what it wrote after losing it changed nothing.
 	 */
@@ -817,7 +938,7 @@ final class Link_Jobs {
 		$write( $writes );
 
 		if ( ! $writes->held() ) {
-			throw new Claim_Lost( 'The account claim was taken over during a write of the cards list.' );
+			throw new Claim_Lost( 'The account claim was taken over during a write of the job.' );
 		}
 	}
 

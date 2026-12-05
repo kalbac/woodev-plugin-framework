@@ -10,6 +10,9 @@ namespace Woodev\Framework\Marketplace\Data;
 defined( 'ABSPATH' ) || exit;
 
 /**
+ * A run writes its records through the account claim (`$writes`, {@see Claimed_Writes}): a run whose claim was taken over changes
+ * none of them. Writes of a request (the merchant's «нет», a settled pair) carry no claim.
+ *
  * Two small records per account, kept as options (no autoload), named under the plugin's option family ({@see Uninstaller::option_prefix()}) so that the
  * uninstaller removes them with everything else:
  *
@@ -77,13 +80,15 @@ final class Link_Report_Store {
 	 * run decided.
 	 *
 	 * @since 2.1.23
+	 * @since 2.1.39 `$writes`.
 	 *
 	 * @param int                                                               $account_id Account id.
 	 * @param array<int,array{offer_id:string,reason:string,product_ids:int[]}> $entries    Conflicts of the run.
 	 * @param int[]|null                                                        $covered    Products the run looked at, or null for the whole shop.
+	 * @param Claimed_Writes|null                                               $writes     The claimed writes of the run, or null.
 	 * @return void
 	 */
-	public function replace_conflicts( int $account_id, array $entries, ?array $covered = null ): void {
+	public function replace_conflicts( int $account_id, array $entries, ?array $covered = null, ?Claimed_Writes $writes = null ): void {
 		if ( null !== $covered ) {
 			$decided = array_column( $entries, 'offer_id' );
 
@@ -94,13 +99,7 @@ final class Link_Report_Store {
 			}
 		}
 
-		if ( [] === $entries ) {
-			delete_option( $this->prefix . self::CONFLICTS_OPTION . $account_id );
-
-			return;
-		}
-
-		update_option( $this->prefix . self::CONFLICTS_OPTION . $account_id, array_slice( array_values( $entries ), 0, self::MAX_ENTRIES ), false );
+		$this->store_list( $this->prefix . self::CONFLICTS_OPTION . $account_id, array_slice( array_values( $entries ), 0, self::MAX_ENTRIES ), $writes );
 	}
 
 	/**
@@ -131,11 +130,14 @@ final class Link_Report_Store {
 	/**
 	 * Replaces the near-match report of an account with the pairs of a run, minus the pairs the merchant answered «no» to.
 	 *
+	 * @since 2.1.39 `$writes`.
+	 *
 	 * @param int                            $account_id Account id.
 	 * @param array<int,array<string,mixed>> $entries    Entries: `wc_product_id`, `wc_parent_id`, `wc_sku`, `relation`, `card`.
+	 * @param Claimed_Writes|null            $writes     The claimed writes of the run, or null.
 	 * @return int Offered entries dropped for the limit.
 	 */
-	public function replace_near_matches( int $account_id, array $entries ): int {
+	public function replace_near_matches( int $account_id, array $entries, ?Claimed_Writes $writes = null ): int {
 		$dismissed = $this->dismissed( $account_id );
 		$offered   = array_values(
 			array_filter(
@@ -147,11 +149,7 @@ final class Link_Report_Store {
 		);
 		$kept      = array_slice( $offered, 0, self::MAX_ENTRIES );
 
-		if ( [] === $kept ) {
-			delete_option( $this->near_option( $account_id ) );
-		} else {
-			update_option( $this->near_option( $account_id ), $kept, false );
-		}
+		$this->store_list( $this->near_option( $account_id ), $kept, $writes );
 
 		return count( $offered ) - count( $kept );
 	}
@@ -209,11 +207,7 @@ final class Link_Report_Store {
 			}
 		}
 
-		if ( [] === $left ) {
-			delete_option( $this->near_option( $account_id ) );
-		} else {
-			update_option( $this->near_option( $account_id ), $left, false );
-		}
+		$this->store_list( $this->near_option( $account_id ), $left );
 	}
 
 	/**
@@ -246,12 +240,15 @@ final class Link_Report_Store {
 	/**
 	 * Stores the summary of the last run.
 	 *
+	 * @since 2.1.39 `$writes`.
+	 *
 	 * @param int                 $account_id Account id.
 	 * @param array<string,mixed> $summary    `finished_at`, `linked`, `already_linked`, `near_matches`, `ambiguous`, `busy`, `error`.
+	 * @param Claimed_Writes|null $writes     The claimed writes of the run, or null.
 	 * @return void
 	 */
-	public function save_run( int $account_id, array $summary ): void {
-		update_option( $this->prefix . self::RUN_OPTION . $account_id, $summary, false );
+	public function save_run( int $account_id, array $summary, ?Claimed_Writes $writes = null ): void {
+		$this->store( $this->prefix . self::RUN_OPTION . $account_id, $summary, $writes );
 	}
 
 	/**
@@ -276,14 +273,16 @@ final class Link_Report_Store {
 	 * detail when it renders the row, so the switch decides what the merchant sees at that moment.
 	 *
 	 * @since 2.1.6
+	 * @since 2.1.39 `$writes`.
 	 *
-	 * @param int    $account_id Account id.
-	 * @param string $offer_id   Article of the card.
-	 * @param string $text       The sentence the merchant reads.
-	 * @param string $detail     Technical tail, or ''.
+	 * @param int                 $account_id Account id.
+	 * @param string              $offer_id   Article of the card.
+	 * @param string              $text       The sentence the merchant reads.
+	 * @param string              $detail     Technical tail, or ''.
+	 * @param Claimed_Writes|null $writes     The claimed writes of the run, or null.
 	 * @return void
 	 */
-	public function set_import_note( int $account_id, string $offer_id, string $text, string $detail = '' ): void {
+	public function set_import_note( int $account_id, string $offer_id, string $text, string $detail = '', ?Claimed_Writes $writes = null ): void {
 		$notes = array_values(
 			array_filter(
 				$this->import_notes( $account_id ),
@@ -299,7 +298,7 @@ final class Link_Report_Store {
 			'detail'   => $detail,
 		];
 
-		update_option( $this->import_notes_option( $account_id ), array_slice( $notes, -self::MAX_ENTRIES ), false );
+		$this->store( $this->import_notes_option( $account_id ), array_slice( $notes, -self::MAX_ENTRIES ), $writes );
 	}
 
 	/**
@@ -346,10 +345,55 @@ final class Link_Report_Store {
 			)
 		);
 
-		if ( [] === $notes ) {
-			delete_option( $this->import_notes_option( $account_id ) );
+		$this->store_list( $this->import_notes_option( $account_id ), $notes );
+	}
+
+	/**
+	 * Drops the cached records a run reads before it rewrites them, so it reads the database.
+	 *
+	 * @since 2.1.39
+	 *
+	 * @param int $account_id Account id.
+	 * @return void
+	 */
+	public function forget_cached( int $account_id ): void {
+		Claimed_Writes::forget_cached( $this->near_option( $account_id ) );
+		Claimed_Writes::forget_cached( $this->prefix . self::DISMISSED_OPTION . $account_id );
+		Claimed_Writes::forget_cached( $this->prefix . self::CONFLICTS_OPTION . $account_id );
+		Claimed_Writes::forget_cached( $this->import_notes_option( $account_id ) );
+	}
+
+	/**
+	 * Stores a list; an empty one removes the option.
+	 *
+	 * @param string              $name    Option name.
+	 * @param array<int,mixed>    $entries Entries.
+	 * @param Claimed_Writes|null $writes  The claimed writes of the run, or null.
+	 * @return void
+	 */
+	private function store_list( string $name, array $entries, ?Claimed_Writes $writes = null ): void {
+		if ( [] !== $entries ) {
+			$this->store( $name, $entries, $writes );
+		} elseif ( null === $writes ) {
+			delete_option( $name );
 		} else {
-			update_option( $this->import_notes_option( $account_id ), $notes, false );
+			$writes->delete_option( $name );
+		}
+	}
+
+	/**
+	 * Stores an option that is not autoloaded.
+	 *
+	 * @param string              $name   Option name.
+	 * @param array<mixed>        $value  Value.
+	 * @param Claimed_Writes|null $writes The claimed writes of the run: nothing is stored once the claim is not the run's.
+	 * @return void
+	 */
+	private function store( string $name, array $value, ?Claimed_Writes $writes ): void {
+		if ( null === $writes ) {
+			update_option( $name, $value, false );
+		} else {
+			$writes->save_option( $name, $value );
 		}
 	}
 
