@@ -648,7 +648,7 @@ final class Panel_Reader {
 			'default_warehouse_id'  => $account->setting( 'warehouse_id' ),
 			'has_warehouses'        => $this->model->has_warehouses(),
 			'warehouse_unavailable' => $off,
-			// A pair held for a switched-off warehouse waits too, but not for a rate limit.
+			// A pair held for a switched-off warehouse waits too, but its own reason says so and no attempt is due.
 			'retry_after_seconds'   => $next > $now && ! $off ? $next - $now : null,
 			'price_error_code'      => $price['code'],
 			'price_error'           => $price['message'],
@@ -713,8 +713,8 @@ final class Panel_Reader {
 	}
 
 	/**
-	 * Adds the oversize reason after the reasons about the warehouse and before the ones about the rate limit and the last error,
-	 * which stay last.
+	 * Adds the oversize reason after the reasons about the warehouse and before the ones about the postponed send and the last
+	 * error, which stay last.
 	 *
 	 * @param Sync_Reason[] $reasons Reasons of {@see Why_Not_Syncing}.
 	 * @param string[]      $list    Their sentences, in the same order.
@@ -724,7 +724,7 @@ final class Panel_Reader {
 		$sentence = __( 'Крупногабаритный товар без крупногабаритного склада — выберите склад для этого товара на вкладке товара.', 'woodev-plugin-framework' );
 
 		foreach ( array_values( $reasons ) as $index => $reason ) {
-			if ( in_array( $reason->code(), [ Sync_Reason::RATE_LIMITED, Sync_Reason::LAST_ERROR ], true ) ) {
+			if ( in_array( $reason->code(), [ Sync_Reason::RETRY_SCHEDULED, Sync_Reason::LAST_ERROR ], true ) ) {
 				array_splice( $list, $index, 0, [ $sentence ] );
 
 				return $list;
