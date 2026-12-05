@@ -53,4 +53,5 @@ object → stdClass (handled by `plugins_api_filter()`'s `convert_object_to_arra
 - [updater-cache-source-stamp-not-key](updater-cache-source-stamp-not-key.md) — same updater, F10 cache value-stamp.
 - [in-plugin-update-message-arg-shape](in-plugin-update-message-arg-shape.md) — same updater, F8 hook arg shape.
 - `woodev/licensing/updater/class-plugin-updater.php` — `get_version_from_remote()`.
+- Where the symbols live (checked 05.12.2026): `get_latest_version_remote()` is the store's EDD Software Licensing method, server side in a third-party plugin, so no Woodev repo or `woodev/` contains it by design. The client that receives the payload is `get_version_from_remote()` above. The gotcha still holds.
 - `docs-internal/archive/reviews/ob3-plugin-updater-review-2026-06-14.md` — F1/F3 + Open Qs.

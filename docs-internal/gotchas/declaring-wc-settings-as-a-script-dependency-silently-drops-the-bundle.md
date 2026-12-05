@@ -72,3 +72,4 @@ the vendor's source is the vendor telling you it may be absent.
 - [wp-scripts-names-a-chunk-from-basename-minus-js](wp-scripts-names-a-chunk-from-basename-minus-js.md) — the other silent-enqueue-failure on this page
 - [wp-scripts-css-enqueue-version-by-mtime](wp-scripts-css-enqueue-version-by-mtime.md)
 - `docs-internal/specs/2026-09-07-sp10-orders-page-design.md` §D7 — why Route B was forced
+- Where the symbol lives (checked 05.12.2026): `inject_wc_settings_dependencies()` and the `wp_script_is( 'wc-settings', 'registered' )` guard are WooCommerce core's `plugins/woocommerce/src/Internal/Admin/WCAdminAssets.php` (11.1.0, guard at line 460). The claims hold; the symbol is external, so it is not expected in `woodev/`.

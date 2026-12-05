@@ -39,3 +39,4 @@ Test the rate method from inside a `RATES` scope and assert zero carrier calls.
 ## Related
 
 - [card-renders-from-a-snapshot-the-writers-never-touch](card-renders-from-a-snapshot-the-writers-never-touch.md) — the other half of the pickup card: what it renders from, as opposed to when it may call the carrier
+- Status (checked 05.12.2026 on the `woodev-ozon-delivery` default branch): the `nearest_to()` half is fixed. `Ozon_Point_Source::nearest_to()` (`includes/pickup/class-ozon-point-source.php`) is a local catalogue lookup with no `delivery-point/info` call, and the rate method reads the selected point through `fetch_details_for_rate()`. The `Request_Purpose` rule above still stands as the general trap.
