@@ -24,3 +24,10 @@ updates:
     # runtime зависимостей у фреймворка нет
     allow:
       - dependency-type: "development"
+    # Закреплены точными версиями и обновляются только вместе: новым заглушкам
+    # WooCommerce нужен релиз woocommerce/php-stubs с дополнением под них
+    groups:
+      woocommerce-stubs:
+        patterns:
+          - "php-stubs/woocommerce-stubs"
+          - "woocommerce/php-stubs"

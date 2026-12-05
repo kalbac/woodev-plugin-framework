@@ -1,9 +1,9 @@
 includes:
     # WordPress + WooCommerce stubs
     - vendor/szepeviktor/phpstan-wordpress/extension.neon
-    # WooCommerce internals (src/Internal, src/StoreApi) that woocommerce-stubs leaves out.
+    # WooCommerce internals (src/Internal) that woocommerce-stubs leaves out.
     # The file picks the supplement matching the installed woocommerce-stubs version and throws
-    # when there is none — then run `composer update`.
+    # when there is none. composer.json pins both packages exactly: bump them together.
     - vendor/woocommerce/php-stubs/supplements/woocommerce-internal.php
 
 parameters:
