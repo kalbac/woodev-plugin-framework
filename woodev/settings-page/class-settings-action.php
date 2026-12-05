@@ -24,7 +24,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Settings\\Settings_Action' ) ) :
 	 * Built only via {@see self::create()}. Never serialize {@see self::$callback} to the browser —
 	 * {@see self::to_array()} deliberately omits it.
 	 *
-	 * @since 2.1.39
+	 * @since 2.1.40
 	 */
 	class Settings_Action {
 		/**
@@ -74,7 +74,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Settings\\Settings_Action' ) ) :
 		/**
 		 * Use {@see self::create()} instead. Final, so that `new static` there is safe for every subclass.
 		 *
-		 * @since 2.1.39
+		 * @since 2.1.40
 		 */
 		final private function __construct(
 			string $id,
@@ -99,7 +99,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Settings\\Settings_Action' ) ) :
 		/**
 		 * Builds an action descriptor of the class it is called on.
 		 *
-		 * @since 2.1.39
+		 * @since 2.1.40
 		 *
 		 * @param string                                                                                                                              $id           action id, unique within the tab (or the tools registry).
 		 * @param string                                                                                                                              $name         action title.
@@ -126,7 +126,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Settings\\Settings_Action' ) ) :
 		}
 
 		/**
-		 * @since 2.1.39
+		 * @since 2.1.40
 		 * @return string
 		 */
 		public function get_id(): string {
@@ -134,7 +134,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Settings\\Settings_Action' ) ) :
 		}
 
 		/**
-		 * @since 2.1.39
+		 * @since 2.1.40
 		 * @return callable(array<string,mixed>):\Woodev\Framework\Shipping\Settings\Tool_Result
 		 */
 		public function get_callback(): callable {
@@ -142,7 +142,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Settings\\Settings_Action' ) ) :
 		}
 
 		/**
-		 * @since 2.1.39
+		 * @since 2.1.40
 		 * @return bool
 		 */
 		public function is_disabled(): bool {
@@ -150,7 +150,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Settings\\Settings_Action' ) ) :
 		}
 
 		/**
-		 * @since 2.1.39
+		 * @since 2.1.40
 		 * @return string
 		 */
 		public function get_status_text(): string {
@@ -161,7 +161,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Settings\\Settings_Action' ) ) :
 		 * The selector field names this action's callback expects — used to allow-list incoming REST args to exactly what
 		 * this action declared.
 		 *
-		 * @since 2.1.39
+		 * @since 2.1.40
 		 * @return string[]
 		 */
 		public function get_selector_names(): array {
@@ -175,7 +175,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Settings\\Settings_Action' ) ) :
 		/**
 		 * Descriptor for the client — the callback is NEVER included.
 		 *
-		 * @since 2.1.39
+		 * @since 2.1.40
 		 * @return array{id:string,name:string,desc:string,button:string,disabled:bool,status_text:string,selector?:array<string,mixed>}
 		 */
 		public function to_array(): array {

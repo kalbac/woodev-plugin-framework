@@ -1748,7 +1748,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Plugin' ) ) :
 		 *
 		 * @since 2.0.2
 		 * @since 2.1.38 Takes `field_actions`.
-		 * @since 2.1.39 The buttons may be any {@see \Woodev\Framework\Settings\Settings_Action}.
+		 * @since 2.1.40 The buttons may be any {@see \Woodev\Framework\Settings\Settings_Action}.
 		 *
 		 * @return array{actions?: \Woodev\Framework\Settings\Settings_Action[], groups?: \Woodev\Framework\Settings\Settings_Group[], description?: string, field_actions?: array<string, \Woodev\Framework\Settings\Settings_Action>}
 		 */

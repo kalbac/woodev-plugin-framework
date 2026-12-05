@@ -23,7 +23,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Settings\\Shipping_Tool' ) 
 	 * Immutable descriptor for one registered shipping tool. Built via {@see self::create()}.
 	 *
 	 * @since 2.0.2
-	 * @since 2.1.39 Extends {@see Settings_Action}.
+	 * @since 2.1.40 Extends {@see Settings_Action}.
 	 */
 	final class Shipping_Tool extends Settings_Action {
 	}

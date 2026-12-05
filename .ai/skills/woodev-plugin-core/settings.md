@@ -61,7 +61,7 @@ public function get_settings_providers(): array {
   `Settings_Action` descriptors). A `create()` section with an EMPTY id list declares
   zero fields. But a handler-level `get_settings( [] )` means ALL — gotcha `section-empty-setting-ids-renders-all-fields`.
 - **A button** (tools block, under the fields, beside one field) is `\Woodev\Framework\Settings\Settings_Action::create()`
-  (since 2.1.39). `Shipping_Tool` is its shipping subclass: only the `woodev_shipping_tools` filter requires it. The
+  (since 2.1.40). `Shipping_Tool` is its shipping subclass: only the `woodev_shipping_tools` filter requires it. The
   callback returns `\Woodev\Framework\Shipping\Settings\Tool_Result`, whatever the plugin sells.
 - **Two providers with the same id:** the registry keeps the first and reports the duplicate through
   `_doing_it_wrong()`.
