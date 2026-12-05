@@ -472,6 +472,8 @@ describe( 'the actions on the variations of a variable product', () => {
 		[ 'no answer at all keeps its own sentence', { status: 0 }, 'Failed' ],
 		[ 'a signed-out session asks to reload', { status: 400, responseText: '0' }, 'Stale' ],
 		[ 'an expired nonce asks to reload', { status: 403, responseText: '-1' }, 'Stale' ],
+		[ 'a 503 with a bare 0 names its status', { status: 503, responseText: '0' }, 'Replaced (HTTP 503)' ],
+		[ 'a 502 with a bare -1 names its status', { status: 502, responseText: '-1' }, 'Replaced (HTTP 502)' ],
 	] )( '%s', ( name, xhr, sentence ) => {
 		const { select, apply, result, checks } = renderVariants();
 

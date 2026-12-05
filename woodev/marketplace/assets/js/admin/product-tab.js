@@ -11,8 +11,9 @@
 
 	var settings   = window.woodevMarketplaceProduct || { texts: {} };
 	var CONFIRM_MS = 5000;
-	// The whole body of WordPress's own refusal in `admin-ajax.php`: a signed-out session or an expired nonce.
-	var BARE_REFUSAL = /^\s*(0|-1)\s*$/;
+	// The whole body of WordPress's own refusal in `admin-ajax.php`, by its HTTP status: 400 is nobody to handle the request
+	// (a signed-out session), 403 a refused nonce. The same body with another status is not WordPress's.
+	var BARE_REFUSALS = { 400: '0', 403: '-1' };
 	var dialog     = null;
 
 	/**
@@ -447,7 +448,7 @@
 	);
 
 	/**
-	 * The sentence of a failed request: the server's own; a stale session for WordPress's bare `0`/`-1`; the status of any
+	 * The sentence of a failed request: the server's own; a stale session for WordPress's bare refusal; the status of any
 	 * other answer that has none, because it was replaced on the way; or that the page did not answer at all.
 	 *
 	 * @param {Object} xhr The failed request.
@@ -460,7 +461,7 @@
 			return data.message;
 		}
 
-		if ( BARE_REFUSAL.test( xhr.responseText ) ) {
+		if ( String( xhr.responseText ).trim() === BARE_REFUSALS[ xhr.status ] ) {
 			return settings.texts.stale;
 		}
 

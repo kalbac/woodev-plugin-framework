@@ -67,6 +67,17 @@ describe( 'cancel window', () => {
 		expect( status() ).toBe( 'Stale' );
 	} );
 
+	test.each( [
+		[ 503, 0 ],
+		[ 502, -1 ],
+		[ 200, -1 ],
+		[ 403, 0 ],
+	] )( 'names the status %i of a numeric body that is not a WordPress refusal', async ( code, body ) => {
+		await open( { status: code, json: () => Promise.resolve( body ) } );
+
+		expect( status() ).toBe( `Replaced (HTTP ${ code })` );
+	} );
+
 	test( 'a request that got no answer keeps the connection sentence', async () => {
 		global.fetch.mockImplementationOnce( () => Promise.reject( new TypeError( 'Failed to fetch' ) ) );
 		document.querySelector( '.woodev-mp-cancel' ).click();

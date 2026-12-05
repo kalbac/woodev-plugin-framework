@@ -40,10 +40,11 @@
 			.then( read );
 	}
 
-	// WordPress's own bare refusal (`0`, `-1`) means a stale session. Any other answer that is neither a success nor explains
-	// itself was replaced on the way: its status is all there is to show.
+	// WordPress's own bare refusal means a stale session: `0` with 400 (nobody to handle the request), `-1` with 403 (the
+	// nonce). Any other answer that is neither a success nor explains itself was replaced on the way: its status is all there
+	// is to show.
 	function unexplained( answer, status ) {
-		if ( answer === 0 || answer === -1 ) {
+		if ( ( status === 400 && answer === 0 ) || ( status === 403 && answer === -1 ) ) {
 			return dialog.getAttribute( 'data-stale' );
 		}
 

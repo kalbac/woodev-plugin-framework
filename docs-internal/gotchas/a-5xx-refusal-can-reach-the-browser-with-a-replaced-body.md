@@ -35,8 +35,8 @@ the default parsing, so `apiFetch` can renew the nonce.
 ## Not every answer without a message was replaced (#2076)
 
 `admin-ajax.php` refuses with a bare body of its own: `0` (nobody is signed in, or the action is not registered; HTTP 400)
-and `-1` (`check_ajax_referer()` refused the nonce; HTTP 403, or `wp_die( -1 )`). A script on `admin-ajax.php` must tell
-these apart before it blames a proxy: the marketplace scripts write `Foreign_Answer_Text::stale_session()` for them and
+and `-1` (`check_ajax_referer()` refused the nonce; HTTP 403). A script on `admin-ajax.php` must tell these apart before
+it blames a proxy, matching **the body and the status together** (a 503 with `0` or a 502 with `-1` is not WordPress's): the marketplace scripts write `Foreign_Answer_Text::stale_session()` for them and
 `Foreign_Answer_Text::template()` for everything else. REST routes never answer so (an expired nonce is a REST error with
 a message), so `foreign-answer.ts` and `rest.ts` need no such branch.
 

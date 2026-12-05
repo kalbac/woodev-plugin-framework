@@ -122,6 +122,19 @@ describe( 'seller action dialog', () => {
 		expect( document.getElementById( 'woodev-mp-action-status' ).textContent ).toBe( 'Stale' );
 	} );
 
+	test.each( [
+		[ 503, 0 ],
+		[ 502, -1 ],
+	] )( 'names the status %i of a numeric body that is not a WordPress refusal', async ( code, body ) => {
+		button( CONFIG ).click();
+		global.fetch.mockImplementationOnce( () => Promise.resolve( { status: code, json: () => Promise.resolve( body ) } ) );
+		document.querySelector( '[data-field="sgtin"]' ).value = 'code';
+		document.getElementById( 'woodev-mp-action-confirm' ).click();
+		await settle();
+
+		expect( document.getElementById( 'woodev-mp-action-status' ).textContent ).toBe( `Replaced (HTTP ${ code })` );
+	} );
+
 	test( 'every unit that was not done is listed as plain text, and the action cannot be sent again', async () => {
 		button( CONFIG ).click();
 		answers.push( { success: true, data: { message: 'Partly done', lines: [ 'Cap — <b>refused</b>' ], changed: true } } );

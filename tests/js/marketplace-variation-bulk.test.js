@@ -129,6 +129,15 @@ describe( 'variation bulk notice', () => {
 		expect( document.querySelector( '.woodev-mp-variation-notice p' ).textContent ).toBe( 'Stale' );
 	} );
 
+	test.each( [
+		[ '0', 503 ],
+		[ '-1', 502 ],
+	] )( 'names the status of a bare %s that WordPress does not send with %i', ( body, status ) => {
+		fire( 'ajaxError', PREFIX + '1_export', body, status );
+
+		expect( document.querySelector( '.woodev-mp-variation-notice p' ).textContent ).toBe( `Replaced (HTTP ${ status })` );
+	} );
+
 	test( 'the dismiss button removes the notice', () => {
 		fire( 'ajaxSuccess', PREFIX + '1_export', comment( { tone: 'warning', text: 'Nothing changed', url: '', link: '' } ) );
 

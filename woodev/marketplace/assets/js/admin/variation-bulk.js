@@ -12,8 +12,9 @@
 	// The server's tones, drawn with WordPress' own notice classes: done is informational, nothing changed a warning.
 	var TONES = { success: 'info', warning: 'warning', error: 'error' };
 	var ROW = 'woodev-mp-variation-notice';
-	// The whole body of WordPress's own refusal in `admin-ajax.php`: a signed-out session or an expired nonce.
-	var BARE_REFUSAL = /^\s*(0|-1)\s*$/;
+	// The whole body of WordPress's own refusal in `admin-ajax.php`, by its HTTP status: 400 is nobody to handle the request
+	// (a signed-out session), 403 a refused nonce. The same body with another status is not WordPress's.
+	var BARE_REFUSALS = { 400: '0', 403: '-1' };
 
 	/**
 	 * Finds the marketplace whose action the request was: one entry of `woodevMarketplaceVariationBulk` per plugin.
@@ -103,7 +104,7 @@
 	} );
 
 	/**
-	 * The sentence of a failed bulk request, which carried no notice of ours: a stale session for WordPress's bare `0`/`-1`;
+	 * The sentence of a failed bulk request, which carried no notice of ours: a stale session for WordPress's bare refusal;
 	 * the status of any other answer, because it was replaced on the way; or that the page did not answer at all.
 	 *
 	 * @param {Object} config The entry of the marketplace the request belongs to.
@@ -111,7 +112,7 @@
 	 * @return {string}
 	 */
 	function failureText( config, xhr ) {
-		if ( BARE_REFUSAL.test( xhr.responseText ) ) {
+		if ( String( xhr.responseText ).trim() === BARE_REFUSALS[ xhr.status ] ) {
 			return config.stale;
 		}
 
