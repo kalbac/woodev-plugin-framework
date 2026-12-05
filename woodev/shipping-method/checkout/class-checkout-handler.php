@@ -4447,8 +4447,9 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Checkout\\Checkout_Handler'
 		 * from `woocommerce_after_checkout_validation` on. A post that names no method, or one
 		 * WooCommerce did not accept, never outweighs it (#1825).
 		 *
-		 * Only for the classic submit hooks. A page render or the pay-for-order screen has no submit
-		 * the session could stand in for. Without a session the post is all there is.
+		 * Only for a classic submit: its hooks, and gateway coordination while it places the order
+		 * ({@see self::coordinated_method_id()}). A page render or the pay-for-order screen has no
+		 * submit the session could stand in for. Without a session the post is all there is.
 		 *
 		 * @internal
 		 *
@@ -4474,7 +4475,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Checkout\\Checkout_Handler'
 		 * Reads and normalizes the chosen shipping method from `$_POST`, statically.
 		 *
 		 * The `$_POST` read itself, factored out of {@see self::chosen_shipping_method()} so
-		 * a static caller with no `$this` — {@see self::apply_gateway_coordination()} — reads
+		 * a static caller with no `$this` — {@see self::coordinated_method_id()} — reads
 		 * the exact same source rather than a second, potentially-drifting copy. WooCommerce
 		 * verifies the checkout nonce before its checkout hooks fire, so no separate nonce
 		 * check is performed here.
@@ -4488,6 +4489,37 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Checkout\\Checkout_Handler'
 			$method = wc_clean( (string) wp_unslash( $_POST['shipping_method'][0] ?? '' ) ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotValidated
 
 			return self::normalize_method_id( (string) $method );
+		}
+
+		/**
+		 * The bare id of the method payment-gateway coordination answers for.
+		 *
+		 * While a classic submit places the order it is the method the order gets
+		 * ({@see self::placed_method_id()}, #2147). Everywhere else — a page render,
+		 * `update_order_review`, the pay-for-order screen — only the post speaks.
+		 *
+		 * @since 2.1.38
+		 *
+		 * @return string bare method id (no `:instance_id`), or empty string
+		 */
+		private static function coordinated_method_id(): string {
+			return self::is_placing_classic_order()
+				? self::placed_method_id()
+				: self::resolve_chosen_method_id_from_post();
+		}
+
+		/**
+		 * Whether this request is a classic checkout submit that is past `woocommerce_checkout_process`.
+		 *
+		 * WooCommerce evaluates the gateways for the order only after `update_session()` has taken
+		 * the post. While that action still runs, the session holds the previous choice.
+		 *
+		 * @since 2.1.38
+		 *
+		 * @return bool
+		 */
+		private static function is_placing_classic_order(): bool {
+			return did_action( 'woocommerce_checkout_process' ) && ! doing_action( 'woocommerce_checkout_process' );
 		}
 
 		/**
@@ -4586,8 +4618,8 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Checkout\\Checkout_Handler'
 		 * (which posts the full checkout form, `shipping_method` included, whenever the
 		 * customer changes shipping method or pickup point), and again at order submission.
 		 * Hooking it here means every one of those evaluations re-derives the chosen method
-		 * fresh from `$_POST` (via {@see self::resolve_chosen_method_id_from_post()} — never
-		 * cached across calls), so it always answers for the customer's CURRENT choice.
+		 * fresh (via {@see self::coordinated_method_id()} — never cached across calls), so it
+		 * always answers for the customer's CURRENT choice.
 		 *
 		 * WHY THIS FIRES EXACTLY ONCE, NOT ONCE PER INSTALLED PLUGIN. Several carrier
 		 * plugins may each build their own `Checkout_Handler` and each call
@@ -4617,7 +4649,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Checkout\\Checkout_Handler'
 		public static function apply_gateway_coordination( $available_gateways ): array {
 			$available_gateways = is_array( $available_gateways ) ? $available_gateways : [];
 
-			$chosen_method = self::resolve_chosen_shipping_method_instance( self::resolve_chosen_method_id_from_post() );
+			$chosen_method = self::resolve_chosen_shipping_method_instance( self::coordinated_method_id() );
 			$pickup_point  = null;
 
 			foreach ( self::$instances as $instance ) {

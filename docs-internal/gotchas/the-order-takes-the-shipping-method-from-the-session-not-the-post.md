@@ -1,6 +1,7 @@
 # The order takes the shipping method from the session, not from the post
 
-**Card:** #1825 (live shop: 2 of 66 pickup orders in a week were placed without a point).
+**Cards:** #1825 (live shop: 2 of 66 pickup orders in a week were placed without a point), #2147 (gateway
+coordination).
 
 ## Root cause
 
@@ -31,6 +32,14 @@ $method = Checkout_Handler::placed_method_id();                       // the ses
 A swapped delivery is also refused, not accepted: `Rate_Failure_Recovery` records the selection at
 `woocommerce_checkout_process`, compares it (or the posted rate) with the final one and holds the
 lost choice. It judges only swaps with a framework carrier's rate on one side.
+
+## Code that also runs outside a submit
+
+`woocommerce_available_payment_gateways` fires on a page render, on `update_order_review`, on the
+pay-for-order screen and during the submit. Only the submit may read the session:
+`Checkout_Handler` does so once `woocommerce_checkout_process` has **finished**
+(`did_action() && ! doing_action()`) — while it runs, `update_session()` has not taken the post yet.
+WooCommerce's own submit evaluations (validation, order creation, payment) all come after it.
 
 ## A refusal must leave a way to order
 
