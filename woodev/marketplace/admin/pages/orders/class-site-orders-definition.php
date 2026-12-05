@@ -392,6 +392,7 @@ final class Site_Orders_Definition {
 	 */
 	private static function own_messages(): array {
 		return [
+			'description'            => __( 'На этой странице отображаются заказы, поступившие с маркетплейса, и их статусы. Отсюда можно открыть заказ и выполнить доступные для него действия.', 'woodev-plugin-framework' ),
 			'empty'                  => __( 'Заказов не найдено. Заказы появятся здесь, когда маркетплейс пришлёт их на сайт.', 'woodev-plugin-framework' ),
 			'empty_filtered'         => __( 'По этим фильтрам заказов нет.', 'woodev-plugin-framework' ),
 			'error'                  => __( 'Не удалось загрузить заказы. Повторите чуть позже.', 'woodev-plugin-framework' ),

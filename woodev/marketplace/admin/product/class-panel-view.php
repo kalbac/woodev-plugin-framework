@@ -699,6 +699,11 @@ final class Panel_View {
 			$html .= '<h3>' . esc_html( $heading ) . '</h3><ul class="woodev-mp-problems__list">' . $items . '</ul>';
 		}
 
+		// The sentence is about the site's own check only, so it stands under it: what follows may be the marketplace's answer.
+		if ( 0 < $count ) {
+			$html .= '<p class="woodev-mp-note woodev-mp-problems__note">' . esc_html__( 'Проверка идёт по данным сайта и не обращается к маркетплейсу. Ошибки нужно исправить до выгрузки.', 'woodev-plugin-framework' ) . '</p>';
+		}
+
 		if ( '' !== $block['ids']['rename_error'] ) {
 			++$count;
 			$html .= '<h3>' . esc_html__( 'Смена артикула', 'woodev-plugin-framework' ) . '</h3><p class="woodev-mp-error">' . ( empty( $block['ids']['rename_confirmed'] )
@@ -739,10 +744,6 @@ final class Panel_View {
 			}
 
 			$html .= '<h3>' . esc_html__( 'Почему не синхронизируется', 'woodev-plugin-framework' ) . '</h3><ul class="woodev-mp-problems__list">' . $items . '</ul>';
-		}
-
-		if ( 0 < $count ) {
-			$html .= '<p class="woodev-mp-note woodev-mp-problems__note">' . esc_html__( 'Проверка идёт по данным сайта и не обращается к маркетплейсу. Ошибки нужно исправить до выгрузки.', 'woodev-plugin-framework' ) . '</p>';
 		}
 
 		return [
@@ -1391,8 +1392,9 @@ final class Panel_View {
 	}
 
 	/**
-	 * Builds the state badge of a row of the variations' table, which has no dialog of its own: the note is its tooltip, and a note
-	 * that asks for something takes over its colour.
+	 * Builds the state badge of a row of the variations' table. A note that asks for nothing is the badge's tooltip. A note that asks
+	 * for something takes over the badge's colour and, like the badge of a block with problems, opens a dialog with the whole text;
+	 * its beginning also stands under the badge, so the row says why it is marked.
 	 *
 	 * @param array{label:string,tone:string} $badge Badge.
 	 * @param Link_Note|null                  $note  What the plugin says about the card.
@@ -1411,10 +1413,25 @@ final class Panel_View {
 			$tone = 'problem';
 		}
 
-		// WooCommerce draws `data-tip` as HTML and the note may quote the marketplace, so it is encoded twice.
-		$tip = htmlspecialchars( htmlspecialchars( $note->text(), ENT_QUOTES, 'UTF-8' ), ENT_QUOTES, 'UTF-8' );
+		if ( ! $note->needs_attention() ) {
+			// WooCommerce draws `data-tip` as HTML and the note may quote the marketplace, so it is encoded twice.
+			$tip = htmlspecialchars( htmlspecialchars( $note->text(), ENT_QUOTES, 'UTF-8' ), ENT_QUOTES, 'UTF-8' );
 
-		return sprintf( '<span class="woodev-mp-badge woodev-mp-badge--%1$s tips" tabindex="0" data-tip="%2$s" aria-label="%3$s">%4$s</span>', esc_attr( $tone ), $tip, esc_attr( $badge['label'] . '. ' . $note->text() ), esc_html( $badge['label'] ) );
+			return sprintf( '<span class="woodev-mp-badge woodev-mp-badge--%1$s tips" tabindex="0" data-tip="%2$s" aria-label="%3$s">%4$s</span>', esc_attr( $tone ), $tip, esc_attr( $badge['label'] . '. ' . $note->text() ), esc_html( $badge['label'] ) );
+		}
+
+		$title = sprintf( /* translators: %s: marketplace name. */ __( 'Замечание: %s', 'woodev-plugin-framework' ), $this->names->name() );
+
+		return sprintf(
+			'<button type="button" class="woodev-mp-badge woodev-mp-badge--%1$s woodev-mp-badge--button" data-woodev-mp-dialog aria-haspopup="dialog"><span class="woodev-mp-badge__label">%2$s</span><span class="woodev-mp-badge__icon woodev-mp-badge__icon--problem" aria-hidden="true"></span></button><template data-title="%3$s"><p class="%4$s">%5$s</p></template><span class="woodev-mp-variations__reason" title="%6$s">%7$s</span>',
+			esc_attr( $tone ),
+			esc_html( $badge['label'] ),
+			esc_attr( $title ),
+			esc_attr( $this->note_class( $note ) ),
+			nl2br( esc_html( $note->text() ) ),
+			esc_attr( $note->text() ),
+			esc_html( $note->text() )
+		);
 	}
 
 	/**

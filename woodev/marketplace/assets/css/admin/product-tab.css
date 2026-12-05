@@ -650,6 +650,20 @@ button.woodev-mp-badge--problem:focus {
 	margin-left: 0;
 }
 
+/* Why a variant is marked: the beginning of its note under the badge, two lines at most; the badge opens the whole text. */
+.woodev-mp-tab .woodev-mp-variations .woodev-mp-variations__reason {
+	display: -webkit-box;
+	overflow: hidden;
+	width: 22ch;
+	margin-top: 4px;
+	color: #50575e;
+	font-size: 12px;
+	line-height: 1.4;
+	white-space: normal;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+}
+
 /* Stacked: the table does not fit the panel, so every variant is a card of two lines (tick, picture, name, state, actions; then the figures). */
 .woodev-mp-tab .woodev-mp-variants.is-stacked .woodev-mp-variations-wrap {
 	overflow-x: hidden;

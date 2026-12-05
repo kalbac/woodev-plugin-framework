@@ -1,7 +1,67 @@
 /* The seller actions of a marketplace order on the order screens: the buttons beside the goods and the dialog's fields; the list of
    goods is styled with the details box, the dialog's frame, header and footer are the shared `.woodev-dialog`. */
-.woodev-mp-units__actions .button {
-	margin: 2px 4px 2px 0;
+/* The buttons of one unit: one group of icons, as the row actions of the records tables — a single frame, the buttons flush, a hairline
+   between them, the colour by tone (green: the main action, red: the destructive one, grey). */
+.woodev-mp-unit-actions {
+	display: inline-flex;
+	flex-wrap: nowrap;
+	overflow: hidden;
+	border: 1px solid rgba( 0, 0, 0, 0.18 );
+	border-radius: 4px;
+	vertical-align: middle;
+}
+
+.woodev-mp-unit-actions > * + * {
+	border-left: 1px solid rgba( 0, 0, 0, 0.18 );
+}
+
+.woodev-mp-unit-actions .woodev-mp-action-off {
+	display: flex;
+}
+
+.wp-core-ui .woodev-mp-unit-actions .button.woodev-mp-icon-button {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 36px;
+	min-width: 36px;
+	height: 34px;
+	min-height: 34px;
+	margin: 0;
+	padding: 0;
+	border: 0;
+	border-radius: 0;
+}
+
+.woodev-mp-icon-button .dashicons {
+	width: 18px;
+	height: 18px;
+	font-size: 18px;
+	line-height: 18px;
+}
+
+.wp-core-ui .woodev-mp-unit-actions .button.woodev-mp-icon-button.is-go {
+	background: #c6e1c6;
+	color: #2c4700;
+}
+
+.wp-core-ui .woodev-mp-unit-actions .button.woodev-mp-icon-button.is-stop {
+	background: #f7e1e1;
+	color: #8a2424;
+}
+
+.wp-core-ui .woodev-mp-unit-actions .button.woodev-mp-icon-button.is-neutral {
+	background: #e5e5e5;
+	color: #454545;
+}
+
+.wp-core-ui .woodev-mp-unit-actions .button.woodev-mp-icon-button:not( :disabled ):hover,
+.wp-core-ui .woodev-mp-unit-actions .button.woodev-mp-icon-button:not( :disabled ):focus-visible {
+	box-shadow: inset 0 0 0 999px rgba( 0, 0, 0, 0.07 );
+}
+
+.wp-core-ui .woodev-mp-unit-actions .button.woodev-mp-icon-button:disabled {
+	opacity: 0.55;
 }
 
 .woodev-mp-action__field label,

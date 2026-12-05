@@ -27,7 +27,9 @@ function ProcessLine( { process }: { process: ActivityProcess } ) {
 	return (
 		<li className="woodev-records__process" data-state={ process.state } style={ ACTIVITY_STYLES.process }>
 			<span>{ process.label }</span>
-			{ process.text !== '' && <span>{ process.text }</span> }
+			{ process.text !== '' && (
+				<span title={ process.state === 'failed' ? process.text : undefined }>{ process.text }</span>
+			) }
 		</li>
 	);
 }

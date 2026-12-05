@@ -24,6 +24,7 @@
 - [admin-ui/orders] **The admin order items table SHOWS item meta that starts with `_` — only `woocommerce_hidden_order_itemmeta` hides it; the storefront hides the underscore, so tests and the shop look fine.** → [wc-order-screen-shows-underscore-item-meta](../gotchas/wc-order-screen-shows-underscore-item-meta.md) (#2007)
 - [admin-ui/errors] **A special-case early return in a shared field renderer (`SectionView` connection section, `ControlField` sensitive branch) silently drops the server's field error — «Сохранить» shows only the generic message.** → [a-special-branch-of-a-shared-field-renderer-drops-the-server-error](../gotchas/a-special-branch-of-a-shared-field-renderer-drops-the-server-error.md) (26.11.2026)
 - [admin-ui/notices] **A wc-admin page already draws the notices store's snackbars: an embedded body with its own `SnackbarList` shows every toast twice, and jest, which mounts the body alone, stays green.** → [a-wc-admin-page-shows-every-snackbar-of-the-notices-store-itself](../gotchas/a-wc-admin-page-shows-every-snackbar-of-the-notices-store-itself.md) (#2025)
+- [admin-ui/tables] **A flex item with `flex: 0 0 100%` and a `max-width` shares the buttons' line once the column is wide enough for both — give it the rest of the line as a percentage margin.** → [a-flex-item-with-only-a-max-width-shares-the-line-once-the-box-is-wide-enough](../gotchas/a-flex-item-with-only-a-max-width-shares-the-line-once-the-box-is-wide-enough.md) (#2240)
 
 ## Related
 

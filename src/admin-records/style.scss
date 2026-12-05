@@ -309,8 +309,21 @@ $cell-padding: 8px;
 	.woodev-records__col-actions .woodev-records__activity:not( .screen-reader-text ) {
 		flex: 0 0 100%;
 		max-width: 12rem;
+		// `max-width` alone lets a 12rem sentence share the buttons' line once the column is wide enough for both: the margin takes the
+		// rest of the line, so the text stays under the buttons and the column's heading. A percentage margin adds nothing to the
+		// column's width (#1937).
+		margin-right: max( 0px, calc( 100% - 12rem ) );
 		overflow-wrap: anywhere;
+		text-align: left;
 		white-space: normal;
+	}
+
+	// Why the last send failed: four lines at most, the whole text is the line's tooltip.
+	.woodev-records__process[data-state='failed'] > span:last-child:not( :first-child ) {
+		display: -webkit-box;
+		overflow: hidden;
+		-webkit-box-orient: vertical;
+		-webkit-line-clamp: 4;
 	}
 
 	// A table that shows such text lets the actions column take what it needs from the card's spare width, which a `1%` column never

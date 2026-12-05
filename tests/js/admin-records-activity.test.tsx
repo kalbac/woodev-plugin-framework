@@ -393,6 +393,9 @@ describe( 'the busy row (#1937, the mechanism of «Заказы доставки
 		expect( marker( 'p2' ) ).toBeNull();
 		expect( rowCheckbox( 'p1' ) ).toBeEnabled();
 		expect( activityOf( 'p1' ) ).toHaveTextContent( 'Готово' );
+		// Why it failed is cut at a few lines by the stylesheet; the whole sentence is the line's tooltip.
+		expect( activityOf( 'p2' ).querySelector( '[title="Ошибка"]' ) ).not.toBeNull();
+		expect( activityOf( 'p1' ).querySelector( '[title="Готово"]' ) ).toBeNull();
 	} );
 
 	test( 'a lock without a process in flight is not busy', async () => {

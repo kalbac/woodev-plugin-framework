@@ -677,6 +677,7 @@ final class SiteOrdersProviderTest extends Label_Test_Case {
 		$this->assertSame( [ 'visibility', 'media-document', 'remove' ], array_column( $definition['row_actions'], 'icon' ) );
 		$this->assertTrue( $definition['filters'][1]['views'], 'The posting state is the counted row.' );
 		$this->assertSame( 'Всё время', $definition['messages']['period_all'], 'The date range is the period picker, which needs its words.' );
+		$this->assertStringStartsWith( 'На этой странице отображаются заказы', $definition['messages']['description'] );
 		$this->assertArrayNotHasKey( 'summary_label', $definition['messages'], 'The count word comes with each list, in the right plural form.' );
 		$this->assertSame( '2026-11-15', $definition['filters'][2]['today'], 'The period picker counts «Сегодня» from the site\'s day.' );
 		$this->assertSame( [ [ 'value' => (string) $this->account_id, 'label' => 'Основной' ] ], $definition['context']['options'] );

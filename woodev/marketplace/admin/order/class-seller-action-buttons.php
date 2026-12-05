@@ -167,8 +167,13 @@ final class Seller_Action_Buttons {
 			foreach ( $actions as $action ) {
 				if ( $unit->has_action( $action->id() ) ) {
 					$reason   = $this->own_reason( $order, $this->runner->unit_reason( $account, $action, $order, $unit ) );
-					$buttons .= ' ' . $this->button( $order, $action, $unit->id(), $reason );
+					$buttons .= $this->button( $order, $action, $unit->id(), $reason, true );
 				}
+			}
+
+			// One framed group of icon buttons, as the row actions of the records tables: the list stays one line high.
+			if ( '' !== $buttons ) {
+				$buttons = '<span class="woodev-mp-unit-actions">' . $buttons . '</span>';
 			}
 
 			$rows[] = [
@@ -245,17 +250,38 @@ final class Seller_Action_Buttons {
 	 * @param Seller_Action $action     Action.
 	 * @param string        $unit_id    The unit; empty for the whole order.
 	 * @param string        $off_reason Why the button is off; empty when it is on.
+	 * @param bool          $icon_only  Whether the button is the action's icon alone, named by its tooltip.
 	 * @return string HTML, escaped.
 	 */
-	private function button( \WC_Order $order, Seller_Action $action, string $unit_id, string $off_reason ): string {
-		$text = '' === $action->short_label() ? $action->label() : $action->short_label();
+	private function button( \WC_Order $order, Seller_Action $action, string $unit_id, string $off_reason, bool $icon_only = false ): string {
+		$text    = '' === $action->short_label() ? $action->label() : $action->short_label();
+		$content = esc_html( $text );
+		$class   = 'button';
+		$naming  = ''; // The accessible name and, on an icon that can run, the tooltip.
+
+		if ( $icon_only ) {
+			$tones   = [
+				'primary' => 'is-go',
+				'danger'  => 'is-stop',
+			];
+			$name    = '' === $off_reason ? $action->label() : $action->label() . ': ' . $off_reason;
+			$content = '<span class="dashicons dashicons-' . esc_attr( $action->icon() ) . '" aria-hidden="true"></span>';
+			$class  .= ' woodev-mp-icon-button ' . ( $tones[ $action->tone() ] ?? 'is-neutral' );
+			$naming  = ' aria-label="' . esc_attr( $name ) . '"' . ( '' === $off_reason ? ' title="' . esc_attr( $name ) . '"' : '' );
+			// A disabled button gets no hover, so the tooltip of an off button is its wrapper's.
+			$off_title = $name;
+		} else {
+			$off_title = $off_reason;
+		}
 
 		if ( '' !== $off_reason ) {
 			// No script hook and no dialog: no request is possible.
 			return sprintf(
-				'<span class="woodev-mp-action-off" title="%1$s"><button type="button" class="button" disabled aria-disabled="true">%2$s</button></span>',
-				esc_attr( $off_reason ),
-				esc_html( $text )
+				'<span class="woodev-mp-action-off" title="%1$s"><button type="button" class="%2$s"%3$s disabled aria-disabled="true">%4$s</button></span>',
+				esc_attr( $off_title ),
+				esc_attr( $class ),
+				$naming,
+				$content
 			);
 		}
 
@@ -263,15 +289,17 @@ final class Seller_Action_Buttons {
 		add_action( 'admin_footer', [ $this, 'print_dialog' ] );
 
 		return sprintf(
-			'<button type="button" class="button %1$s" data-order-id="%2$d" data-nonce="%3$s" data-run-action="%4$s" data-options-action="%5$s" data-unit="%6$s" data-config="%7$s">%8$s</button>',
+			'<button type="button" class="%1$s %2$s"%3$s data-order-id="%4$d" data-nonce="%5$s" data-run-action="%6$s" data-options-action="%7$s" data-unit="%8$s" data-config="%9$s">%10$s</button>',
+			esc_attr( $class ),
 			esc_attr( self::BUTTON_CLASS ),
+			$naming,
 			$order->get_id(),
 			esc_attr( wp_create_nonce( $this->names->seller_nonce( $order->get_id() ) ) ),
 			esc_attr( $this->names->seller_action() ),
 			esc_attr( $this->names->seller_options_action() ),
 			esc_attr( $unit_id ),
 			esc_attr( (string) wp_json_encode( self::config( $action ) ) ),
-			esc_html( $text )
+			$content
 		);
 	}
 
