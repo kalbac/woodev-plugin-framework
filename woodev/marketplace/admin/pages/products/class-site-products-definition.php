@@ -7,6 +7,7 @@
 
 namespace Woodev\Framework\Marketplace\Admin\Pages\Products;
 
+use Woodev\Framework\Admin\Records\Records_Definition;
 use Woodev\Framework\Admin\Records\Standard_Messages;
 use Woodev\Framework\Marketplace\Admin\Shared\Detach_Warning_Text;
 
@@ -292,7 +293,7 @@ final class Site_Products_Definition {
 				[ 'tone' => 'danger' ]
 			),
 			array_merge(
-				self::action( Site_Products_Bulk::DETACH, self::label_of( Site_Products_Bulk::DETACH ), __( 'Сайт забудет карточку: товар можно будет выгрузить заново или связать с другой карточкой. Карточка на маркетплейсе не меняется.', 'woodev-plugin-framework' ) . ' ' . $detach_warning, $links ),
+				self::action( Site_Products_Bulk::DETACH, self::label_of( Site_Products_Bulk::DETACH ), mb_substr( __( 'Сайт забудет карточку: товар можно будет выгрузить заново или связать с другой карточкой. Карточка на маркетплейсе не меняется.', 'woodev-plugin-framework' ) . ' ' . $detach_warning, 0, Records_Definition::MAX_STRING_LENGTH ), $links ),
 				[ 'tone' => 'danger' ]
 			),
 			self::action( Site_Products_Bulk::RESET, self::label_of( Site_Products_Bulk::RESET ), __( 'Товар снова станет «Не связан». На маркетплейсе ничего не меняется: карточка остаётся там как была.', 'woodev-plugin-framework' ), $links ),

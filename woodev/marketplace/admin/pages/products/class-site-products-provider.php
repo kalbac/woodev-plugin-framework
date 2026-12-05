@@ -11,6 +11,7 @@ use Woodev\Framework\Admin\Records\Action_Input_Exception;
 use Woodev\Framework\Admin\Records\Action_State_Exception;
 use Woodev\Framework\Admin\Records\Applies_To_Matching;
 use Woodev\Framework\Admin\Records\Provides_Field_Options;
+use Woodev\Framework\Admin\Records\Records_Definition;
 use Woodev\Framework\Admin\Records\Records_Provider;
 use Woodev\Framework\Marketplace\Account\Account;
 use Woodev\Framework\Marketplace\Admin\Pages\Mappings\Shop_Categories;
@@ -403,7 +404,7 @@ final class Site_Products_Provider implements Records_Provider, Provides_Field_O
 			'eligible'       => $total,
 			'skipped'        => 0,
 			'hide_counts'    => true,
-			'scope_sentence' => Site_Products_Run_Line::reach( $total ) . ' ' . Site_Products_Run_Line::effect( $action, $name ) . ( Site_Products_Bulk::DETACH === $action ? ' ' . Detach_Warning_Text::text( $this->config['detach_warning'], $name ) : '' ) . ' ' . Site_Products_Run_Line::background(),
+			'scope_sentence' => Site_Products_Run_Line::reach( $total ) . ' ' . Site_Products_Run_Line::effect( $action, $name ) . ' ' . Site_Products_Run_Line::background(),
 			'messages'       => [ 'summary' => Site_Products_Run_Line::unchecked() ],
 		];
 
@@ -411,6 +412,8 @@ final class Site_Products_Provider implements Records_Provider, Provides_Field_O
 			/* translators: %s: «120 товаров». */
 			$out['confirm_label'] = sprintf( __( 'Архивировать %s', 'woodev-plugin-framework' ), $words );
 		} elseif ( Site_Products_Bulk::DETACH === $action ) {
+			// A warning of its own: the adapter's words may be long, and the sentence above has no room for them.
+			$out['warnings'] = [ mb_substr( Detach_Warning_Text::text( $this->config['detach_warning'], $name ), 0, Records_Definition::MAX_STRING_LENGTH ) ];
 			/* translators: %s: «120 товаров». */
 			$out['confirm_label'] = sprintf( __( 'Снять связь у %s', 'woodev-plugin-framework' ), $words );
 		}

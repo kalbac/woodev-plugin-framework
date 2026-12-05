@@ -7,6 +7,7 @@
 
 namespace Woodev\Framework\Marketplace\Admin\Pages\Products;
 
+use Woodev\Framework\Admin\Records\Records_Definition;
 use Woodev\Framework\Admin\Records\Standard_Messages;
 use Woodev\Framework\Marketplace\Admin\Shared\Detach_Warning_Text;
 
@@ -428,7 +429,7 @@ final class Remote_Cards_Definition {
 			'interaction'    => 'dialog',
 			'scope'          => 'selection',
 			'capability'     => 'edit_products',
-			'scope_sentence' => __( 'Сайт забудет карточку: товар можно будет выгрузить заново или связать с другой карточкой. Карточка на маркетплейсе не меняется.', 'woodev-plugin-framework' ) . ' ' . $detach_warning,
+			'scope_sentence' => mb_substr( __( 'Сайт забудет карточку: товар можно будет выгрузить заново или связать с другой карточкой. Карточка на маркетплейсе не меняется.', 'woodev-plugin-framework' ) . ' ' . $detach_warning, 0, Records_Definition::MAX_STRING_LENGTH ),
 			'confirm_label'  => __( 'Отвязать', 'woodev-plugin-framework' ),
 		];
 	}

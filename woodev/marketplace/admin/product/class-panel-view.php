@@ -421,11 +421,12 @@ final class Panel_View {
 			}
 
 			printf(
-				'<label class="screen-reader-text" for="%1$s">%2$s</label><select id="%1$s" class="woodev-mp-variants__select">%3$s</select> <button type="button" class="button woodev-mp-variants__apply">%4$s</button>',
+				'<label class="screen-reader-text" for="%1$s">%2$s</label><select id="%1$s" class="woodev-mp-variants__select">%3$s</select> <button type="button" class="button woodev-mp-variants__apply" data-confirm-detach="%5$s">%4$s</button>',
 				esc_attr( $id ),
 				esc_html__( 'Действие над отмеченными вариантами', 'woodev-plugin-framework' ),
 				$options, // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped above.
-				esc_html__( 'Применить', 'woodev-plugin-framework' )
+				esc_html__( 'Применить', 'woodev-plugin-framework' ),
+				esc_attr( $this->confirmations()['detach'] )
 			);
 		}
 

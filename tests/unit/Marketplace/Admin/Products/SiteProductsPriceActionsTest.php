@@ -318,4 +318,18 @@ final class SiteProductsPriceActionsTest extends Products_Test_Case {
 
 		$this->assertStringContainsString( 'продолжит продаваться', $unlink );
 	}
+
+	public function test_a_long_detach_warning_of_an_adapter_does_not_break_the_definitions(): void {
+		foreach ( [ 250, 600 ] as $length ) {
+			$words = str_repeat( 'ж', $length );
+
+			$products = \Woodev\Framework\Admin\Records\Records_Definition::from_array( Site_Products_Definition::build( [], 'Ozon', [], [], $words ) );
+			$cards    = \Woodev\Framework\Admin\Records\Records_Definition::from_array( Remote_Cards_Definition::build( [], 'Ozon', false, false, $words ) );
+
+			foreach ( [ $products->get_action( 'detach' ), $cards->get_action( Remote_Cards_Definition::UNLINK ) ] as $action ) {
+				$this->assertStringContainsString( str_repeat( 'ж', 200 ), $action['scope_sentence'] );
+				$this->assertLessThanOrEqual( \Woodev\Framework\Admin\Records\Records_Definition::MAX_STRING_LENGTH, mb_strlen( $action['scope_sentence'] ) );
+			}
+		}
+	}
 }
