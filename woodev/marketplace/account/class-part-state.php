@@ -18,7 +18,7 @@ defined( 'ABSPATH' ) || exit;
  * - `unknown` — whether the account has the part cannot be read. The plugin's sentence states the requirement in words, and the
  *   merchant switches the part on himself (the switch is off until he does).
  *
- * @since 2.1.37
+ * @since 2.1.38
  */
 final class Part_State {
 	public const AVAILABLE = 'available';
@@ -89,7 +89,7 @@ final class Part_State {
 	/**
 	 * A part that works.
 	 *
-	 * @since 2.1.37
+	 * @since 2.1.38
 	 *
 	 * @param string $part One of {@see Account_Part}.
 	 * @return self
@@ -101,7 +101,7 @@ final class Part_State {
 	/**
 	 * A part the marketplace refuses.
 	 *
-	 * @since 2.1.37
+	 * @since 2.1.38
 	 *
 	 * @param string $part                One of {@see Account_Part}.
 	 * @param string $marketplace_message The marketplace's own sentence; empty when it said nothing.
@@ -115,7 +115,7 @@ final class Part_State {
 	/**
 	 * A part whose access cannot be read.
 	 *
-	 * @since 2.1.37
+	 * @since 2.1.38
 	 *
 	 * @param string $part        One of {@see Account_Part}.
 	 * @param string $requirement What the seller needs for the part, in words.
@@ -128,7 +128,7 @@ final class Part_State {
 	/**
 	 * Reads a stored state back; null for a stored value the layer no longer understands.
 	 *
-	 * @since 2.1.37
+	 * @since 2.1.38
 	 *
 	 * @param string              $part Part name.
 	 * @param array<string,mixed> $data What {@see self::to_array()} returned.
@@ -153,7 +153,7 @@ final class Part_State {
 	/**
 	 * The stored form of the state, without the part name (it is the key).
 	 *
-	 * @since 2.1.37
+	 * @since 2.1.38
 	 *
 	 * @return array{state:string,message:string,note:string,checked_at:int}
 	 */
@@ -169,7 +169,7 @@ final class Part_State {
 	/**
 	 * Returns the same state learned at a time, with the marketplace's sentence replaced (the caller redacts it).
 	 *
-	 * @since 2.1.37
+	 * @since 2.1.38
 	 *
 	 * @param \DateTimeImmutable $checked_at          When it was learned.
 	 * @param string             $marketplace_message The sentence to keep.
@@ -182,7 +182,7 @@ final class Part_State {
 	/**
 	 * Returns the part name.
 	 *
-	 * @since 2.1.37
+	 * @since 2.1.38
 	 *
 	 * @return string
 	 */
@@ -193,7 +193,7 @@ final class Part_State {
 	/**
 	 * Returns the state.
 	 *
-	 * @since 2.1.37
+	 * @since 2.1.38
 	 *
 	 * @return string
 	 */
@@ -204,7 +204,7 @@ final class Part_State {
 	/**
 	 * Returns the marketplace's own sentence, empty when there is none.
 	 *
-	 * @since 2.1.37
+	 * @since 2.1.38
 	 *
 	 * @return string
 	 */
@@ -215,7 +215,7 @@ final class Part_State {
 	/**
 	 * Returns the plugin's sentence: the usual causes of a refusal, or the requirement of an unknown part.
 	 *
-	 * @since 2.1.37
+	 * @since 2.1.38
 	 *
 	 * @return string
 	 */
@@ -226,7 +226,7 @@ final class Part_State {
 	/**
 	 * Returns when the state was learned, or null when it was not stored.
 	 *
-	 * @since 2.1.37
+	 * @since 2.1.38
 	 *
 	 * @return \DateTimeImmutable|null
 	 */

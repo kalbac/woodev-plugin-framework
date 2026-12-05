@@ -15,7 +15,7 @@ defined( 'ABSPATH' ) || exit;
  * leaves unread for a passing cause (a timeout, a throttle, a 5xx) it reports with {@see self::retry_later()}, so the question
  * is asked again on the retry ladder instead of a day later, and not before the marketplace's own wait is over.
  *
- * @since 2.1.37
+ * @since 2.1.38
  */
 final class Part_Request {
 	public const MAX_CALLS = 8;
@@ -59,7 +59,7 @@ final class Part_Request {
 	/**
 	 * Starts the bounds of one question.
 	 *
-	 * @since 2.1.37
+	 * @since 2.1.38
 	 *
 	 * @param callable $clock   `function (): int`.
 	 * @param int      $calls   Remote requests allowed.
@@ -74,7 +74,7 @@ final class Part_Request {
 	/**
 	 * Spends one remote request. Called by the framework for every request the question sends, not by the adapter.
 	 *
-	 * @since 2.1.37
+	 * @since 2.1.38
 	 *
 	 * @return int Seconds the request may take.
 	 * @throws Part_Request_Spent When the requests or the time are used up: send nothing.
@@ -95,7 +95,7 @@ final class Part_Request {
 	/**
 	 * Tells whether the question wanted more than it may spend.
 	 *
-	 * @since 2.1.37
+	 * @since 2.1.38
 	 *
 	 * @return bool
 	 */
@@ -106,7 +106,7 @@ final class Part_Request {
 	/**
 	 * Says a part was left unread for a passing cause.
 	 *
-	 * @since 2.1.37
+	 * @since 2.1.38
 	 *
 	 * @param int $seconds Seconds the marketplace asked to wait; 0 when it named none.
 	 * @return void
@@ -118,7 +118,7 @@ final class Part_Request {
 	/**
 	 * Returns the wait the adapter asked for.
 	 *
-	 * @since 2.1.37
+	 * @since 2.1.38
 	 *
 	 * @return int|null Null when nothing was left unread; 0 when the marketplace named no wait.
 	 */

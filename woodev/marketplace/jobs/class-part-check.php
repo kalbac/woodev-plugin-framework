@@ -26,7 +26,7 @@ defined( 'ABSPATH' ) || exit;
  * a passing failure (a timeout, a 5xx, spent bounds, a part left unread) for the next step of the {@see Backoff} ladder. While
  * the hold lasts nothing is sent. The hold is stored with the account's states, so new credentials start without it.
  *
- * @since 2.1.37
+ * @since 2.1.38
  */
 final class Part_Check {
 	private const THROTTLE_WAIT = 60;
@@ -55,7 +55,7 @@ final class Part_Check {
 	/**
 	 * Creates the check.
 	 *
-	 * @since 2.1.37
+	 * @since 2.1.38
 	 *
 	 * @param Wpdb_Account_Store  $accounts Accounts.
 	 * @param Marketplace_Adapter $adapter  The adapter.
@@ -70,7 +70,7 @@ final class Part_Check {
 	/**
 	 * Returns how long the question about an account's parts is still held back.
 	 *
-	 * @since 2.1.37
+	 * @since 2.1.38
 	 *
 	 * @param Account $account Account, with its credentials.
 	 * @return int Seconds; 0 when it may be asked now.
@@ -83,7 +83,7 @@ final class Part_Check {
 	 * Asks about an account's parts and stores the answers. Nothing happens for an adapter that does not split the access, and
 	 * nothing is sent while the question is held back.
 	 *
-	 * @since 2.1.37
+	 * @since 2.1.38
 	 *
 	 * @param Account $account Account, with its credentials.
 	 * @return Part_State[] The states that were read, as stored; empty when none could be.

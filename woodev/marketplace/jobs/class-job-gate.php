@@ -89,7 +89,7 @@ final class Job_Gate {
 	 * a part the account may not use now waits as a lapsed licence does, so the job runs again once the part is open.
 	 *
 	 * @since 2.1.0
-	 * @since 2.1.37 Takes the part.
+	 * @since 2.1.38 Takes the part.
 	 *
 	 * @param int    $account_id Account id.
 	 * @param string $part       Part the job works with; empty for a job that belongs to no part.

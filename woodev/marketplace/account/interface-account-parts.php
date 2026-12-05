@@ -15,7 +15,7 @@ defined( 'ABSPATH' ) || exit;
  * jobs of a refused part and shows the reason where the part is worked with. An adapter without the interface behaves as if every
  * part were open.
  *
- * @since 2.1.37
+ * @since 2.1.38
  */
 interface Account_Parts {
 	/**
@@ -29,7 +29,7 @@ interface Account_Parts {
 	 * an error. A failure that is not about one part (the keys are not accepted, the whole marketplace is down or throttles) is
 	 * thrown, and the adapter's error classifier judges it as it judges any other failure.
 	 *
-	 * @since 2.1.37
+	 * @since 2.1.38
 	 *
 	 * @param Account      $account Account, with its credentials.
 	 * @param Part_Request $request What this question may spend.

@@ -143,7 +143,7 @@ final class Posting_Action_Gate {
 	 *
 	 * @since 2.1.17
 	 * @since 2.1.19 A write gate may answer with the reason.
-	 * @since 2.1.37 A closed orders part refuses.
+	 * @since 2.1.38 A closed orders part refuses.
 	 *
 	 * @param Account $account The account of the posting.
 	 * @return string The sentence for the merchant; empty when the account can write.

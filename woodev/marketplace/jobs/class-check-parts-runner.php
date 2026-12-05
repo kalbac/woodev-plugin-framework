@@ -20,7 +20,7 @@ defined( 'ABSPATH' ) || exit;
  * and a passing failure is tried again on the {@see Backoff} ladder up to {@see Account_Job::MAX_ATTEMPTS}; the next day asks
  * again whatever happened. A hold another question left ({@see Part_Check::seconds_left()}) is waited out first.
  *
- * @since 2.1.37
+ * @since 2.1.38
  */
 final class Check_Parts_Runner {
 	private const HOOK            = 'check_parts';
@@ -72,7 +72,7 @@ final class Check_Parts_Runner {
 	/**
 	 * Creates the runner.
 	 *
-	 * @since 2.1.37
+	 * @since 2.1.38
 	 *
 	 * @param Job_Names          $names          Job names.
 	 * @param Account_Job        $job            The job skeleton, made by {@see self::job()}.
@@ -93,7 +93,7 @@ final class Check_Parts_Runner {
 	/**
 	 * Makes the job skeleton of this runner.
 	 *
-	 * @since 2.1.37
+	 * @since 2.1.38
 	 *
 	 * @param Job_Gate         $gate       Job gate.
 	 * @param Error_Classifier $classifier Error classifier of the adapter.
@@ -108,7 +108,7 @@ final class Check_Parts_Runner {
 	/**
 	 * Hooks the job and its schedule.
 	 *
-	 * @since 2.1.37
+	 * @since 2.1.38
 	 *
 	 * @return void
 	 */
@@ -120,7 +120,7 @@ final class Check_Parts_Runner {
 	/**
 	 * The hook of the job.
 	 *
-	 * @since 2.1.37
+	 * @since 2.1.38
 	 *
 	 * @return string
 	 */
@@ -131,7 +131,7 @@ final class Check_Parts_Runner {
 	/**
 	 * Asks about one account.
 	 *
-	 * @since 2.1.37
+	 * @since 2.1.38
 	 *
 	 * @param mixed $account_id Account id.
 	 * @param mixed $attempt    Failed attempts so far.
@@ -205,7 +205,7 @@ final class Check_Parts_Runner {
 	/**
 	 * Makes sure every enabled account has its daily question, the first one at once; checked at most once an hour.
 	 *
-	 * @since 2.1.37
+	 * @since 2.1.38
 	 *
 	 * @return void
 	 */

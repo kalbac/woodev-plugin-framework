@@ -715,7 +715,7 @@ variations are child rows read lazily through `get_children()`, each with its ow
 actions and activity. Selecting a parent selects its eligible children; the server normalises
 parent/child selection to distinct domain targets so a variation is never processed twice.
 
-The account line (`account_activity`) may carry `blocked_reasons` (action id → sentence, since `2.1.37`); a blocked account
+The account line (`account_activity`) may carry `blocked_reasons` (action id → sentence, since `2.1.38`); a blocked account
 action without one is explained by the line's `text`.
 
 ```typescript
@@ -2333,7 +2333,7 @@ B6.
 
 ## Parts of an account's access (#2102)
 
-Card AF6 of the [Avito design](../specs/2026-11-30-avito-plugin-design.md) (§6, D1; `2.1.37`). An **optional**
+Card AF6 of the [Avito design](../specs/2026-11-30-avito-plugin-design.md) (§6, D1; `2.1.38`). An **optional**
 `Account\Account_Parts` beside the adapter: `check_parts( Account, Part_Request ): Part_State[]` for `publication`, `stock`, `prices`,
 `orders`. An adapter without it is unchanged.
 

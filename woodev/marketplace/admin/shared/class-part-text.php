@@ -18,7 +18,7 @@ defined( 'ABSPATH' ) || exit;
  * Every screen that holds something back because of a part says it with these sentences: the marketplace's own one and the
  * plugin's ({@see Part_State}), so the settings, the tables, the order screens and the diagnostics read the same.
  *
- * @since 2.1.37
+ * @since 2.1.38
  */
 final class Part_Text {
 	/**
@@ -29,7 +29,7 @@ final class Part_Text {
 	/**
 	 * Name of a part.
 	 *
-	 * @since 2.1.37
+	 * @since 2.1.38
 	 *
 	 * @param string $part One of {@see Account_Part}.
 	 * @return string
@@ -48,7 +48,7 @@ final class Part_Text {
 	/**
 	 * Why the account may not use a part now.
 	 *
-	 * @since 2.1.37
+	 * @since 2.1.38
 	 *
 	 * @param Account $account Account.
 	 * @param string  $part    One of {@see Account_Part}; empty for work that belongs to no part.
@@ -67,7 +67,7 @@ final class Part_Text {
 	 * No longer than {@see self::MAX_LENGTH}: a long sentence of the marketplace is cut and the plugin's note stays whole; a long
 	 * requirement of an unknown part is cut itself (the settings and the diagnostics show it whole).
 	 *
-	 * @since 2.1.37
+	 * @since 2.1.38
 	 *
 	 * @param Part_State $state State of a closed part.
 	 * @return string
@@ -115,7 +115,7 @@ final class Part_Text {
 	/**
 	 * Why any of several parts is not open, one sentence per part.
 	 *
-	 * @since 2.1.37
+	 * @since 2.1.38
 	 *
 	 * @param Account  $account Account.
 	 * @param string[] $parts   Part names.
@@ -135,7 +135,7 @@ final class Part_Text {
 	 * Why the marketplace refuses the parts it refuses, for the connection line; the parts the merchant switches himself are not
 	 * refusals.
 	 *
-	 * @since 2.1.37
+	 * @since 2.1.38
 	 *
 	 * @param Account $account Account.
 	 * @return string Empty when the marketplace refuses nothing.
@@ -155,7 +155,7 @@ final class Part_Text {
 	/**
 	 * What the diagnostics say about a part.
 	 *
-	 * @since 2.1.37
+	 * @since 2.1.38
 	 *
 	 * @param Account $account Account.
 	 * @param string  $part    One of {@see Account_Part}.

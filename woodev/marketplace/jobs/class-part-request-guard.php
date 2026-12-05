@@ -20,7 +20,7 @@ defined( 'ABSPATH' ) || exit;
  * The refusal is made in two steps, because an exception thrown out of a filter would leave WordPress's hook stack unwound:
  * `http_request_args` counts and marks, `pre_http_request` answers a marked request.
  *
- * @since 2.1.37
+ * @since 2.1.38
  */
 final class Part_Request_Guard {
 	private const REFUSED = 'woodev_part_request_refused';
@@ -28,7 +28,7 @@ final class Part_Request_Guard {
 	/**
 	 * Runs a question within the bounds.
 	 *
-	 * @since 2.1.37
+	 * @since 2.1.38
 	 *
 	 * @param Part_Request $request  Bounds.
 	 * @param callable     $question `function (): mixed`.
