@@ -133,6 +133,17 @@ final class Bulk_Run {
 	}
 
 	/**
+	 * Whether the merchant hid the finished run's line («Скрыть»). A next run starts with an empty cursor, so it shows again.
+	 *
+	 * @since 2.1.39
+	 *
+	 * @return bool
+	 */
+	public function is_hidden(): bool {
+		return ! empty( $this->cursor()['hidden'] );
+	}
+
+	/**
 	 * @since 2.1.8
 	 *
 	 * @return array<string,int> Every counter of {@see self::COUNTS}.

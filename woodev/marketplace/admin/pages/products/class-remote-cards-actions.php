@@ -30,7 +30,7 @@ defined( 'ABSPATH' ) || exit;
  * |---|---|---|
  * | `import`, `import_selected` | «Импортировать»: sorts the selected cards ({@see Remote_Cards_Import_Plan}) and queues the eligible ones on {@see Import_Scheduler}; the job itself reads the marketplace | `manage_woocommerce` |
  * | `import_selected` over every card under the filter | «Импортировать все по фильтру»: stores a bulk run and queues its first tick; the cards are frozen and fed to the import job in the background ({@see Remote_Cards_Run_Actions}) | `manage_woocommerce` |
- * | `bulk_stop`, `bulk_report` | the buttons of the account line of a bulk run | `manage_woocommerce` |
+ * | `bulk_stop`, `bulk_report`, `bulk_hide` | the buttons of the account line of a bulk run | `manage_woocommerce` |
  * | `refresh_list` | marks the list as being refreshed and queues the job that refreshes it | `manage_woocommerce` |
  * | `link_by_article` | the account-wide job of {@see Site_Products_Bulk}, the same as on the products table | `manage_woocommerce` |
  * | `link_to` | links the one card to the product the merchant picked ({@see Card_Linker}); a link settles the pair in the near-match report | `edit_products`, and `edit_post` on the product |
@@ -226,6 +226,8 @@ final class Remote_Cards_Actions {
 				return $this->apply_refresh( $account );
 			case Site_Products_Bulk::RUN_STOP:
 				return $this->run_actions()->apply_stop( $account, $payload );
+			case Site_Products_Bulk::RUN_HIDE:
+				return $this->run_actions()->apply_hide( $account, $payload );
 			default:
 				return $this->bulk->apply( $account, $action, [], [], null, $this->bulk->link_category( $payload ) );
 		}

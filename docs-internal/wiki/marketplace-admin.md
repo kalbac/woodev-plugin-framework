@@ -1383,6 +1383,22 @@ recorded too, and an intent that cannot be stored throws instead of counting as 
 **Rig phase.** The 10 000-product scale test is generated and measured by `tests/integration/fixtures/bulk-run/` (see its README); the
 coordinator runs it, the PR carries the numbers.
 
+### What the dialogs count (#1837, `2.1.39`)
+
+Count tiles are drawn only for numbers somebody worked out. A provider answers `hide_counts => true` (the browser gets
+`counts_hidden`, the counts must still add up) for: the preview and the apply of «все по фильтру» on both product tables (one
+`COUNT`, nothing planned or processed — the products preview also says so in `messages.summary`), and «Остановить» of a run, whose
+preview names the run (`Site_Products_Run_Line::stop_preview()`, shared by both tables). «Подробнее» keeps its counts: they are the
+run's own. The preview of «Загрузить цены» plans what the shop alone can tell: `Shop_Price_Writer::invertible_terms()` — a fixed
+own price, a price from a product field, an unresolved currency or an unreadable rule is a skip with the writer's sentence. The
+link's price switch is **not** a skip (the pull is explicit, #1797); a missing or foreign-currency marketplace price is known only
+to the job and goes to the error log.
+
+**«Скрыть» on a finished run line** (`bulk_hide`, both tables): a quiet account action — no dialog, and the line action carries
+`quiet`, so the browser draws it as a link beside «Подробнее». `Bulk_Run_Store::hide()` writes `hidden` into the run's cursor
+(no schema change) and refuses a running run; the line then stays off both tabs until the next run. Untouched, it still leaves
+24 hours after the finish.
+
 ## Export of grouped cards and marketplaces without a task number (#1999)
 
 Card WF2 of the Wildberries design (`2.1.21`). Three **optional** interfaces under `flows/`; an adapter that implements none behaves

@@ -36,6 +36,7 @@ class SetupWizardTriggerTest extends TestCase {
 	private function base_env(): void {
 		Functions\when( 'wp_doing_ajax' )->justReturn( false );
 		Functions\when( 'wp_doing_cron' )->justReturn( false );
+		Functions\when( 'is_network_admin' )->justReturn( false );
 		Functions\when( 'current_user_can' )->justReturn( true );
 		Functions\when( 'get_transient' )->justReturn( 1 );
 	}
@@ -45,6 +46,17 @@ class SetupWizardTriggerTest extends TestCase {
 		$_GET = [];
 		$wizard = new Trigger_Test_Wizard();
 		$this->assertTrue( $wizard->should() );
+	}
+
+	public function test_no_redirect_in_network_admin(): void {
+		$this->base_env();
+		Functions\when( 'is_network_admin' )->justReturn( true );
+		Functions\expect( 'delete_transient' )->never();
+		Functions\expect( 'wp_safe_redirect' )->never();
+		$_GET   = [];
+		$wizard = new Trigger_Test_Wizard();
+		$this->assertFalse( $wizard->should() );
+		$wizard->maybe_redirect();
 	}
 
 	public function test_no_redirect_on_bulk_activation(): void {
@@ -67,6 +79,7 @@ class SetupWizardTriggerTest extends TestCase {
 	public function test_no_redirect_without_transient(): void {
 		Functions\when( 'wp_doing_ajax' )->justReturn( false );
 		Functions\when( 'wp_doing_cron' )->justReturn( false );
+		Functions\when( 'is_network_admin' )->justReturn( false );
 		Functions\when( 'current_user_can' )->justReturn( true );
 		Functions\when( 'get_transient' )->justReturn( false );
 		$_GET = [];
@@ -77,6 +90,7 @@ class SetupWizardTriggerTest extends TestCase {
 	public function test_no_redirect_without_capability(): void {
 		Functions\when( 'wp_doing_ajax' )->justReturn( false );
 		Functions\when( 'wp_doing_cron' )->justReturn( false );
+		Functions\when( 'is_network_admin' )->justReturn( false );
 		Functions\when( 'current_user_can' )->justReturn( false );
 		Functions\when( 'get_transient' )->justReturn( 1 );
 		$_GET = [];
