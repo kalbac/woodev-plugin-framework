@@ -405,14 +405,30 @@ function requireRig() {
 }
 
 /**
- * The newest «Rate calculation failed» lines of today's WooCommerce logs: the framework writes there why it hid a method.
+ * The newest «Rate calculation failed» lines of the rig's WooCommerce logs: the framework writes there why it hid a method.
+ * Files are taken by modification time, not by the date in their name, and the lines of all of them are sorted by their
+ * leading timestamp (UTC), because each method logs into a file of its own.
  *
  * @returns {string}
  */
 function recentRateFailures() {
-	const command = 'grep -h "Rate calculation failed" /var/www/html/wp-content/uploads/wc-logs/*-$(date -u +%F)-*.log 2>/dev/null | tail -n 3 | cut -c1-250';
+	const command = 'find /var/www/html/wp-content/uploads/wc-logs -name "*.log" -mtime -1 -exec grep -h "Rate calculation failed" {} + | sort | tail -n 5 | cut -c1-250';
 
 	return execFileSync( 'docker', [ 'exec', cliContainer(), 'sh', '-c', command ], { encoding: 'utf8' } ).trim();
+}
+
+/** Prints `recentRateFailures()`. Never throws: it runs while another failure is being reported. */
+function printRecentRateFailures() {
+	let lines;
+
+	try {
+		lines = recentRateFailures() || '(none in the last day)';
+	} catch ( error ) {
+		lines = `(log read failed: ${ error.message })`;
+	}
+
+	// eslint-disable-next-line no-console
+	console.log( `Recent rate failures on the rig (check the time against this run):\n${ lines }` );
 }
 
 /**
@@ -426,8 +442,7 @@ async function explainingMissingRates( check ) {
 	try {
 		await check();
 	} catch ( error ) {
-		// eslint-disable-next-line no-console
-		console.log( `Recent rate failures on the rig (check the time against this run):\n${ recentRateFailures() || '(none logged today)' }` );
+		printRecentRateFailures();
 
 		throw error;
 	}

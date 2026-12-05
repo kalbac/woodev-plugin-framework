@@ -16,6 +16,7 @@ const {
 	METHOD_YANDEX_COURIER,
 	PRODUCT_ID,
 	expectOnlyCarrier,
+	explainingMissingRates,
 	optionScope,
 	readOrder,
 	recordOrder,
@@ -55,7 +56,9 @@ async function openBlockCheckout( page ) {
 	await page.waitForSelector( '.wc-block-checkout', { timeout: 60_000 } );
 	await page.locator( 'text=Find your locality' ).locator( 'xpath=following::input[1]' ).fill( 'Москва' );
 	await page.locator( '[role=option]' ).first().click();
-	await expect( page.locator( '.wc-block-components-radio-control__option', { hasText: 'CDEK pickup point' } ).first() ).toBeVisible( { timeout: 60_000 } );
+	await explainingMissingRates( () =>
+		expect( page.locator( '.wc-block-components-radio-control__option', { hasText: 'CDEK pickup point' } ).first() ).toBeVisible( { timeout: 60_000 } )
+	);
 	await page.waitForTimeout( 8000 );
 }
 
@@ -66,17 +69,19 @@ async function chooseRate( page, label ) {
 
 	// The block checkout re-renders its rates after every locality / method change and can swallow a click made in
 	// between, so the click is repeated until the choice sticks (a selection that never sticks still fails, below).
-	await expect.poll(
-		async () => {
-			if ( ! wanted.test( ( await chosenRate( page ) ) || '' ) ) {
-				await page.locator( '.wc-block-components-radio-control__option', { hasText: label } ).first().click();
-				await page.waitForTimeout( 2500 );
-			}
+	await explainingMissingRates( () =>
+		expect.poll(
+			async () => {
+				if ( ! wanted.test( ( await chosenRate( page ) ) || '' ) ) {
+					await page.locator( '.wc-block-components-radio-control__option', { hasText: label } ).first().click();
+					await page.waitForTimeout( 2500 );
+				}
 
-			return wanted.test( ( await chosenRate( page ) ) || '' );
-		},
-		{ timeout: 60_000, intervals: [ 500 ] }
-	).toBe( true );
+				return wanted.test( ( await chosenRate( page ) ) || '' );
+			},
+			{ timeout: 60_000, intervals: [ 500 ] }
+		).toBe( true )
+	);
 	await page.waitForTimeout( 3000 );
 }
 
