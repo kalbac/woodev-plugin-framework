@@ -26,6 +26,7 @@
 - [shipping/checkout] **WC sends `update-customer` inside `/wc/store/v1/batch`, ~300 ms AFTER `isCustomerDataUpdating()` turns true — a route-matching middleware never fires; a snapshot at `updating=true` is inert. Both passed jest.** → [wc-store-api-batches-update-customer-300ms-after-updating-flips](../gotchas/wc-store-api-batches-update-customer-300ms-after-updating-flips.md) (s156)
 - [shipping/checkout] **Overlapping Store API cart requests lose each other's session writes (WC saves the whole row at the end): a rate or point chosen during core's address push is undone. Never send cart mutations by raw `fetch()`.** → [overlapping-store-api-cart-requests-lose-each-other-s-session-writes](../gotchas/overlapping-store-api-cart-requests-lose-each-other-s-session-writes.md) (s189)
 - [shipping/checkout] **The order takes the SESSION's rate after recalculation: check it on `woocommerce_after_checkout_validation`, never from `$_POST` or at `checkout_process`.** → [the-order-takes-the-shipping-method-from-the-session-not-the-post](../gotchas/the-order-takes-the-shipping-method-from-the-session-not-the-post.md) (#1825)
+- [shipping/checkout] **A locale filter that creates a partial entry for the base country stops WooCommerce copying `default` into it: another plugin's hidden-and-optional field turns hidden-and-required on block checkout.** → [a-partial-country-locale-entry-stops-woocommerce-seeding-it-from-default](../gotchas/a-partial-country-locale-entry-stops-woocommerce-seeding-it-from-default.md) (#1647)
 
 ## Related
 

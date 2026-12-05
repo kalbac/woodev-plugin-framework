@@ -18,6 +18,7 @@ and provide reference material.
 - [Sizing a wave of Claude workers](sizing-agent-waves.md) — where the live 5-hour and weekly figures are read, how to count agents on both computers, the formula and the measured cost per worker (operator, 25.11.2026)
 - [Direct mode and bot mode](bot-mode.md) — the two ways of working: what differs, who owns what, how a save is forwarded and the bridge step (operator, 25.11.2026)
 - [Two machines — the Windows desktop and the macOS laptop](two-machine-setup.md) — what travels by git, what by the gitignored transfer bundle, what is reinstalled, and where the two platforms differ for an agent (s135)
+- [Checkout compatibility matrix](checkout-compatibility-matrix.md) — Checkout Field Editor, FOX Currency Switcher and WooCommerce Subscriptions beside the framework: what works, what breaks, how each row was verified (#1647)
 - [eCheck/ACH Audit — Removal Plan](echeck-ach-audit.md) — (historical audit — deprecation-cycle mitigations superseded by ADR-005; several phases since executed)
 
 ## Article Format
