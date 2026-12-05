@@ -3363,6 +3363,72 @@ describe( 'the cb column and bulk actions (#874)', () => {
 			);
 		} );
 
+		/** #2194: the counters alone did not say why a particular order stayed behind. */
+		test( 'the error notice lists the reason of every failed order, linked to the order', async () => {
+			fetchOrders.mockResolvedValue(
+				resultOf( [
+					checkableRow( { id: 1, order_number: '101', edit_url: 'https://shop.test/order/1' } ),
+					checkableRow( { id: 2, order_number: '102', edit_url: 'https://shop.test/order/2' } ),
+				] )
+			);
+			performBulkOrderAction.mockResolvedValue(
+				bulkResult( {
+					requested: 2,
+					eligible: 2,
+					succeeded: 0,
+					failed: 2,
+					failures: [
+						{ id: 1, message: 'СДЭК: неверный индекс получателя' },
+						{ id: 2, message: 'СДЭК: превышен вес посылки' },
+					],
+					messages: { error: 'Не удалось экспортировать 2 заказа из 2' },
+				} )
+			);
+
+			render( <App /> );
+
+			fireEvent.click( await screen.findByRole( 'checkbox', { name: 'Выбрать заказ 101' } ) );
+			fireEvent.click( screen.getByRole( 'checkbox', { name: 'Выбрать заказ 102' } ) );
+			pickBulkAction( 'export' );
+			fireEvent.click( screen.getByRole( 'button', { name: 'Применить действие' } ) );
+
+			const summary = await waitFor( () => {
+				const found = document.querySelector( '.woodev-orders-bulk-failures summary' );
+				expect( found ).not.toBeNull();
+				return found;
+			} );
+			const details = summary.parentElement;
+
+			expect( summary ).toHaveTextContent( 'Причины по заказам' );
+			expect( details ).not.toHaveAttribute( 'open' );
+			expect( Array.from( details.querySelectorAll( 'li' ), ( li ) => li.textContent ) ).toEqual( [
+				'Заказ 101 — СДЭК: неверный индекс получателя',
+				'Заказ 102 — СДЭК: превышен вес посылки',
+			] );
+			expect( Array.from( details.querySelectorAll( 'a' ), ( a ) => a.getAttribute( 'href' ) ) ).toEqual( [
+				'https://shop.test/order/1',
+				'https://shop.test/order/2',
+			] );
+		} );
+
+		test( 'a bulk run with nothing failed offers no list of reasons', async () => {
+			fetchOrders.mockResolvedValue( resultOf( [ checkableRow() ] ) );
+			performBulkOrderAction.mockResolvedValue(
+				bulkResult( { failures: [], messages: { success: 'Экспортировано 1 из 1' } } )
+			);
+
+			render( <App /> );
+
+			fireEvent.click( await screen.findByRole( 'checkbox', { name: 'Выбрать заказ 42' } ) );
+			pickBulkAction( 'export' );
+			fireEvent.click( screen.getByRole( 'button', { name: 'Применить действие' } ) );
+
+			await waitFor( () =>
+				expect( screen.getAllByText( 'Экспортировано 1 из 1' ).length ).toBeGreaterThan( 0 )
+			);
+			expect( document.querySelector( '.woodev-orders-bulk-failures' ) ).toBeNull();
+		} );
+
 		test( 'returned rows replace the old ones in place, without a refetch', async () => {
 			fetchOrders.mockResolvedValue( resultOf( [ checkableRow() ] ) );
 			performBulkOrderAction.mockResolvedValue(

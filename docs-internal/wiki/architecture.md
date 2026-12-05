@@ -561,6 +561,10 @@ Moved here from `CURRENT-STATE.md` in s139: they are reference, true regardless 
   the date parameter, never a value (gotcha `wc-date-throws-on-a-half-filled-custom-range`).
 - **The action set is declared ONCE** (`Order_Actions::for_order()`) and serves TWO surfaces — the
   table column and the metabox; a label or tooltip is edited only there.
+- **A failed bulk action says why, per order (#2194)** — the bulk route's `failures[]` (`{id, message}`, #872) is
+  listed under the error notice in a collapsed «Причины по заказам» (`bulk-failures.tsx`), each order named and linked
+  from the rows as they were sent. The snackbar keeps the count only. `locked[]` (#1000) is not listed: the warning
+  notice counts those orders.
 - **An extra action may declare INPUT FIELDS (#1180)** — a `fields` list on its `woodev_shipping_order_actions`
   entry, sanitised by `Order_Action_Fields::sanitize()` (four types only: `date`, `select`, `time_range`,
   `textarea`; deliberately no form engine). The values travel as `payload` — a REST body object on

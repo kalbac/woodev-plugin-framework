@@ -647,7 +647,7 @@ add_filter(
 );
 ```
 
-- **Fields** are `date`, `select`, `time_range` and `textarea`, each with an optional `help` text. The values reach your callback already validated, in `$payload`. A bad value is refused with an error before your code runs. A bulk run skips an action that needs fields.
+- **Fields** are `date`, `select`, `time_range` and `textarea`, each with an optional `help` text. The values reach your callback already validated, in `$payload`. A bad value is refused with an error before your code runs. A bulk run skips an action that needs fields. For every order a bulk run fails on, the orders page lists your failure message under the error notice.
 - **`destructive => true`** with a `confirm` sentence shows a confirmation. Use it for anything the merchant pays for.
 - **`read_only => true`** marks an action that only reads. The framework applies its own checks to actions that change something at the carrier, so declare a pure read as `read_only`, never a booking.
 - **A `select` that costs a carrier call** can load its options when the dialog opens. Declare `async_options` on the field and answer with the filter `woodev_shipping_order_action_field_options`. At submit the framework checks only the shape of the value, so match it against fresh carrier data in your handler.

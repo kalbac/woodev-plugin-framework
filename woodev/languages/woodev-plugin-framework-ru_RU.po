@@ -5128,6 +5128,10 @@ msgstr ""
 msgid "Применить действие"
 msgstr ""
 
+#: assets/build/shipping-orders-page/index.js:24
+msgid "Причины по заказам"
+msgstr ""
+
 #. translators: 1: action label, e.g. "Отменить". 2: number of selected orders.
 #: assets/build/shipping-orders-page/index.js:25
 #, js-format
