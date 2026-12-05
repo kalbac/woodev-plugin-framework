@@ -144,6 +144,8 @@ export interface WizardData {
 	 * cannot name one. Sent as `location`, never as part of the order payload.
 	 */
 	settlementRecord: Record<string, unknown> | null;
+	/** The edited order, when it is stored in another currency than the shop's (#2209); absent otherwise. */
+	foreignOrder?: ForeignCurrency & { id: number };
 	/** True when this wizard is editing an existing order rather than creating one. */
 	isOrderEdit: boolean;
 }
@@ -168,6 +170,15 @@ export interface PrefillOrder {
 	is_paid: boolean;
 	total: string;
 	currency: string;
+	/** Set when the order is stored in another currency than the shop's (#2209). */
+	foreign?: ForeignCurrency | null;
+}
+
+/** The currency of an order stored in another one than the shop's: its lines and delivery price are in it. */
+export interface ForeignCurrency {
+	/** Units of the order currency per one unit of the shop currency; 0 when the order keeps no rate. */
+	rate: number;
+	symbol: string;
 }
 
 /** `GET /shipping/orders/{id}/edit`: the payload's own shape plus the `order` block. */

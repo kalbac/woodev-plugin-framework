@@ -55,7 +55,7 @@ import { addressLine, exportOffered, orderTotals, paidTotalChange, paymentOption
 import type { StepProps } from './step-props';
 import type { WizardStepId } from './types';
 import { errorsOfStep } from './validation';
-import { formatMoney } from './wizard-data';
+import { formatMoney, orderSymbol } from './wizard-data';
 
 /** Field paths this step draws under a control of its own; any other error of the step goes to the general list. */
 const OWN_FIELDS = [ 'payment_method', 'status' ];
@@ -110,7 +110,7 @@ interface RepriceAnswer {
 
 export default function StepPayment( { data, setData, errors, mode, order, baselineTotal, submit, busy, goToStep }: StepProps ) {
 	const { wizard } = getWizardContext();
-	const symbol = wizard.currency?.symbol || '';
+	const symbol = orderSymbol( data, wizard.currency?.symbol );
 	const countries = wizard.countries || {};
 	const states = wizard.states || {};
 	const { rest } = data;

@@ -40,7 +40,16 @@ $shop_package = Shop_Currency::package( $package );
   stay in the shop currency) is divided by the rate too.
 - Gate on `has_filter()` before reading `get_option( 'woocommerce_currency' )`: a unit test that never mocked
   `get_option` otherwise fails in any method calculation.
-- Not covered: `$line['data']->get_price()`, `WC()->cart` totals, and an ORDER's totals (order currency).
+- Not covered: `$line['data']->get_price()` and `WC()->cart` totals.
+- An ORDER keeps the buyer's amounts too (#2209). `Order\Order_Currency` converts by the rate saved in the order
+  (FOX `_woocs_order_rate`, order units per shop unit, valid only while `_woocs_order_base_currency` is still the shop
+  currency; other plugins: `woodev_shipping_order_currency_rate`). Export conversion follows the same opt-in; a foreign
+  cash-on-delivery order is refused for every carrier on the base export (owner, 05.12.2026). The admin wizard converts
+  both ways server-side (`order_id` on the rates route), per method and only for the opted-in ones.
+- No rate = refuse, never pass the amount through: `to_shop()` / `from_shop()` throw. The method of an order is looked up
+  by its zone instance and, once that instance is removed, among the registered methods, or the refusal disappears.
+- The export asks the shop currency (`get_option`) before it reads the order: a unit test calling `export()` must stub
+  `get_option`, once any earlier test has defined it.
 - The back conversion rounds to the buyer currency's decimals, so a cart exactly at a threshold may land a little
   above or below it.
 

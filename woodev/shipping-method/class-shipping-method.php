@@ -282,11 +282,16 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Method' ) ) :
 		 * (`get_option( 'woocommerce_currency' )`, never `get_woocommerce_currency()`). The products on the lines are
 		 * the exception: their prices answer in the active currency.
 		 *
+		 * The same holds for the export of an order placed in another currency: the declared value and the services
+		 * resolved for it come in the shop currency, and the carrier's own order request must convert whatever it reads
+		 * off the order itself ({@see Order\Order_Currency}, {@see Order\Carrier_Order_Lines::from_order_in_shop_currency()}).
+		 *
 		 * OFF unless declared: a method written to read the buyer's amounts keeps receiving them, also when another
 		 * plugin on the site brought a newer framework copy. The framework's own checks (the free-shipping threshold,
 		 * the order-amount limits) are measured in the shop currency either way.
 		 *
 		 * @since 2.1.40
+		 * @since 2.1.42 Covers the export of a foreign-currency order.
 		 */
 		const FEATURE_SHOP_CURRENCY = 'shop-currency';
 
@@ -3754,17 +3759,62 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Method' ) ) :
 		 * exclude tax and include discounts, matching the cart's line_total and CDEK's item cost.
 		 *
 		 * @since 2.0.2
+		 * @since 2.1.42 For a method that declared {@see self::FEATURE_SHOP_CURRENCY}, an order placed in another
+		 *              currency is valued in the shop currency ({@see Order\Order_Currency}).
 		 *
 		 * @param \WC_Order                     $order Order being shipped.
 		 * @param \WC_Order_Item_Product[]|null $items Shipment lines, or null for all shippable lines.
 		 * @return array{enabled: bool, declared_value: float} Zero declared value when disabled.
+		 * @throws \UnexpectedValueException When such an order keeps no exchange rate.
 		 */
 		public function resolve_insurance_for_order( \WC_Order $order, ?array $items = null ): array {
 			if ( ! $this->supports_insurance() ) {
 				return $this->resolve_insurance( '', 0.0 );
 			}
 
-			return $this->resolve_insurance( (string) $order->get_payment_method(), Shipping_Helper::get_package_declared_value( [ 'contents' => self::order_contents( $order, $items ) ] ) );
+			return $this->resolve_insurance( (string) $order->get_payment_method(), Shipping_Helper::get_package_declared_value( [ 'contents' => $this->exported_contents( $order, $items ) ] ) );
+		}
+
+		/**
+		 * The order's lines in the currency this method's export is made in.
+		 *
+		 * Converted lines are rounded on the running total, so together they are the converted whole — the same total
+		 * {@see Order\Carrier_Order_Lines::from_order_in_shop_currency()} reconciles to.
+		 *
+		 * @param \WC_Order                     $order Order being shipped.
+		 * @param \WC_Order_Item_Product[]|null $items Shipment lines, or null for all shippable lines.
+		 * @return array<int, array{line_total: mixed}>
+		 * @throws \UnexpectedValueException When the amounts must be converted and the order keeps no rate.
+		 */
+		private function exported_contents( \WC_Order $order, ?array $items ): array {
+			$contents = self::order_contents( $order, $items );
+
+			if ( ! $this->exports_converted_amounts( $order ) ) {
+				return $contents;
+			}
+
+			$decimals  = wc_get_price_decimals();
+			$total     = 0.0;
+			$converted = 0.0;
+
+			foreach ( $contents as $index => $line ) {
+				$total                           += (float) $line['line_total'];
+				$upto                             = round( Order\Order_Currency::to_shop( $order, $total ), $decimals );
+				$contents[ $index ]['line_total'] = round( $upto - $converted, $decimals );
+				$converted                        = $upto;
+			}
+
+			return $contents;
+		}
+
+		/**
+		 * Whether the export of this order gives the carrier other numbers than the order stores.
+		 *
+		 * @param \WC_Order $order Order being shipped.
+		 * @return bool
+		 */
+		private function exports_converted_amounts( \WC_Order $order ): bool {
+			return $this->supports_shop_currency() && Order\Order_Currency::is_foreign( $order );
 		}
 
 		/**
@@ -3817,6 +3867,19 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Method' ) ) :
 				'enabled' => $enabled,
 				'declared_value' => $enabled ? $declared_value : 0.0,
 			];
+		}
+
+		/**
+		 * Whether a gateway takes the money when the recipient gets the parcel, by the site's list of such gateways
+		 * (`woodev_shipping_insurance_cod_gateways`).
+		 *
+		 * @since 2.1.42
+		 *
+		 * @param string $payment Payment gateway id, or empty when not chosen.
+		 * @return bool
+		 */
+		public function is_payment_on_receipt_gateway( string $payment ): bool {
+			return $this->is_cod_gateway( $payment );
 		}
 
 		/**
@@ -3995,6 +4058,8 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Method' ) ) :
 		 * @param \WC_Order_Item_Product[]|null $items  Shipment lines, or null for all shippable lines.
 		 * @param \Woodev_Packer_Result|null    $packed The packed parcels, or null.
 		 * @return array<int, array{code: string, name: string, parameter: int|float|string|null}> Empty when nothing is chosen.
+		 * @throws \UnexpectedValueException When the method takes shop-currency amounts and the order, placed in another
+		 *                                   currency, keeps no exchange rate.
 		 */
 		public function resolve_services_for_order( \WC_Order $order, ?array $items = null, ?\Woodev_Packer_Result $packed = null ): array {
 
@@ -4002,7 +4067,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Method' ) ) :
 				return [];
 			}
 
-			$package = [ 'contents' => self::order_contents( $order, $items ) ];
+			$package = [ 'contents' => $this->exported_contents( $order, $items ) ];
 			$subject = [
 				'context'        => 'order',
 				'package'        => $package,
@@ -4064,7 +4129,8 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Method' ) ) :
 		 */
 		private function apply_quoted_services( array $quoted, array $subject ): array {
 
-			if ( null === $subject['items'] ) {
+			// a whole order keeps the quoted value, unless the quote may have been made in the buyer's currency
+			if ( null === $subject['items'] && ! $this->exports_converted_amounts( $subject['order'] ) ) {
 				return $quoted;
 			}
 

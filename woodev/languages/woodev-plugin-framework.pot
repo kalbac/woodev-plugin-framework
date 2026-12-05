@@ -14632,3 +14632,21 @@ msgstr ""
 #, php-format
 msgid "Маркетплейс сейчас не отвечает на этот вопрос или просит подождать: прежние состояния разделов сохранены. Повторить можно через %d мин."
 msgstr ""
+
+#. translators: 1: the order currency code, 2: the shop currency code.
+#: shipping-method/order/class-order-currency.php:157
+#, php-format
+msgid "Заказ с оплатой при получении нельзя выгрузить: он оформлен в валюте %1$s, а перевозчик получил бы с покупателя эти суммы в валюте магазина (%2$s). Переведите заказ на предоплату или оформите отправление в личном кабинете перевозчика."
+msgstr ""
+
+#. translators: 1: the order currency code, 2: the shop currency code.
+#: shipping-method/order/class-order-currency.php:141
+#, php-format
+msgid "Заказ оформлен в валюте %1$s, а курс к валюте магазина (%2$s) в нём не сохранён, поэтому перевести суммы нельзя. Оформите отправление в личном кабинете перевозчика."
+msgstr ""
+
+#. translators: 1: the order currency code, 2: the shop currency code.
+#: shipping-method/admin/orders/class-order-editor.php:1005
+#, php-format
+msgid "Укажите цену в валюте заказа (%1$s): курс к валюте магазина (%2$s) в заказе не сохранён, и цену из каталога перевести нельзя."
+msgstr ""

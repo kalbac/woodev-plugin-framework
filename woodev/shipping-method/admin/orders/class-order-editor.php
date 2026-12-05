@@ -9,7 +9,7 @@
 
 namespace Woodev\Framework\Shipping\Admin\Orders;
 
-use Woodev\Framework\Shipping\Order\{Order_Lock, Order_Marker};
+use Woodev\Framework\Shipping\Order\{Order_Currency, Order_Lock, Order_Marker};
 use Woodev\Framework\Shipping\Location\Location_Record;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -328,6 +328,12 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Admin\\Orders\\Order_Editor
 			$order = $row['order'];
 
 			if ( null === $row['entry'] ) {
+				$unpriceable = $this->unpriceable_lines( $order, $data['items'] );
+
+				if ( [] !== $unpriceable ) {
+					return self::validation_error( $unpriceable );
+				}
+
 				$customer_id = $this->resolve_customer( $data );
 
 				if ( $customer_id instanceof \WP_Error ) {
@@ -912,18 +918,11 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Admin\\Orders\\Order_Editor
 			$touched  = [];
 
 			foreach ( $wanted as $line ) {
-				$item = null;
+				$item = self::edited_item( $existing, $line );
 
-				if ( $line['item_id'] > 0 && isset( $existing[ $line['item_id'] ] ) ) {
-					$candidate = $existing[ $line['item_id'] ];
-
-					if ( (int) $candidate->get_product_id() === $line['product_id'] && (int) $candidate->get_variation_id() === $line['variation_id'] ) {
-						$item                          = $candidate;
-						$kept[ (int) $candidate->get_id() ] = true;
-					}
-				}
-
-				if ( null === $item ) {
+				if ( null !== $item ) {
+					$kept[ (int) $item->get_id() ] = true;
+				} else {
 					$item = new \WC_Order_Item_Product();
 					$item->set_product( $line['product'] );
 
@@ -936,7 +935,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Admin\\Orders\\Order_Editor
 					$repriced = true;
 				}
 
-				if ( $this->price_line( $item, $line ) ) {
+				if ( $this->price_line( $order, $item, $line ) ) {
 					$repriced = true;
 				}
 
@@ -958,6 +957,62 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Admin\\Orders\\Order_Editor
 		}
 
 		/**
+		 * The order's own line a wanted line edits: the one it names, while it still holds the same product.
+		 *
+		 * @param array<int, \WC_Order_Item_Product> $existing the order's product lines by item id.
+		 * @param array<string, mixed>               $line     a validated wanted line.
+		 * @return \WC_Order_Item_Product|null null for a line that will be new.
+		 */
+		private static function edited_item( array $existing, array $line ): ?\WC_Order_Item_Product {
+			$item = $line['item_id'] > 0 ? ( $existing[ $line['item_id'] ] ?? null ) : null;
+
+			if ( null === $item || (int) $item->get_product_id() !== $line['product_id'] || (int) $item->get_variation_id() !== $line['variation_id'] ) {
+				return null;
+			}
+
+			return $item;
+		}
+
+		/**
+		 * The wanted lines whose price cannot be known: no price came, the order has none to keep, and the product's own
+		 * is in the shop currency while the order, placed in another, keeps no rate (#2209).
+		 *
+		 * @param \WC_Order                        $order  the order, before the edit.
+		 * @param array<int, array<string, mixed>> $wanted validated lines.
+		 * @return array<int, array{field: string, code: string, message: string}> field errors.
+		 */
+		private function unpriceable_lines( \WC_Order $order, array $wanted ): array {
+
+			if ( ! Order_Currency::is_foreign( $order ) || null !== Order_Currency::rate( $order ) ) {
+				return [];
+			}
+
+			$existing = $order->get_items( 'line_item' );
+			$errors   = [];
+
+			foreach ( $wanted as $index => $line ) {
+				$item = self::edited_item( $existing, $line );
+
+				if ( null !== $line['price'] || ( null !== $item && (int) $item->get_quantity() > 0 ) ) {
+					continue;
+				}
+
+				$errors[] = [
+					'field'   => 'items.' . $index . '.price',
+					'code'    => 'price_required',
+					'message' => sprintf(
+						/* translators: 1: the order currency code, 2: the shop currency code. */
+						__( 'Укажите цену в валюте заказа (%1$s): курс к валюте магазина (%2$s) в заказе не сохранён, и цену из каталога перевести нельзя.', 'woodev-plugin-framework' ),
+						(string) $order->get_currency(),
+						Order_Currency::shop()
+					),
+				];
+			}
+
+			return $errors;
+		}
+
+		/**
 		 * Quantity and price of one line. The price is per unit, before tax; absent, an edited line
 		 * keeps the unit price it had and a new one takes the product's own (spec O8).
 		 *
@@ -967,11 +1022,12 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Admin\\Orders\\Order_Editor
 		 *
 		 * @since 2.0.2
 		 *
-		 * @param \WC_Order_Item_Product $item the line.
-		 * @param array<string, mixed>   $line the validated wanted line.
+		 * @param \WC_Order              $order the order, for its currency.
+		 * @param \WC_Order_Item_Product $item  the line.
+		 * @param array<string, mixed>   $line  the validated wanted line.
 		 * @return bool whether the line's quantity or price was changed.
 		 */
-		private function price_line( \WC_Order_Item_Product $item, array $line ): bool {
+		private function price_line( \WC_Order $order, \WC_Order_Item_Product $item, array $line ): bool {
 			$quantity = (int) $line['quantity'];
 			$saved    = $item->get_id() > 0 && (int) $item->get_quantity() > 0;
 
@@ -981,6 +1037,12 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Admin\\Orders\\Order_Editor
 				$unit = (float) $item->get_subtotal() / (int) $item->get_quantity();
 			} else {
 				$unit = (float) wc_get_price_excluding_tax( $line['product'] );
+
+				// the product's price is in the shop currency; the order may be stored in another (#2209). An update that
+				// would need a rate the order does not keep was refused before any write ({@see self::unpriceable_lines()}).
+				if ( null !== Order_Currency::rate( $order ) ) {
+					$unit = Order_Currency::from_shop( $order, $unit );
+				}
 			}
 
 			if ( $saved && $quantity === (int) $item->get_quantity() ) {
@@ -1456,6 +1518,24 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Admin\\Orders\\Order_Editor
 		}
 
 		/**
+		 * What the wizard needs to work on an order stored in another currency (#2209).
+		 *
+		 * @param \WC_Order $order the order.
+		 * @return array{rate: float, symbol: string}|null `null` for an order in the shop currency; `rate` 0 when the order keeps none.
+		 */
+		private static function foreign_currency( \WC_Order $order ): ?array {
+
+			if ( ! Order_Currency::is_foreign( $order ) ) {
+				return null;
+			}
+
+			return [
+				'rate'   => (float) Order_Currency::rate( $order ),
+				'symbol' => html_entity_decode( (string) get_woocommerce_currency_symbol( (string) $order->get_currency() ), ENT_QUOTES, 'UTF-8' ),
+			];
+		}
+
+		/**
 		 * The prefill the wizard opens an edit with.
 		 *
 		 * @since 2.0.2
@@ -1545,6 +1625,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Admin\\Orders\\Order_Editor
 					'is_paid'     => (bool) $order->is_paid(),
 					'total'       => (string) $order->get_total(),
 					'currency'    => (string) $order->get_currency(),
+					'foreign'     => self::foreign_currency( $order ),
 				],
 				'carrier'        => null !== $provider ? $provider->get_id() : '',
 				'customer'       => [

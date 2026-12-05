@@ -732,6 +732,7 @@ return [
 	'Woodev\\Framework\\Shipping\\Order\\Export_Queue' => 'woodev/shipping-method/order/class-export-queue.php',
 	'Woodev\\Framework\\Shipping\\Order\\Export_Retry' => 'woodev/shipping-method/order/class-export-retry.php',
 	'Woodev\\Framework\\Shipping\\Order\\Order_Automation' => 'woodev/shipping-method/order/class-order-automation.php',
+	'Woodev\\Framework\\Shipping\\Order\\Order_Currency' => 'woodev/shipping-method/order/class-order-currency.php',
 	'Woodev\\Framework\\Shipping\\Order\\Order_Lock' => 'woodev/shipping-method/order/class-order-lock.php',
 	'Woodev\\Framework\\Shipping\\Order\\Order_Marker' => 'woodev/shipping-method/order/class-order-marker.php',
 	'Woodev\\Framework\\Shipping\\Order\\Shipment_Cancellation' => 'woodev/shipping-method/order/class-shipment-cancellation.php',

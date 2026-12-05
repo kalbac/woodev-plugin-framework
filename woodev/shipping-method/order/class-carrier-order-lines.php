@@ -139,6 +139,51 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Order\\Carrier_Order_Lines'
 		}
 
 		/**
+		 * {@see self::from_order()} with the prices in the shop currency, for a carrier whose method declared
+		 * {@see \Woodev\Framework\Shipping\Shipping_Method::FEATURE_SHOP_CURRENCY}.
+		 *
+		 * An order in the shop currency comes back as {@see self::from_order()} builds it; one in another currency that
+		 * keeps no exchange rate is refused. A converted line may be split in two, so that the unit prices stay integral
+		 * and add up to the converted total.
+		 *
+		 * @since 2.1.42
+		 *
+		 * @param \WC_Order $order           Order being exported.
+		 * @param bool      $inc_tax         Whether to use tax-inclusive item prices.
+		 * @param bool      $reconcile_total Whether to reconcile to the remaining order total.
+		 * @param bool      $apportion_fees  Whether to fold fees into product prices during reconciliation; ignored otherwise.
+		 * @return Carrier_Order_Line[]
+		 * @throws \UnexpectedValueException When the order keeps no rate to convert by, or its total cannot be reconciled.
+		 */
+		public static function from_order_in_shop_currency( \WC_Order $order, bool $inc_tax = false, bool $reconcile_total = false, bool $apportion_fees = false ): array {
+			$lines = self::from_order( $order, $inc_tax, $reconcile_total, $apportion_fees );
+
+			return Order_Currency::is_foreign( $order ) ? self::lines_to_shop( $order, $lines ) : $lines;
+		}
+
+		/**
+		 * Converts the line totals and makes the unit prices add up to the converted whole.
+		 *
+		 * @param \WC_Order            $order Order the lines came from.
+		 * @param Carrier_Order_Line[] $lines Lines in the order currency.
+		 * @return Carrier_Order_Line[]
+		 * @throws \UnexpectedValueException When the converted lines cannot be reconciled.
+		 */
+		private static function lines_to_shop( \WC_Order $order, array $lines ): array {
+			$converted = [];
+			$total     = 0;
+
+			foreach ( $lines as $line ) {
+				$line_total  = (int) round( Order_Currency::to_shop( $order, (float) $line->get_total_minor() ) );
+				$unit_price  = (int) round( Order_Currency::to_shop( $order, (float) $line->get_unit_price_minor() ) );
+				$converted[] = $line->with_pricing( $line->get_quantity(), $unit_price, $line_total );
+				$total      += $line->get_total_minor();
+			}
+
+			return self::reconcile( $converted, (int) round( Order_Currency::to_shop( $order, (float) $total ) ) );
+		}
+
+		/**
 		 * Reconciles line totals to a target, distributing minor units by largest remainder.
 		 *
 		 * Invalid inputs and impossible targets throw UnexpectedValueException so callers

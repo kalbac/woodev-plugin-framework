@@ -115,6 +115,8 @@ export function hasPlace( address: WizardAddress ): boolean {
  * keeps billing tied to it.
  */
 export function prefillToData( prefill: OrderPrefill ): WizardData {
+	const foreign = prefill.order?.foreign;
+
 	const billing: WizardBilling = { ...readAddress( prefill.billing ), email: str( prefill.billing?.email ) };
 	const shipping = readAddress( prefill.shipping );
 	const delivers = hasPlace( shipping ) ? shipping : { ...shipping, ...pickPlace( billing ) };
@@ -162,6 +164,7 @@ export function prefillToData( prefill: OrderPrefill ): WizardData {
 		settlementSelectionRequired: !! prefill.requires_settlement_selection && ! prefill.location,
 		settlementRecord: prefill.location || null,
 		isOrderEdit: Number( prefill.order?.id ) > 0,
+		...( foreign ? { foreignOrder: { ...foreign, id: Number( prefill.order.id ) } } : {} ),
 	};
 }
 
@@ -361,8 +364,23 @@ function withoutDerived( data: WizardData ): unknown {
 	};
 }
 
+/**
+ * A catalogue price — always in the shop currency — as the price of a line of this order. Left empty when the order is
+ * in another currency and keeps no rate: the server then prices the line.
+ */
+function linePrice( shopPrice: string, foreign?: WizardData[ 'foreignOrder' ] ): string {
+	if ( ! foreign || '' === shopPrice.trim() ) {
+		return shopPrice;
+	}
+
+	return foreign.rate > 0 ? String( Number( ( Number( shopPrice ) * foreign.rate ).toFixed( 4 ) ) ) : '';
+}
+
 /** A line as the items step adds it. */
-export function newItem( product: { product_id: number; variation_id?: number; name: string; price: string } ): WizardItem {
+export function newItem(
+	product: { product_id: number; variation_id?: number; name: string; price: string },
+	foreign?: WizardData[ 'foreignOrder' ]
+): WizardItem {
 	return {
 		key: nextItemKey(),
 		item_id: 0,
@@ -370,7 +388,7 @@ export function newItem( product: { product_id: number; variation_id?: number; n
 		variation_id: product.variation_id || 0,
 		name: product.name,
 		quantity: '1',
-		price: product.price,
+		price: linePrice( product.price, foreign ),
 	};
 }
 
@@ -382,6 +400,11 @@ export function itemsSubtotal( items: WizardItem[] ): number {
 
 		return sum + ( Number.isFinite( quantity ) && Number.isFinite( price ) ? quantity * price : 0 );
 	}, 0 );
+}
+
+/** The symbol of the currency the order's amounts are in: its own when it differs from the shop's. */
+export function orderSymbol( data: WizardData, shopSymbol = '' ): string {
+	return data.foreignOrder ? data.foreignOrder.symbol : shopSymbol;
 }
 
 /** A money amount with the shop's currency symbol when the bootstrap carries one. */

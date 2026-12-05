@@ -16,6 +16,7 @@ namespace Woodev\Framework\Shipping\Rest_Api;
 use Woodev\Framework\Shipping\Admin\Orders\{Admin_Rate_Calculator, Orders_Registry};
 use Woodev\Framework\Shipping\Fee_Payments;
 use Woodev\Framework\Shipping\Location\Location_Record;
+use Woodev\Framework\Shipping\Order\Order_Currency;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -77,7 +78,8 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Rest_Api\\Rates_Controller'
 		 * the destination (typed fields and/or a `Location_Record::to_array()` shape, plus the recipient's
 		 * optional `phone`, which a carrier then reads from `$package['destination']['phone']`) and the
 		 * chosen customer, and — once the manager has chosen one — the payment method. Nothing is
-		 * read from a cart or a session.
+		 * read from a cart or a session. `order_id` names the order being edited when it is stored in
+		 * another currency: its line prices come in, and its tariffs go out, in that currency.
 		 *
 		 * @since 2.0.2
 		 *
@@ -135,6 +137,12 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Rest_Api\\Rates_Controller'
 							'validate_callback' => 'rest_validate_request_arg',
 						],
 						'customer_id' => [
+							'type'              => 'integer',
+							'minimum'           => 0,
+							'default'           => 0,
+							'validate_callback' => 'rest_validate_request_arg',
+						],
+						'order_id'       => [
 							'type'              => 'integer',
 							'minimum'           => 0,
 							'default'           => 0,
@@ -235,7 +243,9 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Rest_Api\\Rates_Controller'
 				return $pickup;
 			}
 
-			return rest_ensure_response( $this->calculator->calculate( $lines, $destination, $record, $customer_id, $payment_method, $pickup ) );
+			$foreign_order = $this->resolve_foreign_order( absint( $request->get_param( 'order_id' ) ) );
+
+			return rest_ensure_response( $this->calculator->calculate( $lines, $destination, $record, $customer_id, $payment_method, $pickup, $foreign_order ) );
 		}
 
 		/**
@@ -322,6 +332,18 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Rest_Api\\Rates_Controller'
 			}
 
 			return $method;
+		}
+
+		/**
+		 * The edited order, when it is stored in another currency: the calculator converts for the carriers that ask.
+		 *
+		 * @param int $order_id the `order_id` param, 0 for a new order.
+		 * @return \WC_Order|null `null` when nothing needs converting.
+		 */
+		private function resolve_foreign_order( int $order_id ): ?\WC_Order {
+			$order = $order_id > 0 ? wc_get_order( $order_id ) : false;
+
+			return $order instanceof \WC_Order && Order_Currency::is_foreign( $order ) ? $order : null;
 		}
 
 		/**

@@ -12,6 +12,7 @@ namespace Woodev\Framework\Shipping\Admin\Orders;
 use Woodev\Framework\Shipping\Checkout\Checkout_Handler;
 use Woodev\Framework\Shipping\Fee_Payments;
 use Woodev\Framework\Shipping\Location\Location_Record;
+use Woodev\Framework\Shipping\Order\Order_Currency;
 use Woodev\Framework\Shipping\Pickup\Constraint_Checker;
 use Woodev\Framework\Shipping\Pickup\Pickup_Handler;
 use Woodev\Framework\Shipping\Shipping_Method;
@@ -331,6 +332,10 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Admin\\Orders\\Admin_Rate_C
 		 * @param string                                                                    $payment_method Gateway id the order will be paid with, `''` while none is chosen. Added in 2.0.7.
 		 * @param array{method_id: string, point_id: string}|null                           $pickup         The pickup tariff's method and the point the manager chose, priced as the checkout prices the
 		 *                                                                                                 session's choice — validate it first with {@see self::refuse_pickup()}. Added in 2.0.7.
+		 * @param \WC_Order|null                                                            $foreign_order The edited order when it is stored in another currency: `$lines` are priced in it, a method that
+		 *                                                                                                 declared {@see Shipping_Method::FEATURE_SHOP_CURRENCY} is asked in the shop currency and its
+		 *                                                                                                 tariffs come back in the order's. Without a stored rate such a method offers nothing and says
+		 *                                                                                                 why. Every other method gets the lines as they are. Added in 2.1.42.
 		 *
 		 * @return array{
 		 *     destination: array<string, string>,
@@ -342,9 +347,13 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Admin\\Orders\\Admin_Rate_C
 		 *   this package — the wizard can then say so instead of silently dropping a carrier, and why
 		 *   (`hidden_reasons`, see {@see self::format_group()}).
 		 */
-		public function calculate( array $lines, array $destination, ?Location_Record $record = null, int $customer_id = 0, string $payment_method = '', ?array $pickup = null ): array {
+		public function calculate( array $lines, array $destination, ?Location_Record $record = null, int $customer_id = 0, string $payment_method = '', ?array $pickup = null, ?\WC_Order $foreign_order = null ): array {
 
-			$package   = $this->build_package( $lines, $destination, $customer_id, $payment_method );
+			$package      = $this->build_package( $lines, $destination, $customer_id, $payment_method );
+			$shop_package = null === $foreign_order || null === Order_Currency::rate( $foreign_order )
+				? null
+				: $this->build_package( $this->lines_in_shop_currency( $foreign_order, $lines ), $destination, $customer_id, $payment_method );
+
 			$providers = $this->registry->get_providers();
 			$zone      = null;
 			$methods   = [];
@@ -366,14 +375,27 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Admin\\Orders\\Admin_Rate_C
 						continue;
 					}
 
+					// only a method that opted in is asked in the shop currency (#2209); any other gets the lines as they are
+					$convert_for = null !== $foreign_order && $method->supports_shop_currency() ? $foreign_order : null;
+
+					if ( null !== $convert_for && null === $shop_package ) {
+						$reasons[] = [
+							'title'   => (string) $method->get_title(),
+							'message' => Order_Currency::missing_rate_message( $convert_for ),
+						];
+
+						continue;
+					}
+
 					// The carrier's own order fields (D7) are declared per tariff: asked once per method
 					// instance, and every rate it yields carries them.
 					$order_fields = Carrier_Field_Set::for_rate( $provider, (string) $method->id, (int) ( $method->instance_id ?? 0 ), $method )->to_schema();
 
 					$carrier_costs = [];
 
-					foreach ( $this->method_rates( $method, $package, $record, $pickup, $carrier_costs ) as $rate ) {
-						$rates[] = $this->format_rate( $rate, $method, $order_fields, $carrier_costs[ (string) $rate->get_id() ] ?? null );
+					foreach ( $this->method_rates( $method, null === $convert_for ? $package : $shop_package, $record, $pickup, $carrier_costs ) as $rate ) {
+						$formatted = $this->format_rate( $rate, $method, $order_fields, $carrier_costs[ (string) $rate->get_id() ] ?? null );
+						$rates[]   = null === $convert_for ? $formatted : $this->rate_in_order_currency( $convert_for, $formatted );
 					}
 
 					$reason = $method->get_admin_hidden_reason();
@@ -396,6 +418,42 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Admin\\Orders\\Admin_Rate_C
 				],
 				'providers'      => $groups,
 			];
+		}
+
+		/**
+		 * The edited unit prices in the shop currency; a line without one already takes the product's own.
+		 *
+		 * @param \WC_Order                                                                 $order the edited order.
+		 * @param array<int, array{product: \WC_Product, quantity: int, price: float|null}> $lines wizard lines.
+		 * @return array<int, array{product: \WC_Product, quantity: int, price: float|null}>
+		 */
+		private function lines_in_shop_currency( \WC_Order $order, array $lines ): array {
+
+			foreach ( $lines as $index => $line ) {
+				if ( null !== $line['price'] ) {
+					$lines[ $index ]['price'] = round( Order_Currency::to_shop( $order, (float) $line['price'] ), wc_get_rounding_precision() );
+				}
+			}
+
+			return $lines;
+		}
+
+		/**
+		 * A tariff's prices in the currency of the order, which is what the wizard writes on its shipping line.
+		 *
+		 * @param \WC_Order            $order the edited order.
+		 * @param array<string, mixed> $rate  a {@see self::format_rate()} result in the shop currency.
+		 * @return array<string, mixed>
+		 */
+		private function rate_in_order_currency( \WC_Order $order, array $rate ): array {
+
+			foreach ( [ 'cost', 'carrier_cost' ] as $key ) {
+				if ( isset( $rate[ $key ] ) ) {
+					$rate[ $key ] = round( Order_Currency::from_shop( $order, (float) $rate[ $key ] ), wc_get_price_decimals() );
+				}
+			}
+
+			return $rate;
 		}
 
 		/**

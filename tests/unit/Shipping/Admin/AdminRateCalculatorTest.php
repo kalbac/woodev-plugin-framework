@@ -665,6 +665,118 @@ namespace Woodev\Tests\Unit\Shipping\Admin {
 		}
 
 		/**
+		 * An order stored in dollars, in a rouble shop.
+		 *
+		 * @param array<string, string> $meta order meta.
+		 * @return \WC_Order&\Mockery\MockInterface
+		 */
+		private function dollar_order( array $meta ) {
+			Functions\when( 'get_option' )->justReturn( 'RUB' );
+			Functions\when( 'apply_filters' )->returnArg( 2 );
+			Functions\when( 'wc_get_price_decimals' )->justReturn( 2 );
+			Functions\when( 'wc_get_rounding_precision' )->justReturn( 6 );
+
+			$order = Mockery::mock( '\WC_Order' );
+			$order->shouldReceive( 'get_currency' )->andReturn( 'USD' );
+			$order->shouldReceive( 'get_meta' )->andReturnUsing( static fn( $key ) => $meta[ $key ] ?? '' );
+
+			return $order;
+		}
+
+		/**
+		 * @param string                $id       method id.
+		 * @param bool                  $opted_in whether it takes shop-currency amounts.
+		 * @param array<string, float>  $seen     filled with the line total each method was asked about.
+		 * @return Shipping_Method&\Mockery\MockInterface
+		 */
+		private function currency_method( string $id, bool $opted_in, array &$seen ) {
+			$method     = Mockery::mock( Shipping_Method::class );
+			$method->id = $id;
+			$method->shouldReceive( 'supports_shop_currency' )->andReturn( $opted_in );
+			$method->shouldReceive( 'get_title' )->andReturn( $id );
+			$method->shouldReceive( 'is_pickup_shipping' )->andReturn( false );
+			$method->shouldReceive( 'get_admin_hidden_reason' )->andReturn( null );
+			$method->shouldReceive( 'get_admin_rates_for_package' )->andReturnUsing(
+				function ( array $package ) use ( $id, &$seen ) {
+					$seen[ $id ] = array_values( $package['contents'] )[0]['line_total'];
+
+					return [
+						$this->rate(
+							[
+								'id'        => $id,
+								'method_id' => $id,
+								'cost'      => '400',
+							]
+						),
+					];
+				}
+			);
+
+			return $method;
+		}
+
+		/** @return array<int, array<string, mixed>> one line priced 25 in the order's currency. */
+		private function dollar_lines(): array {
+			return [
+				[
+					'product'  => $this->product(),
+					'quantity' => 1,
+					'price'    => 25.0,
+				],
+			];
+		}
+
+		/**
+		 * #2209: only a method that opted in is asked in the shop currency; its neighbour gets what it always got.
+		 *
+		 * @covers ::calculate
+		 *
+		 * @return void
+		 */
+		public function test_a_foreign_order_is_converted_only_for_the_method_that_opted_in(): void {
+			$order      = $this->dollar_order(
+				[
+					'_woocs_order_rate'          => '0.0125',
+					'_woocs_order_base_currency' => 'RUB',
+				]
+			);
+			$seen       = [];
+			$calculator = $this->calculator( $this->provider( 'test', [ 'asks', 'legacy' ] ) );
+
+			$calculator->zone_methods = [ $this->currency_method( 'asks', true, $seen ), $this->currency_method( 'legacy', false, $seen ) ];
+
+			$rates = $calculator->calculate( $this->dollar_lines(), [ 'country' => 'RU' ], null, 0, '', null, $order )['providers'][0]['rates'];
+
+			$this->assertSame(
+				[
+					'asks'   => 2000.0,
+					'legacy' => 25.0,
+				],
+				$seen
+			);
+			$this->assertSame( [ 5.0, 400.0 ], array_column( $rates, 'cost' ) );
+		}
+
+		/**
+		 * @covers ::calculate
+		 *
+		 * @return void
+		 */
+		public function test_without_a_stored_rate_the_opted_in_method_offers_nothing_and_says_why(): void {
+			$seen       = [];
+			$calculator = $this->calculator( $this->provider( 'asking', [ 'asks' ] ), $this->provider( 'old', [ 'legacy' ] ) );
+
+			$calculator->zone_methods = [ $this->currency_method( 'asks', true, $seen ), $this->currency_method( 'legacy', false, $seen ) ];
+
+			$groups = $calculator->calculate( $this->dollar_lines(), [ 'country' => 'RU' ], null, 0, '', null, $this->dollar_order( [] ) )['providers'];
+
+			$this->assertSame( [ 'legacy' => 25.0 ], $seen );
+			$this->assertSame( [], $groups[0]['rates'] );
+			$this->assertStringContainsString( 'курс', $groups[0]['hidden_reasons'][0] );
+			$this->assertCount( 1, $groups[1]['rates'] );
+		}
+
+		/**
 		 * @param string $id     method id.
 		 * @param string $title  the instance title.
 		 * @param string $reason why it offers nothing.

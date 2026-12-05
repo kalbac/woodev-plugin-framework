@@ -50,6 +50,9 @@ final class OrderEditorPersistTest extends TestCase {
 	protected function setUp(): void {
 		parent::setUp();
 
+		// the export and the prefill read the shop currency (#2209); none named = nothing to convert
+		Functions\when( 'get_option' )->justReturn( false );
+
 		$this->meta    = [];
 		$this->deleted = [];
 

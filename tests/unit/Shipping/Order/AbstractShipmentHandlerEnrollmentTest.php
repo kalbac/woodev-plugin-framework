@@ -120,6 +120,9 @@ namespace Woodev\Tests\Unit\Shipping\Order {
 		protected function setUp(): void {
 			parent::setUp();
 
+			// the export and the prefill read the shop currency (#2209); none named = nothing to convert
+			Functions\when( 'get_option' )->justReturn( false );
+
 			// Location_Provider_Registry is a process-wide singleton; other test
 			// files configure it with declared providers/settings, so tests exercising
 			// the constructor's default-store resolution (round 3, HIGH 1) must not

@@ -192,6 +192,56 @@ namespace Woodev\Tests\Unit\Shipping\Rest_Api {
 		}
 
 		/**
+		 * An order stored in dollars at 0.0125 dollar a rouble, in a rouble shop.
+		 *
+		 * @param array<string, string> $meta order meta.
+		 * @return void
+		 */
+		private function foreign_order( array $meta ): void {
+			$order = Mockery::mock( '\WC_Order' );
+			$order->shouldReceive( 'get_currency' )->andReturn( 'USD' );
+			$order->shouldReceive( 'get_meta' )->andReturnUsing( static fn( $key ) => $meta[ $key ] ?? '' );
+
+			Functions\when( 'wc_get_order' )->justReturn( $order );
+			Functions\when( 'get_option' )->justReturn( 'RUB' );
+		}
+
+		/**
+		 * #2209: the lines stay in the order's currency; the calculator gets the order and converts per method.
+		 *
+		 * @covers ::get_rates
+		 *
+		 * @return void
+		 */
+		public function test_an_order_in_another_currency_is_handed_to_the_calculator(): void {
+			$this->foreign_order( [] );
+			Functions\when( 'wc_get_product' )->justReturn( $this->product( 12 ) );
+
+			$this->calculator->shouldReceive( 'normalize_destination' )->andReturn( [ 'country' => 'RU' ] );
+			$this->calculator->shouldReceive( 'calculate' )
+				->once()
+				->withArgs( static fn( ...$args ): bool => 25.0 === $args[0][0]['price'] && $args[6] instanceof \WC_Order )
+				->andReturn( [ 'providers' => [] ] );
+
+			$response = $this->controller()->get_rates(
+				$this->request(
+					[
+						'order_id' => 5,
+						'items'    => [
+							[
+								'product_id' => 12,
+								'quantity'   => 1,
+								'price'      => 25,
+							],
+						],
+					]
+				)
+			);
+
+			$this->assertSame( [ 'providers' => [] ], $response );
+		}
+
+		/**
 		 * @covers ::get_rates_permissions_check
 		 *
 		 * @return void
@@ -273,6 +323,7 @@ namespace Woodev\Tests\Unit\Shipping\Rest_Api {
 					null,
 					7,
 					'',
+					null,
 					null
 				)
 				->andReturn( [ 'providers' => [] ] );
@@ -325,6 +376,7 @@ namespace Woodev\Tests\Unit\Shipping\Rest_Api {
 					null,
 					0,
 					'',
+					null,
 					null
 				)
 				->andReturn( [] );
@@ -435,7 +487,7 @@ namespace Woodev\Tests\Unit\Shipping\Rest_Api {
 
 			$this->calculator->shouldReceive( 'calculate' )
 				->once()
-				->with( Mockery::type( 'array' ), [ 'country' => 'RU' ], Mockery::type( Location_Record::class ), 0, '', null )
+				->with( Mockery::type( 'array' ), [ 'country' => 'RU' ], Mockery::type( Location_Record::class ), 0, '', null, null )
 				->andReturn( [] );
 
 			$this->controller()->get_rates( $this->request( [ 'location' => $record ] ) );
@@ -456,7 +508,7 @@ namespace Woodev\Tests\Unit\Shipping\Rest_Api {
 			$this->calculator->shouldReceive( 'normalize_destination' )->andReturn( [ 'country' => 'RU' ] );
 			$this->calculator->shouldReceive( 'calculate' )
 				->once()
-				->with( Mockery::type( 'array' ), [ 'country' => 'RU' ], null, 0, 'cod', null )
+				->with( Mockery::type( 'array' ), [ 'country' => 'RU' ], null, 0, 'cod', null, null )
 				->andReturn( [] );
 
 			$this->controller()->get_rates( $this->request( [ 'payment_method' => ' cod ' ] ) );
@@ -504,7 +556,7 @@ namespace Woodev\Tests\Unit\Shipping\Rest_Api {
 
 			$this->calculator->shouldReceive( 'normalize_destination' )->andReturn( [ 'country' => 'RU' ] );
 			$this->calculator->shouldReceive( 'refuse_pickup' )->once()->with( Mockery::type( 'array' ), [ 'country' => 'RU' ], 0, 'cod', $pickup )->andReturn( null );
-			$this->calculator->shouldReceive( 'calculate' )->once()->with( Mockery::type( 'array' ), [ 'country' => 'RU' ], null, 0, 'cod', $pickup )->andReturn( [] );
+			$this->calculator->shouldReceive( 'calculate' )->once()->with( Mockery::type( 'array' ), [ 'country' => 'RU' ], null, 0, 'cod', $pickup, null )->andReturn( [] );
 
 			$this->controller()->get_rates( $this->request( [ 'payment_method' => 'cod', 'method_id' => 'yandex_pickup', 'pickup_point' => ' market-second ' ] ) );
 		}
@@ -552,7 +604,7 @@ namespace Woodev\Tests\Unit\Shipping\Rest_Api {
 
 			$this->calculator->shouldReceive( 'normalize_destination' )->andReturn( [ 'country' => 'RU' ] );
 			$this->calculator->shouldNotReceive( 'refuse_pickup' );
-			$this->calculator->shouldReceive( 'calculate' )->once()->with( Mockery::type( 'array' ), [ 'country' => 'RU' ], null, 0, '', null )->andReturn( [] );
+			$this->calculator->shouldReceive( 'calculate' )->once()->with( Mockery::type( 'array' ), [ 'country' => 'RU' ], null, 0, '', null, null )->andReturn( [] );
 
 			// A method id alone names no point.
 			$this->controller()->get_rates( $this->request( [ 'method_id' => 'yandex_pickup' ] ) );

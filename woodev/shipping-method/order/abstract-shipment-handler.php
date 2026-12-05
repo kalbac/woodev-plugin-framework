@@ -224,6 +224,8 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Order\\Abstract_Shipment_Ha
 		 * @since 2.0.2 Card #1270: a NEW export is refused with {@see Action_Result::license_inactive()} while the
 		 *              plugin's licence is not in force — before the lock, the hooks and any carrier call.
 		 * @since 2.0.2 Card #1253: an unknown export for a carrier without reconciliation needs an explicit retry.
+		 * @since 2.1.42 Card #2209: an order whose currency does not allow the export ({@see Order_Currency::export_refusal()})
+		 *              fails with that sentence, without a create call.
 		 *
 		 * @param \WC_Order              $order      the order to export to the carrier
 		 * @param Location_Record|null   $settlement the settlement this order ships to, if known; null skips enrolment
@@ -312,6 +314,13 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Order\\Abstract_Shipment_Ha
 				if ( '' !== $found ) {
 					return $this->complete_export( $order, $fresh, $found, $settlement, $provider );
 				}
+			}
+
+			// #2209: after the lookup above, so an order that may already be at the carrier can still be found there
+			$currency_refusal = Order_Currency::export_refusal( $order );
+
+			if ( null !== $currency_refusal ) {
+				return Action_Result::failure( $currency_refusal );
 			}
 
 			/**

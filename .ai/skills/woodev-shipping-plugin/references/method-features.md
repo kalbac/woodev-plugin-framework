@@ -105,8 +105,15 @@ through `woodev_shipping_amount_in_shop_currency`). The package `rate_package()`
 that declares `FEATURE_SHOP_CURRENCY` (a new plugin should). Declaring it means: quote in the shop currency — a
 calculator that takes a currency gets `get_option( 'woocommerce_currency' )`, NEVER `get_woocommerce_currency()` (the
 buyer's: the declared value would be sent under the wrong code and the returned cost converted twice). Do not read
-`WC()->cart` totals or `$line['data']->get_price()` for money in a quote: those stay in the buyer's currency. An
-ORDER placed in a foreign currency keeps its totals in it; the framework does not convert them for export.
+`WC()->cart` totals or `$line['data']->get_price()` for money in a quote: those stay in the buyer's currency.
+
+**Export (#2209, 2.1.42).** An ORDER placed in a foreign currency keeps its amounts in it. With the feature declared,
+`resolve_insurance_for_order()` / `resolve_services_for_order()` answer in the shop currency (the rate saved in the
+order: FOX meta, others `woodev_shipping_order_currency_rate`). Your order request converts what it reads itself:
+item prices through `Carrier_Order_Lines::from_order_in_shop_currency()`, any other amount through
+`Order_Currency::to_shop()` (these conversions THROW `UnexpectedValueException` when the order keeps no rate); a currency code you send is `get_option( 'woocommerce_currency' )`. The base `export()`
+refuses a foreign cash-on-delivery order, and one without a saved rate for an opted-in method; a shipment path of your
+own asks `Order_Currency::export_refusal()`. A unit test that calls `export()` needs `get_option` stubbed.
 
 ## The merchant price options every calculated-rate method offers
 
