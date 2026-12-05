@@ -27,8 +27,8 @@ use Woodev\Framework\Marketplace\Intake\Webhook_Switches;
 use Woodev\Framework\Marketplace\Intake\Webhook_Type;
 use Woodev\Framework\Marketplace\Jobs\License_Gate;
 use Woodev\Framework\Marketplace\Sync\Stock_Mode;
+use Woodev\Framework\Settings\Settings_Action;
 use Woodev\Framework\Settings\Settings_Section;
-use Woodev\Framework\Shipping\Settings\Shipping_Tool;
 use Woodev\Framework\Shipping\Settings\Tool_Result;
 
 defined( 'ABSPATH' ) || exit;
@@ -454,11 +454,11 @@ final class Notifications_Section implements Settings_Section_Provider {
 	 * Builds the four action buttons for an account (`register`, `update_types`, `enable`, `check`).
 	 *
 	 * @param int $account_id Account id.
-	 * @return Shipping_Tool[]
+	 * @return Settings_Action[]
 	 */
 	private function tools_for_account( int $account_id ): array {
 		return [
-			Shipping_Tool::create(
+			Settings_Action::create(
 				$this->tool_id( $account_id, 'register' ),
 				__( 'Регистрация адреса', 'woodev-plugin-framework' ),
 				__( 'Передать адрес приёма уведомлений в кабинет маркетплейса', 'woodev-plugin-framework' ),
@@ -476,7 +476,7 @@ final class Notifications_Section implements Settings_Section_Provider {
 					);
 				}
 			),
-			Shipping_Tool::create(
+			Settings_Action::create(
 				$this->tool_id( $account_id, 'check' ),
 				__( 'Проверка связи', 'woodev-plugin-framework' ),
 				__( 'Попросить маркетплейс отправить проверочный запрос на адрес сайта', 'woodev-plugin-framework' ),
@@ -498,7 +498,7 @@ final class Notifications_Section implements Settings_Section_Provider {
 					);
 				}
 			),
-			Shipping_Tool::create(
+			Settings_Action::create(
 				$this->tool_id( $account_id, 'update_types' ),
 				__( 'Типы событий', 'woodev-plugin-framework' ),
 				__( 'Привести список типов событий в соответствие с настройками аккаунта', 'woodev-plugin-framework' ),
@@ -516,7 +516,7 @@ final class Notifications_Section implements Settings_Section_Provider {
 					);
 				}
 			),
-			Shipping_Tool::create(
+			Settings_Action::create(
 				$this->tool_id( $account_id, 'enable' ),
 				__( 'Доставка уведомлений', 'woodev-plugin-framework' ),
 				__( 'Возобновить доставку уведомлений после автоматического отключения', 'woodev-plugin-framework' ),

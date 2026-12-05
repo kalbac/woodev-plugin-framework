@@ -57,9 +57,12 @@ public function get_settings_providers(): array {
   `manage_woocommerce` for a WooCommerce plugin, else `manage_options`.
 - **Section kinds are exclusive:** `create()` (labelled fields), `create_connection()` (credentials +
   one action button; needs an action label; the setting-id list may be empty for a handshake block),
-  `create_tools()` (registry-backed action block over the tab's data, takes
-  `Shipping_Tool` descriptors — a shipping concern). A `create()` section with an EMPTY id list declares
+  `create_tools()` (action block over the tab's data, takes
+  `Settings_Action` descriptors). A `create()` section with an EMPTY id list declares
   zero fields. But a handler-level `get_settings( [] )` means ALL — gotcha `section-empty-setting-ids-renders-all-fields`.
+- **A button** (tools block, under the fields, beside one field) is `\Woodev\Framework\Settings\Settings_Action::create()`
+  (since 2.1.40). `Shipping_Tool` is its shipping subclass: only the `woodev_shipping_tools` filter requires it. The
+  callback returns `\Woodev\Framework\Shipping\Settings\Tool_Result`, whatever the plugin sells.
 - **Two providers with the same id:** the registry keeps the first and reports the duplicate through
   `_doing_it_wrong()`.
 - Keep the handler in a property and return the SAME instance every time (the fixture caches it) — the

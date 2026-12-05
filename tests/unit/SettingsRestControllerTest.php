@@ -3,6 +3,7 @@ namespace Woodev\Tests\Unit;
 
 use Brain\Monkey\Functions;
 use Mockery;
+use Woodev\Framework\Settings\Settings_Action;
 use Woodev\Framework\Settings\Settings_Section;
 use Woodev\Framework\Shipping\Settings\{Shipping_Tool, Shipping_Tools_Registry, Tool_Result};
 
@@ -776,6 +777,25 @@ class SettingsRestControllerTest extends TestCase {
 
 		$this->assertTrue( $ran );
 		$this->assertTrue( $response['success'] );
+	}
+
+	public function test_run_tool_runs_a_neutral_action_of_a_tools_block_that_the_registry_never_saw(): void {
+		Functions\when( 'rest_ensure_response' )->returnArg( 1 );
+		Functions\when( 'apply_filters' )->returnArg( 2 );
+
+		$action = Settings_Action::create( 'rebuild', 'Каталог', '', 'Перестроить', static fn( array $args ): Tool_Result => Tool_Result::success( 'Готово' ) );
+
+		$provider = Mockery::mock();
+		$provider->shouldReceive( 'get_sections' )->andReturn( [ Settings_Section::create_tools( 'tools', 'Инструменты', [ $action ] ) ] );
+
+		$registry = Mockery::mock();
+		$registry->shouldReceive( 'get_provider' )->with( 'market' )->andReturn( $provider );
+
+		$controller = new \Woodev_REST_API_Settings_Page( $registry );
+		$response   = $controller->run_tool( $this->request( [ 'provider_id' => 'market', 'tool_id' => 'rebuild', 'args' => [] ] ) );
+
+		$this->assertTrue( $response['success'] );
+		$this->assertSame( 'Готово', $response['message'] );
 	}
 
 	public function test_run_tool_runs_an_ordinary_sections_action_button_that_is_not_in_the_registry(): void {

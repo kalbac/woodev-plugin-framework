@@ -66,7 +66,7 @@ final class Settings_Section {
 	/**
 	 * Tool descriptors for a tools block. Empty unless {@see self::$is_tools}.
 	 *
-	 * @var array<int, \Woodev\Framework\Shipping\Settings\Shipping_Tool>
+	 * @var array<int, Settings_Action>
 	 */
 	private array $tools = [];
 
@@ -74,14 +74,14 @@ final class Settings_Section {
 	 * Buttons rendered UNDER an ordinary section's fields — see {@see self::with_actions()}. Always empty
 	 * for a connection or tools block.
 	 *
-	 * @var array<int, \Woodev\Framework\Shipping\Settings\Shipping_Tool>
+	 * @var array<int, Settings_Action>
 	 */
 	private array $actions = [];
 
 	/**
 	 * Buttons beside single fields, keyed by setting id — see {@see self::with_field_actions()}.
 	 *
-	 * @var array<string, \Woodev\Framework\Shipping\Settings\Shipping_Tool>
+	 * @var array<string, Settings_Action>
 	 */
 	private array $field_actions = [];
 
@@ -258,20 +258,20 @@ final class Settings_Section {
 	 *
 	 * @since 2.0.2
 	 *
-	 * @param string                                                        $id          section id.
-	 * @param string                                                        $label       section label.
-	 * @param array<int, \Woodev\Framework\Shipping\Settings\Shipping_Tool> $tools       tool descriptors; anything else is dropped with a notice.
-	 * @param string                                                        $description optional description shown under the sub-tab.
+	 * @param string                      $id          section id.
+	 * @param string                      $label       section label.
+	 * @param array<int, Settings_Action> $tools       tool descriptors; anything else is dropped with a notice.
+	 * @param string                      $description optional description shown under the sub-tab.
 	 * @return self
 	 */
 	public static function create_tools( string $id, string $label, array $tools, string $description = '' ): self {
 		$conforming = [];
 
 		foreach ( $tools as $tool ) {
-			if ( ! $tool instanceof \Woodev\Framework\Shipping\Settings\Shipping_Tool ) {
+			if ( ! $tool instanceof Settings_Action ) {
 				_doing_it_wrong(
 					__METHOD__,
-					'A Settings_Section tools entry does not implement Shipping_Tool; it was ignored.',
+					'A Settings_Section tools entry is not a Settings_Action; it was ignored.',
 					'2.0.2'
 				);
 				continue;
@@ -285,18 +285,18 @@ final class Settings_Section {
 
 	/**
 	 * A copy of this ORDINARY section with action buttons under its fields — «Обновить статусы сейчас»
-	 * beside the export settings, say. Each action is a {@see \Woodev\Framework\Shipping\Settings\Shipping_Tool},
+	 * beside the export settings, say. Each action is a {@see Settings_Action},
 	 * run through the same REST route and result shape as an «Инструменты» tool, but scoped to this tab: its
 	 * id need not be unique across carriers.
 	 *
 	 * A connection or tools block takes none (its own React branch would drop them silently): the call is
-	 * reported and the section returned unchanged. An entry that is not a `Shipping_Tool` is dropped with a
+	 * reported and the section returned unchanged. An entry that is not a `Settings_Action` is dropped with a
 	 * notice, like {@see self::create_tools()}.
 	 *
 	 * @since 2.0.2
 	 *
-	 * @param array<int, \Woodev\Framework\Shipping\Settings\Shipping_Tool> $actions the action tools.
-	 * @param string                                                        $layout  optional, {@see self::ACTIONS_ROW} draws one row of buttons; anything else keeps the default layout.
+	 * @param array<int, Settings_Action> $actions the action tools.
+	 * @param string                      $layout  optional, {@see self::ACTIONS_ROW} draws one row of buttons; anything else keeps the default layout.
 	 * @return self
 	 */
 	public function with_actions( array $actions, string $layout = '' ): self {
@@ -311,8 +311,8 @@ final class Settings_Section {
 		$copy->actions_layout = self::ACTIONS_ROW === $layout ? self::ACTIONS_ROW : '';
 
 		foreach ( $actions as $action ) {
-			if ( ! $action instanceof \Woodev\Framework\Shipping\Settings\Shipping_Tool ) {
-				_doing_it_wrong( __METHOD__, 'A Settings_Section action does not implement Shipping_Tool; it was ignored.', '2.0.2' );
+			if ( ! $action instanceof Settings_Action ) {
+				_doing_it_wrong( __METHOD__, 'A Settings_Section action is not a Settings_Action; it was ignored.', '2.0.2' );
 				continue;
 			}
 
@@ -395,18 +395,18 @@ final class Settings_Section {
 	}
 
 	/**
-	 * The action buttons of an ordinary section, filtered to `Shipping_Tool` on read like {@see self::get_tools()}.
+	 * The action buttons of an ordinary section, filtered to `Settings_Action` on read like {@see self::get_tools()}.
 	 *
 	 * @since 2.0.2
 	 *
-	 * @return array<int, \Woodev\Framework\Shipping\Settings\Shipping_Tool>
+	 * @return array<int, Settings_Action>
 	 */
 	public function get_actions(): array {
 		return array_values(
 			array_filter(
 				$this->actions,
 				static function ( $action ): bool {
-					return $action instanceof \Woodev\Framework\Shipping\Settings\Shipping_Tool;
+					return $action instanceof Settings_Action;
 				}
 			)
 		);
@@ -414,7 +414,7 @@ final class Settings_Section {
 
 	/**
 	 * A copy of this ORDINARY section with a button beside single fields — «Обновить список» beside a select of the carrier's
-	 * pickup points, say. The map is `setting id => Shipping_Tool`: one button per field, run through the same REST route as
+	 * pickup points, say. The map is `setting id => Settings_Action`: one button per field, run through the same REST route as
 	 * {@see self::with_actions()}, so tool ids must be unique within the tab. The callback sees the STORED settings, not what
 	 * is typed on the page. Return {@see \Woodev\Framework\Shipping\Settings\Tool_Result::with_options()} to replace the
 	 * field's options on the page without a reload; the merchant's unsaved edits stay.
@@ -422,11 +422,11 @@ final class Settings_Section {
 	 * The button is drawn for a field that has a label above or beside its control; a toggle, a fields table and a connection
 	 * block draw none, and an id the section does not declare is ignored. The tool's name is not shown; its description is the
 	 * button's accessible description. A tool with a selector has nowhere to draw it and is dropped with a notice, as is
-	 * an entry that is not a `Shipping_Tool`. A connection or tools block takes none.
+	 * an entry that is not a `Settings_Action`. A connection or tools block takes none.
 	 *
 	 * @since 2.1.38
 	 *
-	 * @param array<string, \Woodev\Framework\Shipping\Settings\Shipping_Tool> $actions setting id => button.
+	 * @param array<string, Settings_Action> $actions setting id => button.
 	 * @return self
 	 */
 	public function with_field_actions( array $actions ): self {
@@ -440,8 +440,8 @@ final class Settings_Section {
 		$copy->field_actions = [];
 
 		foreach ( $actions as $setting_id => $action ) {
-			if ( ! $action instanceof \Woodev\Framework\Shipping\Settings\Shipping_Tool ) {
-				_doing_it_wrong( __METHOD__, 'A Settings_Section field action does not implement Shipping_Tool; it was ignored.', '2.1.38' );
+			if ( ! $action instanceof Settings_Action ) {
+				_doing_it_wrong( __METHOD__, 'A Settings_Section field action is not a Settings_Action; it was ignored.', '2.1.38' );
 				continue;
 			}
 
@@ -457,17 +457,17 @@ final class Settings_Section {
 	}
 
 	/**
-	 * The buttons beside single fields, filtered to `Shipping_Tool` on read like {@see self::get_tools()}.
+	 * The buttons beside single fields, filtered to `Settings_Action` on read like {@see self::get_tools()}.
 	 *
 	 * @since 2.1.38
 	 *
-	 * @return array<string, \Woodev\Framework\Shipping\Settings\Shipping_Tool> keyed by setting id.
+	 * @return array<string, Settings_Action> keyed by setting id.
 	 */
 	public function get_field_actions(): array {
 		return array_filter(
 			$this->field_actions,
 			static function ( $action ): bool {
-				return $action instanceof \Woodev\Framework\Shipping\Settings\Shipping_Tool;
+				return $action instanceof Settings_Action;
 			}
 		);
 	}
@@ -478,7 +478,7 @@ final class Settings_Section {
 	 *
 	 * @since 2.1.38
 	 *
-	 * @return array<int, \Woodev\Framework\Shipping\Settings\Shipping_Tool>
+	 * @return array<int, Settings_Action>
 	 */
 	public function get_runnable_tools(): array {
 		if ( $this->is_tools ) {
@@ -849,14 +849,14 @@ final class Settings_Section {
 	 *
 	 * @since 2.0.2
 	 *
-	 * @return array<int, \Woodev\Framework\Shipping\Settings\Shipping_Tool>
+	 * @return array<int, Settings_Action>
 	 */
 	public function get_tools(): array {
 		return array_values(
 			array_filter(
 				$this->tools,
 				static function ( $tool ): bool {
-					return $tool instanceof \Woodev\Framework\Shipping\Settings\Shipping_Tool;
+					return $tool instanceof Settings_Action;
 				}
 			)
 		);

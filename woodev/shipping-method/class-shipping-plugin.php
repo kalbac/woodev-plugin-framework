@@ -1726,11 +1726,11 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Plugin' ) ) :
 		 *
 		 * Return an array with any of these keys; the default is none:
 		 *
-		 * - `actions`     `Shipping_Tool[]`  the buttons, run through the tool REST route of the carrier's tab;
+		 * - `actions`     `Settings_Action[]` the buttons, run through the tool REST route of the carrier's tab;
 		 * - `groups`      `Settings_Group[]` cards that NAME actions by id ({@see \Woodev\Framework\Settings\Settings_Group});
 		 * - `description` `string`           text added after the section description (constrained at the schema boundary).
 		 *
-		 * A key of another name, a value of the wrong type, or an element that is not a `Shipping_Tool` /
+		 * A key of another name, a value of the wrong type, or an element that is not a `Settings_Action` /
 		 * `Settings_Group` is reported with `_doing_it_wrong()` and dropped, the rest is kept. A group whose id is one
 		 * of the framework's cards or repeats an earlier one, and an action whose id the tab already uses, is dropped
 		 * the same way. Like the rest of the section, it exists only for a carrier that exports orders.
@@ -1744,13 +1744,14 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Plugin' ) ) :
 		 * carrier's cards follow the framework's, in the order they are returned.
 		 *
 		 * A `field_actions` entry puts a button beside one of the carrier's fields («Обновить список» beside a select of pickup
-		 * points): `setting id => Shipping_Tool`, as in {@see \Woodev\Framework\Settings\Settings_Section::with_field_actions()}.
+		 * points): `setting id => Settings_Action`, as in {@see \Woodev\Framework\Settings\Settings_Section::with_field_actions()}.
 		 * The setting must be one of {@see self::get_export_section_setting_ids()}, and the tool id must not repeat an action's.
 		 *
 		 * @since 2.0.2
 		 * @since 2.1.38 Takes `field_actions`.
+		 * @since 2.1.40 The buttons may be any {@see \Woodev\Framework\Settings\Settings_Action}.
 		 *
-		 * @return array{actions?: \Woodev\Framework\Shipping\Settings\Shipping_Tool[], groups?: \Woodev\Framework\Settings\Settings_Group[], description?: string, field_actions?: array<string, \Woodev\Framework\Shipping\Settings\Shipping_Tool>}
+		 * @return array{actions?: \Woodev\Framework\Settings\Settings_Action[], groups?: \Woodev\Framework\Settings\Settings_Group[], description?: string, field_actions?: array<string, \Woodev\Framework\Settings\Settings_Action>}
 		 */
 		protected function get_export_section_extension(): array {
 			return [];
@@ -1786,7 +1787,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Plugin' ) ) :
 		 *
 		 * @param string[] $reserved_action_ids ids of the actions the tab's other sections (and the framework's own button) already carry.
 		 * @param string[] $extra_ids           the carrier's accepted export-section fields.
-		 * @return array{actions: \Woodev\Framework\Shipping\Settings\Shipping_Tool[], groups: \Woodev\Framework\Settings\Settings_Group[], description: string, field_actions: array<string, \Woodev\Framework\Shipping\Settings\Shipping_Tool>}
+		 * @return array{actions: \Woodev\Framework\Settings\Settings_Action[], groups: \Woodev\Framework\Settings\Settings_Group[], description: string, field_actions: array<string, \Woodev\Framework\Settings\Settings_Action>}
 		 */
 		private function resolve_export_section_extension( array $reserved_action_ids, array $extra_ids ): array {
 
@@ -1823,7 +1824,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Plugin' ) ) :
 				}
 
 				$class = [
-					'actions' => \Woodev\Framework\Shipping\Settings\Shipping_Tool::class,
+					'actions' => \Woodev\Framework\Settings\Settings_Action::class,
 					'groups'  => \Woodev\Framework\Settings\Settings_Group::class,
 				][ $key ] ?? null;
 
@@ -1880,14 +1881,14 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Plugin' ) ) :
 		}
 
 		/**
-		 * The valid entries of the extension's `field_actions`: a `Shipping_Tool` beside one of the carrier's own fields, with an
+		 * The valid entries of the extension's `field_actions`: a `Settings_Action` beside one of the carrier's own fields, with an
 		 * id no other button of the tab uses. Everything else is reported and dropped.
 		 *
 		 * @param mixed    $field_actions the raw entry.
 		 * @param string[] $extra_ids     the carrier's accepted export-section fields.
 		 * @param string[] $taken_ids     tool ids the tab already uses.
 		 * @param \Closure $report        reports what was ignored.
-		 * @return array<string, \Woodev\Framework\Shipping\Settings\Shipping_Tool> setting id => button.
+		 * @return array<string, \Woodev\Framework\Settings\Settings_Action> setting id => button.
 		 */
 		private function resolve_export_field_actions( $field_actions, array $extra_ids, array $taken_ids, \Closure $report ): array {
 
@@ -1900,8 +1901,8 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Plugin' ) ) :
 			$resolved = [];
 
 			foreach ( $field_actions as $setting_id => $tool ) {
-				if ( ! $tool instanceof \Woodev\Framework\Shipping\Settings\Shipping_Tool ) {
-					$report( sprintf( 'has a "field_actions" entry that is not a %s', \Woodev\Framework\Shipping\Settings\Shipping_Tool::class ) );
+				if ( ! $tool instanceof \Woodev\Framework\Settings\Settings_Action ) {
+					$report( sprintf( 'has a "field_actions" entry that is not a %s', \Woodev\Framework\Settings\Settings_Action::class ) );
 					continue;
 				}
 
