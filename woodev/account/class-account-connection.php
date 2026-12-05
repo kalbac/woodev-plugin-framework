@@ -46,6 +46,23 @@ if ( ! class_exists( 'Woodev_Account_Connection' ) ) :
 		const PAGE_SLUG = 'woodev-extensions';
 
 		/**
+		 * WP_Error code of a request refused because woodev.ru no longer accepts the
+		 * stored connection. The local state is already cleared when it is returned.
+		 *
+		 * @since 2.1.39
+		 *
+		 * @var string
+		 */
+		const REVOKED_ERROR = 'woodev_account_revoked';
+
+		/**
+		 * The connector's own error code for a rejected token or signature (HTTP 401).
+		 *
+		 * @var string
+		 */
+		private const CONNECTOR_UNAUTHORIZED_CODE = 'woodev_account_unauthorized';
+
+		/**
 		 * The store base URL, overridable for the local rig.
 		 *
 		 * @since 2.0.2
@@ -315,6 +332,10 @@ if ( ! class_exists( 'Woodev_Account_Connection' ) ) :
 		 * the exact bytes sent (empty for a no-body request), so the connector's
 		 * get_body() matches.
 		 *
+		 * When woodev.ru rejects the stored token (the connection was revoked there),
+		 * the local connection state is cleared and {@see self::REVOKED_ERROR} is
+		 * returned, so the admin never stays "connected" to a dead connection.
+		 *
 		 * @since 2.0.2
 		 *
 		 * @param string              $method  HTTP method.
@@ -383,6 +404,10 @@ if ( ! class_exists( 'Woodev_Account_Connection' ) ) :
 				return $response;
 			}
 
+			if ( $this->is_rejected_connection( $response ) ) {
+				return $this->forget_revoked_connection();
+			}
+
 			if ( 200 !== (int) wp_remote_retrieve_response_code( $response ) ) {
 				return new WP_Error(
 					'woodev_account_http_error',
@@ -393,6 +418,48 @@ if ( ! class_exists( 'Woodev_Account_Connection' ) ) :
 			$decoded = json_decode( wp_remote_retrieve_body( $response ), true );
 
 			return is_array( $decoded ) ? $decoded : [];
+		}
+
+		/**
+		 * Whether the connector itself rejected the stored token.
+		 *
+		 * Both the status and the connector's error code are required: a 401 from a
+		 * proxy, firewall or password-protected host says nothing about the
+		 * connection and must not delete it.
+		 *
+		 * @since 2.1.39
+		 *
+		 * @param array<string,mixed> $response The HTTP API response.
+		 *
+		 * @return bool
+		 */
+		private function is_rejected_connection( array $response ): bool {
+
+			if ( 401 !== (int) wp_remote_retrieve_response_code( $response ) ) {
+				return false;
+			}
+
+			$decoded = json_decode( wp_remote_retrieve_body( $response ), true );
+
+			return is_array( $decoded ) && self::CONNECTOR_UNAUTHORIZED_CODE === ( $decoded['code'] ?? '' );
+		}
+
+		/**
+		 * Clears the dead local connection and describes why.
+		 *
+		 * @since 2.1.39
+		 *
+		 * @return WP_Error
+		 */
+		private function forget_revoked_connection(): WP_Error {
+
+			$this->clear();
+
+			return new WP_Error(
+				self::REVOKED_ERROR,
+				__( 'woodev.ru больше не принимает это подключение. Подключите аккаунт заново.', 'woodev-plugin-framework' ),
+				[ 'status' => 400 ]
+			);
 		}
 
 		/**
@@ -649,17 +716,19 @@ if ( ! class_exists( 'Woodev_Account_Connection' ) ) :
 
 			$me = $this->request( 'GET', '/oauth/me' );
 
-			if ( ! is_wp_error( $me ) ) {
-				$auth = $this->get_auth();
-				$this->store_auth(
-					$auth,
-					[
-						'name'   => (string) ( $me['name'] ?? '' ),
-						'email'  => (string) ( $me['email'] ?? '' ),
-						'avatar' => (string) ( $me['avatar'] ?? '' ),
-					]
-				);
+			if ( is_wp_error( $me ) ) {
+				// A missing profile is cosmetic; a rejected new token is not a connection.
+				return self::REVOKED_ERROR !== $me->get_error_code();
 			}
+
+			$this->store_auth(
+				$this->get_auth(),
+				[
+					'name'   => (string) ( $me['name'] ?? '' ),
+					'email'  => (string) ( $me['email'] ?? '' ),
+					'avatar' => (string) ( $me['avatar'] ?? '' ),
+				]
+			);
 
 			return true;
 		}

@@ -25,6 +25,10 @@ msgstr ""
 msgid "Не удалось подготовить запрос."
 msgstr ""
 
+#: account/class-account-connection.php:460
+msgid "woodev.ru больше не принимает это подключение. Подключите аккаунт заново."
+msgstr ""
+
 #: account/class-account-connection.php:389
 msgid "Сервер woodev.ru вернул ошибку."
 msgstr ""
