@@ -55,11 +55,13 @@ const {
 	chosenRate,
 	expectCarrierOwnData,
 	expectNoStaleKeys,
+	explainingMissingRates,
 	openCheckout,
 	optionScope,
 	pickFirstPoint,
 	requireRig,
 	slotValue,
+	switchCityModeOff,
 	zoneInstances,
 } = require( './helpers' );
 const M = require( './matrix-helpers' );
@@ -135,6 +137,7 @@ test.beforeAll( async () => {
 
 	Object.assign( rigBefore, M.rigSnapshot() );
 	profile.save();
+	switchCityModeOff( options );
 	M.installApiCounter( fs.readFileSync( path.join( __dirname, 'rig', 'zz-1179-api-counter.php' ), 'utf8' ) );
 
 	// The field-mode cells assume the region axis offers all three modes; it does only while the active provider can list.
@@ -191,7 +194,9 @@ for ( const cell of CELLS ) {
 
 			rates = await M.carrierRates( page );
 
-			expect( Object.keys( rates ).sort(), `${ cell.id } ${ place.name } (${ place.kind }): offered carrier methods — ${ M.describeRates( rates ) }` ).toEqual( [ ...place.serves ].sort() );
+			await explainingMissingRates( () =>
+				expect( Object.keys( rates ).sort(), `${ cell.id } ${ place.name } (${ place.kind }): offered carrier methods — ${ M.describeRates( rates ) }` ).toEqual( [ ...place.serves ].sort() )
+			);
 
 			for ( const [ id, price ] of Object.entries( rates ) ) {
 				expect( sane( price ), `${ cell.id } ${ place.name }: ${ id } price ${ price } is a sane number` ).toBe( true );

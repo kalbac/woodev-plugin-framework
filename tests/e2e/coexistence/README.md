@@ -31,6 +31,9 @@ remove it again): it appends one line per outbound HTTP request to `wp-content/u
   gateway» and an equal-rate switch used by scenario 2, both inert until a spec sets their options;
 - the specs reach wp-cli through `docker exec` (`WOODEV_E2E_WP_CLI_CONTAINER` overrides the container name).
 
+Range-shipping's «city mode» (`woodev_range_rate_city_mode`) may be either way: `06` and `07` find settlements by typing, so
+they switch it off for their own run and put it back.
+
 ## Running
 
 ```bash
@@ -43,6 +46,13 @@ node tests/e2e/coexistence/rig/cleanup-orders.js [--dry-run] [--keep=ID,ID]     
 
 Run a scenario's specs with a **long shell timeout or in the background** — scenario 4 alone restarts nothing but rewrites
 plugin files, and the checkout flows take 15-50 s each.
+
+## A carrier that throttles is not a defect
+
+The rates are live. When Yandex answers «Yandex throttled the request», the framework hides its method for that calculation, and
+a spec fails with «method … is not offered» or a short list of carrier methods (seen in `01` F4 and `07` cell C, #1823). On
+such a failure the run prints the latest «Rate calculation failed» log lines; if throttling is the reason, run the spec again
+later. The specs do not retry by themselves: a retry would only add load.
 
 ## Known defects are annotated, not hidden
 
@@ -82,11 +92,14 @@ The specs never delete their orders (a failure can be inspected). Every order a 
 `rig/cleanup-orders.js` deletes exactly the ids in the ledger — never an e-mail or other pattern match — and spares the ones marked
 `keep:` (the order exported to CDEK for real) and any `--keep=` ids.
 
-`07` and `08` also change, and put back in `afterAll` (a failed cell included): the two field-mode options and `region_field`, the two
+`06` and `07` switch range-shipping's city mode off and put it back.
+
+`07` and `08` also change, and put back in `afterAll` (a failed cell included): the two field-mode options and `region_field` (`07`), the two
 plugins' «Логирование» flags (`08`), the raw settings of any method instance a cell patches (restored byte for byte), and the admin
 user's saved address / locality / persistent cart (the hint cells log in as admin). Each spec snapshots the whole rig before and
 compares it after (`matrix-helpers.js` → `rigSnapshot()`; transients, sessions, cron, the updater caches and WooCommerce's own
-`wc_pending_batch_processes` queue are not part of it) and fails its `afterAll` on any difference. The orders they place are in the
+`wc_pending_batch_processes` queue are not part of it, nor are the runtime counters listed in `snapshot-noise.js` — a new
+self-moving option goes there) and fails its `afterAll` on any difference. The orders they place are in the
 ledger, so `cleanup-orders.js` removes them.
 
 ## Deactivating CDEK is opt-in

@@ -16,17 +16,22 @@ const {
 	METHOD_YANDEX_COURIER,
 	PRODUCT_ID,
 	expectOnlyCarrier,
+	optionScope,
 	readOrder,
 	recordOrder,
 	requireRig,
 	setInstanceEnabled,
+	switchCityModeOff,
 	zoneInstances,
 } = require( './helpers' );
 
 let courierBefore = [];
 
+const options = optionScope();
+
 test.beforeAll( () => {
 	requireRig();
+	switchCityModeOff( options );
 
 	courierBefore = zoneInstances( METHOD_YANDEX_COURIER );
 
@@ -36,6 +41,8 @@ test.beforeAll( () => {
 } );
 
 test.afterAll( () => {
+	options.restore();
+
 	for ( const row of courierBefore ) {
 		setInstanceEnabled( row.instance_id, 1 === Number( row.is_enabled ) );
 	}

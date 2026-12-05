@@ -22,7 +22,7 @@
 | [`framework/*`](gotcha-index/framework.md) | 14 | Framework internals |
 | [`framework/contracts`](gotcha-index/framework-contracts.md) | 5 | What the framework guarantees to its consumers |
 | [`shipping/location`](gotcha-index/shipping-location.md) | 26 | Location provider layer |
-| [`rig/*`](gotcha-index/rig.md) | 36 | Local verification rig |
+| [`rig/*`](gotcha-index/rig.md) | 37 | Local verification rig |
 | [`framework/wiring`](gotcha-index/framework-wiring.md) | 4 | Responsibilities that moved |
 | [`testing/*`](gotcha-index/testing.md) | 62 | Testing patterns |
 | [`js/*`](gotcha-index/js.md) | 9 | JavaScript language traps |
