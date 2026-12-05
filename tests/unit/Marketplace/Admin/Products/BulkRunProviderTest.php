@@ -189,7 +189,9 @@ final class BulkRunProviderTest extends Products_Test_Case {
 
 		$this->assertSame( 3, $body['requested'], 'The three listed products of the shop: the table\'s own unit.' );
 		$this->assertSame( 3, $body['eligible'] );
-		$this->assertStringStartsWith( 'Будет затронуто 3 товара по фильтру.', $body['scope']['sentence'] );
+		$this->assertStringStartsWith( 'По фильтру выбрано: 3 товара.', $body['scope']['sentence'] );
+		$this->assertStringContainsString( 'Заранее товары не проверяются', $body['messages']['summary'], 'Nothing was planned, and the dialog says so (#1837).' );
+		$this->assertTrue( $body['counts_hidden'], '«Будет обработано 3» would be a number nobody worked out.' );
 		$this->assertStringContainsString( 'Ход работы — в строке аккаунта над таблицей.', $body['scope']['sentence'] );
 		$this->assertNull( $this->runs->find( $this->account_id ), 'No run is stored by a preview.' );
 
@@ -255,6 +257,7 @@ final class BulkRunProviderTest extends Products_Test_Case {
 		$this->assertSame( $this->current()->run_id(), $body['run']['id'] );
 		$this->assertSame( 3, $body['run']['products_total'] );
 		$this->assertSame( 3, $body['accepted'] );
+		$this->assertTrue( $body['counts_hidden'], 'Nothing is processed yet: «Принято 3» would claim otherwise (#1837).' );
 	}
 
 	public function test_a_second_start_while_a_run_is_going_is_refused_with_the_name_of_the_running_action(): void {
@@ -461,6 +464,25 @@ final class BulkRunProviderTest extends Products_Test_Case {
 		$this->assertTrue( $this->current()->is_running(), 'R2 keeps running.' );
 	}
 
+	public function test_the_stop_dialog_speaks_of_the_run_not_of_one_selected_row(): void {
+		$this->matching->apply_matching( $this->context(), Site_Products_Bulk::SEND_STOCK, $this->query(), [] );
+		$payload = [ Site_Products_Bulk::RUN_FIELD => $this->current()->run_id() ];
+
+		$plan = $this->through_preview( Site_Products_Bulk::RUN_STOP, $this->matching->preview( $this->context(), Site_Products_Bulk::RUN_STOP, [], $payload ) );
+
+		$this->assertTrue( $plan['counts_hidden'] );
+		$this->assertTrue( $plan['can_apply'] );
+		$this->assertStringContainsString( 'по фильтру: товаров 0 из ~3', $plan['messages']['summary'] );
+
+		$stopped = $this->matching->apply( $this->context(), Site_Products_Bulk::RUN_STOP, [], $payload );
+
+		$this->assertTrue( $stopped['hide_counts'] );
+
+		$after = $this->through_preview( Site_Products_Bulk::RUN_STOP, $this->matching->preview( $this->context(), Site_Products_Bulk::RUN_STOP, [], $payload ) );
+
+		$this->assertFalse( $after['can_apply'], 'A run that is over cannot be stopped.' );
+	}
+
 	public function test_the_stop_dialog_for_a_run_that_is_gone_says_so(): void {
 		$this->expectException( Action_State_Exception::class );
 
@@ -482,6 +504,7 @@ final class BulkRunProviderTest extends Products_Test_Case {
 		$this->assertSame( 12, $body['groups'][0]['count'] );
 		$this->assertSame( [ 'Платье' ], $body['groups'][0]['examples'] );
 		$this->assertSame( 17, $body['requested'] );
+		$this->assertArrayNotHasKey( 'counts_hidden', $body, 'The report counts what the run really did.' );
 		$this->assertFalse( $body['can_apply'], 'It is a read.' );
 	}
 

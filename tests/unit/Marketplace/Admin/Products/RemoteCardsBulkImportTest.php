@@ -382,6 +382,7 @@ final class RemoteCardsBulkImportTest extends Remote_Cards_Test_Case {
 
 		$this->assertSame( 28, $answer['requested'] );
 		$this->assertSame( 28, $answer['eligible'] );
+		$this->assertTrue( $answer['hide_counts'], 'Nothing was planned, so no «Будет обработано» (#1837).' );
 		$this->assertStringContainsString( '28 карточек', $answer['scope_sentence'] );
 		$this->assertStringContainsString( 'Картинки загружаются по одной', $answer['scope_sentence'] );
 		$this->assertSame( [], $this->lookups, 'No lookup of the shop at preview time.' );
@@ -462,6 +463,7 @@ final class RemoteCardsBulkImportTest extends Remote_Cards_Test_Case {
 
 		$this->assertTrue( $answer['queued'] );
 		$this->assertSame( 30, $answer['run']['products_total'] );
+		$this->assertTrue( $answer['hide_counts'] );
 		$this->assertNotNull( $run );
 		$this->assertSame( $answer['run']['id'], $run->run_id() );
 		$this->assertSame( Remote_Cards_Definition::IMPORT_SELECTED, $run->action() );
@@ -1016,6 +1018,11 @@ final class RemoteCardsBulkImportTest extends Remote_Cards_Test_Case {
 
 		$this->put_cards( $this->cards( 5, 'C-' ) );
 		$next = $this->start_run( $this->query() );
+
+		$stop = $this->matching_provider()->preview( $this->context(), Site_Products_Bulk::RUN_STOP, [], [ Site_Products_Bulk::RUN_FIELD => $next ] );
+
+		$this->assertTrue( $stop['hide_counts'] );
+		$this->assertStringContainsString( 'карточ', $stop['messages']['summary'], 'The dialog names the run.' );
 
 		$stopped = $this->matching_provider()->apply( $this->context(), Site_Products_Bulk::RUN_STOP, [], [ Site_Products_Bulk::RUN_FIELD => $next ] );
 		$run     = $this->runs->find( $this->account_id );

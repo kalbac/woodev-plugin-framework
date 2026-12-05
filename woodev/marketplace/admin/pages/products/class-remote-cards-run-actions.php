@@ -127,6 +127,7 @@ final class Remote_Cards_Run_Actions {
 			'requested'      => $total,
 			'eligible'       => $total,
 			'skipped'        => 0,
+			'hide_counts'    => true,
 			'scope_sentence' => Remote_Cards_Run_Line::preview( $total ),
 		];
 	}
@@ -166,6 +167,7 @@ final class Remote_Cards_Run_Actions {
 			'skipped'   => 0,
 			'failed'    => 0,
 			'queued'    => true,
+			'hide_counts' => true,
 			'run'       => [
 				'id'             => $run_id,
 				'products_total' => $total,
@@ -193,11 +195,7 @@ final class Remote_Cards_Run_Actions {
 		$run = $this->shown_run( $account, $payload );
 
 		if ( Site_Products_Bulk::RUN_STOP === $action ) {
-			return [
-				'requested' => 1,
-				'eligible'  => 1,
-				'skipped'   => 0,
-			];
+			return Site_Products_Run_Line::stop_preview( $run );
 		}
 
 		$counts = $run->counts();
@@ -231,6 +229,7 @@ final class Remote_Cards_Run_Actions {
 				'accepted'  => 0,
 				'skipped'   => 1,
 				'failed'    => 0,
+				'hide_counts' => true,
 				'messages'  => [ 'action_status_failed' => __( 'Это действие уже закончилось — новое действие не остановлено.', 'woodev-plugin-framework' ) ],
 			];
 		}
@@ -244,6 +243,7 @@ final class Remote_Cards_Run_Actions {
 			'accepted'  => 1,
 			'skipped'   => 0,
 			'failed'    => 0,
+			'hide_counts' => true,
 			'messages'  => [
 				'action_status_done'    => $text,
 				'action_status_partial' => $text,

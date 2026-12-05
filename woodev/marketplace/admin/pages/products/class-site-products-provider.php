@@ -395,7 +395,9 @@ final class Site_Products_Provider implements Records_Provider, Provides_Field_O
 			'requested'      => $total,
 			'eligible'       => $total,
 			'skipped'        => 0,
+			'hide_counts'    => true,
 			'scope_sentence' => Site_Products_Run_Line::reach( $total ) . ' ' . Site_Products_Run_Line::effect( $action, $name ) . ' ' . Site_Products_Run_Line::background(),
+			'messages'       => [ 'summary' => Site_Products_Run_Line::unchecked() ],
 		];
 
 		if ( Site_Products_Bulk::ARCHIVE === $action ) {
@@ -459,6 +461,7 @@ final class Site_Products_Provider implements Records_Provider, Provides_Field_O
 			'skipped'   => 0,
 			'failed'    => 0,
 			'queued'    => true,
+			'hide_counts' => true,
 			'run'       => [
 				'id'             => $run_id,
 				'products_total' => $total,
@@ -667,13 +670,7 @@ final class Site_Products_Provider implements Records_Provider, Provides_Field_O
 	 * @throws Action_State_Exception When that run is not the account's current one any more.
 	 */
 	private function stop_preview( array $context, array $payload ): array {
-		$this->shown_run( $context, $payload );
-
-		return [
-			'requested' => 1,
-			'eligible'  => 1,
-			'skipped'   => 0,
-		];
+		return Site_Products_Run_Line::stop_preview( $this->shown_run( $context, $payload ) );
 	}
 
 	/**
@@ -695,6 +692,7 @@ final class Site_Products_Provider implements Records_Provider, Provides_Field_O
 				'accepted'  => 0,
 				'skipped'   => 1,
 				'failed'    => 0,
+				'hide_counts' => true,
 				'messages'  => [ 'action_status_failed' => $gone ],
 			];
 		}
@@ -708,6 +706,7 @@ final class Site_Products_Provider implements Records_Provider, Provides_Field_O
 			'accepted'  => 1,
 			'skipped'   => 0,
 			'failed'    => 0,
+			'hide_counts' => true,
 			'messages'  => [
 				'action_status_done'    => $text,
 				'action_status_partial' => $text,

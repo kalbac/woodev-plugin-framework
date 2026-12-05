@@ -402,6 +402,23 @@ describe( 'preview', () => {
 		expect( within( dialog ).queryByText( 'Будут обработаны все товары аккаунта.' ) ).not.toBeInTheDocument();
 	} );
 
+	test( 'a plan and a result the server counted nothing for show no count tiles', async () => {
+		serve( {
+			preview: () => plan( { counts_hidden: true, messages: { summary: 'Товары заранее не проверяются.' } } ),
+			apply: () => outcome( { status: 'queued', counts_hidden: true } ),
+		} );
+		await renderPage();
+
+		const dialog = await openRowAction( 'p1', 'Выгрузить' );
+		await within( dialog ).findByText( 'Товары заранее не проверяются.' );
+		expect( dialog.querySelector( '.woodev-records__counts' ) ).toBeNull();
+
+		fireEvent.click( within( dialog ).getByRole( 'button', { name: 'Выгрузить товар' } ) );
+		await waitFor( () => expect( applies() ).toHaveLength( 1 ) );
+		await waitFor( () => expect( dialog.querySelector( '.woodev-records__result' ) ).not.toBeNull() );
+		expect( dialog.querySelector( '.woodev-records__counts' ) ).toBeNull();
+	} );
+
 	test( 'a plan with nothing eligible cannot be confirmed', async () => {
 		serve( { preview: () => plan( { eligible: 0, skipped: 1, can_apply: false } ) } );
 		await renderPage();

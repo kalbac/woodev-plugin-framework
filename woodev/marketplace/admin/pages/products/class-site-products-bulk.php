@@ -25,6 +25,7 @@ use Woodev\Framework\Marketplace\Ledger\Task_Ledger;
 use Woodev\Framework\Marketplace\Price\Price_Refusal;
 use Woodev\Framework\Marketplace\Sync\Price_Context;
 use Woodev\Framework\Marketplace\Sync\Price_Intents;
+use Woodev\Framework\Marketplace\Sync\Shop_Price_Writer;
 use Woodev\Framework\Marketplace\Sync\Stock_Intents;
 use Woodev\Framework\Marketplace\Sync\Stock_Mode;
 use Woodev\Framework\Marketplace\Sync\Stock_Model;
@@ -137,6 +138,13 @@ final class Site_Products_Bulk {
 	private $contexts;
 
 	/**
+	 * Says whether a marketplace price of a product can be turned back into a shop price, for the plan of the price pull.
+	 *
+	 * @var Shop_Price_Writer
+	 */
+	private $shop_prices;
+
+	/**
 	 * @var Link_Detacher
 	 */
 	private $detacher;
@@ -231,6 +239,7 @@ final class Site_Products_Bulk {
 		$this->stock           = $stock;
 		$this->prices          = $prices;
 		$this->contexts        = $contexts;
+		$this->shop_prices     = new Shop_Price_Writer( $contexts );
 		$this->detacher        = $detacher;
 		$this->scheduler       = $scheduler;
 		$this->ledger          = $ledger;
@@ -828,7 +837,7 @@ final class Site_Products_Bulk {
 			case self::RESET_PRICE:
 				return null === $record->price_rule_override() ? __( 'своей цены нет', 'woodev-plugin-framework' ) : null;
 			case self::PULL_PRICES:
-				return Link_Record::STATE_CREATED === $record->card_state() ? null : __( 'карточка ещё не создана на маркетплейсе', 'woodev-plugin-framework' );
+				return $this->reason_not_to_pull( $account, $record );
 			case self::ARCHIVE:
 				return Link_Record::STATE_CREATED === $record->card_state() ? null : __( 'на маркетплейсе нет созданной карточки этого товара', 'woodev-plugin-framework' );
 			case self::DETACH:
@@ -853,6 +862,32 @@ final class Site_Products_Bulk {
 		$error = $this->links->last_error( (int) $record->link_id() );
 
 		return '' === trim( $error['text'] ) && '' === trim( $error['code'] ) ? __( 'состояние и так «Не связан», ошибок нет', 'woodev-plugin-framework' ) : null;
+	}
+
+	/**
+	 * Tells why the marketplace's price of a card would not be loaded, as far as the shop alone knows it: the card is not created,
+	 * or the price cannot be turned back into a shop price (a fixed own price, a price taken from a product field, an unreadable
+	 * rule). The link's price switch does not count: the pull is the merchant's explicit request (#1797).
+	 *
+	 * @param Account     $account Account.
+	 * @param Link_Record $record  Link row.
+	 * @return string|null
+	 */
+	private function reason_not_to_pull( Account $account, Link_Record $record ): ?string {
+		if ( Link_Record::STATE_CREATED !== $record->card_state() ) {
+			return __( 'карточка ещё не создана на маркетплейсе', 'woodev-plugin-framework' );
+		}
+
+		$product = $this->contexts->product( $record->wc_product_id() );
+
+		if ( null === $product ) {
+			return __( 'товар не найден в магазине', 'woodev-plugin-framework' );
+		}
+
+		$refusal = null;
+		$this->shop_prices->invertible_terms( $account, $product, $record->price_rule_override(), $refusal );
+
+		return $refusal;
 	}
 
 	/**
@@ -1572,7 +1607,7 @@ final class Site_Products_Bulk {
 			$text = __( 'Ничего не изменилось: выбранные товары уже в нужном состоянии или это действие для них недоступно.', 'woodev-plugin-framework' );
 		} elseif ( self::PULL_PRICES === $action ) {
 			/* translators: %s: «3 товара». */
-			$text = sprintf( __( 'Загрузка цен поставлена в очередь: %s. Цены на сайте обновятся в течение нескольких минут.', 'woodev-plugin-framework' ), $done . ' ' . Bulk_Validation_Report::products( $done ) );
+			$text = sprintf( __( 'Загрузка цен поставлена в очередь: %s. Цены на сайте обновятся в течение нескольких минут; то, что не удастся пересчитать, попадёт в журнал ошибок.', 'woodev-plugin-framework' ), $done . ' ' . Bulk_Validation_Report::products( $done ) );
 		} elseif ( in_array( $action, self::BACKGROUND, true ) ) {
 			/* translators: %s: «3 товара». */
 			$text = sprintf( __( 'Принято в работу: %s. Ход работы виден в столбце «Состояние».', 'woodev-plugin-framework' ), $done . ' ' . Bulk_Validation_Report::products( $done ) );

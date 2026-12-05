@@ -157,7 +157,38 @@ final class Site_Products_Run_Line {
 	 */
 	public static function reach( int $total ): string {
 		/* translators: %s: «12 345 товаров». */
-		return sprintf( __( 'Будет затронуто %s по фильтру.', 'woodev-plugin-framework' ), self::number( $total ) . ' ' . Bulk_Validation_Report::products( $total ) );
+		return sprintf( __( 'По фильтру выбрано: %s.', 'woodev-plugin-framework' ), self::number( $total ) . ' ' . Bulk_Validation_Report::products( $total ) );
+	}
+
+	/**
+	 * Warns that the preview of the matching mode counted products and planned none of them.
+	 *
+	 * @since 2.1.39
+	 *
+	 * @return string
+	 */
+	public static function unchecked(): string {
+		return __( 'Заранее товары не проверяются: часть из них действие может пропустить, даже все. Сколько и почему — после обработки по кнопке «Подробнее» в строке аккаунта.', 'woodev-plugin-framework' );
+	}
+
+	/**
+	 * What «Остановить» shows before it stops: the run it acts on, and no counts — nothing of the table is selected. A run that
+	 * is over by now cannot be stopped.
+	 *
+	 * @since 2.1.39
+	 *
+	 * @param Bulk_Run $run The run of the button.
+	 * @return array<string,mixed> A preview answer of the records engine.
+	 */
+	public static function stop_preview( Bulk_Run $run ): array {
+		return [
+			'requested'   => 1,
+			'eligible'    => 1,
+			'skipped'     => 0,
+			'hide_counts' => true,
+			'can_apply'   => $run->is_running(),
+			'messages'    => [ 'summary' => $run->is_running() ? self::running( $run ) : self::finished( $run ) ],
+		];
 	}
 
 	/**

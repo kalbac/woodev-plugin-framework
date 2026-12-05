@@ -241,7 +241,8 @@ All twelve. The four that run inside the request in the ticked mode (flags, ware
 matching mode. «Связать по артикулу» is an account action, not part of A (it is C).
 
 The matching preview costs one `COUNT` (the same as the table total) plus, for every action, one sentence. It does not plan every
-product: planning 50 000 offers is the work the run spreads over parts. Skip reasons arrive in the report.
+product: planning 50 000 offers is the work the run spreads over parts. Skip reasons arrive in the report. Since #1837 the dialog
+draws no count tiles for this mode and says that nothing was checked in advance.
 
 | Action | Preview sentence in the matching mode (after «Будет затронуто N товаров по фильтру.») |
 |---|---|
