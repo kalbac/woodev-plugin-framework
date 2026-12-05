@@ -7,7 +7,8 @@
  * destination changes — the request is built from the wizard state, so the step re-asks on
  * arrival (the manager may have edited ②/③ since) and never otherwise. The answer is grouped by
  * carrier and only ever holds the shop's carriers' tariffs (O12); a carrier with nothing for this
- * package is shown with a line saying so rather than dropped.
+ * package is shown with a line saying so rather than dropped, followed by the reasons its methods
+ * reported (#1818; the server sends them only while that plugin's «Логирование» is on).
  *
  * **A chosen tariff that stops being offered** (the address or the package changed) is dropped
  * with a notice — it never rides into the order silently. One that is still offered keeps the
@@ -130,6 +131,18 @@ function RateRow( { rate, checked, symbol, onChoose }: RateRowProps ) {
 	);
 }
 
+/** A carrier with no tariff for this order, with the reasons its methods reported. */
+function NoRates( { reasons }: { reasons: string[] } ) {
+	return (
+		<>
+			<p className="woodev-order-wizard__muted">{ __( 'Для этого адреса и товаров тарифов нет.', 'woodev-plugin-framework' ) }</p>
+			{ reasons.map( ( reason ) => (
+				<p key={ reason } className="woodev-order-wizard__muted">{ reason }</p>
+			) ) }
+		</>
+	);
+}
+
 interface RateGroupListProps {
 	group: RateGroup;
 	chosen: string;
@@ -144,7 +157,7 @@ function RateGroupList( { group, chosen, chosenCost, symbol, onChoose }: RateGro
 		<fieldset className="woodev-order-wizard__rate-group">
 			<legend className="woodev-order-wizard__rate-group-title">{ group.label }</legend>
 			{ 0 === group.rates.length ? (
-				<p className="woodev-order-wizard__muted">{ __( 'Для этого адреса и товаров тарифов нет.', 'woodev-plugin-framework' ) }</p>
+				<NoRates reasons={ group.hidden_reasons ?? [] } />
 			) : (
 				group.rates.map( ( rate ) => (
 					<RateRow

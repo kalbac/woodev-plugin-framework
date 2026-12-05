@@ -195,6 +195,34 @@ namespace Woodev\Tests\Unit\Shipping {
 	}
 
 	/**
+	 * A method that refuses to quote and says why, as a carrier needing the recipient's phone does.
+	 */
+	class Woodev_Test_Shipping_Method_That_Refuses extends Woodev_Test_Shipping_Method_For_Admin_Rates {
+
+		/** @var string the reason `rate_package()` reports, '' to stay silent. */
+		public string $reason = 'не указан телефон покупателя';
+
+		/** @var bool whether the carrier call fails after the reason is reported. */
+		public bool $throws = false;
+
+		/**
+		 * @param array                      $package unused.
+		 * @param \Woodev_Packer_Result|null $packed  unused.
+		 * @return Shipping_Rate|null
+		 * @throws \Woodev_Plugin_Exception When the double is told to fail.
+		 */
+		protected function rate_package( array $package, ?\Woodev_Packer_Result $packed ): ?Shipping_Rate {
+			$this->report_hidden( 'no_phone', $this->reason );
+
+			if ( $this->throws ) {
+				throw new \Woodev_Plugin_Exception( 'carrier down' );
+			}
+
+			return $this->rate_package_return;
+		}
+	}
+
+	/**
 	 * @coversDefaultClass \Woodev\Framework\Shipping\Shipping_Method
 	 */
 	final class ShippingMethodAdminRatesTest extends TestCase {
@@ -281,6 +309,102 @@ namespace Woodev\Tests\Unit\Shipping {
 					'label'       => 'Москва',
 				]
 			);
+		}
+
+		/**
+		 * @param bool $debug whether the plugin's «Логирование» is on.
+		 * @return Woodev_Test_Shipping_Method_That_Refuses
+		 */
+		private function refusing_method( bool $debug = true ): Woodev_Test_Shipping_Method_That_Refuses {
+			$this->plugin->shouldReceive( 'get_id' )->andReturn( 'admin-rates-plugin' );
+			$this->plugin->shouldReceive( 'is_debug_enabled' )->andReturn( $debug );
+			$this->plugin->shouldReceive( 'log_debug' )->andReturnNull();
+			$this->plugin->shouldReceive( 'log_error' )->andReturnNull();
+
+			return new Woodev_Test_Shipping_Method_That_Refuses( $this->plugin );
+		}
+
+		/**
+		 * #1818: the admin request has no session, and the reason still reaches the wizard.
+		 *
+		 * @covers ::get_admin_hidden_reason
+		 * @covers ::report_hidden
+		 *
+		 * @return void
+		 */
+		public function test_a_refusal_reported_during_the_admin_calculation_is_answered(): void {
+			$method = $this->refusing_method();
+
+			$this->assertSame( [], $method->get_admin_rates_for_package( [] ) );
+			$this->assertSame(
+				[
+					'title'   => 'Admin Rates Method',
+					'message' => 'не указан телефон покупателя',
+				],
+				$method->get_admin_hidden_reason()
+			);
+		}
+
+		/**
+		 * @covers ::get_admin_hidden_reason
+		 *
+		 * @return void
+		 */
+		public function test_the_reason_is_withheld_while_logging_is_off(): void {
+			$method = $this->refusing_method( false );
+
+			$method->get_admin_rates_for_package( [] );
+
+			$this->assertNull( $method->get_admin_hidden_reason() );
+		}
+
+		/**
+		 * @covers ::get_admin_rates_for_package
+		 * @covers ::get_admin_hidden_reason
+		 *
+		 * @return void
+		 */
+		public function test_the_next_calculation_drops_the_previous_reason(): void {
+			$method = $this->refusing_method();
+			$method->get_admin_rates_for_package( [] );
+
+			$method->reason = '';
+			$method->get_admin_rates_for_package( [] );
+
+			$this->assertNull( $method->get_admin_hidden_reason() );
+		}
+
+		/**
+		 * The plugin's own reason, reported before it rethrows, is not replaced by the generic failure.
+		 *
+		 * @covers ::get_admin_hidden_reason
+		 *
+		 * @return void
+		 */
+		public function test_a_reason_reported_before_a_carrier_failure_is_kept(): void {
+			$method         = $this->refusing_method();
+			$method->throws = true;
+
+			$method->get_admin_rates_for_package( [] );
+
+			$this->assertSame( 'не указан телефон покупателя', $method->get_admin_hidden_reason()['message'] );
+		}
+
+		/**
+		 * @covers ::get_admin_hidden_reason
+		 *
+		 * @return void
+		 */
+		public function test_a_silent_carrier_failure_gets_the_framework_reason(): void {
+			Functions\when( 'wp_strip_all_tags' )->returnArg( 1 );
+
+			$method         = $this->refusing_method();
+			$method->reason = '';
+			$method->throws = true;
+
+			$method->get_admin_rates_for_package( [] );
+
+			$this->assertStringContainsString( 'не удалось рассчитать', $method->get_admin_hidden_reason()['message'] );
 		}
 
 		/**

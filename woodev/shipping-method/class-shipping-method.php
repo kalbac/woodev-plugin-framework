@@ -403,6 +403,22 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Method' ) ) :
 		private bool $admin_rate_calculation = false;
 
 		/**
+		 * Why this instance refused the admin order wizard's last calculation, `null` when it said nothing.
+		 *
+		 * An admin REST request has no WooCommerce session, so the checkout's per-package registry of reasons
+		 * cannot hold it; it stays on the instance until the next admin calculation (#1818).
+		 *
+		 * @var string|null
+		 */
+		private ?string $admin_hidden_reason = null;
+
+		/**
+		 * Stands in for the package/method key during an admin calculation, so the framework's own refusals
+		 * are reported there too.
+		 */
+		private const ADMIN_HIDDEN_REASON_KEY = 'admin';
+
+		/**
 		 * Gets the unique method identifier.
 		 *
 		 * Used for WC registration. Must be unique across all methods.
@@ -1035,13 +1051,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Method' ) ) :
 		 */
 		final public function calculate_shipping( $package = [] ): void {
 
-			$this->calculation_hidden_reason_key = null;
-			if ( null !== self::hidden_reason_session() && current_user_can( 'manage_woocommerce' ) ) {
-				$hidden_reason_key = self::hidden_reason_key( $package, $this->hidden_reason_method_id() );
-				$this->calculation_hidden_reason_key = $hidden_reason_key;
-				unset( self::$hidden_reasons[ $hidden_reason_key ] );
-				self::remove_persisted_hidden_reason( $hidden_reason_key );
-			}
+			$this->begin_hidden_reason( $package );
 
 			/**
 			 * Shipping Method Before Calculate Shipping Action.
@@ -1196,6 +1206,36 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Method' ) ) :
 		}
 
 		/**
+		 * Opens the reason slot of one calculation and drops what the previous one reported.
+		 *
+		 * At checkout the slot is the package/method identity in the manager's session; an admin calculation has
+		 * no session and keeps its reason on the instance.
+		 *
+		 * @param array $package Package data.
+		 * @return void
+		 */
+		private function begin_hidden_reason( array $package ): void {
+
+			$this->calculation_hidden_reason_key = null;
+
+			if ( $this->admin_rate_calculation ) {
+				$this->calculation_hidden_reason_key = self::ADMIN_HIDDEN_REASON_KEY;
+
+				return;
+			}
+
+			if ( null === self::hidden_reason_session() || ! current_user_can( 'manage_woocommerce' ) ) {
+				return;
+			}
+
+			$key                                 = self::hidden_reason_key( $package, $this->hidden_reason_method_id() );
+			$this->calculation_hidden_reason_key = $key;
+
+			unset( self::$hidden_reasons[ $key ] );
+			self::remove_persisted_hidden_reason( $key );
+		}
+
+		/**
 		 * Prices `$package` on behalf of the admin order wizard and returns the rates this method
 		 * offers for it (#965, spec `2026-09-27-710-create-edit-order-design.md` D2).
 		 *
@@ -1229,6 +1269,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Method' ) ) :
 
 			$previous                     = $this->admin_rate_calculation;
 			$this->admin_rate_calculation = true;
+			$this->admin_hidden_reason    = null;
 
 			try {
 				return (array) $this->get_plugin()->get_location_service()->with_explicit_record(
@@ -1240,6 +1281,28 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Method' ) ) :
 			} finally {
 				$this->admin_rate_calculation = $previous;
 			}
+		}
+
+		/**
+		 * Why the last {@see self::get_admin_rates_for_package()} call gave no rate, for the admin order wizard.
+		 *
+		 * The reason is whatever {@see self::report_hidden()} was told during that call. As with the checkout hint,
+		 * it is shown only while the plugin's «Логирование» is on ({@see self::is_hidden_reason_visible()}).
+		 *
+		 * @since 2.1.39
+		 *
+		 * @return array{title: string, message: string}|null `null` when nothing was reported or it may not be shown.
+		 */
+		public function get_admin_hidden_reason(): ?array {
+
+			if ( null === $this->admin_hidden_reason || ! $this->get_plugin()->is_debug_enabled() ) {
+				return null;
+			}
+
+			return [
+				'title'   => $this->hidden_reason_title(),
+				'message' => $this->admin_hidden_reason,
+			];
 		}
 
 		/**
@@ -1419,6 +1482,8 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Method' ) ) :
 		 * from the log why a method was hidden for a buyer (#1557).
 		 *
 		 * @since 2.0.2
+		 * @since 2.1.39 A reason reported during {@see self::get_admin_rates_for_package()} reaches the admin
+		 *               order wizard ({@see self::get_admin_hidden_reason()}, #1818).
 		 * @param string               $reason_code Stable reason identifier.
 		 * @param string               $message     Safe, plugin-supplied reason for the manager, without the method title.
 		 * @param array<string, mixed> $context     Optional request-only context; never persisted or rendered to the customer.
@@ -1435,6 +1500,13 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Method' ) ) :
 			// Before the capability gate on purpose: the buyer is not a store manager, and the buyer's
 			// checkout is exactly the one support needs to explain (#1557).
 			$this->log_hidden_reason( $plugin, $reason_code, $message );
+
+			// The admin calculation hands the reason to the wizard through {@see self::get_admin_hidden_reason()}.
+			if ( $this->admin_rate_calculation ) {
+				$this->admin_hidden_reason = $message;
+
+				return;
+			}
 
 			if ( null === $this->active_hidden_reason_key || ! current_user_can( 'manage_woocommerce' ) ) {
 				return;
@@ -2195,7 +2267,8 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Method' ) ) :
 		private function handle_rate_calculation_failure( \Woodev_Plugin_Exception $exception, array $package ): void {
 
 			$key = $this->calculation_hidden_reason_key;
-			if ( null !== $key && ! isset( self::$hidden_reasons[ $key ] ) ) {
+			// A plugin that reported its own reason before rethrowing keeps it.
+			if ( null !== $key && ! isset( self::$hidden_reasons[ $key ] ) && null === $this->admin_hidden_reason ) {
 				$this->active_hidden_reason_key = $key;
 				$this->report_hidden(
 					'rate_calculation_failed',

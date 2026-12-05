@@ -721,6 +721,13 @@ Moved here from `CURRENT-STATE.md` in s139: they are reference, true regardless 
   update (before validation, and again on a fresh read before the writes: the stale-row race). **No
   explicit «New order» trigger** — `set_status()` on a fresh order already sends it through
   WooCommerce's `pending_to_*_notification` (#962 I0, contradiction 1); an extra one double-sends.
+- **Why a carrier offers no tariff in the wizard (#1818).** The wizard reads the same channel as the
+  checkout hint, `Shipping_Method::report_hidden()`. An admin REST request has no session, so the
+  per-package registry cannot hold the reason: during `get_admin_rates_for_package()` it stays on the
+  instance (`get_admin_hidden_reason()`, `null` unless that plugin's «Логирование» is on), and
+  `Admin_Rate_Calculator` sends `providers[].hidden_reasons` — worded by
+  `Checkout_Handler::hidden_reason_lines()` — only for a carrier with NO rate. Refusals that only log
+  (accepted countries, shipping class, city limit) report nothing in either place.
 - **A carrier registers its provider AND shipment handler on EVERY request (#1007, #1010).** Not only
   under `is_admin()`: `Order_Automation::handle_status_change()` and the Action Scheduler runners
   (auto-export, delayed retry, auto-cancel) act only for a carrier whose `Orders_Provider` and handler are

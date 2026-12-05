@@ -9,6 +9,7 @@
 
 namespace Woodev\Framework\Shipping\Admin\Orders;
 
+use Woodev\Framework\Shipping\Checkout\Checkout_Handler;
 use Woodev\Framework\Shipping\Fee_Payments;
 use Woodev\Framework\Shipping\Location\Location_Record;
 use Woodev\Framework\Shipping\Pickup\Constraint_Checker;
@@ -336,9 +337,10 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Admin\\Orders\\Admin_Rate_C
 		 *     needs_shipping: bool,
 		 *     weight: int,
 		 *     zone: array{id: int, name: string}|null,
-		 *     providers: array<int, array{id: string, label: string, rates: array<int, array<string, mixed>>}>
+		 *     providers: array<int, array{id: string, label: string, rates: array<int, array<string, mixed>>, hidden_reasons?: string[]}>
 		 * } Every registered provider appears, with an empty `rates` list when it offers nothing for
-		 *   this package — the wizard can then say so instead of silently dropping a carrier.
+		 *   this package — the wizard can then say so instead of silently dropping a carrier, and why
+		 *   (`hidden_reasons`, see {@see self::format_group()}).
 		 */
 		public function calculate( array $lines, array $destination, ?Location_Record $record = null, int $customer_id = 0, string $payment_method = '', ?array $pickup = null ): array {
 
@@ -355,7 +357,8 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Admin\\Orders\\Admin_Rate_C
 
 			foreach ( $providers as $provider ) {
 
-				$rates = [];
+				$rates   = [];
+				$reasons = [];
 
 				foreach ( $methods as $method ) {
 
@@ -372,13 +375,15 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Admin\\Orders\\Admin_Rate_C
 					foreach ( $this->method_rates( $method, $package, $record, $pickup, $carrier_costs ) as $rate ) {
 						$rates[] = $this->format_rate( $rate, $method, $order_fields, $carrier_costs[ (string) $rate->get_id() ] ?? null );
 					}
+
+					$reason = $method->get_admin_hidden_reason();
+
+					if ( null !== $reason ) {
+						$reasons[] = $reason;
+					}
 				}
 
-				$groups[] = [
-					'id'    => $provider->get_id(),
-					'label' => $provider->get_label(),
-					'rates' => $rates,
-				];
+				$groups[] = $this->format_group( $provider, $rates, $reasons );
 			}
 
 			return [
@@ -543,6 +548,36 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Admin\\Orders\\Admin_Rate_C
 			}
 
 			return [ $zone, $methods ];
+		}
+
+		/**
+		 * Shapes one carrier's answer for the wizard.
+		 *
+		 * `hidden_reasons` says why a carrier with NO rate offers none, one line per reason, worded as the
+		 * checkout hint words them. Absent when the carrier has a rate, or nothing may be shown
+		 * ({@see Shipping_Method::get_admin_hidden_reason()}).
+		 *
+		 * @since 2.1.39
+		 *
+		 * @param Orders_Provider                                   $provider The carrier.
+		 * @param array<int, array<string, mixed>>                  $rates    Its {@see self::format_rate()} results.
+		 * @param array<int, array{title: string, message: string}> $reasons  Why its methods refused.
+		 *
+		 * @return array<string, mixed>
+		 */
+		private function format_group( Orders_Provider $provider, array $rates, array $reasons ): array {
+
+			$group = [
+				'id'    => $provider->get_id(),
+				'label' => $provider->get_label(),
+				'rates' => $rates,
+			];
+
+			if ( [] === $rates && [] !== $reasons ) {
+				$group['hidden_reasons'] = Checkout_Handler::hidden_reason_lines( $reasons );
+			}
+
+			return $group;
 		}
 
 		/**

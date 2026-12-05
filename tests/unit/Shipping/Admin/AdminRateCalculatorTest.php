@@ -256,6 +256,7 @@ namespace Woodev\Tests\Unit\Shipping\Admin {
 			$method     = Mockery::mock( Shipping_Method::class );
 			$method->id = $id;
 			$method->shouldReceive( 'is_pickup_shipping' )->andReturn( $pickup );
+			$method->shouldReceive( 'get_admin_hidden_reason' )->andReturn( null );
 			$method->shouldReceive( 'get_admin_rates_for_package' )->andReturnUsing(
 				static function () use ( $rates ) {
 					$keyed = [];
@@ -600,6 +601,7 @@ namespace Woodev\Tests\Unit\Shipping\Admin {
 
 			$method->id = 'test_shipping';
 			$method->shouldReceive( 'is_pickup_shipping' )->andReturn( false );
+			$method->shouldReceive( 'get_admin_hidden_reason' )->andReturn( null );
 			$method->shouldReceive( 'get_admin_rates_for_package' )->andReturnUsing(
 				function ( array $package ) use ( &$seen ) {
 					$seen[] = $package[ Fee_Payments::PACKAGE_KEY ] ?? null;
@@ -625,6 +627,64 @@ namespace Woodev\Tests\Unit\Shipping\Admin {
 		}
 
 		/**
+		 * #1818: a carrier with no tariff says why, worded as the checkout hint words it.
+		 *
+		 * @covers ::calculate
+		 * @covers ::format_group
+		 *
+		 * @return void
+		 */
+		public function test_a_carrier_with_no_tariff_reports_why_its_methods_refused(): void {
+			$calculator               = $this->calculator( $this->provider( 'test', [ 'test_courier', 'test_pickup' ] ) );
+			$calculator->zone_methods = [
+				$this->refusing_method( 'test_courier', 'Курьер', 'не указан телефон' ),
+				$this->refusing_method( 'test_pickup', 'Пункт выдачи', 'не указан телефон' ),
+			];
+
+			$group = $calculator->calculate( $this->one_line(), [ 'country' => 'RU' ] )['providers'][0];
+
+			$this->assertSame( [], $group['rates'] );
+			$this->assertSame( [ 'Скрыты: «Курьер», «Пункт выдачи» — не указан телефон' ], $group['hidden_reasons'] );
+		}
+
+		/**
+		 * @covers ::format_group
+		 *
+		 * @return void
+		 */
+		public function test_a_carrier_with_a_tariff_carries_no_reasons(): void {
+			$calculator               = $this->calculator( $this->provider( 'test', [ 'test_courier', 'test_pickup' ] ) );
+			$calculator->zone_methods = [
+				$this->method( 'test_courier', false, [ $this->rate() ] ),
+				$this->refusing_method( 'test_pickup', 'Пункт выдачи', 'не указан телефон' ),
+			];
+
+			$group = $calculator->calculate( $this->one_line(), [ 'country' => 'RU' ] )['providers'][0];
+
+			$this->assertArrayNotHasKey( 'hidden_reasons', $group );
+		}
+
+		/**
+		 * @param string $id     method id.
+		 * @param string $title  the instance title.
+		 * @param string $reason why it offers nothing.
+		 * @return Shipping_Method&\Mockery\MockInterface
+		 */
+		private function refusing_method( string $id, string $title, string $reason ) {
+			$method     = Mockery::mock( Shipping_Method::class );
+			$method->id = $id;
+			$method->shouldReceive( 'get_admin_rates_for_package' )->andReturn( [] );
+			$method->shouldReceive( 'get_admin_hidden_reason' )->andReturn(
+				[
+					'title'   => $title,
+					'message' => $reason,
+				]
+			);
+
+			return $method;
+		}
+
+		/**
 		 * #1636: the method being quoted reads the recipient's phone from `$package['destination']['phone']`,
 		 * for a new order and a saved one alike (both reach the calculator through the same rates route); a
 		 * quote without a phone carries no key.
@@ -640,6 +700,7 @@ namespace Woodev\Tests\Unit\Shipping\Admin {
 
 			$method->id = 'test_shipping';
 			$method->shouldReceive( 'is_pickup_shipping' )->andReturn( false );
+			$method->shouldReceive( 'get_admin_hidden_reason' )->andReturn( null );
 			$method->shouldReceive( 'get_admin_rates_for_package' )->andReturnUsing(
 				function ( array $package ) use ( &$seen ) {
 					$seen[] = $package['destination']['phone'] ?? null;
@@ -722,6 +783,7 @@ namespace Woodev\Tests\Unit\Shipping\Admin {
 			$method     = Mockery::mock( Shipping_Method::class );
 			$method->id = 'test_pickup';
 			$method->shouldReceive( 'is_pickup_shipping' )->andReturn( true );
+			$method->shouldReceive( 'get_admin_hidden_reason' )->andReturn( null );
 			$method->shouldReceive( 'get_admin_rates_for_package' )->andReturnUsing(
 				function () use ( &$current, $prices ) {
 					// Like the Yandex trait: the selected point when there is one, else the first point.
@@ -764,6 +826,7 @@ namespace Woodev\Tests\Unit\Shipping\Admin {
 			$method     = Mockery::mock( Shipping_Method::class );
 			$method->id = 'test_courier';
 			$method->shouldReceive( 'is_pickup_shipping' )->andReturn( false );
+			$method->shouldReceive( 'get_admin_hidden_reason' )->andReturn( null );
 			$method->shouldReceive( 'get_admin_rates_for_package' )->andReturnUsing(
 				function () use ( &$listeners ): array {
 					// What the method does before add_rate(): the rate was quoted at 250, then made free for the customer.
@@ -1184,6 +1247,7 @@ namespace Woodev\Tests\Unit\Shipping\Admin {
 			$method     = Mockery::mock( Shipping_Method::class );
 			$method->id = 'test_shipping';
 			$method->shouldReceive( 'is_pickup_shipping' )->andReturn( false );
+			$method->shouldReceive( 'get_admin_hidden_reason' )->andReturn( null );
 			$method->shouldReceive( 'get_admin_rates_for_package' )
 				->once()
 				->with( Mockery::type( 'array' ), $record )
