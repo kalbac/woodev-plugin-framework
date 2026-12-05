@@ -47,7 +47,7 @@ The kinds are mutually exclusive, so each has its own constructor.
 |---|---|
 | `Settings_Section::create( $id, $label, $setting_ids, $description )` | A labelled group of fields. This is the usual kind. |
 | `Settings_Section::create_connection( $id, $label, $setting_ids, $action_label, $description )` | Credentials plus one button that checks or establishes a connection. See [Connection tests](../connection-tests/). The id list may be empty. |
-| `Settings_Section::create_tools( $id, $label, $tools, $description )` | A block of action buttons with no fields. It takes `Shipping_Tool` descriptors and is mainly used by shipping plugins. |
+| `Settings_Section::create_tools( $id, $label, $tools, $description )` | A block of action buttons with no fields. It takes `Settings_Action` descriptors. |
 
 Things to remember:
 
@@ -136,11 +136,11 @@ The check works like a connection section's button: the settings handler impleme
 
 ### Buttons under the fields
 
-`with_actions()` on a section adds buttons below its fields, for a one-off job such as «Update statuses now». Each button is a `Shipping_Tool` descriptor and its callback returns a `Tool_Result`:
+`with_actions()` on a section adds buttons below its fields, for a one-off job such as «Update statuses now». Each button is a `Settings_Action` descriptor and its callback returns a `Tool_Result`. `Settings_Action` is available since framework `%%FRAMEWORK_VERSION%%`; `Shipping_Tool`, the name shipping plugins use, extends it and is accepted everywhere an action is.
 
 ```php
 <?php
-\Woodev\Framework\Shipping\Settings\Shipping_Tool::create(
+\Woodev\Framework\Settings\Settings_Action::create(
 	'sync_now',
 	__( 'Update statuses', 'my-carrier' ),
 	__( 'Fetches the latest status of every open shipment.', 'my-carrier' ),
@@ -155,14 +155,14 @@ The arguments are, in order: an id (unique within the tab), a title, a descripti
 
 ### A button beside one field
 
-`with_field_actions()` puts a button to the right of a single field, for a job that belongs to that field — typically «refresh the list» beside a select. Available since framework `%%FRAMEWORK_VERSION%%`. It takes a map of `setting id => Shipping_Tool`:
+`with_field_actions()` puts a button to the right of a single field, for a job that belongs to that field — typically «refresh the list» beside a select. Available since framework `%%FRAMEWORK_VERSION%%`. It takes a map of `setting id => Settings_Action`:
 
 ```php
 <?php
-use Woodev\Framework\Shipping\Settings\Shipping_Tool;
+use Woodev\Framework\Settings\Settings_Action;
 use Woodev\Framework\Shipping\Settings\Tool_Result;
 
-$refresh = Shipping_Tool::create(
+$refresh = Settings_Action::create(
 	'refresh_points',
 	__( 'Pickup points', 'my-carrier' ),
 	__( 'Loads the list of pickup points again.', 'my-carrier' ),
@@ -245,8 +245,8 @@ defined( 'ABSPATH' ) || exit;
 
 use Woodev\Framework\Settings\Settings_Group;
 use Woodev\Framework\Settings\Settings_Provider;
+use Woodev\Framework\Settings\Settings_Action;
 use Woodev\Framework\Settings\Settings_Section;
-use Woodev\Framework\Shipping\Settings\Shipping_Tool;
 use Woodev\Framework\Shipping\Settings\Tool_Result;
 
 final class My_Carrier_Plugin extends \Woodev\Framework\Woocommerce_Plugin {
@@ -308,7 +308,7 @@ final class My_Carrier_Plugin extends \Woodev\Framework\Woocommerce_Plugin {
 			[ 'default_status' ]
 		)->with_actions(
 			[
-				Shipping_Tool::create(
+				Settings_Action::create(
 					'sync_now',
 					__( 'Update statuses', 'my-carrier' ),
 					__( 'Fetches the latest status of every open shipment.', 'my-carrier' ),
