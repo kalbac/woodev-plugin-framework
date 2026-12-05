@@ -2946,6 +2946,8 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Checkout\\Checkout_Handler'
 		 *               (issue #1467).
 		 * @since 2.1.40 A missing native address field is re-inserted with WooCommerce's stock
 		 *               `priority` and layout `class` (issue #2181).
+		 * @since 2.1.40 A field the descriptor requires drops a field editor's «optional» marker
+		 *               class (issue #2182).
 		 *
 		 * @param array<string, mixed> $checkout_fields WC checkout fields, keyed by section
 		 * @param string               $section         unused override kept for BC; per-field
@@ -3090,10 +3092,12 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Checkout\\Checkout_Handler'
 					$our_overrides['custom_attributes'] = $wc_attributes;
 				}
 
-				$checkout_fields[ $field_section ][ $id ] = array_merge(
-					$existing_wc_args,
-					$our_overrides
-				);
+				$merged_args = array_merge( $existing_wc_args, $our_overrides );
+
+				// A field this framework requires must not keep a field editor's «optional» mark (#2182).
+				$checkout_fields[ $field_section ][ $id ] = true === $field['required']
+					? Checkout_Field_Policy::require_field( $merged_args )
+					: $merged_args;
 			}
 
 			/**

@@ -26,7 +26,7 @@ downloaded from anywhere unofficial or bought.
 | Classic: city, state, postcode disabled; carrier has only a pickup field | order placed; the framework restores a required city, state and postcode stay removed | rig |
 | Classic: same, carrier with a location layer | order placed; state and city restored, postcode stays removed and the order has an empty postcode; pickup point list and selection work off the restored city | rig |
 | Classic: restored state and city placement | works since #2181 — both come back with WooCommerce's stock priority and layout class and sit before phone and e-mail (before the fix: no `data-priority`, after e-mail) | rig (disposable wp-env, WC 11.3.1) |
-| Classic: city made "optional" with the required-override setting | **broken** — label says optional, the server still requires it (#2182) | rig |
+| Classic: city made "optional" with the required-override setting | works since #2182 — the framework drops the editor's `thwcfd-optional` class together with restoring `required`, so the row keeps its asterisk (before the fix: label said optional, the server refused the empty city) | rig (disposable wp-env) |
 | Classic: field relabelled | the carrier's non-empty field label wins (by design) | rig |
 | Block: city, state, postcode disabled, no carrier plugin, buyer in the base country | order placed | rig |
 | Block: same, with a framework shipping plugin, buyer in the base country | works since #2180 — order placed; the city is shown and required, state and postcode stay hidden (before the fix: the order could not be placed and nothing was shown). Measured with a flat rate; the carrier's own pickup order was not placed | rig (disposable wp-env) |
