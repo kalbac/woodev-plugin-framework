@@ -419,8 +419,8 @@ if ( ! class_exists( 'Woodev_REST_API_Settings_Page' ) ) :
 		/**
 		 * Runs one «Инструменты» tool (#505) through {@see \Woodev\Framework\Shipping\Settings\Shipping_Tools_Registry}.
 		 *
-		 * Mirrors {@see self::test_connection()}: finds the declaring tools
-		 * section on the targeted provider, scopes the POSTed args to the
+		 * Mirrors {@see self::test_connection()}: finds the button the targeted
+		 * provider's sections declare, scopes the POSTed args to the
 		 * tool's own declared selector names (a crafted request must not reach
 		 * anything else — the registry re-applies the same allow-list, this is
 		 * defense in depth, not the only gate), and catches `\Throwable` around
@@ -446,19 +446,17 @@ if ( ! class_exists( 'Woodev_REST_API_Settings_Page' ) ) :
 				);
 			}
 
-			// Find the tool itself, by id: in a tools section (a registry tool) or among an ordinary section's
-			// action and field buttons (which belong to this tab and are not in the registry). The route names no section, so
-			// an id declared twice is ambiguous: refuse it rather than run whichever section comes first.
-			$tool      = null;
-			$is_action = false;
-			$matches   = 0;
+			// Find the button itself, by id, among everything the tab declares: a tools block's entries and an ordinary
+			// section's action and field buttons. The route names no section, so an id declared twice is ambiguous: refuse it
+			// rather than run whichever section comes first.
+			$tool    = null;
+			$matches = 0;
 			foreach ( $provider->get_sections() as $section ) {
 				foreach ( $section->get_runnable_tools() as $candidate ) {
 					if ( $candidate->get_id() === $tool_id ) {
 						++$matches;
 						if ( null === $tool ) {
-							$tool      = $candidate;
-							$is_action = ! $section->is_tools();
+							$tool = $candidate;
 						}
 					}
 				}
@@ -488,7 +486,7 @@ if ( ! class_exists( 'Woodev_REST_API_Settings_Page' ) ) :
 
 			try {
 				$registry = \Woodev\Framework\Shipping\Settings\Shipping_Tools_Registry::instance();
-				$result   = $is_action ? $registry->execute( $tool, $args ) : $registry->run( $tool_id, $args );
+				$result   = $registry->execute( $tool, $args );
 			} catch ( \Throwable $e ) {
 				error_log( sprintf( '[woodev] shipping tool run failed for %s/%s: %s', $provider_id, $tool_id, \Woodev_API_Base::redact_secret_log_text( $e->getMessage(), [], true ) ) ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- diagnostic for an unexpected callback failure.
 				return new WP_Error(

@@ -311,7 +311,7 @@ final class Settings_Page_Registry {
 				// controlled -- it is not, reflection and unserialisation both bypass the
 				// private constructor -- but because the ACCESSORS now filter to their own
 				// declared types: Settings_Provider::get_sections() to Settings_Section, and
-				// Settings_Section::get_tools() to Shipping_Tool. A wrong-class value cannot
+				// Settings_Section::get_tools() to Settings_Action. A wrong-class value cannot
 				// reach this loop.
 				//
 				// An object of the RIGHT class that was never constructed still fatals on its
@@ -418,8 +418,8 @@ final class Settings_Page_Registry {
 	 *
 	 * @since 2.1.38
 	 *
-	 * @param array<string,array<string,mixed>>                                $fields  the section's field schemas, by setting id.
-	 * @param array<string, \Woodev\Framework\Shipping\Settings\Shipping_Tool> $actions setting id => button.
+	 * @param array<string,array<string,mixed>> $fields  the section's field schemas, by setting id.
+	 * @param array<string, Settings_Action>    $actions setting id => button.
 	 * @return array<string,array<string,mixed>>
 	 */
 	private static function add_field_actions( array $fields, array $actions ): array {

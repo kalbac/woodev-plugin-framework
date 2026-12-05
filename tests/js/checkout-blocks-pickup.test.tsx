@@ -1868,6 +1868,40 @@ describe( 'PickupPicker — a cart with no resolved locality (#1110)', () => {
 	} );
 } );
 
+describe( 'createHost — the map geocodes city plus region, so a namesake city cannot win (#1434)', () => {
+	const RU_STATES = { 'RU-KYA': 'Красноярский край', 'RU-MOW': 'Москва' };
+
+	const hostFor = ( city: string, state: string, states: Record< string, string > = {} ): PickupSessionHost => {
+		mockStore.shipping = { ...HOME, city, state };
+		( window as unknown as { wc: Record< string, unknown > } ).wc.wcSettings = {
+			getSetting: ( name: string, fallback: unknown ) => ( name === 'countryData' ? { RU: { states } } : fallback ),
+		};
+
+		return createHost( {
+			data,
+			field: data.fields![ 0 ],
+			config,
+			trigger: null,
+			onClose: () => undefined,
+		} );
+	};
+
+	it.each( [
+		[ 'the state’s label, never its code', 'Берёзовка', 'RU-KYA', RU_STATES, 'Берёзовка, Красноярский край' ],
+		[ 'a typed region where the country lists none', ' Берёзовка ', ' Красноярский край ', {}, 'Берёзовка, Красноярский край' ],
+		[ 'no region that repeats the city', 'москва', 'RU-MOW', RU_STATES, 'москва' ],
+		[ 'the city alone when no state is chosen', 'Казань', '', RU_STATES, 'Казань' ],
+		[ 'no code the list does not hold', 'Казань', 'RU-XXX', RU_STATES, 'Казань' ],
+		[ 'nothing for a blank city', '  ', 'RU-KYA', RU_STATES, '' ],
+	] )( 'sends %s', ( _case, city, state, states, expected ) => {
+		expect( hostFor( city, state, states ).getGeocodeQuery() ).toBe( expected );
+	} );
+
+	it( 'keeps the locality the bare city, which the address search relies on', () => {
+		expect( hostFor( 'Берёзовка', 'RU-KYA', RU_STATES ).getLocality() ).toBe( 'Берёзовка' );
+	} );
+} );
+
 describe( 'PickupPicker — a required point blocks the order', () => {
 	it( 'sets a hidden validation error while our rate has no point, and shows it once WooCommerce reveals it', () => {
 		renderPicker();

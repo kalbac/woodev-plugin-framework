@@ -34,11 +34,14 @@
 # that actually touches the relevant sources.
 #
 # IN A LINKED WORKTREE (#1057) the build and the «Assets build parity» check run only when
-# the pushed range touches the build's own inputs: src/, package.json, package-lock.json or
-# tsconfig.json (there is no webpack config in the repo — wp-scripts defaults). A worktree
-# build cannot match CI's anyway (rule 1 above), so on a PHP-only push it was pure noise that
-# forced `--no-verify`. The catalogue gates are unchanged: they run whenever src/ or woodev/
-# changed. The primary checkout behaves exactly as before.
+# the pushed range touches the bundles' own inputs: src/, package.json, package-lock.json,
+# tsconfig.json (there is no webpack config in the repo — wp-scripts defaults) or one of the
+# woodev/ files that src/ imports (`bundle_imports` below). A worktree build cannot match
+# CI's anyway (rule 1 above), so on a PHP-only push it was pure noise that forced
+# `--no-verify`. When the build is skipped but a hand-written css/js under woodev/ changed,
+# `lint:min` checks its `.min` sibling (#2118): it minifies file by file, so a worktree gives
+# the same answer as CI, in about a second. The catalogue gates run whenever src/ or woodev/
+# changed.
 #
 # Enable once per clone:  git config core.hooksPath .githooks
 # Escape hatch (do not make it a habit): git push --no-verify
@@ -47,9 +50,29 @@ set -e
 repo_root=$(git rev-parse --show-toplevel)
 cd "$repo_root"
 
+# Files under woodev/ that src/ imports, so they end up inside a bundle.
+# tests/js/pre-push-hook.test.js fails when src/ imports one that is missing here.
+bundle_imports='
+woodev/marketplace/assets/css/admin/woodev-dialog.css
+woodev/shipping-method/assets/css/frontend/location.css
+woodev/shipping-method/assets/js/frontend/location-typeahead.js
+woodev/shipping-method/checkout/blocks/shipping-locality/block.json
+woodev/shipping-method/checkout/blocks/shipping-locality-billing/block.json
+woodev/shipping-method/checkout/blocks/shipping-pickup/block.json
+'
+
+# True when the range $1..$2 changed any of the remaining arguments (git pathspecs).
+range_touches() {
+	from=$1
+	to=$2
+	shift 2
+	git diff --name-only "$from" "$to" -- "$@" | grep -q .
+}
+
 zero='0000000000000000000000000000000000000000'
 relevant=0
 build_relevant=0
+min_relevant=0
 build_skipped=0
 
 # A linked worktree has its own git dir, distinct from the common one. One of the two is
@@ -73,14 +96,18 @@ while read -r _local_ref local_sha _remote_ref remote_sha; do
 
 	[ -n "$base" ] || continue
 
-	if git diff --name-only "$base" "$local_sha" -- src woodev ':(exclude)woodev/assets/build' \
-		| grep -q .; then
+	if range_touches "$base" "$local_sha" src woodev ':(exclude)woodev/assets/build'; then
 		relevant=1
 	fi
 
-	if git diff --name-only "$base" "$local_sha" -- src package.json package-lock.json tsconfig.json \
-		| grep -q .; then
+	# $bundle_imports is split into one pathspec per file on purpose.
+	if range_touches "$base" "$local_sha" src package.json package-lock.json tsconfig.json $bundle_imports; then
 		build_relevant=1
+	fi
+
+	# Hand-written assets and their .min siblings.
+	if range_touches "$base" "$local_sha" 'woodev/*.js' 'woodev/*.css' ':(exclude)woodev/assets/build'; then
+		min_relevant=1
 	fi
 done
 
@@ -88,7 +115,7 @@ if [ "$relevant" -eq 0 ]; then
 	exit 0
 fi
 
-printf 'pre-push: sources under src/ or woodev/ changed — checking bundles and catalogue.\n'
+printf 'pre-push: sources under src/ or woodev/ changed — checking built assets and catalogue.\n'
 
 # Primary checkout: always build. Linked worktree: only when a build input changed (#1057).
 if [ "$in_worktree" -eq 0 ] || [ "$build_relevant" -eq 1 ]; then
@@ -98,13 +125,13 @@ if [ "$in_worktree" -eq 0 ] || [ "$build_relevant" -eq 1 ]; then
 	fi
 
 	# The exact question CI's "Assets build parity" job asks: does a fresh build reproduce
-	# what is committed?
-	stale=$(git status --porcelain -- woodev/assets/build)
+	# what is committed? The same paths too: the bundles and every minified sibling.
+	stale=$(git status --porcelain -- woodev/assets/build '*.min.js' '*.min.css')
 
 	if [ -n "$stale" ]; then
-		printf '\npre-push: REFUSED — the build changed committed bundles, so this push would fail\n'
+		printf '\npre-push: REFUSED — the build changed committed assets, so this push would fail\n'
 		printf '          CI'"'"'s "Assets build parity" job:\n\n%s\n\n' "$stale"
-		printf '          Commit the rebuilt bundles (primary checkout only) and push again.\n'
+		printf '          Commit the rebuilt files (bundles: primary checkout only) and push again.\n'
 		exit 1
 	fi
 else
@@ -112,18 +139,25 @@ else
 	printf 'pre-push: linked worktree, no build input changed — skipping the bundle build.\n'
 fi
 
+gates='lint:i18n lint:i18n-sources lint:mo lint:js-i18n'
+
+# A build rewrites the .min files and the check above covers them; without one, ask directly.
+if [ "$build_skipped" -eq 1 ] && [ "$min_relevant" -eq 1 ]; then
+	gates="lint:min $gates"
+fi
+
 # Read the EXIT CODE of each gate, never its last lines: s134 pushed a red `lint:i18n`
 # after reading `tail -3` of a `;`-chained run, where the failing lines had scrolled past.
 failed=''
 
-for gate in lint:i18n lint:i18n-sources lint:mo lint:js-i18n; do
+for gate in $gates; do
 	if ! npm run "$gate" >/dev/null 2>&1; then
 		failed="$failed $gate"
 	fi
 done
 
 if [ -n "$failed" ]; then
-	printf '\npre-push: REFUSED — catalogue gate(s) failed:%s\n\n' "$failed"
+	printf '\npre-push: REFUSED — gate(s) failed:%s\n\n' "$failed"
 
 	for gate in $failed; do
 		# ⚠ `printf '--- ...'` is not portable: a format string starting with `--` is read
@@ -134,14 +168,15 @@ if [ -n "$failed" ]; then
 		printf '\n'
 	done
 
-	printf '          These are the same gates CI runs (#771, #791). Fix them here, not in a\n'
+	printf '          CI checks the same things (#771, #791, and "Assets build parity" for\n'
+	printf '          lint:min: `npm run build:min` rewrites the files). Fix them here, not in a\n'
 	printf '          follow-up commit on the PR.\n'
 	exit 1
 fi
 
 if [ "$build_skipped" -eq 1 ]; then
-	printf 'pre-push: the catalogue is complete (bundle build skipped — no build input changed).\n'
+	printf 'pre-push: the checks passed (bundle build skipped — no build input changed).\n'
 else
-	printf 'pre-push: bundles reproduce and the catalogue is complete.\n'
+	printf 'pre-push: built assets reproduce and the catalogue is complete.\n'
 fi
 exit 0
