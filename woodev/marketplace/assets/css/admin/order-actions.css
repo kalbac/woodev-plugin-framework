@@ -19,18 +19,17 @@
 	display: flex;
 }
 
-.wp-core-ui .woodev-mp-unit-actions .button.woodev-mp-icon-button {
+.woodev-mp-unit-actions .woodev-mp-icon-button {
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
 	width: 36px;
-	min-width: 36px;
 	height: 34px;
-	min-height: 34px;
 	margin: 0;
 	padding: 0;
 	border: 0;
 	border-radius: 0;
+	cursor: pointer;
 }
 
 .woodev-mp-icon-button .dashicons {
@@ -40,27 +39,35 @@
 	line-height: 18px;
 }
 
-.wp-core-ui .woodev-mp-unit-actions .button.woodev-mp-icon-button.is-go {
+.woodev-mp-unit-actions .woodev-mp-icon-button.is-go {
 	background: #c6e1c6;
 	color: #2c4700;
 }
 
-.wp-core-ui .woodev-mp-unit-actions .button.woodev-mp-icon-button.is-stop {
+.woodev-mp-unit-actions .woodev-mp-icon-button.is-stop {
 	background: #f7e1e1;
 	color: #8a2424;
 }
 
-.wp-core-ui .woodev-mp-unit-actions .button.woodev-mp-icon-button.is-neutral {
+.woodev-mp-unit-actions .woodev-mp-icon-button.is-neutral {
 	background: #e5e5e5;
 	color: #454545;
 }
 
-.wp-core-ui .woodev-mp-unit-actions .button.woodev-mp-icon-button:not( :disabled ):hover,
-.wp-core-ui .woodev-mp-unit-actions .button.woodev-mp-icon-button:not( :disabled ):focus-visible {
+.woodev-mp-unit-actions .woodev-mp-icon-button:not( :disabled ):hover {
 	box-shadow: inset 0 0 0 999px rgba( 0, 0, 0, 0.07 );
 }
 
-.wp-core-ui .woodev-mp-unit-actions .button.woodev-mp-icon-button:disabled {
+/* The ring is inside the button: the group clips everything outside it, as the row actions of «Заказы доставки» found. */
+.woodev-mp-unit-actions .woodev-mp-icon-button:focus-visible {
+	box-shadow: inset 0 0 0 2px var( --wp-admin-theme-color, currentColor );
+	outline: 2px solid transparent;
+	outline-offset: -2px;
+}
+
+/* Off, it keeps its colour and only fades. */
+.woodev-mp-unit-actions .woodev-mp-icon-button:disabled {
+	cursor: default;
 	opacity: 0.55;
 }
 

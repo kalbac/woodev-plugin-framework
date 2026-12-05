@@ -3741,6 +3741,10 @@ msgstr ""
 msgid "У товара нет категории, поэтому кнопка «Связать все товары по артикулу» ищет карточки маркетплейса для всех товаров магазина, а не только для этого."
 msgstr ""
 
+#: woodev/marketplace/admin/product/class-panel-view.php
+msgid "Нажмите, чтобы посмотреть замечание"
+msgstr ""
+
 #. translators: %s: marketplace name.
 #: marketplace/admin/product/class-panel-view.php:634
 #, php-format

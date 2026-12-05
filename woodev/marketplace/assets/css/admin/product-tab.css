@@ -340,6 +340,12 @@ button.woodev-mp-badge--problem:focus {
 	color: #4a2900;
 }
 
+button.woodev-mp-badge--error:hover,
+button.woodev-mp-badge--error:focus {
+	background: #de8a8a;
+	color: #420000;
+}
+
 .woodev-mp-badge__icon {
 	flex: 0 0 auto;
 	width: 12px;
@@ -654,8 +660,9 @@ button.woodev-mp-badge--problem:focus {
 .woodev-mp-tab .woodev-mp-variations .woodev-mp-variations__reason {
 	display: -webkit-box;
 	overflow: hidden;
-	width: 22ch;
+	max-width: 22ch;
 	margin-top: 4px;
+	overflow-wrap: anywhere;
 	color: #50575e;
 	font-size: 12px;
 	line-height: 1.4;

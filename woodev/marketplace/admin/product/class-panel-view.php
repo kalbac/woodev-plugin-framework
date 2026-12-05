@@ -1423,14 +1423,15 @@ final class Panel_View {
 		$title = sprintf( /* translators: %s: marketplace name. */ __( 'Замечание: %s', 'woodev-plugin-framework' ), $this->names->name() );
 
 		return sprintf(
-			'<button type="button" class="woodev-mp-badge woodev-mp-badge--%1$s woodev-mp-badge--button" data-woodev-mp-dialog aria-haspopup="dialog"><span class="woodev-mp-badge__label">%2$s</span><span class="woodev-mp-badge__icon woodev-mp-badge__icon--problem" aria-hidden="true"></span></button><template data-title="%3$s"><p class="%4$s">%5$s</p></template><span class="woodev-mp-variations__reason" title="%6$s">%7$s</span>',
+			'<button type="button" class="woodev-mp-badge woodev-mp-badge--%1$s woodev-mp-badge--button" data-woodev-mp-dialog title="%8$s" aria-haspopup="dialog"><span class="woodev-mp-badge__label">%2$s</span><span class="woodev-mp-badge__icon woodev-mp-badge__icon--problem" aria-hidden="true"></span></button><template data-title="%3$s"><p class="%4$s">%5$s</p></template><span class="woodev-mp-variations__reason" title="%6$s">%7$s</span>',
 			esc_attr( $tone ),
 			esc_html( $badge['label'] ),
 			esc_attr( $title ),
 			esc_attr( $this->note_class( $note ) ),
 			nl2br( esc_html( $note->text() ) ),
 			esc_attr( $note->text() ),
-			esc_html( $note->text() )
+			esc_html( $note->text() ),
+			esc_attr__( 'Нажмите, чтобы посмотреть замечание', 'woodev-plugin-framework' )
 		);
 	}
 

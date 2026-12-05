@@ -350,6 +350,18 @@ final class Site_Products_Activity {
 
 		$text = wp_strip_all_tags( Sync_Reason_Text::sentence( new Sync_Reason( $code, [ 'message' => (string) $send['last_error'] ] ) ) );
 
+		return self::fit( $text );
+	}
+
+	/**
+	 * Cuts a process text to what the table accepts; the engine refuses a longer one and the whole list with it.
+	 *
+	 * @since 2.1.43
+	 *
+	 * @param string $text Text.
+	 * @return string
+	 */
+	private static function fit( string $text ): string {
 		return mb_strlen( $text ) > Activity_Normalizer::MAX_TEXT_LENGTH ? mb_substr( $text, 0, Activity_Normalizer::MAX_TEXT_LENGTH - 1 ) . '…' : $text;
 	}
 
@@ -375,7 +387,8 @@ final class Site_Products_Activity {
 	}
 
 	/**
-	 * Groups the variations' processes by label and state.
+	 * Groups the variations' processes by label and state. A group that failed also says why: the parent's row is closed over its
+	 * variations, so the count alone would leave its badge without a reason.
 	 *
 	 * @param array<int,array<string,mixed>> $children Activity of the variations.
 	 * @return array<int,array<string,mixed>>
@@ -388,11 +401,16 @@ final class Site_Products_Activity {
 				$key = $process['label'] . '|' . $process['state'];
 
 				$groups[ $key ] = $groups[ $key ] ?? [
-					'label' => $process['label'],
-					'state' => $process['state'],
-					'count' => 0,
+					'label'   => $process['label'],
+					'state'   => $process['state'],
+					'count'   => 0,
+					'reasons' => [],
 				];
 				++$groups[ $key ]['count'];
+
+				if ( 'failed' === $process['state'] && '' !== $process['text'] ) {
+					$groups[ $key ]['reasons'][ $process['text'] ] = $process['text'];
+				}
 			}
 		}
 
@@ -400,7 +418,13 @@ final class Site_Products_Activity {
 
 		foreach ( array_values( $groups ) as $index => $group ) {
 			/* translators: %d: number of variations. */
-			$text        = sprintf( _n( '%d вариант', '%d вариантов', $group['count'], 'woodev-plugin-framework' ), $group['count'] );
+			$text = sprintf( _n( '%d вариант', '%d вариантов', $group['count'], 'woodev-plugin-framework' ), $group['count'] );
+
+			if ( [] !== $group['reasons'] ) {
+				// One reason to a line: the badge's tooltip keeps the breaks.
+				$text = self::fit( $text . ': ' . implode( "\n", $group['reasons'] ) );
+			}
+
 			$processes[] = $this->process( 'group-' . $index, $group['state'], $group['label'], $text );
 		}
 

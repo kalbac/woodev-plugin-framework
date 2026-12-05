@@ -727,7 +727,7 @@ final class PanelViewTest extends TestCase {
 		$html                 = $this->render_tab( [ $block ], [] );
 
 		$escaped = 'Ошибка &lt;img src=x onerror=alert(1)&gt; от «маркетплейса»';
-		$this->assertStringContainsString( '<button type="button" class="woodev-mp-badge woodev-mp-badge--problem woodev-mp-badge--button" data-woodev-mp-dialog aria-haspopup="dialog">', $html, 'A note that wants attention opens on a click.' );
+		$this->assertStringContainsString( '<button type="button" class="woodev-mp-badge woodev-mp-badge--problem woodev-mp-badge--button" data-woodev-mp-dialog title="Нажмите, чтобы посмотреть замечание" aria-haspopup="dialog">', $html, 'A note that wants attention opens on a click and says so.' );
 		$this->assertStringContainsString( '<template data-title="Замечание: Fake"><p class="woodev-mp-issue woodev-mp-issue--warning">' . $escaped . '</p></template><span class="woodev-mp-variations__reason" title="' . $escaped . '">' . $escaped . '</span>', $html, 'The reason is readable under the badge and whole in the dialog.' );
 		$this->assertStringContainsString( '<p class="woodev-mp-issue woodev-mp-issue--error">Отклонена</p></template>', $html );
 		$this->assertStringContainsString( '<span class="woodev-mp-badge woodev-mp-badge--ok tips" tabindex="0" data-tip="Проверяется"', $html );

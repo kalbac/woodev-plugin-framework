@@ -266,7 +266,9 @@ final class Seller_Action_Buttons {
 			];
 			$name    = '' === $off_reason ? $action->label() : $action->label() . ': ' . $off_reason;
 			$content = '<span class="dashicons dashicons-' . esc_attr( $action->icon() ) . '" aria-hidden="true"></span>';
-			$class  .= ' woodev-mp-icon-button ' . ( $tones[ $action->tone() ] ?? 'is-neutral' );
+			// Not WordPress's `.button`: its disabled rule repaints with `!important` and takes the tone away, and it draws no focus ring
+			// inside a clipping group.
+			$class   = 'woodev-mp-icon-button ' . ( $tones[ $action->tone() ] ?? 'is-neutral' );
 			$naming  = ' aria-label="' . esc_attr( $name ) . '"' . ( '' === $off_reason ? ' title="' . esc_attr( $name ) . '"' : '' );
 			// A disabled button gets no hover, so the tooltip of an off button is its wrapper's.
 			$off_title = $name;

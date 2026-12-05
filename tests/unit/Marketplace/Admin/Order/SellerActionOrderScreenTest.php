@@ -442,7 +442,7 @@ final class SellerActionOrderScreenTest extends TestCase {
 		$this->assertSame( 4, substr_count( $html, '<button ' ), '«Вручён» and «Код маркировки» for each of the two units.' );
 		$this->assertSame( 2, substr_count( $html, 'aria-disabled="true"' ), 'One of the two is off for each unit.' );
 		$this->assertStringContainsString( 'title="Вручён: В статусе «Статус confirm» это действие недоступно."', $html, 'An icon button names itself and says why it is off.' );
-		$this->assertSame( 4, substr_count( $html, 'woodev-mp-icon-button' ), 'The buttons of a unit are icons, so they stay in one row.' );
+		$this->assertSame( 4, substr_count( $html, 'class="woodev-mp-icon-button is-' ), 'The buttons of a unit are icons of their own, not WordPress\'s `.button`, whose disabled rule takes the tone away.' );
 		$this->assertSame( 2, substr_count( $html, '<span class="woodev-mp-unit-actions">' ), 'One group for each unit.' );
 		$this->assertStringContainsString( 'aria-label="Вручён" title="Вручён"', $html );
 		$this->assertStringNotContainsString( '>Вручён<', $html );
