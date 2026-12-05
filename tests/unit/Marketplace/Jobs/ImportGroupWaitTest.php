@@ -30,6 +30,7 @@ use Woodev\Tests\Unit\Marketplace\Data\Support\Sqlite_Tables;
 use Woodev\Tests\Unit\Marketplace\Support\Export_Test_Case;
 use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace\Scripted_Card_Importer;
 use Woodev\Tests\Unit\Marketplace\Support\Fake_Shop;
+use Woodev\Tests\Unit\Marketplace\Support\Sqlite_Options;
 
 /**
  * @covers \Woodev\Framework\Marketplace\Jobs\Import_Jobs
@@ -37,6 +38,8 @@ use Woodev\Tests\Unit\Marketplace\Support\Fake_Shop;
  * @covers \Woodev\Framework\Marketplace\Jobs\Import_Scheduler
  */
 final class ImportGroupWaitTest extends Export_Test_Case {
+	use Sqlite_Options;
+
 	private const HOOK   = 'woodev_fake_seller_import_cards';
 	private const PREFIX = 'fake_seller_';
 	private const GROUP  = 'model-7';
@@ -118,25 +121,7 @@ final class ImportGroupWaitTest extends Export_Test_Case {
 				);
 			}
 		);
-		Functions\when( 'get_option' )->alias(
-			function ( string $name, $fallback = false ) {
-				return array_key_exists( $name, $this->options ) ? $this->options[ $name ] : $fallback;
-			}
-		);
-		Functions\when( 'update_option' )->alias(
-			function ( string $name, $value ): bool {
-				$this->options[ $name ] = $value;
-
-				return true;
-			}
-		);
-		Functions\when( 'delete_option' )->alias(
-			function ( string $name ): bool {
-				unset( $this->options[ $name ] );
-
-				return true;
-			}
-		);
+		$this->install_options( $this->db );
 	}
 
 	protected function tearDown(): void {
@@ -186,7 +171,7 @@ final class ImportGroupWaitTest extends Export_Test_Case {
 			$this->job_gate(),
 			$this->marketplace,
 			$this->importer(),
-			$this->notes(),
+			$this->claimed_notes( $this->notes() ),
 			new Import_Scheduler( $this->names() ),
 			$this->classifier,
 			$this->ring(),
@@ -201,7 +186,7 @@ final class ImportGroupWaitTest extends Export_Test_Case {
 		return new Card_Import(
 			$this->links(),
 			new Card_Linker( $this->links() ),
-			$this->notes(),
+			$this->claimed_notes( $this->notes() ),
 			new Effective_Settings(
 				Sqlite_Tables::MARKETPLACE_ID,
 				function ( string $name, $fallback = false ) {

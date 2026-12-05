@@ -330,12 +330,14 @@ final class Link_Report_Store {
 	 * Removes the import note of one article, after a later import of it succeeded.
 	 *
 	 * @since 2.1.6
+	 * @since 2.1.39 `$writes`.
 	 *
-	 * @param int    $account_id Account id.
-	 * @param string $offer_id   Article of the card.
+	 * @param int                 $account_id Account id.
+	 * @param string              $offer_id   Article of the card.
+	 * @param Claimed_Writes|null $writes     The claimed writes of the run, or null.
 	 * @return void
 	 */
-	public function clear_import_note( int $account_id, string $offer_id ): void {
+	public function clear_import_note( int $account_id, string $offer_id, ?Claimed_Writes $writes = null ): void {
 		$notes = array_values(
 			array_filter(
 				$this->import_notes( $account_id ),
@@ -345,7 +347,7 @@ final class Link_Report_Store {
 			)
 		);
 
-		$this->store_list( $this->import_notes_option( $account_id ), $notes );
+		$this->store_list( $this->import_notes_option( $account_id ), $notes, $writes );
 	}
 
 	/**

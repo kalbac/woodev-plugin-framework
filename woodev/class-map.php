@@ -444,6 +444,7 @@ return [
 	'Woodev\\Framework\\Marketplace\\Jobs\\Card_List_Event_Handler' => 'woodev/marketplace/jobs/class-card-list-event-handler.php',
 	'Woodev\\Framework\\Marketplace\\Jobs\\Check_Parts_Runner' => 'woodev/marketplace/jobs/class-check-parts-runner.php',
 	'Woodev\\Framework\\Marketplace\\Jobs\\Claim_Lost' => 'woodev/marketplace/jobs/class-claim-lost.php',
+	'Woodev\\Framework\\Marketplace\\Jobs\\Claimed_Import_Notes' => 'woodev/marketplace/jobs/class-claimed-import-notes.php',
 	'Woodev\\Framework\\Marketplace\\Jobs\\Drain_Events_Runner' => 'woodev/marketplace/jobs/class-drain-events-runner.php',
 	'Woodev\\Framework\\Marketplace\\Jobs\\Drain_Scheduler' => 'woodev/marketplace/jobs/class-drain-scheduler.php',
 	'Woodev\\Framework\\Marketplace\\Jobs\\Error_Classifier' => 'woodev/marketplace/jobs/interface-error-classifier.php',

@@ -27,6 +27,7 @@ use Woodev\Tests\Unit\Marketplace\Data\Support\Sqlite_Tables;
 use Woodev\Tests\Unit\Marketplace\Support\Export_Test_Case;
 use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace\Fake_Remote_Exception;
 use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace\Scripted_Card_Importer;
+use Woodev\Tests\Unit\Marketplace\Support\Sqlite_Options;
 
 /**
  * @covers \Woodev\Framework\Marketplace\Jobs\Import_Jobs
@@ -34,6 +35,8 @@ use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace\Scripted_Card_Importe
  * @covers \Woodev\Framework\Marketplace\Jobs\Import_Scheduler
  */
 final class ImportJobsTest extends Export_Test_Case {
+	use Sqlite_Options;
+
 	private const HOOK   = 'woodev_fake_seller_import_cards';
 	private const PREFIX = 'fake_seller_';
 	private const GIVE_UP = 'Не удалось импортировать карточку. Попробуйте ещё раз позже.';
@@ -159,25 +162,7 @@ final class ImportJobsTest extends Export_Test_Case {
 		$this->next_id       = 900;
 		$this->importer      = new Scripted_Card_Importer();
 
-		Functions\when( 'get_option' )->alias(
-			function ( string $name, $fallback = false ) {
-				return array_key_exists( $name, $this->options ) ? $this->options[ $name ] : $fallback;
-			}
-		);
-		Functions\when( 'update_option' )->alias(
-			function ( string $name, $value ): bool {
-				$this->options[ $name ] = $value;
-
-				return true;
-			}
-		);
-		Functions\when( 'delete_option' )->alias(
-			function ( string $name ): bool {
-				unset( $this->options[ $name ] );
-
-				return true;
-			}
-		);
+		$this->install_options( $this->db );
 		Functions\when( 'wc_get_product_id_by_sku' )->alias(
 			function ( string $sku ): int {
 				return $this->by_sku[ $sku ] ?? 0;
@@ -214,7 +199,7 @@ final class ImportJobsTest extends Export_Test_Case {
 	 * @return Import_Jobs
 	 */
 	private function jobs(): Import_Jobs {
-		$notes  = $this->notes();
+		$notes  = $this->claimed_notes( $this->notes() );
 		$import = new Card_Import(
 			$this->links(),
 			new Card_Linker( $this->links() ),
@@ -502,8 +487,8 @@ final class ImportJobsTest extends Export_Test_Case {
 
 		$this->jobs()->import_cards( $this->account_id, [ 'A-1', 'A-2', 'A-3' ], 0 );
 
-		// The read (1), then each card (3) and each image (3).
-		$this->assertSame( 7, $this->renewals() );
+		// The read (1), then each card (3), each image (3) and the write that clears each card's note (3).
+		$this->assertSame( 10, $this->renewals() );
 		$this->assertSame( 3, $this->downloaded );
 	}
 
@@ -554,6 +539,86 @@ final class ImportJobsTest extends Export_Test_Case {
 		$this->jobs()->import_cards( $this->account_id, [ 'A-1', 'A-2', 'A-3' ], 0 );
 
 		$this->assertSame( [ 'A-1' ], $this->linked(), 'the card before the takeover is done, nothing after it' );
+		$this->assertSame( Job_Gate::BUSY_DELAY, $this->scheduler->of( self::HOOK )[0]['delay'] );
+	}
+
+	/**
+	 * A card that fails after another run took the claim: that run's notes stay, the technical reason is still logged and the
+	 * batch comes back later (#2188).
+	 *
+	 * @return void
+	 */
+	public function test_a_card_failure_after_a_takeover_keeps_the_new_owners_notes(): void {
+		$this->importer->after_read = function (): void {
+			$this->db->before_query_pattern = '/^INSERT INTO \S*options.*import_notes_/s';
+			$this->db->before_query         = function (): void {
+				$this->new_owner_takes_over( 'A-1' );
+			};
+		};
+		$this->refused['A-1']       = 'WooCommerce refused.';
+
+		$this->jobs()->import_cards( $this->account_id, [ 'A-1', 'A-2' ], 0 );
+
+		$this->assert_the_new_owners_note_stays( 'A-1' );
+		$this->assertStringContainsString( 'WooCommerce refused.', implode( "\n", $this->log ) );
+		$this->assertSame( [], $this->linked(), 'nothing after the lost claim' );
+	}
+
+	/**
+	 * A claim taken over right before a note is removed: the statement carries the claim and removes nothing (#2188).
+	 *
+	 * @return void
+	 */
+	public function test_a_takeover_before_a_note_is_cleared_keeps_the_new_owners_note(): void {
+		$this->notes()->set_import_note( $this->account_id, 'A-1', 'older' );
+
+		$this->db->before_query_pattern = '/^DELETE FROM \S*options.*import_notes_/s';
+		$this->db->before_query         = function (): void {
+			$this->new_owner_takes_over( 'A-1' );
+		};
+
+		$this->jobs()->import_cards( $this->account_id, [ 'A-1' ], 0 );
+
+		$this->assert_the_new_owners_note_stays( 'A-1' );
+	}
+
+	/**
+	 * A run that gives up after another run took the claim writes no note over that run's (#2188).
+	 *
+	 * @return void
+	 */
+	public function test_a_give_up_after_a_takeover_keeps_the_new_owners_notes(): void {
+		$this->db->before_query_pattern = '/^INSERT INTO \S*options.*import_notes_/s';
+		$this->db->before_query         = function (): void {
+			$this->new_owner_takes_over( 'A-1' );
+		};
+		$this->importer->failure        = Fake_Remote_Exception::of( Remote_Error::FAIL, 'denied' );
+
+		$this->jobs()->import_cards( $this->account_id, [ 'A-1', 'A-2' ], 0 );
+
+		$this->assert_the_new_owners_note_stays( 'A-1' );
+	}
+
+	/**
+	 * Lets another run take the account claim over and write its own note.
+	 *
+	 * @param string $article Article.
+	 * @return void
+	 */
+	private function new_owner_takes_over( string $article ): void {
+		$this->take_over();
+		$this->notes()->set_import_note( $this->account_id, $article, 'newer' );
+	}
+
+	/**
+	 * The new owner's note is the only one, and the run that lost the claim comes back later.
+	 *
+	 * @param string $article Article.
+	 * @return void
+	 */
+	private function assert_the_new_owners_note_stays( string $article ): void {
+		$this->assertSame( [ $article ], array_column( $this->notes()->import_notes( $this->account_id ), 'offer_id' ) );
+		$this->assertSame( 'newer', $this->note( $article )['text'] );
 		$this->assertSame( Job_Gate::BUSY_DELAY, $this->scheduler->of( self::HOOK )[0]['delay'] );
 	}
 

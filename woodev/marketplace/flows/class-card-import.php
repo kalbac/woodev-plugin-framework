@@ -11,9 +11,9 @@ use Woodev\Framework\Marketplace\Account\Account;
 use Woodev\Framework\Marketplace\Catalog\Card_Content;
 use Woodev\Framework\Marketplace\Data\Claim_Fence;
 use Woodev\Framework\Marketplace\Data\Link_Record;
-use Woodev\Framework\Marketplace\Data\Link_Report_Store;
 use Woodev\Framework\Marketplace\Data\Wpdb_Link_Store;
 use Woodev\Framework\Marketplace\Jobs\Claim_Lost;
+use Woodev\Framework\Marketplace\Jobs\Claimed_Import_Notes;
 use Woodev\Framework\Marketplace\Links\Unit_Key;
 use Woodev\Framework\Marketplace\Settings\Effective_Settings;
 
@@ -64,8 +64,9 @@ defined( 'ABSPATH' ) || exit;
  * nothing is guessed). A product the import creates gets the adapter's candidate SKU, or none when another product holds it —
  * the merchant is told at the card and at the product.
  *
- * What the merchant should know goes into an import note ({@see Link_Report_Store::set_import_note()}); a successful import
- * clears the card's note. This class never talks to the marketplace; the card is already read.
+ * What the merchant should know goes into an import note ({@see Claimed_Import_Notes}); a successful import
+ * clears the card's note. A note is written under the run's claim, as the link is. This class never talks to the marketplace;
+ * the card is already read.
  *
  * @since 2.1.6
  */
@@ -97,7 +98,7 @@ final class Card_Import {
 	/**
 	 * Import notes.
 	 *
-	 * @var Link_Report_Store
+	 * @var Claimed_Import_Notes
 	 */
 	private $notes;
 
@@ -155,10 +156,11 @@ final class Card_Import {
 	 *
 	 * @since 2.1.6
 	 * @since 2.1.23 `$units`.
+	 * @since 2.1.39 `$notes` writes under the run's claim.
 	 *
 	 * @param Wpdb_Link_Store           $links    Links.
 	 * @param Card_Linker               $linker   Linker.
-	 * @param Link_Report_Store         $notes    Import notes.
+	 * @param Claimed_Import_Notes      $notes    Import notes.
 	 * @param Effective_Settings        $settings The shop's import settings.
 	 * @param Group_Assembler           $groups   Assembles the cards of one group into one variable product.
 	 * @param callable                  $start    `function ( Account, Card_Content, bool $create_categories, ?callable $prepare, ?string $sku ): \WC_Product`, `Product_Writer::start()`; `$prepare` is called on the unsaved product.
@@ -167,7 +169,7 @@ final class Card_Import {
 	 * @param Unit_Products|null        $units   Finds the products of units, for an adapter that sells them.
 	 * @param Import_Product_Notes|null $product_notes What the adapter says about a linked product ({@see Import_Product_Notes}), null for an adapter with nothing to say.
 	 */
-	public function __construct( Wpdb_Link_Store $links, Card_Linker $linker, Link_Report_Store $notes, Effective_Settings $settings, Group_Assembler $groups, callable $start, callable $complete, ?Import_Mapping $mapping = null, ?Unit_Products $units = null, ?Import_Product_Notes $product_notes = null ) {
+	public function __construct( Wpdb_Link_Store $links, Card_Linker $linker, Claimed_Import_Notes $notes, Effective_Settings $settings, Group_Assembler $groups, callable $start, callable $complete, ?Import_Mapping $mapping = null, ?Unit_Products $units = null, ?Import_Product_Notes $product_notes = null ) {
 		$this->links    = $links;
 		$this->linker   = $linker;
 		$this->notes    = $notes;
@@ -193,7 +195,7 @@ final class Card_Import {
 	 * @param callable|null $stored `function (): void`; called right after a new image was stored, for the run's budget.
 	 * @param callable|null $waits  `function ( string $article ): bool`; asked when the card's group has a half-made product, with the article of that product: true when the card that resumes it is still queued, so this card should wait for it. Without it such a card is skipped.
 	 * @return string One of the outcome constants of this class.
-	 * @throws Claim_Lost When a link write is refused because another run took the account claim.
+	 * @throws Claim_Lost When a link or note write is refused because another run took the account claim.
 	 * @throws \Throwable Whatever WooCommerce throws when it refuses a save; the caller notes it for this card.
 	 */
 	public function import( Account $account, Card_Content $content, Claim_Fence $fence, callable $renew, ?callable $stored = null, ?callable $waits = null ): string {
@@ -205,7 +207,7 @@ final class Card_Import {
 		}
 
 		if ( ! Unit_Key::fits( $article ) ) {
-			return $this->skipped( $account, $article, Card_Linker::message( Card_Linker::KEY_TOO_LONG ) ); // Before any write: no product either.
+			return $this->skipped( $account, $fence, $article, Card_Linker::message( Card_Linker::KEY_TOO_LONG ) ); // No product either.
 		}
 
 		$link = $this->links->find_by_offer_id( $account->id(), $article );
@@ -217,13 +219,13 @@ final class Card_Import {
 			$product = null === $this->units && null === $this->product_notes ? null : $this->product( $this->links->find_by_offer_id( $account->id(), $article )->wc_product_id() );
 
 			// The adapter is asked again, so a retry keeps a warning that still holds and drops one that was fixed.
-			$this->note( $account, $article, null === $product ? [] : array_merge( $this->unit_linked( $account, $product ), $this->adapter_notes( $account, $content, $product ) ) );
+			$this->note( $account, $fence, $article, null === $product ? [] : array_merge( $this->unit_linked( $account, $product ), $this->adapter_notes( $account, $content, $product ) ) );
 
 			return self::ALREADY_LINKED;
 		}
 
 		if ( ! empty( $card['archived'] ) || Link_Record::STATE_ARCHIVED === (string) ( $card['state'] ?? '' ) ) {
-			return $this->skipped( $account, $article, __( 'Карточка в архиве — не импортируем.', 'woodev-plugin-framework' ) );
+			return $this->skipped( $account, $fence, $article, __( 'Карточка в архиве — не импортируем.', 'woodev-plugin-framework' ) );
 		}
 
 		if ( null === $this->units ) {
@@ -233,7 +235,7 @@ final class Card_Import {
 			$matches = $found['pending'] > 0 ? [ $found['pending'] ] : $found['matches'];
 
 			if ( count( $matches ) > 1 ) {
-				return $this->skipped( $account, $article, self::ambiguous_text( $matches ) );
+				return $this->skipped( $account, $fence, $article, self::ambiguous_text( $matches ) );
 			}
 
 			$product = [] === $matches ? null : $this->product( $matches[0] );
@@ -371,7 +373,7 @@ final class Card_Import {
 		$article = (string) $content->card()['offer_id'];
 
 		if ( $product->is_type( 'variable' ) ) {
-			return $this->skipped( $account, $article, __( 'К вариативному товару нельзя привязать карточку. Выберите один из его вариантов через «Связать с…».', 'woodev-plugin-framework' ) );
+			return $this->skipped( $account, $fence, $article, __( 'К вариативному товару нельзя привязать карточку. Выберите один из его вариантов через «Связать с…».', 'woodev-plugin-framework' ) );
 		}
 
 		return $this->link( $account, $content, $this->groups->place( $account, $product, $content, $fence ), $fence, self::LINKED_EXISTING, [] );
@@ -412,7 +414,7 @@ final class Card_Import {
 		$group = $this->groups->group_of( $account, $content );
 
 		if ( null !== $group['product'] && Group_Assembler::BUILDING === $group['state'] ) {
-			return $this->group_building( $account, $content, $this->article_of( $account, $group['product'] ), $waits );
+			return $this->group_building( $account, $content, $this->article_of( $account, $group['product'] ), $fence, $waits );
 		}
 
 		if ( null !== $group['product'] ) {
@@ -461,13 +463,14 @@ final class Card_Import {
 	 * @param Account       $account Account.
 	 * @param Card_Content  $content Card.
 	 * @param string        $article Article of the half-made product: the card that resumes it.
+	 * @param Claim_Fence   $fence   The run's claim.
 	 * @param callable|null $waits   See {@see self::import()}.
 	 * @return string {@see self::WAITING} or {@see self::SKIPPED}.
 	 */
-	private function group_building( Account $account, Card_Content $content, string $article, ?callable $waits ): string {
+	private function group_building( Account $account, Card_Content $content, string $article, Claim_Fence $fence, ?callable $waits ): string {
 		/* translators: %s: article of another card of the same group */
 		$text    = sprintf( __( 'Импорт другой карточки этой группы (артикул %s) не завершён. Импортируйте сначала её, затем повторите.', 'woodev-plugin-framework' ), null === $this->units ? $article : $this->units->shown( $account->id(), $article ) );
-		$skipped = $this->skipped( $account, (string) $content->card()['offer_id'], $text );
+		$skipped = $this->skipped( $account, $fence, (string) $content->card()['offer_id'], $text );
 
 		return null !== $waits && call_user_func( $waits, $article ) ? self::WAITING : $skipped;
 	}
@@ -552,7 +555,7 @@ final class Card_Import {
 	 * @param string       $done     The outcome when the link is written.
 	 * @param string[]     $warnings What could not be set on a created product.
 	 * @return string
-	 * @throws Claim_Lost When the claim was taken over before the link was written.
+	 * @throws Claim_Lost When the claim was taken over before the link or its note was written.
 	 */
 	private function link( Account $account, Card_Content $content, \WC_Product $product, Claim_Fence $fence, string $done, array $warnings ): string {
 		$article = (string) $content->card()['offer_id'];
@@ -563,12 +566,12 @@ final class Card_Import {
 		}
 
 		if ( Card_Linker::LINKED !== $result ) {
-			return $this->skipped( $account, $article, Card_Linker::message( $result ) );
+			return $this->skipped( $account, $fence, $article, Card_Linker::message( $result ) );
 		}
 
 		$this->groups->parent_row( $account, $product, $content, $fence );
 
-		$this->note( $account, $article, array_merge( $warnings, $this->groups->notice( $account, $product, $content ), $this->unit_linked( $account, $product ), $this->adapter_notes( $account, $content, $product ) ) );
+		$this->note( $account, $fence, $article, array_merge( $warnings, $this->groups->notice( $account, $product, $content ), $this->unit_linked( $account, $product ), $this->adapter_notes( $account, $content, $product ) ) );
 
 		return $done;
 	}
@@ -588,16 +591,18 @@ final class Card_Import {
 	/**
 	 * Stores what the merchant should know about a card, or clears its note when there is nothing.
 	 *
-	 * @param Account  $account  Account.
-	 * @param string   $article  Article.
-	 * @param string[] $warnings Sentences.
+	 * @param Account     $account  Account.
+	 * @param Claim_Fence $fence    The run's claim.
+	 * @param string      $article  Article.
+	 * @param string[]    $warnings Sentences.
 	 * @return void
+	 * @throws Claim_Lost When the claim was taken over.
 	 */
-	private function note( Account $account, string $article, array $warnings ): void {
+	private function note( Account $account, Claim_Fence $fence, string $article, array $warnings ): void {
 		if ( [] === $warnings ) {
-			$this->notes->clear_import_note( $account->id(), $article );
+			$this->notes->clear( $account->id(), $fence, $article );
 		} else {
-			$this->notes->set_import_note( $account->id(), $article, implode( "\n", $warnings ) ); // One a line, so a tooltip can tell a repeated one.
+			$this->notes->set( $account->id(), $fence, $article, implode( "\n", $warnings ) ); // One a line, so a tooltip can tell a repeated one.
 		}
 	}
 
@@ -659,13 +664,15 @@ final class Card_Import {
 	/**
 	 * Leaves a card as it is and tells the merchant why.
 	 *
-	 * @param Account $account Account.
-	 * @param string  $article Article.
-	 * @param string  $text    The sentence the merchant reads.
+	 * @param Account     $account Account.
+	 * @param Claim_Fence $fence   The run's claim.
+	 * @param string      $article Article.
+	 * @param string      $text    The sentence the merchant reads.
 	 * @return string
+	 * @throws Claim_Lost When the claim was taken over.
 	 */
-	private function skipped( Account $account, string $article, string $text ): string {
-		$this->notes->set_import_note( $account->id(), $article, $text );
+	private function skipped( Account $account, Claim_Fence $fence, string $article, string $text ): string {
+		$this->notes->set( $account->id(), $fence, $article, $text );
 
 		return self::SKIPPED;
 	}
