@@ -28,6 +28,7 @@ use Woodev\Framework\Marketplace\Settings\Effective_Settings;
 use Woodev\Tests\Unit\Marketplace\Data\Support\Sqlite_Tables;
 use Woodev\Tests\Unit\Marketplace\Support\Export_Test_Case;
 use Woodev\Tests\Unit\Marketplace\Support\Fake_Shop;
+use Woodev\Tests\Unit\Marketplace\Support\Sqlite_Options;
 
 /**
  * The importer and the assembler run for real, over the links table and a shop in memory ({@see Fake_Shop}); only the product
@@ -38,6 +39,8 @@ use Woodev\Tests\Unit\Marketplace\Support\Fake_Shop;
  * @covers \Woodev\Framework\Marketplace\Data\Wpdb_Link_Store::move_offer
  */
 final class GroupImportTest extends Export_Test_Case {
+	use Sqlite_Options;
+
 	private const PREFIX = 'fake_seller_';
 	private const GROUP  = 'model-7';
 
@@ -78,25 +81,7 @@ final class GroupImportTest extends Export_Test_Case {
 		$this->shop    = new Fake_Shop();
 		$this->shop->install();
 
-		Functions\when( 'get_option' )->alias(
-			function ( string $name, $fallback = false ) {
-				return array_key_exists( $name, $this->options ) ? $this->options[ $name ] : $fallback;
-			}
-		);
-		Functions\when( 'update_option' )->alias(
-			function ( string $name, $value ): bool {
-				$this->options[ $name ] = $value;
-
-				return true;
-			}
-		);
-		Functions\when( 'delete_option' )->alias(
-			function ( string $name ): bool {
-				unset( $this->options[ $name ] );
-
-				return true;
-			}
-		);
+		$this->install_options( $this->db );
 	}
 
 	/**
@@ -106,7 +91,7 @@ final class GroupImportTest extends Export_Test_Case {
 		return new Card_Import(
 			$this->links(),
 			new Card_Linker( $this->links() ),
-			new Link_Report_Store( self::PREFIX ),
+			$this->claimed_notes( new Link_Report_Store( self::PREFIX ) ),
 			new Effective_Settings(
 				Sqlite_Tables::MARKETPLACE_ID,
 				function ( string $name, $fallback = false ) {

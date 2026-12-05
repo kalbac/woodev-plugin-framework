@@ -27,6 +27,7 @@ use Woodev\Tests\Unit\Marketplace\Data\Support\Sqlite_Tables;
 use Woodev\Tests\Unit\Marketplace\Support\Export_Test_Case;
 use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace\Fake_Sellable_Units;
 use Woodev\Tests\Unit\Marketplace\Support\Fake_Shop;
+use Woodev\Tests\Unit\Marketplace\Support\Sqlite_Options;
 
 /**
  * The importer, the writer's second half, the assembler, the linker and the product lookup run for real, over the links table, a shop in memory
@@ -39,6 +40,8 @@ use Woodev\Tests\Unit\Marketplace\Support\Fake_Shop;
  * @covers \Woodev\Framework\Marketplace\Data\Wpdb_Link_Store::barcodes_of
  */
 final class UnitImportTest extends Export_Test_Case {
+	use Sqlite_Options;
+
 	private const PREFIX = 'fake_seller_';
 	private const GTIN   = '4006381333931';
 
@@ -72,25 +75,7 @@ final class UnitImportTest extends Export_Test_Case {
 		$this->db->define( 'CREATE TABLE wp_postmeta (post_id INTEGER, meta_key TEXT, meta_value TEXT)' );
 		$this->db->define( 'CREATE TABLE wp_wc_product_meta_lookup (product_id INTEGER PRIMARY KEY, sku TEXT)' );
 
-		Functions\when( 'get_option' )->alias(
-			function ( string $name, $fallback = false ) {
-				return array_key_exists( $name, $this->options ) ? $this->options[ $name ] : $fallback;
-			}
-		);
-		Functions\when( 'update_option' )->alias(
-			function ( string $name, $value ): bool {
-				$this->options[ $name ] = $value;
-
-				return true;
-			}
-		);
-		Functions\when( 'delete_option' )->alias(
-			function ( string $name ): bool {
-				unset( $this->options[ $name ] );
-
-				return true;
-			}
-		);
+		$this->install_options( $this->db );
 		Functions\when( 'wp_kses_post' )->returnArg();
 		Functions\when( 'wc_get_product_term_ids' )->justReturn( [] );
 		Functions\when( 'get_the_title' )->alias(
@@ -146,7 +131,7 @@ final class UnitImportTest extends Export_Test_Case {
 		return new Card_Import(
 			$this->links(),
 			new Card_Linker( $this->links() ),
-			new Link_Report_Store( self::PREFIX ),
+			$this->claimed_notes( new Link_Report_Store( self::PREFIX ) ),
 			new Effective_Settings(
 				Sqlite_Tables::MARKETPLACE_ID,
 				function ( string $name, $fallback = false ) {

@@ -1167,6 +1167,10 @@ article and name, counts); nothing loads the whole list. Measured on 10 000 / 50
   reads. A page is written rows → record → cursor, and a finished link run reports → summary → cursor removal. `Link_Jobs`
   renews the claim before each write and asks after it whether the claim is still held; a run that lost it ends as
   `Claim_Lost` and comes back later, also when another error interrupted it.
+- **Import notes (#2188).** All notes of an account are one option, read and written whole. `Import_Jobs` and `Card_Import`
+  write and clear them through `Jobs\Claimed_Import_Notes` (renew the claim → drop the cached value → claimed statement →
+  ask whether the claim is held), including what a given-up batch records. The merchant's own clear (a request) stays plain.
+  The technical reason of a failed card is logged before its note, so a lost claim does not swallow it.
 - **Giving up.** `Account_Job` turns a failure of the work into its retry or recorded text **before** it releases the claim,
   and hands `give_up` the claim as a second argument, so what it records is fenced too. A failure that cannot be recorded is
   logged, not handled again without the claim. A job that gives up before taking a claim (disabled or deleted account, the

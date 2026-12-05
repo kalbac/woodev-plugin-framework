@@ -74,6 +74,7 @@ use Woodev\Framework\Marketplace\Intake\Webhook_Switches;
 use Woodev\Framework\Marketplace\Jobs\Account_Pause;
 use Woodev\Framework\Marketplace\Jobs\Card_Event_Handler;
 use Woodev\Framework\Marketplace\Jobs\Card_List_Event_Handler;
+use Woodev\Framework\Marketplace\Jobs\Claimed_Import_Notes;
 use Woodev\Framework\Marketplace\Jobs\Check_Parts_Runner;
 use Woodev\Framework\Marketplace\Jobs\Drain_Events_Runner;
 use Woodev\Framework\Marketplace\Jobs\Drain_Scheduler;
@@ -714,7 +715,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Marketplace\\Flow_Wiring' ) ) :
 				return;
 			}
 
-			$notes     = new Link_Report_Store( Uninstaller::option_prefix( $this->plugin_id ) );
+			$notes     = new Claimed_Import_Notes( new Link_Report_Store( Uninstaller::option_prefix( $this->plugin_id ) ), $this->gate, $this->card_store() );
 			$scheduler = new Import_Scheduler( $this->names );
 			$mappings   = new Wpdb_Mapping_Store( $this->db, $this->table( 'mappings' ), $this->table( 'mapping_terms' ) );
 			$categories = new Import_Category( $mappings );
