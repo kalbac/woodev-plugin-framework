@@ -4700,7 +4700,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Checkout\\Checkout_Handler'
 		 * callback can still answer that question without hardcoding any plugin's field id.
 		 *
 		 * @since 2.0.2
-		 * @since 2.1.43 Removes payment on receipt for a framework delivery in a foreign currency
+		 * @since 2.1.44 Removes payment on receipt for a framework delivery in a foreign currency
 		 *              ({@see Foreign_Currency_Payments}).
 		 *
 		 * @param mixed $available_gateways the available payment gateways WooCommerce resolved so far

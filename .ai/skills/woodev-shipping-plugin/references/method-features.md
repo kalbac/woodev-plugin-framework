@@ -115,7 +115,7 @@ item prices through `Carrier_Order_Lines::from_order_in_shop_currency()`, any ot
 refuses a foreign cash-on-delivery order, and one without a saved rate for an opted-in method; a shipment path of your
 own asks `Order_Currency::export_refusal()`. A unit test that calls `export()` needs `get_option` stubbed.
 
-**Checkout (#2238, 2.1.43).** The framework itself takes payment on receipt off the checkout (classic, block,
+**Checkout (#2238, 2.1.44).** The framework itself takes payment on receipt off the checkout (classic, block,
 pay-for-order, Store API payment of an existing order) while a framework delivery is chosen and the order is, or would be, in a foreign currency. Do not add
 your own removal. It runs through `Checkout_Handler`, and after `woodev_shipping_available_payment_gateways`.
 List every payment-on-receipt gateway in `woodev_shipping_insurance_cod_gateways`, or checkout offers it.

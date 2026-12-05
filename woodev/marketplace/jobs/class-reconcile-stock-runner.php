@@ -158,7 +158,7 @@ final class Reconcile_Stock_Runner {
 	 * hourly check of {@see self::ensure_schedules()}. An account that is switched off, foreign, syncs no stock or already has
 	 * its daily run gets nothing, so saving again reads nothing more.
 	 *
-	 * @since 2.1.43
+	 * @since 2.1.44
 	 *
 	 * @param int|string $account_id Account id (the `account_saved` action's argument).
 	 * @return void

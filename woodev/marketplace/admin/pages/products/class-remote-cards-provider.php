@@ -130,7 +130,7 @@ final class Remote_Cards_Provider implements Records_Provider, Provides_Field_Op
 	 * @param Remote_Cards_Rows       $rows      Row builder.
 	 * @param Remote_Cards_Products   $products  The shop's products.
 	 * @param Remote_Cards_Actions    $actions   The table's actions.
-	 * @param array<string,mixed>     $config    `adapter_id` and `marketplace`; `detach_warning` (since 2.1.43) for an adapter that words it.
+	 * @param array<string,mixed>     $config    `adapter_id` and `marketplace`; `detach_warning` (since 2.1.44) for an adapter that words it.
 	 * @param Import_Scheduler|null   $importer  Reads the import queue; null when the adapter cannot import cards, and the table then offers no «Импортировать».
 	 * @param callable|null           $clock     Returns the Unix time; the system clock when null.
 	 * @param Remote_Cards_Units|null $units   Card rows over units, for an adapter that sells them.

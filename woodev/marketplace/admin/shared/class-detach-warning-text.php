@@ -12,13 +12,13 @@ defined( 'ABSPATH' ) || exit;
 /**
  * Chooses between the adapter's warning ({@see Detach_Warning}) and the framework's.
  *
- * @since 2.1.43
+ * @since 2.1.44
  */
 final class Detach_Warning_Text {
 	/**
 	 * Reads the adapter's own warning.
 	 *
-	 * @since 2.1.43
+	 * @since 2.1.44
 	 *
 	 * @param object $adapter The marketplace adapter.
 	 * @return string Empty when the adapter words none.
@@ -30,7 +30,7 @@ final class Detach_Warning_Text {
 	/**
 	 * Gives the warning to show.
 	 *
-	 * @since 2.1.43
+	 * @since 2.1.44
 	 *
 	 * @param string $own         The adapter's warning, or ''.
 	 * @param string $marketplace Merchant-facing marketplace name.

@@ -286,7 +286,7 @@ final class Site_Orders_Reader {
 	/**
 	 * Reads the ids of a grouped row's members.
 	 *
-	 * @since 2.1.43 Public: the analytics read names a posting by them too.
+	 * @since 2.1.44 Public: the analytics read names a posting by them too.
 	 *
 	 * @param mixed $stored The `members` column: a JSON object keyed by member id.
 	 * @return string[]
