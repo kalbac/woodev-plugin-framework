@@ -23,7 +23,7 @@ if ( ! class_exists( __NAMESPACE__ . '\\Order_Currency' ) ) :
 	 *
 	 * The cart-side counterpart is {@see \Woodev\Framework\Shipping\Shop_Currency}.
 	 *
-	 * @since 2.1.41
+	 * @since 2.1.42
 	 */
 	final class Order_Currency {
 
@@ -40,7 +40,7 @@ if ( ! class_exists( __NAMESPACE__ . '\\Order_Currency' ) ) :
 		/**
 		 * The currency the shop stores its prices and settings in.
 		 *
-		 * @since 2.1.41
+		 * @since 2.1.42
 		 *
 		 * @return string ISO code, `''` when the shop names none.
 		 */
@@ -51,7 +51,7 @@ if ( ! class_exists( __NAMESPACE__ . '\\Order_Currency' ) ) :
 		/**
 		 * Whether the order is stored in a currency other than the shop's.
 		 *
-		 * @since 2.1.41
+		 * @since 2.1.42
 		 *
 		 * @param \WC_Order $order the order.
 		 * @return bool
@@ -71,7 +71,7 @@ if ( ! class_exists( __NAMESPACE__ . '\\Order_Currency' ) ) :
 		/**
 		 * The exchange rate a foreign-currency order was placed at.
 		 *
-		 * @since 2.1.41
+		 * @since 2.1.42
 		 *
 		 * @param \WC_Order $order the order.
 		 * @return float|null null for an order in the shop currency and for one that keeps no usable rate.
@@ -86,7 +86,7 @@ if ( ! class_exists( __NAMESPACE__ . '\\Order_Currency' ) ) :
 			 * The exchange rate of an order placed in another currency, for a multi-currency plugin the framework does
 			 * not know.
 			 *
-			 * @since 2.1.41
+			 * @since 2.1.42
 			 *
 			 * @param float|null $rate  units of the order currency per one unit of the shop currency, as it was when the
 			 *                          order was placed; null when nothing named it yet. A return that is not a
@@ -102,7 +102,7 @@ if ( ! class_exists( __NAMESPACE__ . '\\Order_Currency' ) ) :
 		/**
 		 * An amount of the order in the shop currency.
 		 *
-		 * @since 2.1.41
+		 * @since 2.1.42
 		 *
 		 * @param \WC_Order $order  the order.
 		 * @param float     $amount amount in the order currency.
@@ -117,7 +117,7 @@ if ( ! class_exists( __NAMESPACE__ . '\\Order_Currency' ) ) :
 		/**
 		 * A shop-currency amount in the currency of the order.
 		 *
-		 * @since 2.1.41
+		 * @since 2.1.42
 		 *
 		 * @param \WC_Order $order  the order.
 		 * @param float     $amount amount in the shop currency.
@@ -138,7 +138,7 @@ if ( ! class_exists( __NAMESPACE__ . '\\Order_Currency' ) ) :
 		 *
 		 * The base export asks this itself; a carrier path that creates a shipment around it asks here.
 		 *
-		 * @since 2.1.41
+		 * @since 2.1.42
 		 *
 		 * @param \WC_Order $order the order.
 		 * @return string|null the sentence for the merchant, null when the currency allows the export.

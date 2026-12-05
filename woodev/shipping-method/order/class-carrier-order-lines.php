@@ -146,7 +146,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Order\\Carrier_Order_Lines'
 		 * refuses that one), come back as {@see self::from_order()} builds them. A converted line may be split in two,
 		 * so that the unit prices stay integral and add up to the converted total.
 		 *
-		 * @since 2.1.41
+		 * @since 2.1.42
 		 *
 		 * @param \WC_Order $order           Order being exported.
 		 * @param bool      $inc_tax         Whether to use tax-inclusive item prices.

@@ -291,7 +291,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Method' ) ) :
 		 * the order-amount limits) are measured in the shop currency either way.
 		 *
 		 * @since 2.1.40
-		 * @since 2.1.41 Covers the export of a foreign-currency order.
+		 * @since 2.1.42 Covers the export of a foreign-currency order.
 		 */
 		const FEATURE_SHOP_CURRENCY = 'shop-currency';
 
@@ -3759,7 +3759,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Method' ) ) :
 		 * exclude tax and include discounts, matching the cart's line_total and CDEK's item cost.
 		 *
 		 * @since 2.0.2
-		 * @since 2.1.41 For a method that declared {@see self::FEATURE_SHOP_CURRENCY}, an order placed in another
+		 * @since 2.1.42 For a method that declared {@see self::FEATURE_SHOP_CURRENCY}, an order placed in another
 		 *              currency is valued in the shop currency ({@see Order\Order_Currency}).
 		 *
 		 * @param \WC_Order                     $order Order being shipped.
@@ -3863,7 +3863,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Method' ) ) :
 		 * Whether a gateway takes the money when the recipient gets the parcel, by the site's list of such gateways
 		 * (`woodev_shipping_insurance_cod_gateways`).
 		 *
-		 * @since 2.1.41
+		 * @since 2.1.42
 		 *
 		 * @param string $payment Payment gateway id, or empty when not chosen.
 		 * @return bool

@@ -107,7 +107,7 @@ calculator that takes a currency gets `get_option( 'woocommerce_currency' )`, NE
 buyer's: the declared value would be sent under the wrong code and the returned cost converted twice). Do not read
 `WC()->cart` totals or `$line['data']->get_price()` for money in a quote: those stay in the buyer's currency.
 
-**Export (#2209, 2.1.41).** An ORDER placed in a foreign currency keeps its amounts in it. With the feature declared,
+**Export (#2209, 2.1.42).** An ORDER placed in a foreign currency keeps its amounts in it. With the feature declared,
 `resolve_insurance_for_order()` / `resolve_services_for_order()` answer in the shop currency (the rate saved in the
 order: FOX meta, others `woodev_shipping_order_currency_rate`). Your order request converts what it reads itself:
 item prices through `Carrier_Order_Lines::from_order_in_shop_currency()`, any other amount through
