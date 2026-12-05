@@ -3036,14 +3036,16 @@
 	 *
 	 * @param {string} key an i18n key, e.g. `'emptyLocality'`, `'emptyInView'`, `'error'`, `'zoomIn'`,
 	 *                     or one of the mount's own specific error keys (`'upstreamError'`, …).
+	 * @param {string=} ownText a ready sentence shown instead of the key's string (the server's own);
+	 *                          the key still decides whether a retry is offered.
 	 * @returns {void}
 	 */
-	Panels.prototype.showMessage = function( key ) {
+	Panels.prototype.showMessage = function( key, ownText ) {
 		if ( ! this._messageEl ) {
 			return;
 		}
 
-		this._messageTextEl.textContent = text( this._config, key );
+		this._messageTextEl.textContent = ownText || text( this._config, key );
 
 		if ( this._messageRetryEl ) {
 			this._messageCardEl.removeChild( this._messageRetryEl );

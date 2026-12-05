@@ -6919,6 +6919,10 @@ msgstr ""
 msgid "Try again"
 msgstr ""
 
+#: shipping-method/pickup/class-pickup-selection-service.php:33
+msgid "Pickup points are temporarily unavailable. Please choose a pickup point later or pick another delivery method."
+msgstr ""
+
 #: shipping-method/checkout/blocks/class-pickup-blocks.php:158
 #: shipping-method/rest-api/class-pickup-controller.php:582
 msgid "Please choose a pickup point."

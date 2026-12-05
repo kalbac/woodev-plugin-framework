@@ -525,9 +525,11 @@ StubPanels.prototype.updatePoint = function( pointId, fields ) {
  * DOM, since the real `Panels.prototype.showMessage()`'s own DOM contract is `pickup-panels.test.js`'s
  * job (spec V-5's centred card lives on the panels, not the dialog).
  */
-StubPanels.prototype.showMessage = function( key ) {
+StubPanels.prototype.showMessage = function( key, ownText ) {
 	this.showMessageCalls = this.showMessageCalls || [];
 	this.showMessageCalls.push( key );
+	this.showMessageTexts = this.showMessageTexts || [];
+	this.showMessageTexts.push( ownText );
 };
 
 StubPanels.prototype.hideMessageCalls = 0;
@@ -1849,7 +1851,9 @@ describe( 'resolveLocalityKey() — Task 15 (issue #159)', () => {
 	describe( 'the address replacement is a KNOWN write, not a stale city (#2125, #2128)', () => {
 		let seq = 0;
 
-		async function pickThenReopen( settlementName, locality, afterPick, column ) {
+		async function pickThenReopen( settlementName, locality, afterPick, column, beforePick ) {
+			// A column swap needs a shop that lets the buyer ship elsewhere, so the target follows the checkbox.
+			const billingOnly = ! beforePick && 'shipping' !== column;
 			const queries = [];
 			// resolveLocalityKey() caches the key per field id for the page's life: one field per test.
 			const fieldId = 'pickup_known_write_' + ( ++seq );
@@ -1868,7 +1872,7 @@ describe( 'resolveLocalityKey() — Task 15 (issue #159)', () => {
 			setConfig( makeConfig( {
 				fieldId: fieldId,
 				strategy: 'bulk',
-				replaceAddress: { enabled: true, billingOnly: 'shipping' !== column },
+				replaceAddress: { enabled: true, billingOnly: billingOnly },
 				location: {
 					current: { key: 'cdek:44' },
 					settlementKey: 'cdek:44',
@@ -1883,6 +1887,11 @@ describe( 'resolveLocalityKey() — Task 15 (issue #159)', () => {
 			}
 
 			setCitySelectValue( ( column || 'billing' ) + '_city', settlementName );
+
+			if ( beforePick ) {
+				beforePick();
+			}
+
 			clickTrigger();
 			await flushAsync();
 
@@ -1960,6 +1969,94 @@ describe( 'resolveLocalityKey() — Task 15 (issue #159)', () => {
 
 			expect( queries[ queries.length - 1 ].locality ).toBe( 'cdek:44' );
 			expect( console ).toHaveWarned();
+		} );
+
+		/**
+		 * Boots the REAL `location-cascade.js` over both City columns, with the buyer's settlement
+		 * record restored, so the «Ship to a different address» toggle runs the production copy.
+		 * Returns a disposer: its `document.body` listeners must not outlive the test.
+		 *
+		 * @returns {Function}
+		 */
+		function bootCascadeOverBothCities() {
+			const configGlobal = 'woodev_checkout_field_config_location_cascade_pickup';
+			const cityField = ( section ) => ( {
+				id: section + '_city',
+				section: section,
+				source_kind: 'location',
+				location_level: 'settlement',
+			} );
+			const spy = jest.spyOn( document.body, 'addEventListener' );
+
+			window.WoodevLocationTypeahead = () => ( { detach: () => {} } );
+			window[ configGlobal ] = {
+				fields: { billing_city: cityField( 'billing' ), shipping_city: cityField( 'shipping' ) },
+				takeover: {},
+				location: {
+					endpoints: {},
+					countries: [ 'RU' ],
+					mode: { region: 'typeahead', settlement: 'typeahead' },
+					levels: { RU: { settlement: true } },
+					current: { key: 'cdek:44', level: 'settlement' },
+					defaultCountry: 'RU',
+					i18n: {},
+				},
+			};
+
+			jest.isolateModules( () => {
+				require( '../../woodev/shipping-method/assets/js/frontend/location-cascade' );
+			} );
+
+			const added = spy.mock.calls.slice();
+
+			spy.mockRestore();
+
+			return () => {
+				added.forEach( ( [ type, handler ] ) => document.body.removeEventListener( type, handler ) );
+				delete window[ configGlobal ];
+				delete window.WoodevLocationTypeahead;
+			};
+		}
+
+		function shipToDifferentAddress( checked ) {
+			const checkbox = document.querySelector( '[name="ship_to_different_address"]' );
+
+			checkbox.checked = checked;
+			checkbox.dispatchEvent( new Event( 'change', { bubbles: true } ) );
+		}
+
+		async function pickThenSwapColumns( afterPick ) {
+			let dispose;
+
+			const queries = await pickThenReopen( 'Москва', 'Внуковское', afterPick, 'billing', () => {
+				dispose = bootCascadeOverBothCities();
+			} );
+
+			dispose();
+
+			expect( queries ).toHaveLength( 2 );
+			expect( console ).toHaveWarned();
+
+			return queries[ 1 ].locality;
+		}
+
+		test.each( [
+			[ 'the empty shipping City gets the copy, and the mark with it', [ true ], 'shipping_city' ],
+			[ 'toggling back, the billing City still carries its own mark', [ true, false ], 'billing_city' ],
+		] )( 'column swap (#2140): %s', async ( name, toggles, activeCity ) => {
+			const locality = await pickThenSwapColumns( () => toggles.forEach( shipToDifferentAddress ) );
+
+			expect( document.getElementById( activeCity ).value ).toBe( 'Внуковское' );
+			expect( locality ).toBe( 'cdek:44' );
+		} );
+
+		test( 'column swap (#2140): the buyer\'s edit of the copied City trips the guard there', async () => {
+			const locality = await pickThenSwapColumns( () => {
+				shipToDifferentAddress( true );
+				fireOn( 'shipping_city', 'input' );
+			} );
+
+			expect( locality ).toBe( 'Внуковское' );
 		} );
 
 		test( 'a manual city edit after the pick still trips the stale-text guard', async () => {
@@ -2808,6 +2905,21 @@ test( 'a plain (non-select2) address field does NOT get change.select2', async (
 // dataSource error/empty mapping (Task 20: THIS FILE now calls fetchPoints()
 // itself, right after provider.init() resolves under strategy: 'bulk')
 // -------------------------------------------------------------------------
+
+test( 'a source that cannot answer for now shows the server\'s own sentence (#1614)', async () => {
+	window.WoodevPickupDataSource = fakeDataSourceFactory( () =>
+		Promise.reject( { status: 503, code: 'woodev_pickup_unavailable', message: 'Пункты временно недоступны.' } )
+	);
+	setConfig( makeConfig() );
+	mountAll();
+	clickTrigger();
+
+	await flushAsync();
+
+	const panels = StubPanels.instances[ StubPanels.instances.length - 1 ];
+	expect( panels.showMessageCalls ).toEqual( [ 'upstreamError' ] );
+	expect( panels.showMessageTexts ).toEqual( [ 'Пункты временно недоступны.' ] );
+} );
 
 test.each( [
 	[ 'woodev_pickup_upstream_error', 'upstreamError' ],
@@ -6019,6 +6131,16 @@ describe( 'selection confirmation', () => {
 		await rejectSelect( { status: 500, code: 'woodev_pickup_upstream_error' } );
 
 		expect( panels.showSelectionError ).toHaveBeenCalledWith( 'Не удалось' );
+		expect( panels.setPointVerdict ).not.toHaveBeenCalled();
+	} );
+
+	it( 'shows the server\'s own sentence when the source cannot answer for now (#1614)', async () => {
+		const { emitSelect, rejectSelect, panels } = openPicker( { i18n: { selectFailed: 'Не удалось' } } );
+
+		emitSelect( { id: 'P1' } );
+		await rejectSelect( { status: 503, code: 'woodev_pickup_unavailable', message: 'Пункты временно недоступны.' } );
+
+		expect( panels.showSelectionError ).toHaveBeenCalledWith( 'Пункты временно недоступны.' );
 		expect( panels.setPointVerdict ).not.toHaveBeenCalled();
 	} );
 

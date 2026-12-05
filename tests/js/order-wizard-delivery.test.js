@@ -144,6 +144,15 @@ describe( 'the tariffs (D2, O12)', () => {
 		expect( screen.getByRole( 'radio', { name: /Пункт выдачи СДЭК/ } ).closest( 'label' ) ).toHaveTextContent( 'Пункт выдачи' );
 	} );
 
+	test( 'shows why a carrier offers nothing, under its «no tariffs» line', async () => {
+		const reason = 'Скрыт: «Доставка в пункт выдачи» — не указан телефон покупателя';
+		apiFetch.mockResolvedValue( response( [ { id: 'cdek', label: 'СДЭК', rates: [], hidden_reasons: [ reason ] } ] ) );
+		mount();
+
+		expect( await screen.findByText( reason ) ).toBeInTheDocument();
+		expect( screen.getByText( 'Для этого адреса и товаров тарифов нет.' ) ).toBeInTheDocument();
+	} );
+
 	test( 'nothing is chosen for the manager: no radio checked, no price yet, no pickup section', async () => {
 		mount();
 		await ready();

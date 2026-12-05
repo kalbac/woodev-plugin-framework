@@ -8643,6 +8643,31 @@ describe( 'a column swap carries the chain RECORDS, not just the widget (issue #
 		expect( document.getElementById( 'shipping_city' ).value ).toBe( 'Москва' );
 	} );
 
+	it( 'announces the copy it made into the incoming column, for whoever tracks the source text (#2140)', () => {
+		bootBothColumns( false );
+		selectViaFake( callFor( 'billing_city' ), SETTLEMENT_ITEM );
+
+		const copies = [];
+		document.body.addEventListener( 'woodev_location_value_carried', ( event ) => copies.push( event.detail ) );
+
+		toggleShipToDifferentAddress( true );
+
+		expect( copies ).toContainEqual( { fromFieldId: 'billing_city', toFieldId: 'shipping_city', value: 'Москва' } );
+	} );
+
+	it( 'announces no copy into an incoming field that already holds its own text (#2140)', () => {
+		bootBothColumns( false );
+		selectViaFake( callFor( 'billing_city' ), SETTLEMENT_ITEM );
+		document.getElementById( 'shipping_city' ).value = 'Жуковский';
+
+		const copies = [];
+		document.body.addEventListener( 'woodev_location_value_carried', ( event ) => copies.push( event.detail ) );
+
+		toggleShipToDifferentAddress( true );
+
+		expect( copies ).toEqual( [] );
+	} );
+
 	it( 'the carried field survives WooCommerce\'s own change churn — the address does NOT re-lock', async () => {
 		bootBothColumns( false );
 		selectViaFake( callFor( 'billing_city' ), SETTLEMENT_ITEM );

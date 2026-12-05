@@ -108,6 +108,14 @@ final class Sqlite_Wpdb extends \wpdb {
 	public $before_query_pattern = '';
 
 	/**
+	 * Named locks held now (name => true). Every taker counts as another connection, so a lock that is held is refused at once, where
+	 * MySQL would make the other request wait.
+	 *
+	 * @var array<string,true>
+	 */
+	public $locks = array();
+
+	/**
 	 * Connection.
 	 *
 	 * @var \PDO
@@ -183,6 +191,12 @@ final class Sqlite_Wpdb extends \wpdb {
 
 		if ( $this->refuses( (string) $query ) ) {
 			return false;
+		}
+
+		if ( 1 === preg_match( "/^SELECT RELEASE_LOCK\('([^']+)'\)$/", (string) $query, $lock ) ) {
+			unset( $this->locks[ $lock[1] ] );
+
+			return 1;
 		}
 
 		try {
@@ -360,10 +374,34 @@ final class Sqlite_Wpdb extends \wpdb {
 	 * @return string|null
 	 */
 	public function get_var( $query = null, $x = 0, $y = 0 ) {
+		if ( 1 === preg_match( "/^SELECT GET_LOCK\('([^']+)', \d+\)$/", (string) $query, $lock ) ) {
+			return $this->take_lock( (string) $query, $lock[1] );
+		}
+
 		$statement = $this->read( $query );
 		$value     = null === $statement ? false : $statement->fetchColumn();
 
 		return false === $value ? null : (string) $value;
+	}
+
+	/**
+	 * Stands in for `GET_LOCK()`, which SQLite cannot run.
+	 *
+	 * @param string $query Statement.
+	 * @param string $name  Lock name.
+	 * @return string '1' when taken, '0' when someone holds it.
+	 */
+	private function take_lock( string $query, string $name ): string {
+		$this->statements[] = $query;
+		$this->last_error   = '';
+
+		if ( isset( $this->locks[ $name ] ) ) {
+			return '0';
+		}
+
+		$this->locks[ $name ] = true;
+
+		return '1';
 	}
 
 	/**

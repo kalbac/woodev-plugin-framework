@@ -4953,6 +4953,18 @@ describe( 'showMessage()/hideMessage() (spec V-5)', () => {
 			.toBe( 'Сервис пунктов выдачи временно недоступен. Попробуйте ещё раз позже.' );
 	} );
 
+	it( 'shows a ready sentence instead of the key\'s string, keeping the key\'s retry control (#1614)', () => {
+		const container = document.createElement( 'div' );
+		const panels = new Panels( container, config );
+
+		panels.render();
+		panels.showMessage( 'upstreamError', 'Пункты <b>временно</b> недоступны.' );
+
+		expect( container.querySelector( '.woodev-pickup-message__text' ).textContent )
+			.toBe( 'Пункты <b>временно</b> недоступны.' );
+		expect( container.querySelector( '.woodev-pickup-message__retry' ) ).not.toBeNull();
+	} );
+
 	it( "renders a retry control for the 'error' key, and clicking it emits retryRequested", () => {
 		const container = document.createElement( 'div' );
 		const panels = new Panels( container, config );

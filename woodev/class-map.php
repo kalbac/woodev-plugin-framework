@@ -282,6 +282,7 @@ return [
 	'Woodev\\Framework\\Marketplace\\Catalog\\Validation_Context' => 'woodev/marketplace/catalog/class-validation-context.php',
 	'Woodev\\Framework\\Marketplace\\Catalog\\Validation_Report' => 'woodev/marketplace/catalog/class-validation-report.php',
 	'Woodev\\Framework\\Marketplace\\Catalog\\Validation_Rule' => 'woodev/marketplace/catalog/interface-validation-rule.php',
+	'Woodev\\Framework\\Marketplace\\Data\\Article_Lock' => 'woodev/marketplace/data/class-article-lock.php',
 	'Woodev\\Framework\\Marketplace\\Data\\Bulk_Run' => 'woodev/marketplace/data/class-bulk-run.php',
 	'Woodev\\Framework\\Marketplace\\Data\\Bulk_Run_Store' => 'woodev/marketplace/data/class-bulk-run-store.php',
 	'Woodev\\Framework\\Marketplace\\Data\\Claim_Fence' => 'woodev/marketplace/data/class-claim-fence.php',

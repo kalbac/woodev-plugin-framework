@@ -371,7 +371,8 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Pickup\\Store_Api_Pickup' )
 					$selection = $handler->prepare_store_api_selection( $point_id, $context['rate_id'], $payment, $context['address_key'] );
 				} catch ( \Throwable $exception ) {
 					// Foreign carrier exception text must never cross the storefront boundary.
-					self::refuse( self::choose_message() );
+					$message = $handler->store_api_failure_message( $exception );
+					self::refuse( '' !== $message ? $message : self::choose_message() );
 					return;
 				}
 				if ( ! $selection['result']['allowed'] ) {

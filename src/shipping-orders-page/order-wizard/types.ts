@@ -267,6 +267,8 @@ export interface RateGroup {
 	id: string;
 	label: string;
 	rates: RateOption[];
+	/** Why a carrier with no tariff offers none, one line per reason. Sent only while its «Логирование» is on. */
+	hidden_reasons?: string[];
 }
 
 /** `POST /shipping/orders/rates` success body. */

@@ -77,6 +77,13 @@ final class Wpdb_Link_Store implements Link_Store {
 	private $clock;
 
 	/**
+	 * Held over every check of an article and the write that assigns it.
+	 *
+	 * @var Article_Lock
+	 */
+	private $article_lock;
+
+	/**
 	 * Creates the store.
 	 *
 	 * @param \wpdb         $db        Database.
@@ -89,6 +96,8 @@ final class Wpdb_Link_Store implements Link_Store {
 		$this->table     = $table;
 		$this->ids_table = $ids_table;
 		$this->clock     = $clock ?? 'time';
+
+		$this->article_lock = new Article_Lock( $db, $table );
 
 		// The barcodes table is the identifiers' sibling in every table set, so a caller need not name it.
 		$this->barcodes_table = (string) preg_replace( '/link_ids$/', 'link_barcodes', $ids_table, 1, $found );
@@ -198,10 +207,29 @@ final class Wpdb_Link_Store implements Link_Store {
 	 * @return bool True when the row now holds the card.
 	 */
 	public function adopt_card( int $link_id, array $card, ?Claim_Fence $fence = null ): bool {
-		if ( $this->offer_id_is_reserved( $this->account_of( $link_id ), (string) $card['offer_id'], $link_id ) ) {
-			return false; // Another product waits for the marketplace to give its card this article.
-		}
+		$account_id = $this->account_of( $link_id );
 
+		return $this->article_lock->run(
+			$account_id,
+			function () use ( $account_id, $link_id, $card, $fence ): bool {
+				if ( $this->offer_id_is_reserved( $account_id, (string) $card['offer_id'], $link_id ) ) {
+					return false; // Another product waits for the marketplace to give its card this article.
+				}
+
+				return $this->write_adopted_card( $link_id, $card, $fence );
+			}
+		);
+	}
+
+	/**
+	 * Writes an adopted card into an idle row; the caller holds the account's article lock and has checked the article.
+	 *
+	 * @param int                 $link_id Link id.
+	 * @param array<string,mixed> $card    As {@see self::adopt_card()} takes it.
+	 * @param Claim_Fence|null    $fence   The account claim the run holds, or null.
+	 * @return bool True when the row now holds the card.
+	 */
+	private function write_adopted_card( int $link_id, array $card, ?Claim_Fence $fence ): bool {
 		list( $fence_sql, $fence_args ) = $this->fence_clause( $fence );
 
 		$error         = (string) ( $card['error_text'] ?? '' );
@@ -243,23 +271,28 @@ final class Wpdb_Link_Store implements Link_Store {
 	 * Insert-only on the natural keys: an existing row, whatever it holds, is left alone.
 	 *
 	 * @param Link_Record $record Row to insert; its link id is ignored.
-	 * @return bool True when a row was inserted, false when a row already existed.
-	 * @throws Persistence_Exception When the database refuses the insert.
+	 * @return bool True when a row was inserted, false when a row already existed or another row waits for the article.
+	 * @throws Persistence_Exception When the database refuses the insert or the article lock is not granted.
 	 */
 	public function insert_if_absent( Link_Record $record ): bool {
-		if ( [] === $record->remote_ids() ) {
-			return $this->insert_ignore( $record );
-		}
-
-		return $this->atomically(
+		return $this->holding_article(
+			$record,
 			function () use ( $record ): bool {
-				if ( ! $this->insert_ignore( $record ) ) {
-					return false;
+				if ( [] === $record->remote_ids() ) {
+					return $this->insert_ignore( $record );
 				}
 
-				$this->write_ids( (int) $this->db->insert_id, $record->account_id(), $record->remote_ids(), false );
+				return $this->atomically(
+					function () use ( $record ): bool {
+						if ( ! $this->insert_ignore( $record ) ) {
+							return false;
+						}
 
-				return true;
+						$this->write_ids( (int) $this->db->insert_id, $record->account_id(), $record->remote_ids(), false );
+
+						return true;
+					}
+				);
 			}
 		);
 	}
@@ -316,27 +349,49 @@ final class Wpdb_Link_Store implements Link_Store {
 	 * @param Claim_Fence|null $fence      The account claim the run holds, or null.
 	 * @param array<int,mixed> $barcodes   Every barcode of the card's unit, in order (2.1.23).
 	 * @return string {@see self::INSERTED}, {@see self::EXISTS} (a row for the product or the article is there) or {@see self::FENCED_OUT}.
-	 * @throws Persistence_Exception When the database refuses the insert.
+	 * @throws Persistence_Exception When the database refuses the insert or the article lock is not granted.
 	 */
 	public function insert_card( Link_Record $record, string $error_text = '', ?Claim_Fence $fence = null, array $barcodes = [] ): string {
-		if ( [] === $record->remote_ids() && [] === $barcodes ) {
-			return $this->insert_card_row( $record, $error_text, $fence );
-		}
-
-		return $this->atomically(
+		return $this->holding_article(
+			$record,
 			function () use ( $record, $error_text, $fence, $barcodes ): string {
-				$outcome = $this->insert_card_row( $record, $error_text, $fence );
-
-				if ( self::INSERTED === $outcome ) {
-					$link_id = (int) $this->db->insert_id;
-
-					$this->write_ids( $link_id, $record->account_id(), $record->remote_ids(), false );
-					$this->write_barcodes( $link_id, $record->account_id(), $barcodes );
+				if ( [] === $record->remote_ids() && [] === $barcodes ) {
+					return $this->insert_card_row( $record, $error_text, $fence );
 				}
 
-				return $outcome;
+				return $this->atomically(
+					function () use ( $record, $error_text, $fence, $barcodes ): string {
+						$outcome = $this->insert_card_row( $record, $error_text, $fence );
+
+						if ( self::INSERTED === $outcome ) {
+							$link_id = (int) $this->db->insert_id;
+
+							$this->write_ids( $link_id, $record->account_id(), $record->remote_ids(), false );
+							$this->write_barcodes( $link_id, $record->account_id(), $barcodes );
+						}
+
+						return $outcome;
+					}
+				);
 			}
 		);
+	}
+
+	/**
+	 * Runs the insert of a row under the account's article lock; a row without an article (a variable product's parent) gives
+	 * nothing away and takes no lock.
+	 *
+	 * @param Link_Record $record Row to insert.
+	 * @param callable    $insert The check and the insert; whatever it returns is returned.
+	 * @return mixed
+	 * @throws Persistence_Exception When the lock is not granted or the database refuses the insert.
+	 */
+	private function holding_article( Link_Record $record, callable $insert ) {
+		if ( null === $record->offer_id() ) {
+			return $insert();
+		}
+
+		return $this->article_lock->run( $record->account_id(), $insert );
 	}
 
 	/**
@@ -625,10 +680,28 @@ final class Wpdb_Link_Store implements Link_Store {
 	 * @return bool True when the row is now queued.
 	 */
 	public function queue( int $link_id, string $offer_id ): bool {
-		if ( $this->offer_id_is_reserved( $this->account_of( $link_id ), $offer_id, $link_id ) ) {
-			return false; // The article is spoken for by a change that waits for the marketplace.
-		}
+		$account_id = $this->account_of( $link_id );
 
+		return $this->article_lock->run(
+			$account_id,
+			function () use ( $account_id, $link_id, $offer_id ): bool {
+				if ( $this->offer_id_is_reserved( $account_id, $offer_id, $link_id ) ) {
+					return false; // The article is spoken for by a change that waits for the marketplace.
+				}
+
+				return $this->write_queued( $link_id, $offer_id );
+			}
+		);
+	}
+
+	/**
+	 * Writes the queued state and the article; the caller holds the account's article lock and has checked the article.
+	 *
+	 * @param int    $link_id  Link id.
+	 * @param string $offer_id Article the card will be sent with.
+	 * @return bool True when the row is now queued.
+	 */
+	private function write_queued( int $link_id, string $offer_id ): bool {
 		$now = $this->format_time( $this->now() );
 		$sql = $this->db->prepare(
 			'UPDATE %i SET card_state = %s, offer_id = CASE WHEN NOT EXISTS (SELECT 1 FROM %i AS known WHERE known.link_id = %i.link_id) AND card_state IN (%s, %s, %s) THEN %s ELSE offer_id END, last_task_id = NULL, last_error_code = NULL, last_error_text = NULL, updated_at = %s WHERE link_id = %d AND kind = %s AND card_state NOT IN (%s, %s)',
@@ -1529,7 +1602,8 @@ final class Wpdb_Link_Store implements Link_Store {
 
 	/**
 	 * Records that the merchant changed the article of a card the marketplace knows. Nothing is sent here: the rename job does. A row whose
-	 * card is not on the marketplace yet (or one that already carries this article) is left alone.
+	 * card is not on the marketplace yet (or one that already carries this article) is left alone, and so is any row when another row of the
+	 * account holds the article or waits for it ({@see self::offer_id_is_taken()}, asked under the account's article lock).
 	 *
 	 * @since 2.1.13
 	 *
@@ -1537,7 +1611,7 @@ final class Wpdb_Link_Store implements Link_Store {
 	 * @param int    $link_id    Link id.
 	 * @param string $offer_id   The new article.
 	 * @return bool True when the row now waits for the change.
-	 * @throws \RuntimeException When the database refuses the write.
+	 * @throws \RuntimeException When the database refuses a read or the write, or the article lock is not granted.
 	 */
 	public function request_offer_id_rename( int $account_id, int $link_id, string $offer_id ): bool {
 		$sql = $this->db->prepare(
@@ -1545,7 +1619,16 @@ final class Wpdb_Link_Store implements Link_Store {
 			array_merge( [ $this->table, $offer_id, $this->format_time( $this->now() ), $link_id, $account_id, Link_Record::KIND_OFFER, $offer_id ], Link_Record::RENAMEABLE_STATES )
 		);
 
-		return 1 === $this->affected_or_fail( $sql, 'The article change could not be saved.' );
+		return $this->article_lock->run(
+			$account_id,
+			function () use ( $account_id, $link_id, $offer_id, $sql ): bool {
+				if ( $this->offer_id_is_taken( $account_id, $offer_id, $link_id ) ) {
+					return false;
+				}
+
+				return 1 === $this->affected_or_fail( $sql, 'The article change could not be saved.' );
+			}
+		);
 	}
 
 	/**

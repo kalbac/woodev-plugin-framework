@@ -643,11 +643,28 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Checkout\\Checkout_Handler'
 		 * @return string[]
 		 */
 		private static function hidden_reason_messages(): array {
+			return self::hidden_reason_lines(
+				array_filter(
+					\Woodev\Framework\Shipping\Shipping_Method::get_hidden_reasons(),
+					[ \Woodev\Framework\Shipping\Shipping_Method::class, 'is_hidden_reason_visible' ]
+				)
+			);
+		}
+
+		/**
+		 * Folds manager-facing reasons into one line per reason text, naming the methods that share it. The
+		 * checkout hint and the admin order wizard (#1818) word them the same way.
+		 *
+		 * @internal
+		 *
+		 * @since 2.1.39
+		 *
+		 * @param array<int|string, array{title?: string, message?: string}> $reasons Reasons that may be shown.
+		 * @return string[]
+		 */
+		public static function hidden_reason_lines( array $reasons ): array {
 			$groups = [];
-			foreach ( \Woodev\Framework\Shipping\Shipping_Method::get_hidden_reasons() as $reason ) {
-				if ( ! \Woodev\Framework\Shipping\Shipping_Method::is_hidden_reason_visible( $reason ) ) {
-					continue;
-				}
+			foreach ( $reasons as $reason ) {
 				$message = trim( (string) ( $reason['message'] ?? '' ) );
 				if ( '' === $message ) {
 					continue;

@@ -335,6 +335,8 @@
 	 */
 	var ERROR_MESSAGE_KEYS = {
 		woodev_pickup_upstream_error: 'upstreamError',
+		// Carries its own sentence ({@see serverMessage}); the key is the fallback for a blank one.
+		woodev_pickup_unavailable: 'upstreamError',
 		woodev_pickup_rate_limited: 'rateLimited',
 		woodev_pickup_point_not_found: 'notFound',
 
@@ -386,6 +388,18 @@
 	}
 
 	/**
+	 * The server's own sentence, for the one rejection that carries the text to show: a source that
+	 * cannot answer for now (a spent budget, throttling), worded by the framework or the carrier
+	 * plugin (`woodev_shipping_pickup_unavailable_message`). `''` for every other rejection.
+	 *
+	 * @param {Object|null} reason `{ status, code, message }`, or null/undefined.
+	 * @returns {string}
+	 */
+	function serverMessage( reason ) {
+		return reason && 'woodev_pickup_unavailable' === reason.code && reason.message ? reason.message : '';
+	}
+
+	/**
 	 * Resolves the human message for a dataSource rejection — mapped by `code`
 	 * to the i18n string `Pickup_Handler::get_js_config()` emits for it,
 	 * otherwise the generic error message. NEVER the raw code itself.
@@ -395,6 +409,10 @@
 	 * @returns {string}
 	 */
 	function errorMessage( config, reason ) {
+		if ( serverMessage( reason ) ) {
+			return serverMessage( reason );
+		}
+
 		var code = reason && reason.code;
 		// Only a bulk listing has a list to choose from without the map; under viewport a
 		// missing map leaves nothing to pick from, so it reads as the generic error below.
@@ -485,6 +503,19 @@
 		}
 
 		return ownsChrome ? 'selectFailedEmbedded' : 'selectFailed';
+	}
+
+	/**
+	 * The text for a failed CONFIRMATION: the server's own sentence when it sent one, otherwise the
+	 * string {@see selectionErrorKey} picks.
+	 *
+	 * @param {Object}      config
+	 * @param {Object|null} reason     `{ status, code, message }`.
+	 * @param {boolean}     ownsChrome see {@see selectionErrorKey}.
+	 * @returns {string}
+	 */
+	function selectionErrorText( config, reason, ownsChrome ) {
+		return serverMessage( reason ) || text( config, selectionErrorKey( config, reason, ownsChrome ) );
 	}
 
 	/**
@@ -1158,17 +1189,18 @@
 		 * `fetchAndSetPoints` nor the `bboxTooWide` handler ever runs (see their own docblocks) —
 		 * the fallback to {@see degrade} below is defensive only.
 		 *
-		 * @param {string} key an i18n key `panels.showMessage()` resolves itself.
+		 * @param {string}  key     an i18n key `panels.showMessage()` resolves itself.
+		 * @param {string=} ownText the server's own sentence, shown instead of the key's string.
 		 * @returns {void}
 		 */
-		function showFetchMessage( key ) {
+		function showFetchMessage( key, ownText ) {
 			if ( panels ) {
-				panels.showMessage( key );
+				panels.showMessage( key, ownText );
 
 				return;
 			}
 
-			degrade( text( config, key ), null );
+			degrade( ownText || text( config, key ), null );
 		}
 
 		/**
@@ -1865,7 +1897,7 @@
 					dropLoading();
 
 					if ( ! destroyed ) {
-						showFetchMessage( errorMessageKey( config, reason ) );
+						showFetchMessage( errorMessageKey( config, reason ), serverMessage( reason ) );
 					}
 
 					return Promise.reject( reason );
@@ -2265,7 +2297,7 @@
 				// Transport failure: nothing about the point was refused, so nothing is
 				// remembered and the CTA stays alive (spec D-6/D-7).
 				if ( panels ) {
-					panels.showSelectionError( text( config, selectionErrorKey( config, reason, false ) ) );
+					panels.showSelectionError( selectionErrorText( config, reason, false ) );
 				} else {
 					// #265: with no panels (`ownsChrome`) this branch used to be entirely
 					// silent — the customer pressed «Забрать здесь», waited out the round
@@ -2275,7 +2307,7 @@
 					// `selectFailed` — see {@see selectionErrorKey}'s own docblock for why the
 					// same "Попробуйте ещё раз" wording is wrong under a carrier widget whose
 					// confirm control does not come back.
-					announceWithoutPanels( text( config, selectionErrorKey( config, reason, true ) ) );
+					announceWithoutPanels( selectionErrorText( config, reason, true ) );
 				}
 
 				return;

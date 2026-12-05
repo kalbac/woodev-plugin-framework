@@ -449,6 +449,7 @@ By default a chosen point also fills the address and postcode fields, when the p
 | `woodev_shipping_pickup_point_selection` | filter | The result for a confirmed point, the `Pickup_Point` and a context array with `field_id`, `method_id`, `payment_method` and `cart_weight`. |
 | `woodev_shipping_pickup_point_selected` | action | The confirmed `Pickup_Point` and the same context array. |
 | `woodev_shipping_pickup_recheck_outage_allows_checkout` | filter | `true`, the exception, the plugin id and the point id. Return `false` to refuse the order when the re-check cannot reach the carrier. |
+| `woodev_shipping_pickup_unavailable_message` | filter | The sentence the shopper reads when the point source failed, the `Woodev_API_Exception` it threw and the plugin id. See below. |
 
 `woodev_shipping_pickup_point_selectable` runs while the list is drawn, once for each point. Keep it to constants and stored data and never call the carrier from it.
 
@@ -474,6 +475,30 @@ add_filter(
 ```
 
 Use `woodev_shipping_pickup_point_selection` to change the answer for a point that was just confirmed, for example to refuse it for a reason you can only see then. Use `woodev_shipping_pickup_point_selected` to react after it is accepted, for example to log it.
+
+### When the point source cannot answer
+
+If your source throws a `Woodev_API_Exception`, the shopper reads a general «could not load» or «try again» text. If it throws a `Woodev_API_Rate_Limit_Exception` — the carrier answered 429, or your own request budget is spent — the shopper reads that pickup points are temporarily unavailable and can be chosen later, or another delivery method picked. Extend that class for your own budget refusals.
+
+Use `woodev_shipping_pickup_unavailable_message` to word it yourself, or to name another failure. Return plain text; return `''` to keep the general text. The default is `''` for every other exception. Never pass the carrier's own message through.
+
+```php
+<?php
+defined( 'ABSPATH' ) || exit;
+
+add_filter(
+	'woodev_shipping_pickup_unavailable_message',
+	static function ( $message, $exception, $plugin_id ) {
+		if ( 'my-carrier' === $plugin_id && $exception instanceof My_Carrier_Budget_Exception ) {
+			return __( 'The pickup point map is unavailable until tomorrow.', 'my-carrier' );
+		}
+
+		return $message;
+	},
+	10,
+	3
+);
+```
 
 ### Appearance and behaviour of the map
 

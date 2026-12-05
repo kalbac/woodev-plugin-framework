@@ -177,7 +177,7 @@ $this->report_hidden( 'too_heavy', __( 'the parcel is heavier than the carrier a
 - Report the reason in the same helper that writes your log line, so the log and the hint cannot disagree.
 - When you report your own reason before you rethrow a failure, the framework skips its generic «rate calculation failed» entry.
 
-The manager sees the hint on the classic checkout and on the block checkout. It appears only while the plugin's «Логирование» (Logging) switch is on, and only for a user who can `manage_woocommerce`. For a guest the call does nothing. The framework itself reports two reasons: an inactive licence, and a failed rate calculation.
+The manager sees the hint on the classic checkout and on the block checkout. From version 2.1.39 the admin order wizard shows it too, under a carrier that offers no rate at all. It appears only while the plugin's «Логирование» (Logging) switch is on, and only for a user who can `manage_woocommerce`. For a guest the call does nothing. The framework itself reports two reasons: an inactive licence, and a failed rate calculation.
 
 ## Cache rates
 
