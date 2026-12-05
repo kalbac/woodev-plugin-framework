@@ -97,7 +97,7 @@ account and the calculator returned nothing for every tariff, so the method vani
 retries once without the refused service, remembers it for 24 h, writes an order note and an admin notice
 (`Cdek_Refused_Services`, `Cdek_Service_Rules` in the plugin; s167). Encode documented incompatibilities in your own rules class.
 
-## Currency of the package (#2183, 2.1.39)
+## Currency of the package (#2183, 2.1.40)
 
 `rate_package()` gets its package amounts (`contents_cost`, `cart_subtotal`, the lines' money keys) in the SHOP
 currency even when a multi-currency plugin lets the buyer pay in another one (`Shop_Currency`: FOX out of the box,

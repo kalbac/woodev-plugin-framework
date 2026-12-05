@@ -1766,7 +1766,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Method' ) ) :
 		 * exception: their prices answer in the active currency.
 		 *
 		 * @since 2.0.0
-		 * @since 2.1.39 The package amounts are brought back to the shop currency.
+		 * @since 2.1.40 The package amounts are brought back to the shop currency.
 		 *
 		 * @param array                      $package Package data.
 		 * @param \Woodev_Packer_Result|null $packed  Packed parcels, or null (see above).

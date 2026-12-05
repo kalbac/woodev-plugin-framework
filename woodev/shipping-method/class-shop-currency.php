@@ -22,7 +22,7 @@ if ( ! class_exists( __NAMESPACE__ . '\\Shop_Currency' ) ) :
 	 * rates of its own, so the amount comes from the plugin: FOX through the `woocs_back_convert_price` filter it
 	 * publishes (a no-op without it), any other through `woodev_shipping_amount_in_shop_currency`.
 	 *
-	 * @since 2.1.39
+	 * @since 2.1.40
 	 */
 	final class Shop_Currency {
 
@@ -51,7 +51,7 @@ if ( ! class_exists( __NAMESPACE__ . '\\Shop_Currency' ) ) :
 		 *
 		 * The products on the lines are left as they are: their prices still answer in the active currency.
 		 *
-		 * @since 2.1.39
+		 * @since 2.1.40
 		 *
 		 * @param array $package WooCommerce shipping package.
 		 * @return array the same package while the buyer pays in the shop currency.
@@ -136,7 +136,7 @@ if ( ! class_exists( __NAMESPACE__ . '\\Shop_Currency' ) ) :
 			 * Runs only while the active currency differs from the shop currency, over every package amount a
 			 * shipping method calculates with. A return that is not a number is discarded.
 			 *
-			 * @since 2.1.39
+			 * @since 2.1.40
 			 *
 			 * @param float $converted     the amount in the shop currency; equal to `$buyer_amount` when nothing converted it yet.
 			 * @param float $buyer_amount  the amount as the package carried it, in the active currency.
