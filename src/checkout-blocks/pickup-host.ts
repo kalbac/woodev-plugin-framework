@@ -9,7 +9,7 @@
  *
  * - CONTEXT is read LIVE, at the moment the session asks — the chosen point from the cart's
  *   confirmed snapshot, the locality KEY from the server's own answer (never the typed city) and the
- *   locality NAME the map centres on from the native shipping address.
+ *   locality NAME (and the city + region the map geocodes) from the native shipping address.
  *   The points requests carry the LIVE payment gateway (`getRequestContext()`): the block checkout
  *   keeps the choice in the browser, and the session's own record may be an earlier checkout's.
  * - CONFIRMATION is one `cart/extensions` command, with Place Order blocked while it is in flight.
@@ -33,7 +33,38 @@ import type {
 	PickupSelectionResult,
 	PickupSessionHost,
 } from './pickup-types';
-import { gateCheckout, readShippingAddress } from './wc-stores';
+import type { WcAddress } from './types';
+import { gateCheckout, readCountryStates, readShippingAddress } from './wc-stores';
+
+/**
+ * The region's geocodable name: the label of the listed state (WooCommerce state codes are not
+ * geocodable; a code outside the list names nothing), or the typed text where the country has no
+ * state list.
+ */
+function regionName( { country, state }: WcAddress ): string {
+	const states = readCountryStates( country );
+	const name = Object.keys( states ).length > 0 ? states[ state ] : state;
+
+	return String( name ?? '' ).trim();
+}
+
+/**
+ * What the map geocodes to find the customer's city: the city PLUS its region, so a namesake city
+ * elsewhere cannot win the map (#1425, #1434). A region that only repeats the city (Москва,
+ * Москва) is dropped; `''` when the city is blank. The classic checkout applies the same rules to
+ * its DOM fields (`pickup-mount.js`: `resolveGeocodeQuery()`).
+ */
+function geocodeQuery( address: WcAddress ): string {
+	const city = address.city.trim();
+
+	if ( city === '' ) {
+		return '';
+	}
+
+	const region = regionName( address );
+
+	return region === '' || region.toLowerCase() === city.toLowerCase() ? city : `${ city }, ${ region }`;
+}
 
 /**
  * The live `wp_rest` nonce for the points routes: the refreshable node's when the page has one
@@ -74,6 +105,8 @@ export function createHost( { data, field, config, trigger, onClose, isCurrent }
 		},
 
 		getLocality: () => readShippingAddress().city,
+
+		getGeocodeQuery: () => geocodeQuery( readShippingAddress() ),
 
 		// The server's key — the locality the cart holds, the one a confirmation is made against —
 		// and NOTHING ELSE. The classic checkout falls back to the typed city here, and there the
