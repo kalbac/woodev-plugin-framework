@@ -137,7 +137,15 @@ class PickupOrderDestinationTest extends TestCase {
 		$order->update_meta_data( '_woodev_test_shipping_pickup_point', $this->point()->to_array() );
 		$order->save();
 
-		$email         = WC()->mailer()->get_emails()[ $class ];
+		$mailer = WC()->mailer();
+
+		// The mailer is a process-wide singleton that hooked the order table once; WP_UnitTestCase restores the
+		// hooks between tests, so a mailer built by an earlier test no longer prints the table.
+		if ( false === has_action( 'woocommerce_email_order_details', [ $mailer, 'order_details' ] ) ) {
+			add_action( 'woocommerce_email_order_details', [ $mailer, 'order_details' ], 10, 4 );
+		}
+
+		$email         = $mailer->get_emails()[ $class ];
 		$email->object = $order;
 		$content       = $plain ? $email->get_content_plain() : $email->get_content_html();
 
