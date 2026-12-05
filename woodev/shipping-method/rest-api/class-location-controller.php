@@ -2232,7 +2232,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Rest_Api\\Location_Controll
 
 		/**
 		 * Logs a swallowed provider exception's real message, with every cause it
-		 * wraps ({@see self::describe_failure_chain()}) — same
+		 * wraps ({@see \Woodev_API_Base::describe_exception_chain_for_log()}) — same
 		 * swallowed-exception diagnostic convention
 		 * {@see Pickup_Controller::log_carrier_failure()} uses, INCLUDING
 		 * routing the message through {@see \Woodev_API_Base::redact_secret_log_text()}
@@ -2290,7 +2290,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Rest_Api\\Location_Controll
 					'[woodev] location %s (%s) failed: %s',
 					$operation,
 					$provider_id,
-					self::describe_failure_chain( $exception )
+					\Woodev_API_Base::describe_exception_chain_for_log( $exception )
 				)
 			);
 
@@ -2310,33 +2310,6 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Rest_Api\\Location_Controll
 			 * @param \Throwable $exception   The caught failure, UNREDACTED.
 			 */
 			do_action( 'woodev_location_provider_operation_failed', $provider_id, $operation, $exception );
-		}
-
-		/**
-		 * The failure and everything it wraps, as one redacted log line: a
-		 * provider throws a generic {@see Location_Provider_Exception} and keeps
-		 * the real reason (HTTP status, transport error) in `getPrevious()`
-		 * (#1906).
-		 *
-		 * @since 2.1.37
-		 *
-		 * @param \Throwable $exception The caught failure.
-		 *
-		 * @return string `message <- Class (code): message <- …`
-		 */
-		private static function describe_failure_chain( \Throwable $exception ): string {
-			$description = \Woodev_API_Base::redact_secret_log_text( $exception->getMessage(), [], true );
-
-			for ( $cause = $exception->getPrevious(); null !== $cause; $cause = $cause->getPrevious() ) {
-				$description .= sprintf(
-					' <- %s (%s): %s',
-					get_class( $cause ),
-					$cause->getCode(),
-					\Woodev_API_Base::redact_secret_log_text( $cause->getMessage(), [], true )
-				);
-			}
-
-			return $description;
 		}
 
 		// is_rate_limited(), get_client_ip() and cap_length() are provided by

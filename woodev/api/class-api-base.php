@@ -1919,6 +1919,36 @@ if ( ! class_exists( 'Woodev_API_Base' ) ) :
 		}
 
 		/**
+		 * A caught failure and everything it wraps, as one redacted log line: a
+		 * wrapper such as a location provider exception keeps the real reason
+		 * (HTTP status, transport error) in `getPrevious()` (#1906, #2158).
+		 *
+		 * The result is partially masked, so it belongs in a log only — see
+		 * {@see self::redact_secret_log_text()} for what the masking covers.
+		 *
+		 * @since 2.1.38
+		 *
+		 * @param \Throwable $exception The caught failure.
+		 *
+		 * @return string `message <- Class (code): message <- …`
+		 */
+		public static function describe_exception_chain_for_log( \Throwable $exception ): string {
+
+			$description = self::redact_secret_log_text( $exception->getMessage(), [], true );
+
+			for ( $cause = $exception->getPrevious(); null !== $cause; $cause = $cause->getPrevious() ) {
+				$description .= sprintf(
+					' <- %s (%s): %s',
+					get_class( $cause ),
+					$cause->getCode(),
+					self::redact_secret_log_text( $cause->getMessage(), [], true )
+				);
+			}
+
+			return $description;
+		}
+
+		/**
 		 * Masks the value of every credential header written into free text:
 		 * `Authorization: Token VALUE`, `X-Secret: VALUE`, a JSON
 		 * `"Authorization":"VALUE"` pair or a `print_r()` `[Authorization] => VALUE`
