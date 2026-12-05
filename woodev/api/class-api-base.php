@@ -1930,7 +1930,7 @@ if ( ! class_exists( 'Woodev_API_Base' ) ) :
 		 * The result is partially masked, so it belongs in a log only — see
 		 * {@see self::redact_secret_log_text()} for what the masking covers.
 		 *
-		 * @since 2.1.38
+		 * @since 2.1.39
 		 *
 		 * @param \Throwable $exception The caught failure.
 		 *
@@ -1962,7 +1962,7 @@ if ( ! class_exists( 'Woodev_API_Base' ) ) :
 		 * An object or array under a secret name, and JSON escaped inside another
 		 * string (`{\"api_key\":…}`), are not recognised.
 		 *
-		 * @since 2.1.38
+		 * @since 2.1.39
 		 *
 		 * @param string             $text         Free-form text.
 		 * @param array<int, string> $secret_names Field names that carry a credential.
