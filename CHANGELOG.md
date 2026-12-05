@@ -1,6 +1,30 @@
 # Changelog
 
 All notable changes to Woodev Plugin Framework are documented here.
+## [2.1.38] — 2026-12-05
+### Bug Fixes
+- **shipping**: Check pickup against the rate the order is placed with, never swap the delivery on submit (#2148)
+
+- **marketplace**: A postponed send is not reported as a rate limit (#2167)
+
+- **shipping**: Payment coordination sees the method the order is placed with (#2169)
+
+- **marketplace**: Account deletion warns about written-off stock by the postings themselves (#2027) (#2168)
+
+
+### Features
+- **settings**: A button beside a field and select options refreshed in place (#2166)
+
+- **marketplace**: Switch account parts on and off by access (#2102) (#2151)
+
+
+### Tests
+- **http**: Freeze the rate-limit clock in counting tests (#1528) (#2163)
+
+- **checkout-blocks**: Verify the Place Order guard against WooCommerce 11.4 (#2165)
+
+
+
 ## [2.1.37] — 2026-12-04
 ### Bug Fixes
 - **marketplace**: A marketplace with no archive retires no link as «В архиве» (#2030) (#2160)
