@@ -16,7 +16,7 @@
 | [`deprecation/*`](gotcha-index/deprecation.md) | 2 | Deprecation cycle |
 | [`bootstrap/*`](gotcha-index/bootstrap.md) | 5 | Multi-version loading |
 | [`compat/*`](gotcha-index/compat.md) | 3 | Backward compatibility, HPOS |
-| [`lifecycle/*`](gotcha-index/lifecycle.md) | 3 | Install/upgrade routines |
+| [`lifecycle/*`](gotcha-index/lifecycle.md) | 4 | Install/upgrade routines |
 | [`woocommerce/states`](gotcha-index/woocommerce-states.md) | 2 | The `woocommerce_states` table |
 | [`woocommerce/*`](gotcha-index/woocommerce.md) | 54 | WooCommerce-specific |
 | [`framework/*`](gotcha-index/framework.md) | 14 | Framework internals |

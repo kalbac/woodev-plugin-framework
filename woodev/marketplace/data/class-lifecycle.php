@@ -368,6 +368,9 @@ final class Lifecycle extends \Woodev_Lifecycle {
 			require_once ABSPATH . 'wp-admin/includes/upgrade.php';
 		}
 
+		// Recorded before the CREATE: a run that fails half way still leaves tables an uninstall has to know about.
+		Uninstaller::remember_tables( $this->get_schema(), $this->get_plugin()->get_id() );
+
 		dbDelta( array_values( $this->get_schema()->statements( $wpdb->prefix, $wpdb->get_charset_collate() ) ) );
 
 		$missing = $this->missing_tables();

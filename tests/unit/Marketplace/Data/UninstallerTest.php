@@ -143,6 +143,83 @@ final class UninstallerTest extends TestCase {
 	}
 
 	/**
+	 * The copy that deletes the plugin may be older than the one that created its tables: a newer framework bundled in another
+	 * plugin added a table, that plugin was switched off, and `uninstall.php` loads the plugin's own copy. `newer_table` stands
+	 * for the table this copy's schema does not know.
+	 *
+	 * @return void
+	 */
+	public function test_uninstall_drops_a_table_a_newer_framework_copy_created(): void {
+		$this->option_cache['woodev_fake-seller_schema_tables'] = [ 'accounts', 'newer_table' ];
+
+		Uninstaller::run( $this->db, new Schema( 'fake' ), 'fake-seller' );
+
+		$drops = $this->dropped_tables();
+
+		$this->assertContains( 'wp_woodev_fake_newer_table', $drops );
+		$this->assertCount( 22, $drops, 'the 21 known tables once each, and the recorded one' );
+	}
+
+	/**
+	 * The record is the plugin's own: another plugin's record adds nothing to this uninstall.
+	 *
+	 * @return void
+	 */
+	public function test_uninstall_reads_only_its_own_table_record(): void {
+		$this->option_cache['woodev_other-seller_schema_tables'] = [ 'newer_table' ];
+
+		Uninstaller::run( $this->db, new Schema( 'fake' ), 'fake-seller' );
+
+		$this->assertCount( 21, $this->dropped_tables() );
+	}
+
+	/**
+	 * The recorded words end up in a `DROP TABLE`, so only plain table names are taken.
+	 *
+	 * @return void
+	 */
+	public function test_uninstall_ignores_a_damaged_table_record(): void {
+		foreach ( [ 'newer_table', [ 'x; DROP TABLE wp_users', 'wp.users', 7, [ 'a' ], "newer\n", '' ] ] as $record ) {
+			$this->db->queries                                      = [];
+			$this->option_cache['woodev_fake-seller_schema_tables'] = $record;
+
+			Uninstaller::run( $this->db, new Schema( 'fake' ), 'fake-seller' );
+
+			$this->assertCount( 21, $this->dropped_tables() );
+		}
+	}
+
+	/**
+	 * The record only grows: an older copy running its own upgrade keeps the names a newer copy wrote, and goes with the family.
+	 *
+	 * @return void
+	 */
+	public function test_remembering_the_tables_keeps_the_names_a_newer_copy_recorded(): void {
+		$this->option_cache['woodev_fake-seller_schema_tables'] = [ 'newer_table' ];
+
+		Functions\expect( 'update_option' )->once()->andReturnUsing(
+			function ( string $name, array $value, bool $autoload ): bool {
+				$this->assertFalse( $autoload );
+				$this->option_cache[ $name ] = $value;
+				$this->option_rows[ $name ]  = $value;
+
+				return true;
+			}
+		);
+
+		Uninstaller::remember_tables( new Schema( 'fake' ), 'fake-seller' );
+		Uninstaller::remember_tables( new Schema( 'fake' ), 'fake-seller' );
+
+		$record = $this->option_cache['woodev_fake-seller_schema_tables'];
+
+		$this->assertSame( array_merge( [ 'newer_table' ], ( new Schema( 'fake' ) )->table_keys() ), $record );
+
+		Uninstaller::run( $this->db, new Schema( 'fake' ), 'fake-seller' );
+
+		$this->assertSame( [], $this->option_rows );
+	}
+
+	/**
 	 * Default off: a merchant who never touched the toggle (or left it off) keeps every table, link and option.
 	 *
 	 * @return void
@@ -271,6 +348,17 @@ final class UninstallerTest extends TestCase {
 
 		// The framework installs when this is empty (`! $installed_version`), and only upgrades or skips otherwise.
 		$this->assertEmpty( $installed->invoke( $lifecycle ) );
+	}
+
+	/**
+	 * Names of the tables the recording `wpdb` was told to drop.
+	 *
+	 * @return string[]
+	 */
+	private function dropped_tables(): array {
+		$drops = array_filter( $this->db->queries, static fn( string $sql ): bool => 0 === strpos( $sql, 'DROP TABLE' ) );
+
+		return array_values( str_replace( 'DROP TABLE IF EXISTS ', '', $drops ) );
 	}
 
 	/**
