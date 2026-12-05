@@ -22,6 +22,7 @@ import {
 	RangeControl,
 } from '@wordpress/components';
 import FieldRow from './field-row';
+import FieldAction from './field-action';
 import FieldTip from './field-tip';
 import HelpLink from './help-link';
 import SelectField from './select-field';
@@ -326,8 +327,23 @@ function withAnatomy( schema, control, error ) {
 			disabled: !! schema.disabled,
 			error,
 		},
-		control
+		withAction( schema, control )
 	);
+}
+
+/**
+ * Puts the field's own button beside its control (`schema.action`), when the surface can run it (`schema.runAction`).
+ *
+ * @param {Object} schema  field schema slice.
+ * @param {Object} control rendered control element.
+ * @return {Object} React element.
+ */
+function withAction( schema, control ) {
+	if ( ! schema.action || ! schema.runAction ) {
+		return control;
+	}
+
+	return createElement( FieldAction, { action: schema.action, run: schema.runAction, disabled: !! schema.disabled }, control );
 }
 
 /**

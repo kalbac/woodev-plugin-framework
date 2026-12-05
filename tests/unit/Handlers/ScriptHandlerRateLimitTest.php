@@ -21,6 +21,10 @@
  * `ajax_log_event()` is actually WIRED to the real trait, with the real prefix and the real
  * ceiling, end to end.
  *
+ * The one seam both probes DO override is the clock (`rate_limit_now()`): the window id is part
+ * of the storage key, so a test that counts requests on the wall clock gets a second budget
+ * whenever its loop crosses a minute boundary (issue #1528: 61 accepted instead of 60).
+ *
  * @package Woodev\Tests\Unit\Handlers
  */
 
@@ -40,6 +44,9 @@ class Script_Handler_Rate_Limit_Probe extends \Woodev_Script_Handler {
 	/** @var string[] every message that reached log_event(), in order. */
 	public $logged = [];
 
+	/** @var int frozen clock; any fixed second will do. */
+	public $now = 1000000;
+
 	/** @return string */
 	public function get_id() {
 		return 'probe';
@@ -58,6 +65,11 @@ class Script_Handler_Rate_Limit_Probe extends \Woodev_Script_Handler {
 	/** @return bool */
 	protected function is_logging_enabled() {
 		return true;
+	}
+
+	/** @return int */
+	protected function rate_limit_now(): int {
+		return $this->now;
 	}
 }
 
@@ -79,6 +91,16 @@ class Script_Handler_Rate_Limit_Shipping_Bucket_Probe {
 	 */
 	public function check( string $key_prefix, int $max ): bool {
 		return $this->is_rate_limited( $key_prefix, $max );
+	}
+
+	/**
+	 * The same frozen second as the script handler probe's default, so a key collision between
+	 * the two buckets could not hide behind two different window ids.
+	 *
+	 * @return int
+	 */
+	protected function rate_limit_now(): int {
+		return 1000000;
 	}
 }
 
@@ -199,6 +221,19 @@ class ScriptHandlerRateLimitTest extends TestCase {
 			"the trait's own refusal shape, adapted to this handler's wp_send_json_error() response — same wording Field_Source_Controller's REST refusal uses"
 		);
 		$this->assertCount( 60, $handler->logged, 'the throttled request must never reach log_event()' );
+	}
+
+	public function test_the_next_window_opens_a_fresh_budget(): void {
+		$handler      = new Script_Handler_Rate_Limit_Probe();
+		$handler->now = 1000019; // the last second of a 60-second window.
+
+		$this->fire_requests( $handler, 60 );
+		++$handler->now;
+
+		[ $successes, $errors ] = $this->fire_requests( $handler, 1 );
+
+		$this->assertSame( 1, $successes, 'a request in the next window is counted from zero' );
+		$this->assertSame( [], $errors );
 	}
 
 	// -----------------------------------------------------------------------------

@@ -1927,7 +1927,7 @@ if ( ! class_exists( 'Woodev_API_Base' ) ) :
 		 * A known scheme word stays readable and only its token is masked;
 		 * any other value is masked up to the closing quote or the end of line.
 		 *
-		 * @since 2.1.36
+		 * @since 2.1.37
 		 *
 		 * @param string $text    Free-form text.
 		 * @param bool   $for_log Whether this text goes only to a log sink.
@@ -1960,7 +1960,7 @@ if ( ! class_exists( 'Woodev_API_Base' ) ) :
 		 * characters with a digit counts, so prose such as «token authentication»
 		 * stays readable.
 		 *
-		 * @since 2.1.36
+		 * @since 2.1.37
 		 *
 		 * @param string $text    Free-form text.
 		 * @param bool   $for_log Whether this text goes only to a log sink.
@@ -1981,7 +1981,7 @@ if ( ! class_exists( 'Woodev_API_Base' ) ) :
 		 * Masks a credential found in prose, leaving the punctuation that ends
 		 * the sentence around it outside the mask.
 		 *
-		 * @since 2.1.36
+		 * @since 2.1.37
 		 *
 		 * @param string $value   The credential with any trailing punctuation.
 		 * @param bool   $for_log Whether this text goes only to a log sink.
@@ -2763,7 +2763,7 @@ if ( ! class_exists( 'Woodev_API_Base' ) ) :
 		 * {@see self::get_secret_header_names()} and the free-text scan in
 		 * {@see self::redact_secret_log_text()}, which has no client instance.
 		 *
-		 * @since 2.1.36
+		 * @since 2.1.37
 		 *
 		 * @return array<int, string>
 		 */

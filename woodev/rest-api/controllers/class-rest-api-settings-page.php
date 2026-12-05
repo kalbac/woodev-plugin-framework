@@ -447,13 +447,13 @@ if ( ! class_exists( 'Woodev_REST_API_Settings_Page' ) ) :
 			}
 
 			// Find the tool itself, by id: in a tools section (a registry tool) or among an ordinary section's
-			// action buttons (which belong to this tab and are not in the registry). The route names no section, so
+			// action and field buttons (which belong to this tab and are not in the registry). The route names no section, so
 			// an id declared twice is ambiguous: refuse it rather than run whichever section comes first.
 			$tool      = null;
 			$is_action = false;
 			$matches   = 0;
 			foreach ( $provider->get_sections() as $section ) {
-				foreach ( $section->is_tools() ? $section->get_tools() : $section->get_actions() as $candidate ) {
+				foreach ( $section->get_runnable_tools() as $candidate ) {
 					if ( $candidate->get_id() === $tool_id ) {
 						++$matches;
 						if ( null === $tool ) {

@@ -166,7 +166,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Rest_Api\\Pickup_Controller
 		 * callable can legitimately return `0` — that is fine and MUST stay fine. A zero
 		 * weight passes every positive limit, so the verdict computed here stays
 		 * permissive; the authoritative gate is the server re-check at
-		 * `woocommerce_checkout_process` (a later task), which runs once the real cart is
+		 * `woocommerce_after_checkout_validation` (a later task), which runs once the real cart is
 		 * loaded. Do not "fix" this into throwing or into a hard failure when the cart is
 		 * absent — that would turn a routine, cart-less pre-checkout request (e.g. a
 		 * customer panning the map before adding anything) into a broken picker.

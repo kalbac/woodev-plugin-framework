@@ -784,11 +784,11 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Checkout\\Checkout_Field_Po
 		 * person WILL be tempted to "simplify" this back to a plain session read; this
 		 * docblock is the reason not to.
 		 *
-		 * The merge itself replicates `WC_Checkout::update_session()` (line 1095)
-		 * verbatim: start from the session's array, overwrite ONLY the package indices
-		 * present in the posted value, and skip any entry that isn't a string — WC's own
-		 * `if ( ! is_string( $value ) ) { continue; }`. Not a redesign — the exact same
-		 * shape, so a value posted as `method_id:instance_id` still reaches
+		 * The merge itself follows `WC_Checkout::update_session()`: start from the
+		 * session's array, overwrite ONLY the package indices present in the posted
+		 * value, and skip any entry that isn't a string — or is empty, which current
+		 * WooCommerce ignores too, as it names no listed rate (#1825). So a value
+		 * posted as `method_id:instance_id` still reaches
 		 * {@see self::any_pickup_method_chosen()} in the form it already knows how to
 		 * match.
 		 *
@@ -810,7 +810,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Checkout\\Checkout_Field_Po
 			}
 
 			foreach ( $posted_shipping_method as $i => $value ) {
-				if ( ! is_string( $value ) ) {
+				if ( ! is_string( $value ) || '' === $value ) {
 					continue;
 				}
 

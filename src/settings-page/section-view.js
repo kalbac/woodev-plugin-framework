@@ -16,9 +16,28 @@ import CopyField from './copy-field';
 import GroupCard, { arrangeFields } from './group-card';
 import { isFieldVisible } from '../components/validate';
 import HelpLink from '../components/help-link';
+import { runTool } from './rest';
 import { RawHTML } from '@wordpress/element';
 
-export default function SectionView( { providerId, section, tabFields, values, conditionValues, onFieldChange, onFieldRevert, showErrors, serverErrors, checking, onTested } ) {
+/**
+ * Runs a field's own button; a successful answer that carries options replaces that field's list.
+ *
+ * @param {string}    providerId     the settings tab id.
+ * @param {string}    settingId      the field the button sits beside.
+ * @param {string}    toolId         the button's tool id.
+ * @param {?Function} onFieldOptions receives ( settingId, options ).
+ * @return {Promise<Object>} the tool result { success, message, options? }.
+ */
+export function runFieldAction( providerId, settingId, toolId, onFieldOptions ) {
+	return runTool( providerId, toolId, {} ).then( ( result ) => {
+		if ( result.success && result.options && onFieldOptions ) {
+			onFieldOptions( settingId, result.options );
+		}
+		return result;
+	} );
+}
+
+export default function SectionView( { providerId, section, tabFields, values, conditionValues, onFieldChange, onFieldRevert, onFieldOptions, showErrors, serverErrors, checking, onTested } ) {
 	if ( ! section ) {
 		return null;
 	}
@@ -67,11 +86,20 @@ export default function SectionView( { providerId, section, tabFields, values, c
 		<CarrierBoxesTable fields={ boxFields } values={ values } onFieldChange={ onFieldChange } serverErrors={ serverErrors } />
 	);
 
+	const fieldSchema = ( settingId ) => {
+		const field = section.fields[ settingId ];
+		const schema = { ...field, serverError: ( serverErrors || {} )[ settingId ] };
+		if ( field.action ) {
+			schema.runAction = () => runFieldAction( providerId, settingId, field.action.id, onFieldOptions );
+		}
+		return schema;
+	};
+
 	const renderField = ( settingId ) => section.fields[ settingId ].box_preset ? null : (
 		<ControlField
 			key={ settingId }
 			settingId={ settingId }
-			schema={ { ...section.fields[ settingId ], serverError: ( serverErrors || {} )[ settingId ] } }
+			schema={ fieldSchema( settingId ) }
 			value={ values[ settingId ] ?? section.fields[ settingId ].value }
 			conditionValues={ conditionValues || values }
 			conditionFields={ tabFields || section.fields }

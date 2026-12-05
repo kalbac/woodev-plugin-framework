@@ -1126,4 +1126,45 @@ final class CarrierSettingsTabTest extends TestCase {
 		$this->assertNotNull( $provider->get_handler()->get_setting( 'enable_debug' ) );
 	}
 
+	// ----- a button beside a carrier's field (#1415) -----
+
+	public function test_a_carrier_can_put_a_button_beside_its_export_field(): void {
+		$plugin = $this->carrier( 'cdek', [ $this->credentials( [], 'sender_point', 'sender' ) ] );
+		$plugin->shouldReceive( 'get_export_section_setting_ids' )->andReturn( [ 'sender_point' ] );
+		$this->make_it_export( $plugin );
+		$plugin->shouldReceive( 'get_export_section_extension' )->andReturn(
+			[
+				'groups'        => [ Settings_Group::create( 'sender', 'Отправитель' )->with_fields( [ 'sender_point' ] ) ],
+				'field_actions' => [ 'sender_point' => $this->tool( 'refresh' ) ],
+			]
+		);
+
+		Functions\expect( '_doing_it_wrong' )->never();
+
+		$actions = $this->export_of( $plugin )->get_field_actions();
+
+		$this->assertSame( [ 'sender_point' ], array_keys( $actions ) );
+		$this->assertSame( 'refresh', $actions['sender_point']->get_id() );
+	}
+
+	public function test_an_invalid_field_action_of_the_export_section_is_reported_and_dropped(): void {
+		$plugin = $this->carrier( 'cdek', [ $this->credentials( [], 'sender_point', 'sender' ) ] );
+		$plugin->shouldReceive( 'get_export_section_setting_ids' )->andReturn( [ 'sender_point' ] );
+		$this->make_it_export( $plugin );
+		$plugin->shouldReceive( 'get_export_section_extension' )->andReturn(
+			[
+				'field_actions' => [
+					'sender_point' => $this->tool( 'on' ),
+					'auto_export_orders' => $this->tool( 'foreign' ),
+					'other' => 'junk',
+				],
+				'actions'       => [ $this->tool( 'on' ) ],
+			]
+		);
+
+		// the id an action already uses, a field that is not the carrier's, and a non-tool
+		Functions\expect( '_doing_it_wrong' )->times( 3 );
+
+		$this->assertSame( [], $this->export_of( $plugin )->get_field_actions() );
+	}
 }

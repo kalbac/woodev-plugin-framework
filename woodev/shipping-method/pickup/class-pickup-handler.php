@@ -7,7 +7,7 @@
  * {@see self::get_js_config()}), enqueues the picker's frontend assets, registers the
  * `woodev/v1` pickup-points REST routes, and runs the server-side authority behind the
  * client's UX-only verdict: a re-check of the chosen point's constraints on
- * `woocommerce_checkout_process`, plus — when the owning plugin wires it, see
+ * `woocommerce_after_checkout_validation`, plus — when the owning plugin wires it, see
  * {@see self::__construct()} — persistence of the full normalized point alongside the id
  * §8 already saves.
  *
@@ -47,7 +47,7 @@
  * the active provider's own {@see \Woodev\Framework\Shipping\Map\Map_Provider::get_settings_fields()}
  * — the handler never learns what a map key IS, only that the active provider may want one.
  *
- * The client verdict rendered in the modal is UX only. `woocommerce_checkout_process`
+ * The client verdict rendered in the modal is UX only. `woocommerce_after_checkout_validation`
  * hooks {@see self::handle_checkout_process()}, the real authority: it re-fetches the
  * chosen point via {@see Point_Source::fetch_details()} (the order only ever carries the
  * point id — the §8 field value) and re-runs {@see Constraint_Checker} against the live
@@ -77,6 +77,7 @@
 
 namespace Woodev\Framework\Shipping\Pickup;
 
+use Woodev\Framework\Shipping\Checkout\Checkout_Handler;
 use Woodev\Framework\Shipping\Location\{Location_Record, Location_Service};
 use Woodev\Framework\Shipping\Map\Map_Provider;
 use Woodev\Framework\Shipping\Order\Shipping_Order_Handler;
@@ -373,7 +374,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Pickup\\Pickup_Handler' ) )
 
 		/**
 		 * The point id remembered in the session for the method a classic checkout POST chose,
-		 * resolved once per request by {@see self::remembered_point_for_posted_method()}; `null`
+		 * resolved once per request by {@see self::remembered_point_for_submitted_method()}; `null`
 		 * until then (#1556).
 		 *
 		 * Cached because the session map is emptied by {@see self::forget_remembered_selections()}
@@ -2413,7 +2414,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Pickup\\Pickup_Handler' ) )
 		/**
 		 * Fetches a point via the {@see Point_Source}, memoized per instance by point id.
 		 *
-		 * `woocommerce_checkout_process` and `woocommerce_checkout_order_processed` both
+		 * `woocommerce_after_checkout_validation` and `woocommerce_checkout_order_processed` both
 		 * fire inside the SAME `WC_Checkout::process_checkout()` call against the SAME
 		 * `$_POST`, and both need the same point — without memoization that is two carrier
 		 * round-trips on the most latency-sensitive request in the store, the second one
@@ -2528,7 +2529,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Pickup\\Pickup_Handler' ) )
 		 * only), registers the `woodev/v1` pickup-points REST routes on `rest_api_init`
 		 * (see {@see self::register_rest()} — closing the gap where a plugin wires this
 		 * handler but forgets {@see Pickup_Controller}, and the map fetches 404 with no
-		 * diagnostic), hooks the server-side re-check onto `woocommerce_checkout_process`,
+		 * diagnostic), hooks the server-side re-check onto `woocommerce_after_checkout_validation`,
 		 * and hooks full-point persistence onto `woocommerce_checkout_order_processed` —
 		 * which fires AFTER the order is saved, matching
 		 * {@see \Woodev\Framework\Shipping\Checkout\Checkout_Handler::register()}'s own
@@ -2588,7 +2589,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Pickup\\Pickup_Handler' ) )
 
 			add_action( 'wp_enqueue_scripts', [ $this, 'enqueue_assets' ] );
 			add_action( 'rest_api_init', [ $this, 'register_rest' ] );
-			add_action( 'woocommerce_checkout_process', [ $this, 'handle_checkout_process' ] );
+			add_action( 'woocommerce_after_checkout_validation', [ $this, 'handle_checkout_process' ] );
 			add_action( 'woocommerce_checkout_order_processed', [ $this, 'handle_checkout_order_processed' ], 10, 3 );
 			add_action( 'woocommerce_store_api_checkout_order_processed', [ $this, 'handle_store_api_order_processed' ], 20 );
 			add_filter( 'woodev_shipping_store_api_posted_data', [ $this, 'contribute_store_api_posted_data' ], 10, 2 );
@@ -3339,7 +3340,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Pickup\\Pickup_Handler' ) )
 		 * class's scope requires public visibility, or the call fatals with "Call to
 		 * protected method ... from scope Pickup_Controller".
 		 *
-		 * On `woocommerce_checkout_process` ({@see self::handle_checkout_process()}) the
+		 * On `woocommerce_after_checkout_validation` ({@see self::handle_checkout_process()}) the
 		 * cart is already loaded — WooCommerce guarantees a live cart/session by the time
 		 * that hook fires — so the load-fallback below never triggers there; a `0` from
 		 * THAT caller still only means an actually-empty cart (or `WC()` being unavailable,
@@ -4393,7 +4394,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Pickup\\Pickup_Handler' ) )
 		}
 
 		/**
-		 * Handles `woocommerce_checkout_process` — the server-side constraint re-check.
+		 * Handles `woocommerce_after_checkout_validation` — the server-side constraint re-check.
 		 *
 		 * A blank posted field value means nothing is our concern here — see the class
 		 * docblock's "does NOT re-implement a pickup point is required" note. A field the form
@@ -4404,11 +4405,15 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Pickup\\Pickup_Handler' ) )
 		 * REST-only best-effort for a GET request that never posts anything; here, on the
 		 * checkout POST itself, an absent value IS the answer and must not be overridden
 		 * by a stale session entry. See {@see self::checkout_payment_method()}'s own
-		 * docblock for why.
+		 * docblock for why. The SHIPPING method is different: it is the one the order is placed
+		 * with, after WooCommerce recalculated the rates ({@see Checkout_Handler::placed_method_id()}).
 		 *
 		 * @internal
 		 *
 		 * @since 2.0.2
+		 * @since 2.1.38 Hooked on `woocommerce_after_checkout_validation` instead of
+		 *              `woocommerce_checkout_process`, and checks against the method the order is
+		 *              placed with (#1825).
 		 *
 		 * @return void
 		 */
@@ -4421,7 +4426,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Pickup\\Pickup_Handler' ) )
 
 			// A point posted while ANOTHER carrier's method (or none of ours) is chosen is stale —
 			// the slot of a carrier the customer left. It is neither checked nor kept.
-			if ( null !== $this->selection_scope && ! $this->owns_pickup_method( self::posted_shipping_method() ) ) {
+			if ( null !== $this->selection_scope && ! $this->owns_pickup_method( Checkout_Handler::placed_method_id() ) ) {
 				return;
 			}
 
@@ -4455,7 +4460,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Pickup\\Pickup_Handler' ) )
 		 * degraded-but-safe: this method only ever adds to the id §8 already persisted and
 		 * never blocks or (re-)throws after the order exists — see the class docblock for
 		 * why an uncaught throw here is strictly worse than one on
-		 * `woocommerce_checkout_process` (the order row is already committed, and later
+		 * `woocommerce_after_checkout_validation` (the order row is already committed, and later
 		 * priority callbacks on this same hook — including other plugins' — never run).
 		 *
 		 * @internal
@@ -4491,7 +4496,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Pickup\\Pickup_Handler' ) )
 		 *
 		 * A posted key is the buyer's answer, EMPTY INCLUDED, and is never overridden by a stale
 		 * session entry. Only a key the form did not post at all falls back to the session, as
-		 * {@see self::remembered_point_for_posted_method()} resolves it.
+		 * {@see self::remembered_point_for_submitted_method()} resolves it.
 		 *
 		 * @since 2.0.23
 		 *
@@ -4503,11 +4508,12 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Pickup\\Pickup_Handler' ) )
 				return $this->posted_field_value();
 			}
 
-			return $this->remembered_point_for_posted_method();
+			return $this->remembered_point_for_submitted_method();
 		}
 
 		/**
-		 * The point remembered in the session for the method the classic checkout form posted.
+		 * The point remembered in the session for the method the classic checkout submit places the
+		 * order with ({@see Checkout_Handler::placed_method_id()}).
 		 *
 		 * Answers only when that method is one this handler's carrier serves with a pickup point
 		 * ({@see self::owns_pickup_method()}); the recall is keyed by the current locality and the
@@ -4518,7 +4524,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Pickup\\Pickup_Handler' ) )
 		 *
 		 * @return string the point id, or `''` when nothing is remembered or the method is not ours.
 		 */
-		private function remembered_point_for_posted_method(): string {
+		private function remembered_point_for_submitted_method(): string {
 			if ( null !== $this->checkout_fallback_point ) {
 				return $this->checkout_fallback_point;
 			}
@@ -4526,7 +4532,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Pickup\\Pickup_Handler' ) )
 			$this->checkout_fallback_point = '';
 
 			$selection = $this->selection();
-			$method    = self::posted_shipping_method();
+			$method    = Checkout_Handler::placed_method_id();
 			$pair      = ( null !== $selection && '' !== $method ) ? $this->selection_pair_for_method( $method ) : null;
 
 			if ( null !== $pair ) {
@@ -4559,7 +4565,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Pickup\\Pickup_Handler' ) )
 				return $posted;
 			}
 
-			$point_id = $this->remembered_point_for_posted_method();
+			$point_id = $this->remembered_point_for_submitted_method();
 
 			if ( '' !== $point_id ) {
 				$posted[ $this->field_id ] = $point_id;
@@ -4787,20 +4793,6 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Pickup\\Pickup_Handler' ) )
 			}
 
 			return '';
-		}
-
-		/**
-		 * The bare id of the method the classic checkout form posted for the first package, or `''`.
-		 *
-		 * @since 2.0.2
-		 *
-		 * @return string
-		 */
-		private static function posted_shipping_method(): string {
-			// phpcs:ignore WordPress.Security.NonceVerification.Missing -- WC verifies the nonce before its checkout hooks fire.
-			$value = $_POST['shipping_method'][0] ?? '';
-
-			return is_scalar( $value ) ? explode( ':', (string) wc_clean( (string) wp_unslash( $value ) ) )[0] : '';
 		}
 
 		/**

@@ -1431,7 +1431,7 @@ refused (`Task_Ledger::get_or_fail()`): a refused read never means «nothing sto
 
 **Limits.** Deadlines are checked at a poll, so one may pass up to an interval, or a wait, late.
 
-## Late reports (#2097, `2.1.36`)
+## Late reports (#2097, `2.1.37`)
 
 Card AF2d of the Avito design (§10): a result that arrives after a task's deadline still moves the link to its real state. It is
 part of the cadence above — no new interface and no new call: an adapter with `Import_Poll_Schedule` that already fires
@@ -2106,7 +2106,7 @@ Planned `2.1.28`. Ozon Seller 2.0.0 declares neither interface and keeps its scr
   `Capability` would take the button from it. `Site_Products_Module::withheld_actions()` stays the one list: the table, the
   variation panel and the product tab (`Embedded_Screens::withheld_ops()`) read it. Without the archive the bulk group
   «Связи и архив» is «Связи».
-- **Nothing reads «В архиве» there (#2030, 2.1.36).** A removed product still records `{stock: 0, archive: true}` and
+- **Nothing reads «В архиве» there (#2030, 2.1.37).** A removed product still records `{stock: 0, archive: true}` and
   `archive()` is still asked, but `Stock_Flusher::settle_removal()` leaves the link as it was and spends the intent
   (`Sync_State_Queue::spend()`: nothing pending, nothing counted as sent). So an untrashed product sends its stock again,
   and a later permanent deletion or a second trashing records a due intent again, zero included — a plain `acknowledge()`

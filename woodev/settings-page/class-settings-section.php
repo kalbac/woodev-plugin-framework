@@ -79,6 +79,13 @@ final class Settings_Section {
 	private array $actions = [];
 
 	/**
+	 * Buttons beside single fields, keyed by setting id — see {@see self::with_field_actions()}.
+	 *
+	 * @var array<string, \Woodev\Framework\Shipping\Settings\Shipping_Tool>
+	 */
+	private array $field_actions = [];
+
+	/**
 	 * How the client lays the actions out: empty for the default (one card per button), {@see self::ACTIONS_ROW} for a row.
 	 *
 	 * @var string
@@ -403,6 +410,82 @@ final class Settings_Section {
 				}
 			)
 		);
+	}
+
+	/**
+	 * A copy of this ORDINARY section with a button beside single fields — «Обновить список» beside a select of the carrier's
+	 * pickup points, say. The map is `setting id => Shipping_Tool`: one button per field, run through the same REST route as
+	 * {@see self::with_actions()}, so tool ids must be unique within the tab. The callback sees the STORED settings, not what
+	 * is typed on the page. Return {@see \Woodev\Framework\Shipping\Settings\Tool_Result::with_options()} to replace the
+	 * field's options on the page without a reload; the merchant's unsaved edits stay.
+	 *
+	 * The button is drawn for a field that has a label above or beside its control; a toggle, a fields table and a connection
+	 * block draw none, and an id the section does not declare is ignored. The tool's name is not shown; its description is the
+	 * button's accessible description. A tool with a selector has nowhere to draw it and is dropped with a notice, as is
+	 * an entry that is not a `Shipping_Tool`. A connection or tools block takes none.
+	 *
+	 * @since 2.1.38
+	 *
+	 * @param array<string, \Woodev\Framework\Shipping\Settings\Shipping_Tool> $actions setting id => button.
+	 * @return self
+	 */
+	public function with_field_actions( array $actions ): self {
+		if ( $this->is_connection || $this->is_tools ) {
+			_doing_it_wrong( __METHOD__, 'Only an ordinary Settings_Section can carry field actions; the call was ignored.', '2.1.38' );
+
+			return $this;
+		}
+
+		$copy                = clone $this;
+		$copy->field_actions = [];
+
+		foreach ( $actions as $setting_id => $action ) {
+			if ( ! $action instanceof \Woodev\Framework\Shipping\Settings\Shipping_Tool ) {
+				_doing_it_wrong( __METHOD__, 'A Settings_Section field action does not implement Shipping_Tool; it was ignored.', '2.1.38' );
+				continue;
+			}
+
+			if ( [] !== $action->get_selector_names() ) {
+				_doing_it_wrong( __METHOD__, 'A field action cannot have a selector; it was ignored.', '2.1.38' );
+				continue;
+			}
+
+			$copy->field_actions[ (string) $setting_id ] = $action;
+		}
+
+		return $copy;
+	}
+
+	/**
+	 * The buttons beside single fields, filtered to `Shipping_Tool` on read like {@see self::get_tools()}.
+	 *
+	 * @since 2.1.38
+	 *
+	 * @return array<string, \Woodev\Framework\Shipping\Settings\Shipping_Tool> keyed by setting id.
+	 */
+	public function get_field_actions(): array {
+		return array_filter(
+			$this->field_actions,
+			static function ( $action ): bool {
+				return $action instanceof \Woodev\Framework\Shipping\Settings\Shipping_Tool;
+			}
+		);
+	}
+
+	/**
+	 * Every button of this section the REST route can run: a tools block's tools, or an ordinary section's actions under the
+	 * fields and beside them. Their ids share one namespace across the tab.
+	 *
+	 * @since 2.1.38
+	 *
+	 * @return array<int, \Woodev\Framework\Shipping\Settings\Shipping_Tool>
+	 */
+	public function get_runnable_tools(): array {
+		if ( $this->is_tools ) {
+			return $this->get_tools();
+		}
+
+		return array_merge( $this->get_actions(), array_values( $this->get_field_actions() ) );
 	}
 
 	/**

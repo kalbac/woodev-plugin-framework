@@ -498,6 +498,61 @@ namespace Woodev\Tests\Integration\Shipping {
 			$this->assertSame( [ $this->pickup_rate, $this->flat_rate ], array_values( WC()->session->get( 'chosen_shipping_methods' ) ) );
 		}
 
+		public function test_a_posted_rate_that_is_not_listed_never_places_the_selected_one(): void {
+
+			$this->drop_the_fixtures_checkout_rules();
+			$this->choose_pickup();
+
+			$answer = $this->place_classic_order( \Woodev_Test_Shipping_Method::METHOD_ID . ':999' );
+
+			$this->assert_refused_by_the_framework_alone( $answer );
+			$this->next_request();
+
+			$this->assert_refused_by_the_framework_alone( $this->place_classic_order( \Woodev_Test_Shipping_Method::METHOD_ID . ':999' ) );
+			$this->next_request();
+
+			$shown = $this->selected();
+			$this->assert_placed_with( $shown, $this->place_classic_order( $shown ) );
+		}
+
+		public function test_a_new_billing_city_offering_another_delivery_only_is_never_ordered_unasked(): void {
+
+			$this->drop_the_fixtures_checkout_rules();
+			update_option( 'woocommerce_ship_to_destination', 'billing_only' );
+
+			$this->zone->set_zone_order( 10 );
+			$this->zone->save();
+
+			$pickup_only = new \WC_Shipping_Zone();
+			$pickup_only->set_zone_name( 'Pickup only zone' );
+			$pickup_only->add_location( '101000', 'postcode' );
+			$pickup_only->save();
+			$new_pickup = \Woodev_Test_Shipping_Method::METHOD_ID . ':' . $pickup_only->add_shipping_method( \Woodev_Test_Shipping_Method::METHOD_ID );
+
+			\WC_Cache_Helper::get_transient_version( 'shipping', true );
+
+			try {
+				$this->calculate();
+				WC()->session->set( 'chosen_shipping_methods', [ $this->flat_rate ] );
+				$this->calculate();
+
+				$moved = [ 'billing_postcode' => '101000' ];
+
+				$this->assert_refused_by_the_framework_alone( $this->place_classic_order( [], 'bacs', $moved ) );
+				$this->assertSame( $new_pickup, $this->selected() );
+				$this->next_request();
+
+				$this->assert_refused_by_the_framework_alone( $this->place_classic_order( [], 'bacs', $moved ) );
+				$this->next_request();
+
+				// the one delivery left, shown on the refreshed form and posted by it
+				$this->assert_placed_with( $new_pickup, $this->place_classic_order( $new_pickup, 'bacs', $moved ) );
+			} finally {
+				$pickup_only->delete( true );
+				delete_option( 'woocommerce_ship_to_destination' );
+			}
+		}
+
 		/**
 		 * The fixture plugin's own required field, locality and pickup point rules are not what most of these tests
 		 * are about, and their orders must go through without a point. The hook table is restored after the test;
@@ -505,6 +560,8 @@ namespace Woodev\Tests\Integration\Shipping {
 		 */
 		private function drop_the_fixtures_checkout_rules(): void {
 			remove_all_actions( 'woocommerce_checkout_process' );
+			remove_all_actions( 'woocommerce_after_checkout_validation' );
+			Rate_Failure_Recovery::register(); // the recovery's own listeners went with the fixture's
 			remove_all_actions( 'woocommerce_store_api_checkout_update_order_from_request' );
 			remove_all_actions( 'woocommerce_store_api_checkout_order_processed' );
 			remove_all_actions( 'woocommerce_checkout_validate_order_before_payment' );
@@ -616,7 +673,7 @@ namespace Woodev\Tests\Integration\Shipping {
 			}
 
 			$_POST['billing_email'] = 'buyer@example.org';
-			$_POST                 += $fields;
+			$_POST                  = array_merge( $_POST, $fields );
 			$_REQUEST               = $_POST;
 			$this->placed           = null;
 

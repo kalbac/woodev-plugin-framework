@@ -57,7 +57,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Pickup\\Address_Target' ) )
 		 * Resolves the fieldset prefix that a pickup point's address should target.
 		 *
 		 * The flag has two legitimate sources and they are not interchangeable. During
-		 * `woocommerce_checkout_process` the authoritative value is
+		 * `woocommerce_after_checkout_validation` the authoritative value is
 		 * `WC()->checkout()->get_posted_data()['ship_to_different_address']`, which
 		 * WooCommerce has already ANDed with `! wc_ship_to_billing_address_only()` — so the
 		 * `billing_only` guard below is redundant there, harmlessly. At page-render time the

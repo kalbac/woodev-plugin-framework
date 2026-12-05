@@ -814,3 +814,57 @@ $marketplace-label-col: 280px;
 		font-size: 13px;
 	}
 }
+
+// A field with its own button (Settings_Section::with_field_actions()): the control keeps the width of every other
+// control and the button sits to its right, so the control column widens for that row only.
+.woodev-settings .woodev-field:has( .woodev-field-action ) {
+	grid-template-columns: var( --woodev-label-col ) minmax( 0, 1fr );
+}
+
+.woodev-field-action {
+	&__row {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: flex-start;
+		gap: wd.$gap-sm;
+
+		// A button's name never wraps; on a narrow screen the whole button drops under the control.
+		.components-button {
+			white-space: nowrap;
+		}
+	}
+
+	&__control {
+		flex: 0 1 wd.$control-col;
+		min-width: min( 220px, 100% );
+	}
+
+	&__note,
+	&__result {
+		max-width: wd.$control-col;
+		margin: 6px 0 0;
+		font-size: 13px;
+		line-height: 1.55;
+	}
+
+	&__note {
+		color: wd.$ink-muted;
+	}
+
+	&__result {
+		&.is-ok { color: wd.$ok-text; }
+		&.is-error { color: wd.$error-text; }
+	}
+}
+
+// The field's description keeps the control column's width in a widened row.
+.woodev-settings .woodev-field:has( .woodev-field-action ) .woodev-field__control > :not( .woodev-field-action ) {
+	max-width: wd.$control-col;
+}
+
+// On a narrow screen the label goes above, as for the wide tables: beside it neither the control nor the button fits.
+@media ( max-width: 782px ) {
+	.woodev-settings .woodev-field:has( .woodev-field-action ) {
+		grid-template-columns: minmax( 0, 1fr );
+	}
+}

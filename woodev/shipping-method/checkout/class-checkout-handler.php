@@ -442,7 +442,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Checkout\\Checkout_Handler'
 		 * Wires the handler into the WooCommerce checkout.
 		 *
 		 * Hooks field injection onto `woocommerce_checkout_fields`, posted-data
-		 * validation onto the `woocommerce_checkout_process` validation phase (so a
+		 * validation onto the `woocommerce_after_checkout_validation` validation phase (so a
 		 * failing field blocks checkout before any order is created), and the
 		 * sanitize → validate → save pipeline onto `woocommerce_checkout_order_processed`
 		 * — which fires AFTER the order is created and saved, so it has a real id and meta
@@ -491,7 +491,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Checkout\\Checkout_Handler'
 			self::register_hidden_reason_hooks();
 			add_filter( 'woocommerce_checkout_fields', [ $this, 'handle_checkout_fields' ] );
 			add_filter( 'woocommerce_states', [ $this, 'inject_states' ] );
-			add_action( 'woocommerce_checkout_process', [ $this, 'handle_checkout_process' ] );
+			add_action( 'woocommerce_after_checkout_validation', [ $this, 'handle_checkout_process' ] );
 			add_action( 'woocommerce_checkout_order_processed', [ $this, 'handle_checkout_order_processed' ], 10, 3 );
 			add_action( 'woocommerce_store_api_checkout_order_processed', [ $this, 'handle_store_api_order_processed' ] );
 			add_action( 'woocommerce_checkout_validate_order_before_payment', [ $this, 'handle_store_api_validate_order' ], 10, 2 );
@@ -2298,13 +2298,16 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Checkout\\Checkout_Handler'
 		 * @since 2.0.2 Also runs {@see self::guard_custom_settlement()} — the server-side
 		 *              backstop for the #528 custom-settlement opt-in (issue #531), fed the
 		 *              country of the active section ({@see self::posted_country_for_section()}).
+		 * @since 2.1.38 Hooked on `woocommerce_after_checkout_validation` instead of
+		 *              `woocommerce_checkout_process`, and validates against the method the order
+		 *              is placed with ({@see self::placed_method_id()}, #1825).
 		 *
 		 * @return void
 		 */
 		public function handle_checkout_process(): void {
 			$country = $this->posted_country();
 			$state   = [
-				'chosen_shipping_method' => $this->chosen_shipping_method(),
+				'chosen_shipping_method' => self::placed_method_id(),
 				'country'                => $country,
 			];
 			$values = $this->sanitize_posted_data( $this->get_posted_data() );
@@ -2346,7 +2349,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Checkout\\Checkout_Handler'
 		 * regardless — and the refusal self-heals the instant a new pick writes a new
 		 * record. Deliberately no extra machinery added to "fix" this.
 		 *
-		 * SCOPE: `ajax-select2` only. `woocommerce_checkout_process` sees every posted
+		 * SCOPE: `ajax-select2` only. `woocommerce_after_checkout_validation` sees every posted
 		 * settlement regardless of field mode, but `typeahead` is a plain `<input>`
 		 * that has NEVER been validated against the provider — a check not bound to
 		 * the mode would silently start blocking free text on already-installed
@@ -3250,7 +3253,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Checkout\\Checkout_Handler'
 		 *
 		 * Reads {@see \WC_Checkout::get_checkout_fields()}, which memoizes PER REQUEST. This
 		 * method's only caller, {@see self::validate()}, runs from `handle_checkout_process()`
-		 * (on `woocommerce_checkout_process`) and `process()` (on
+		 * (on `woocommerce_after_checkout_validation`) and `process()` (on
 		 * `woocommerce_checkout_order_processed`) — both strictly AFTER
 		 * `WC_Checkout::process_checkout()`'s OWN first call to `get_posted_data()` →
 		 * `get_checkout_fields()` has already applied `woocommerce_checkout_fields` (our own
@@ -3820,8 +3823,8 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Checkout\\Checkout_Handler'
 		 * `$chosen_shipping_method` defaults to `null` so this stays self-sufficient for a
 		 * direct call ({@see self::save()} is `public`, and {@see self::process()} is not
 		 * its only caller): `null` derives the method itself from `$_POST` via
-		 * {@see self::chosen_shipping_method()}, the exact same seam
-		 * {@see self::handle_checkout_process()} already uses. `process()` instead passes
+		 * {@see self::chosen_shipping_method()} — the post alone, never the session fallback
+		 * the submit validation reads ({@see self::placed_method_id()}). `process()` instead passes
 		 * the method it already resolved from `$posted`, so both entry points agree without
 		 * a second `$_POST` read. That `$_POST` derivation only runs when this handler has
 		 * declared at least one pickup-slot field at all — a handler with none can never
@@ -4434,6 +4437,37 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Checkout\\Checkout_Handler'
 		 */
 		private function chosen_shipping_method(): string {
 			return self::resolve_chosen_method_id_from_post();
+		}
+
+		/**
+		 * The bare id of the method a classic checkout submit places the first package with.
+		 *
+		 * The session's choice, as WooCommerce builds the order's shipping line from it: final once
+		 * `update_session()` has taken the posted address and method and recalculated the rates, so
+		 * from `woocommerce_after_checkout_validation` on. A post that names no method, or one
+		 * WooCommerce did not accept, never outweighs it (#1825).
+		 *
+		 * Only for the classic submit hooks. A page render or the pay-for-order screen has no submit
+		 * the session could stand in for. Without a session the post is all there is.
+		 *
+		 * @internal
+		 *
+		 * @since 2.1.38
+		 *
+		 * @return string bare method id (no `:instance_id`), or empty string
+		 */
+		public static function placed_method_id(): string {
+			$session = function_exists( 'WC' ) ? ( WC()->session ?? null ) : null;
+
+			// A cart with nothing to ship gets no shipping line, whatever the session still holds.
+			if ( ! $session || ! Checkout_Config::cart_needs_shipping() ) {
+				return self::resolve_chosen_method_id_from_post();
+			}
+
+			$chosen = (array) $session->get( 'chosen_shipping_methods' );
+			$method = $chosen[0] ?? '';
+
+			return is_string( $method ) ? self::normalize_method_id( $method ) : '';
 		}
 
 		/**

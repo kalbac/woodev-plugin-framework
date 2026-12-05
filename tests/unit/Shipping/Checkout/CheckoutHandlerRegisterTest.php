@@ -86,14 +86,14 @@ class CheckoutHandlerRegisterTest extends TestCase {
 	}
 
 	/**
-	 * register() wires woocommerce_checkout_process action.
+	 * register() wires woocommerce_after_checkout_validation action.
 	 */
 	public function test_register_hooks_checkout_process(): void {
 
 		Functions\expect( 'add_filter' )->times( 6 )->withAnyArgs();
 		Functions\expect( 'add_action' )
 			->atLeast()->once()
-			->with( 'woocommerce_checkout_process', \Mockery::type( 'array' ) );
+			->with( 'woocommerce_after_checkout_validation', \Mockery::type( 'array' ) );
 
 		( new Checkout_Handler( Checkout_Fields::from_array( [] ), 'carrier' ) )->register();
 	}
