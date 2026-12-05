@@ -182,6 +182,7 @@ namespace Woodev\Tests\Unit\Shipping {
 		public function test_it_listens_to_the_failure_action_the_packages_and_both_checkouts(): void {
 			Actions\expectAdded( 'woodev_shipping_method_rate_calculation_failed' )->once();
 			Filters\expectAdded( 'woocommerce_shipping_packages' )->once()->with( [ Rate_Failure_Recovery::class, 'mark_failed_package_lists' ], PHP_INT_MIN );
+			Actions\expectAdded( 'woocommerce_checkout_process' )->once()->with( [ Rate_Failure_Recovery::class, 'note_submitted_selection' ], PHP_INT_MIN );
 			Actions\expectAdded( 'woocommerce_after_checkout_validation' )->once()->with( [ Rate_Failure_Recovery::class, 'validate_classic_checkout' ], PHP_INT_MIN, 2 );
 			Actions\expectAdded( 'woocommerce_checkout_update_order_review' )->once();
 			Actions\expectAdded( 'woocommerce_store_api_cart_select_shipping_rate' )->once();
@@ -359,6 +360,167 @@ namespace Woodev\Tests\Unit\Shipping {
 			Rate_Failure_Recovery::validate_classic_checkout( [ 'shipping_method' => [ self::PICKUP ] ], $errors );
 
 			$this->assertSame( [], $errors->get_error_messages() );
+		}
+
+		/** Declares the two carrier methods as a shipping plugin's own. */
+		private function declare_the_carrier_methods(): void {
+			$property = new \ReflectionProperty( \Woodev\Framework\Shipping\Shipping_Plugin::class, 'carrier_method_ids' );
+
+			if ( PHP_VERSION_ID < 80100 ) {
+				$property->setAccessible( true );
+			}
+
+			$property->setValue(
+				null,
+				[
+					'carrier_pickup'  => true,
+					'carrier_courier' => true,
+				]
+			);
+		}
+
+		/**
+		 * A classic submit through both of its hooks: `$before` is selected when it starts, the recalculation
+		 * leaves `$final` of the offered rates, the form posts `$posted` (`null`: nothing).
+		 *
+		 * @param string[] $offered the rates on offer after the recalculation.
+		 */
+		private function recalculating_submit( string $before, ?string $posted, string $final, array $offered ): \WP_Error {
+			$this->session->data['chosen_shipping_methods'] = [ $before ];
+			Rate_Failure_Recovery::note_submitted_selection();
+
+			$this->packages                                 = [ $this->package( 'Омск', array_fill_keys( $offered, 1 ) ) ];
+			$this->session->data['chosen_shipping_methods'] = [ $final ];
+			unset( $this->session->data['refresh_totals'], $this->session->data['reload_checkout'] );
+			$errors = new \WP_Error();
+
+			Rate_Failure_Recovery::validate_classic_checkout( null === $posted ? [] : [ 'shipping_method' => [ $posted ] ], $errors );
+
+			return $errors;
+		}
+
+		/** @return array<string, array{0: string, 1: string|null, 2: string, 3: string[]}> before, posted, final, offered. */
+		public function swapped_deliveries(): array {
+			return [
+				'the new billing city has the pickup alone'  => [ self::COURIER, null, self::PICKUP, [ self::PICKUP ] ],
+				'the same, posting an empty value'           => [ self::COURIER, '', self::PICKUP, [ self::PICKUP ] ],
+				'a posted rate that is not listed any more'  => [ self::PICKUP, 'carrier_courier:999', self::PICKUP, [ self::PICKUP, self::COURIER ] ],
+				'a carrier delivery swapped for a foreign'   => [ self::COURIER, self::COURIER, 'flat_rate:3', [ 'flat_rate:3', self::PICKUP ] ],
+				'a foreign delivery swapped for a carrier'   => [ 'flat_rate:3', 'flat_rate:3', self::PICKUP, [ self::PICKUP ] ],
+			];
+		}
+
+		/**
+		 * @dataProvider swapped_deliveries
+		 *
+		 * @param string      $before  selected before the submit.
+		 * @param string|null $posted  the posted rate.
+		 * @param string      $final   selected after the recalculation.
+		 * @param string[]    $offered offered after it.
+		 */
+		public function test_a_swapped_delivery_is_refused_while_the_submit_is_repeated_unchanged( string $before, ?string $posted, string $final, array $offered ): void {
+			$this->declare_the_carrier_methods();
+
+			$errors = $this->recalculating_submit( $before, $posted, $final, $offered );
+
+			$this->assertSame( [ Rate_Failure_Recovery::ERROR_CODE ], $errors->get_error_codes() );
+			$this->assertTrue( $this->session->get( 'refresh_totals' ), 'the rates are redrawn for a new pick' );
+
+			// the delivery the buyer lost: what they posted, or what was selected when they posted nothing
+			$lost = null === $posted || '' === $posted ? null : $posted;
+
+			foreach ( [ 2, 3 ] as $click ) {
+				Rate_Failure_Recovery::reset();
+
+				$this->assertTrue( $this->recalculating_submit( $final, $lost, $final, $offered )->has_errors(), "click $click" );
+			}
+		}
+
+		/**
+		 * @dataProvider swapped_deliveries
+		 *
+		 * @param string      $before  selected before the submit.
+		 * @param string|null $posted  the posted rate.
+		 * @param string      $final   selected after the recalculation.
+		 * @param string[]    $offered offered after it.
+		 */
+		public function test_a_submit_posting_the_replacement_of_a_swapped_delivery_is_the_buyers_pick( string $before, ?string $posted, string $final, array $offered ): void {
+			$this->declare_the_carrier_methods();
+			$this->assertTrue( $this->recalculating_submit( $before, $posted, $final, $offered )->has_errors() );
+			Rate_Failure_Recovery::reset();
+
+			// the refreshed form posts the delivery it now shows
+			$errors = $this->recalculating_submit( $final, $final, $final, $offered );
+
+			$this->assertSame( [], $errors->get_error_codes() );
+			$this->assertNull( $this->held() );
+		}
+
+		/** @return array<string, array{0: string|null, 1: string}> posted on the retry, selected on it. */
+		public function retries_that_are_no_pick(): array {
+			return [
+				'nothing posted'                          => [ null, self::PICKUP ],
+				'the lost delivery again'                 => [ self::COURIER, self::PICKUP ],
+				'a rate that is not offered'              => [ 'carrier_courier:999', self::PICKUP ],
+				'a posted rate that is not selected'      => [ 'flat_rate:3', self::PICKUP ],
+			];
+		}
+
+		/**
+		 * @dataProvider retries_that_are_no_pick
+		 *
+		 * @param string|null $posted the posted rate.
+		 * @param string      $final  selected after the recalculation.
+		 */
+		public function test_a_retry_that_picks_nothing_shown_is_refused( ?string $posted, string $final ): void {
+			$this->declare_the_carrier_methods();
+			$offered = [ self::PICKUP, 'flat_rate:3' ];
+			$this->assertTrue( $this->recalculating_submit( self::COURIER, null, self::PICKUP, $offered )->has_errors() );
+			Rate_Failure_Recovery::reset();
+
+			$errors = $this->recalculating_submit( self::PICKUP, $posted, $final, $offered );
+
+			$this->assertSame( [ Rate_Failure_Recovery::ERROR_CODE ], $errors->get_error_codes() );
+			$this->assertNotNull( $this->held() );
+		}
+
+		/** @return array<string, array{0: string, 1: string|null, 2: string}> before, posted, final. */
+		public function kept_deliveries(): array {
+			return [
+				'a stable session choice, nothing posted' => [ self::PICKUP, null, self::PICKUP ],
+				'a stable session choice, an empty value' => [ self::PICKUP, '', self::PICKUP ],
+				'the posted pick, taken'                  => [ self::PICKUP, self::COURIER, self::COURIER ],
+				'two foreign rates are not ours to judge' => [ 'flat_rate:3', 'flat_rate:3', 'flat_rate:4' ],
+			];
+		}
+
+		/**
+		 * @dataProvider kept_deliveries
+		 *
+		 * @param string      $before selected before the submit.
+		 * @param string|null $posted the posted rate.
+		 * @param string      $final  selected after the recalculation.
+		 */
+		public function test_a_delivery_that_was_not_swapped_passes( string $before, ?string $posted, string $final ): void {
+			$this->declare_the_carrier_methods();
+
+			$errors = $this->recalculating_submit( $before, $posted, $final, [ self::PICKUP, self::COURIER, 'flat_rate:3', 'flat_rate:4' ] );
+
+			$this->assertSame( [], $errors->get_error_codes() );
+			$this->assertNull( $this->held() );
+		}
+
+		public function test_a_carrier_failure_during_a_swapped_delivery_hold_makes_it_strict(): void {
+			$this->declare_the_carrier_methods();
+			$this->assertTrue( $this->recalculating_submit( self::COURIER, null, self::PICKUP, [ self::PICKUP ] )->has_errors() );
+			Rate_Failure_Recovery::reset();
+
+			$this->lose_the_pickup();
+			$this->assertTrue( $this->submit( self::PICKUP, self::COURIER, [ self::COURIER => 1 ] )->has_errors() );
+			Rate_Failure_Recovery::reset();
+
+			$this->assertSame( [ self::PICKUP ], $this->held()['intended'] );
+			$this->assertTrue( $this->submit( self::COURIER, self::COURIER, [ self::COURIER => 1 ] )->has_errors(), 'the lone substitute is not a pick' );
 		}
 
 		/** The cart's hold the session carries. */
