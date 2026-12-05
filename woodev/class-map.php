@@ -619,6 +619,7 @@ return [
 	'Woodev\\Framework\\Settings\\Field_Schema' => 'woodev/settings-page/class-field-schema.php',
 	'Woodev\\Framework\\Settings\\Records_Table' => 'woodev/settings-page/class-records-table.php',
 	'Woodev\\Framework\\Settings\\Settings_Action' => 'woodev/settings-page/class-settings-action.php',
+	'Woodev\\Framework\\Settings\\Settings_Action_Result' => 'woodev/settings-page/class-settings-action-result.php',
 	'Woodev\\Framework\\Settings\\Settings_Group' => 'woodev/settings-page/class-settings-group.php',
 	'Woodev\\Framework\\Settings\\Settings_Page_Registry' => 'woodev/settings-page/class-settings-page-registry.php',
 	'Woodev\\Framework\\Settings\\Settings_Provider' => 'woodev/settings-page/class-settings-provider.php',

@@ -29,17 +29,19 @@ downloaded from anywhere unofficial or bought.
 | Classic: city made "optional" with the required-override setting | **broken** — label says optional, the server still requires it (#2182) | rig |
 | Classic: field relabelled | the carrier's non-empty field label wins (by design) | rig |
 | Block: city, state, postcode disabled, no carrier plugin, buyer in the base country | order placed | rig |
-| Block: same, with a framework shipping plugin | **broken, blocker** — the order cannot be placed and nothing is shown (#2180) | rig |
+| Block: same, with a framework shipping plugin, buyer in the base country | works since #2180 — order placed; the city is shown and required, state and postcode stay hidden (before the fix: the order could not be placed and nothing was shown). Measured with a flat rate; the carrier's own pickup order was not placed | rig (disposable wp-env) |
+| Block: same, with a framework shipping plugin, buyer outside the base country | order cannot be placed, with or without the carrier plugin — the editor's own defect (row below) | rig (disposable wp-env) |
 | Block: same, no carrier plugin, buyer outside the base country | order cannot be placed — the editor's own defect | rig |
 | Block: city, state, postcode "optional" | order placed; city stays required (framework), the other two are optional | rig |
 | Block: custom field added by the editor | rendered, saved on the order, order placed with a carrier plugin | rig |
 | Fees tied to a shipping method, `woocommerce_blocks_validate_location_address_fields`, conditional logic | Pro only — not found in the free build | not checked |
 | A carrier that prices by postcode, with the postcode field removed | — | not checked |
 
-Why #2180 happens: the editor marks the hidden block fields `hidden` but leaves them `required`. A
+Why #2180 happened: the editor marks the hidden block fields `hidden` but leaves them `required`. A
 buyer in the base country is saved by WooCommerce copying the `default` locale into that country;
-the framework's locale policy creates a partial entry for every shipping country first, so the copy
-never happens. See [the gotcha](../gotchas/a-partial-country-locale-entry-stops-woocommerce-seeding-it-from-default.md).
+the framework's locale policy created a partial entry for every shipping country first, so the copy
+never happened. The policy now starts the base country's entry from that default, and shows the city
+again because it requires it. See [the gotcha](../gotchas/a-partial-country-locale-entry-stops-woocommerce-seeding-it-from-default.md).
 
 ## FOX Currency Switcher 1.5.8 (multiple-currency mode, "pay in the selected currency")
 

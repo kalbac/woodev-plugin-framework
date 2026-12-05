@@ -9,6 +9,7 @@ namespace Woodev\Tests\Unit\Marketplace\Admin\Pages\Tools;
 
 use Brain\Monkey\Functions;
 use Woodev\Framework\Marketplace\Admin\Pages\Tools\Tool;
+use Woodev\Framework\Settings\Settings_Action_Result;
 use Woodev\Framework\Shipping\Settings\Tool_Result;
 use Woodev\Tests\Unit\TestCase;
 
@@ -36,6 +37,23 @@ final class ToolTest extends TestCase {
 		);
 		$this->assertSame( 'rerun', $tool->id() );
 		$this->assertTrue( $tool->takes_claim() );
+	}
+
+	public function test_a_tool_may_answer_without_the_shipping_module(): void {
+		$tool = Tool::create(
+			'rerun',
+			'Перенос',
+			'Описание',
+			'Запустить',
+			static fn ( int $account_id ): string => 'plan',
+			static fn ( int $account_id ): Settings_Action_Result => Settings_Action_Result::success( 'done ' . $account_id )
+		);
+
+		$result = $tool->run( 7 );
+
+		$this->assertInstanceOf( Tool_Result::class, $result );
+		$this->assertTrue( $result->is_success() );
+		$this->assertSame( 'done 7', $result->get_message() );
 	}
 
 	public function test_a_tool_is_remote_unless_it_says_otherwise(): void {

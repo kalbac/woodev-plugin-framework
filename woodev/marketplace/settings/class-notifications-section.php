@@ -28,8 +28,8 @@ use Woodev\Framework\Marketplace\Intake\Webhook_Type;
 use Woodev\Framework\Marketplace\Jobs\License_Gate;
 use Woodev\Framework\Marketplace\Sync\Stock_Mode;
 use Woodev\Framework\Settings\Settings_Action;
+use Woodev\Framework\Settings\Settings_Action_Result;
 use Woodev\Framework\Settings\Settings_Section;
-use Woodev\Framework\Shipping\Settings\Tool_Result;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -463,15 +463,15 @@ final class Notifications_Section implements Settings_Section_Provider {
 				__( 'Регистрация адреса', 'woodev-plugin-framework' ),
 				__( 'Передать адрес приёма уведомлений в кабинет маркетплейса', 'woodev-plugin-framework' ),
 				__( 'Зарегистрировать адрес', 'woodev-plugin-framework' ),
-				function () use ( $account_id ): Tool_Result {
+				function () use ( $account_id ): Settings_Action_Result {
 					return $this->run_action(
 						$account_id,
-						static function ( Push_Admin $admin, Notification_Account $account, string $url ): Tool_Result {
+						static function ( Push_Admin $admin, Notification_Account $account, string $url ): Settings_Action_Result {
 							$outcome = $admin->register( $account, $url );
 							if ( Push_Admin::DISABLED === $outcome ) {
-								return Tool_Result::failure( __( 'Маркетплейс отключил отправку уведомлений на этот адрес. Нажмите «Возобновить уведомления».', 'woodev-plugin-framework' ) );
+								return Settings_Action_Result::failure( __( 'Маркетплейс отключил отправку уведомлений на этот адрес. Нажмите «Возобновить уведомления».', 'woodev-plugin-framework' ) );
 							}
-							return Tool_Result::success( __( 'Адрес уведомлений зарегистрирован.', 'woodev-plugin-framework' ) );
+							return Settings_Action_Result::success( __( 'Адрес уведомлений зарегистрирован.', 'woodev-plugin-framework' ) );
 						}
 					);
 				}
@@ -481,19 +481,19 @@ final class Notifications_Section implements Settings_Section_Provider {
 				__( 'Проверка связи', 'woodev-plugin-framework' ),
 				__( 'Попросить маркетплейс отправить проверочный запрос на адрес сайта', 'woodev-plugin-framework' ),
 				__( 'Проверить связь', 'woodev-plugin-framework' ),
-				function () use ( $account_id ): Tool_Result {
+				function () use ( $account_id ): Settings_Action_Result {
 					return $this->run_action(
 						$account_id,
-						static function ( Push_Admin $admin, Notification_Account $account, string $url ): Tool_Result {
+						static function ( Push_Admin $admin, Notification_Account $account, string $url ): Settings_Action_Result {
 							$res = $admin->check( $account, $url );
 							if ( empty( $res['active'] ) ) {
 								$errs = isset( $res['errors'] ) && is_array( $res['errors'] ) ? array_filter( array_map( 'strval', $res['errors'] ) ) : [];
 								$msg  = [] !== $errs
 									? implode( '; ', $errs )
 									: __( 'Проверка уведомлений не прошла.', 'woodev-plugin-framework' );
-								return Tool_Result::failure( $msg );
+								return Settings_Action_Result::failure( $msg );
 							}
-							return Tool_Result::success( __( 'Проверка прошла успешно — маркетплейс достучался до сайта.', 'woodev-plugin-framework' ) );
+							return Settings_Action_Result::success( __( 'Проверка прошла успешно — маркетплейс достучался до сайта.', 'woodev-plugin-framework' ) );
 						}
 					);
 				}
@@ -503,15 +503,15 @@ final class Notifications_Section implements Settings_Section_Provider {
 				__( 'Типы событий', 'woodev-plugin-framework' ),
 				__( 'Привести список типов событий в соответствие с настройками аккаунта', 'woodev-plugin-framework' ),
 				__( 'Обновить типы событий', 'woodev-plugin-framework' ),
-				function () use ( $account_id ): Tool_Result {
+				function () use ( $account_id ): Settings_Action_Result {
 					return $this->run_action(
 						$account_id,
-						static function ( Push_Admin $admin, Notification_Account $account, string $url ): Tool_Result {
+						static function ( Push_Admin $admin, Notification_Account $account, string $url ): Settings_Action_Result {
 							$outcome = $admin->update_types( $account, $url );
 							if ( Push_Admin::NOT_REGISTERED === $outcome ) {
-								return Tool_Result::failure( __( 'Адрес ещё не зарегистрирован — сначала нажмите «Зарегистрировать адрес».', 'woodev-plugin-framework' ) );
+								return Settings_Action_Result::failure( __( 'Адрес ещё не зарегистрирован — сначала нажмите «Зарегистрировать адрес».', 'woodev-plugin-framework' ) );
 							}
-							return Tool_Result::success( __( 'Список типов уведомлений актуален.', 'woodev-plugin-framework' ) );
+							return Settings_Action_Result::success( __( 'Список типов уведомлений актуален.', 'woodev-plugin-framework' ) );
 						}
 					);
 				}
@@ -521,14 +521,14 @@ final class Notifications_Section implements Settings_Section_Provider {
 				__( 'Доставка уведомлений', 'woodev-plugin-framework' ),
 				__( 'Возобновить доставку уведомлений после автоматического отключения', 'woodev-plugin-framework' ),
 				__( 'Возобновить уведомления', 'woodev-plugin-framework' ),
-				function () use ( $account_id ): Tool_Result {
+				function () use ( $account_id ): Settings_Action_Result {
 					return $this->run_action(
 						$account_id,
-						static function ( Push_Admin $admin, Notification_Account $account, string $url ): Tool_Result {
+						static function ( Push_Admin $admin, Notification_Account $account, string $url ): Settings_Action_Result {
 							if ( ! $admin->enable( $account, $url ) ) {
-								return Tool_Result::failure( __( 'Адрес ещё не зарегистрирован — сначала нажмите «Зарегистрировать адрес».', 'woodev-plugin-framework' ) );
+								return Settings_Action_Result::failure( __( 'Адрес ещё не зарегистрирован — сначала нажмите «Зарегистрировать адрес».', 'woodev-plugin-framework' ) );
 							}
-							return Tool_Result::success( __( 'Доставка уведомлений включена.', 'woodev-plugin-framework' ) );
+							return Settings_Action_Result::success( __( 'Доставка уведомлений включена.', 'woodev-plugin-framework' ) );
 						}
 					);
 				}
@@ -554,12 +554,12 @@ final class Notifications_Section implements Settings_Section_Provider {
 	 * the shop's own database is logged and answered with a general sentence.
 	 *
 	 * @param int      $account_id Account id.
-	 * @param callable $operation  `function ( Push_Admin $admin, Notification_Account $account, string $url ): Tool_Result`.
-	 * @return Tool_Result
+	 * @param callable $operation  `function ( Push_Admin $admin, Notification_Account $account, string $url ): Settings_Action_Result`.
+	 * @return Settings_Action_Result
 	 */
-	private function run_action( int $account_id, callable $operation ): Tool_Result {
+	private function run_action( int $account_id, callable $operation ): Settings_Action_Result {
 		if ( ! $this->license->is_in_force() ) {
-			return Tool_Result::failure( __( 'Лицензия не действует — продлите её на странице лицензии Woodev.', 'woodev-plugin-framework' ) );
+			return Settings_Action_Result::failure( __( 'Лицензия не действует — продлите её на странице лицензии Woodev.', 'woodev-plugin-framework' ) );
 		}
 
 		try {
@@ -574,18 +574,18 @@ final class Notifications_Section implements Settings_Section_Provider {
 	 *
 	 * @param int      $account_id Account id.
 	 * @param callable $operation  See {@see self::run_action()}.
-	 * @return Tool_Result
+	 * @return Settings_Action_Result
 	 * @throws Persistence_Exception|Account_Read_Exception When the shop's database refuses.
 	 */
-	private function run_against_marketplace( int $account_id, callable $operation ): Tool_Result {
+	private function run_against_marketplace( int $account_id, callable $operation ): Settings_Action_Result {
 		$account = $this->accounts->find( $account_id );
 		if ( null === $account ) {
-			return Tool_Result::failure( __( 'Аккаунт не найден.', 'woodev-plugin-framework' ) );
+			return Settings_Action_Result::failure( __( 'Аккаунт не найден.', 'woodev-plugin-framework' ) );
 		}
 
 		$admin = $this->adapter->push_admin( $account_id );
 		if ( null === $admin ) {
-			return Tool_Result::failure( __( 'Push-уведомления недоступны для этого аккаунта.', 'woodev-plugin-framework' ) );
+			return Settings_Action_Result::failure( __( 'Push-уведомления недоступны для этого аккаунта.', 'woodev-plugin-framework' ) );
 		}
 
 		$url = Notification_Url::for_account( $this->adapter->id(), $account );
@@ -604,7 +604,7 @@ final class Notifications_Section implements Settings_Section_Provider {
 				[ $account->token() ]
 			);
 
-			return Tool_Result::failure( '' !== $safe ? $safe : __( 'Не удалось выполнить запрос к маркетплейсу.', 'woodev-plugin-framework' ) );
+			return Settings_Action_Result::failure( '' !== $safe ? $safe : __( 'Не удалось выполнить запрос к маркетплейсу.', 'woodev-plugin-framework' ) );
 		}
 	}
 
@@ -613,13 +613,13 @@ final class Notifications_Section implements Settings_Section_Provider {
 	 *
 	 * @param int        $account_id Account id.
 	 * @param \Throwable $failure    What was refused.
-	 * @return Tool_Result
+	 * @return Settings_Action_Result
 	 */
-	private function database_failure( int $account_id, \Throwable $failure ): Tool_Result {
+	private function database_failure( int $account_id, \Throwable $failure ): Settings_Action_Result {
 		if ( null !== $this->log_error ) {
 			call_user_func( $this->log_error, 'notifications: account ' . $account_id . ': ' . $failure->getMessage() );
 		}
 
-		return Tool_Result::failure( Persistence_Exception::reason_for_merchant( $failure ) );
+		return Settings_Action_Result::failure( Persistence_Exception::reason_for_merchant( $failure ) );
 	}
 }

@@ -136,7 +136,7 @@ The check works like a connection section's button: the settings handler impleme
 
 ### Buttons under the fields
 
-`with_actions()` on a section adds buttons below its fields, for a one-off job such as «Update statuses now». Each button is a `Settings_Action` descriptor and its callback returns a `Tool_Result`. `Settings_Action` is available since framework `%%FRAMEWORK_VERSION%%`; `Shipping_Tool`, the name shipping plugins use, extends it and is accepted everywhere an action is.
+`with_actions()` on a section adds buttons below its fields, for a one-off job such as «Update statuses now». Each button is a `Settings_Action` descriptor and its callback returns a `Settings_Action_Result`. Both are available since framework `%%FRAMEWORK_VERSION%%`; `Shipping_Tool` and `Tool_Result`, the names shipping plugins use, extend them and are accepted too.
 
 ```php
 <?php
@@ -145,8 +145,8 @@ The check works like a connection section's button: the settings handler impleme
 	__( 'Update statuses', 'my-carrier' ),
 	__( 'Fetches the latest status of every open shipment.', 'my-carrier' ),
 	__( 'Update now', 'my-carrier' ),
-	static function ( array $input ): \Woodev\Framework\Shipping\Settings\Tool_Result {
-		return \Woodev\Framework\Shipping\Settings\Tool_Result::success( __( 'Statuses updated.', 'my-carrier' ) );
+	static function ( array $input ): \Woodev\Framework\Settings\Settings_Action_Result {
+		return \Woodev\Framework\Settings\Settings_Action_Result::success( __( 'Statuses updated.', 'my-carrier' ) );
 	}
 );
 ```
@@ -160,18 +160,18 @@ The arguments are, in order: an id (unique within the tab), a title, a descripti
 ```php
 <?php
 use Woodev\Framework\Settings\Settings_Action;
-use Woodev\Framework\Shipping\Settings\Tool_Result;
+use Woodev\Framework\Settings\Settings_Action_Result;
 
 $refresh = Settings_Action::create(
 	'refresh_points',
 	__( 'Pickup points', 'my-carrier' ),
 	__( 'Loads the list of pickup points again.', 'my-carrier' ),
 	__( 'Refresh list', 'my-carrier' ),
-	function ( array $input ): Tool_Result {
+	function ( array $input ): Settings_Action_Result {
 		// Fetch and store the new list first: the next request must offer the same options, or saving one is refused.
 		$points = $this->reload_points(); // value => label, or a list of [ 'value' => …, 'label' => … ].
 
-		return Tool_Result::success( __( 'The list is up to date.', 'my-carrier' ) )->with_options( $points );
+		return Settings_Action_Result::success( __( 'The list is up to date.', 'my-carrier' ) )->with_options( $points );
 	}
 );
 
@@ -179,7 +179,7 @@ Settings_Section::create( 'orders', __( 'Orders', 'my-carrier' ), [ 'drop_off_po
 	->with_field_actions( [ 'drop_off_point' => $refresh ] );
 ```
 
-- `Tool_Result::with_options()` replaces the field's list on the page at once, without a reload. The list must be complete. It is applied after a successful run only.
+- `Settings_Action_Result::with_options()` replaces the field's list on the page at once, without a reload. The list must be complete. It is applied after a successful run only.
 - The field's value and every unsaved edit on the page stay as they were.
 - The callback works with the **saved** settings, not with what is typed on the page. If it needs credentials that are not saved yet, create the tool disabled and say why in `$status_text`.
 - The button is drawn for a field that has a label beside its control. A toggle, a [fields table](#fields-table) and a connection section draw none, and a tool with a selector is refused.
@@ -246,8 +246,8 @@ defined( 'ABSPATH' ) || exit;
 use Woodev\Framework\Settings\Settings_Group;
 use Woodev\Framework\Settings\Settings_Provider;
 use Woodev\Framework\Settings\Settings_Action;
+use Woodev\Framework\Settings\Settings_Action_Result;
 use Woodev\Framework\Settings\Settings_Section;
-use Woodev\Framework\Shipping\Settings\Tool_Result;
 
 final class My_Carrier_Plugin extends \Woodev\Framework\Woocommerce_Plugin {
 
@@ -313,8 +313,8 @@ final class My_Carrier_Plugin extends \Woodev\Framework\Woocommerce_Plugin {
 					__( 'Update statuses', 'my-carrier' ),
 					__( 'Fetches the latest status of every open shipment.', 'my-carrier' ),
 					__( 'Update now', 'my-carrier' ),
-					static function ( array $input ): Tool_Result {
-						return Tool_Result::success( __( 'Statuses updated.', 'my-carrier' ) );
+					static function ( array $input ): Settings_Action_Result {
+						return Settings_Action_Result::success( __( 'Statuses updated.', 'my-carrier' ) );
 					}
 				),
 			]

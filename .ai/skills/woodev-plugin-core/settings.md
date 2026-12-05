@@ -62,7 +62,9 @@ public function get_settings_providers(): array {
   zero fields. But a handler-level `get_settings( [] )` means ALL — gotcha `section-empty-setting-ids-renders-all-fields`.
 - **A button** (tools block, under the fields, beside one field) is `\Woodev\Framework\Settings\Settings_Action::create()`
   (since 2.1.40). `Shipping_Tool` is its shipping subclass: only the `woodev_shipping_tools` filter requires it. The
-  callback returns `\Woodev\Framework\Shipping\Settings\Tool_Result`, whatever the plugin sells.
+  callback returns `\Woodev\Framework\Settings\Settings_Action_Result` (since 2.1.40; `Tool_Result` is its shipping
+  subclass and is accepted too). A marketplace «Инструменты» tool callback may return either. To run an action from
+  your own code call `$action->run( $args )`, not the shipping registry.
 - **Two providers with the same id:** the registry keeps the first and reports the duplicate through
   `_doing_it_wrong()`.
 - Keep the handler in a property and return the SAME instance every time (the fixture caches it) — the

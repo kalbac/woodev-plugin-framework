@@ -20,10 +20,17 @@ default fields, which the editor had left `hidden: true, required: true`.
 
 ❌ create `$locale[ $country ]` from nothing and fill only the keys you care about.
 
-✅ when the base country has no entry, either write nothing or start it from `$locale['default']`.
-The code fix is tracked in #2180.
+✅ when the base country has no entry, either write nothing or start it from
+`apply_filters( 'woocommerce_get_country_locale_default', WC()->countries->get_default_address_fields() )`
+— what core itself would copy. Fixed in #2180 (`Checkout_Field_Policy::seed_base_country()`).
+
+Inheriting the default is only half: the settlement invariant also writes `city.required = true`,
+and a city the editor hid stays hidden in the block's own default fields. `required` without
+`hidden = false` is the same dead button, so the invariant writes both.
 
 Test a locale filter with a third party that edits `default` only; an empty shop will not show this.
+Run `get_country_locale()` from WP-CLI and the invariant is absent: with no cart nothing needs
+shipping, so only a browser order shows the real locale.
 
 ## Related
 

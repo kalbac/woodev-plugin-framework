@@ -416,7 +416,7 @@ final class Settings_Section {
 	 * A copy of this ORDINARY section with a button beside single fields — «Обновить список» beside a select of the carrier's
 	 * pickup points, say. The map is `setting id => Settings_Action`: one button per field, run through the same REST route as
 	 * {@see self::with_actions()}, so tool ids must be unique within the tab. The callback sees the STORED settings, not what
-	 * is typed on the page. Return {@see \Woodev\Framework\Shipping\Settings\Tool_Result::with_options()} to replace the
+	 * is typed on the page. Return {@see Settings_Action_Result::with_options()} to replace the
 	 * field's options on the page without a reload; the merchant's unsaved edits stay.
 	 *
 	 * The button is drawn for a field that has a label above or beside its control; a toggle, a fields table and a connection

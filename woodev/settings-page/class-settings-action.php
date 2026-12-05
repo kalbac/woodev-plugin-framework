@@ -50,7 +50,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Settings\\Settings_Action' ) ) :
 		/**
 		 * What runs when the button is pressed.
 		 *
-		 * @var callable(array<string,mixed>):\Woodev\Framework\Shipping\Settings\Tool_Result
+		 * @var callable(array<string,mixed>):Settings_Action_Result
 		 */
 		private $callback;
 
@@ -105,7 +105,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Settings\\Settings_Action' ) ) :
 		 * @param string                                                                                                                              $name         action title.
 		 * @param string                                                                                                                              $desc         what the action does.
 		 * @param string                                                                                                                              $button       the button's label.
-		 * @param callable(array<string,mixed>):\Woodev\Framework\Shipping\Settings\Tool_Result                                                       $callback     what runs on click; receives the selector values keyed by selector `name`.
+		 * @param callable(array<string,mixed>):Settings_Action_Result                                                                                $callback     what runs on click; receives the selector values keyed by selector `name`.
 		 * @param bool                                                                                                                                $disabled     whether the control renders but the action is refused.
 		 * @param string                                                                                                                              $status_text  why disabled, or a live status line.
 		 * @param array{description?:string,name:string,placeholder?:string,options:array<int,array{value:string,label:string}>,default?:string}|null $selector an optional input rendered before the button.
@@ -135,7 +135,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Settings\\Settings_Action' ) ) :
 
 		/**
 		 * @since 2.1.40
-		 * @return callable(array<string,mixed>):\Woodev\Framework\Shipping\Settings\Tool_Result
+		 * @return callable(array<string,mixed>):Settings_Action_Result
 		 */
 		public function get_callback(): callable {
 			return $this->callback;
@@ -170,6 +170,52 @@ if ( ! class_exists( '\\Woodev\\Framework\\Settings\\Settings_Action' ) ) :
 			}
 
 			return [ $this->selector['name'] ];
+		}
+
+		/**
+		 * Runs the action, re-checking everything server-side: a disabled action is refused, and only its own declared
+		 * selector names reach the callback — a crafted request cannot widen the args. A callback that returns anything
+		 * but a {@see Settings_Action_Result} counts as a failure.
+		 *
+		 * Does NOT catch exceptions the callback throws.
+		 *
+		 * @since 2.1.40
+		 *
+		 * @param array<string,mixed> $args selector values keyed by selector name.
+		 *
+		 * @return Settings_Action_Result
+		 */
+		public function run( array $args ): Settings_Action_Result {
+			if ( $this->disabled ) {
+				return $this->refusal();
+			}
+
+			$scoped_args = array_intersect_key( $args, array_flip( $this->get_selector_names() ) );
+			$result      = call_user_func( $this->callback, $scoped_args );
+
+			return $result instanceof Settings_Action_Result ? $result : $this->invalid_result();
+		}
+
+		/**
+		 * The answer to a click on a disabled action.
+		 */
+		private function refusal(): Settings_Action_Result {
+			$message = '' !== $this->status_text ? $this->status_text : __( 'Инструмент недоступен.', 'woodev-plugin-framework' );
+
+			return Settings_Action_Result::failure( $message );
+		}
+
+		/**
+		 * Reports a callback that broke its contract.
+		 */
+		private function invalid_result(): Settings_Action_Result {
+			_doing_it_wrong(
+				self::class . '::run',
+				sprintf( 'The callback for settings action "%s" did not return a Settings_Action_Result; treated as failure.', $this->id ),
+				'2.0.2'
+			);
+
+			return Settings_Action_Result::failure( __( 'Внутренняя ошибка сервера.', 'woodev-plugin-framework' ) );
 		}
 
 		/**
