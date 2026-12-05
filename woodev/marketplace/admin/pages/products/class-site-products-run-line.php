@@ -40,8 +40,8 @@ final class Site_Products_Run_Line {
 	];
 
 	/**
-	 * The account line of a run: `active`, `text` and the buttons, or null when the run has nothing to show (none, or it finished
-	 * long ago).
+	 * The account line of a run: `active`, `text` and the buttons, or null when the run has nothing to show (none, one the merchant
+	 * hid, or one that finished long ago).
 	 *
 	 * @since 2.1.8
 	 *
@@ -50,7 +50,7 @@ final class Site_Products_Run_Line {
 	 * @return array{active:bool,text:string,actions:array<int,array{action:string,label:string,payload:array<string,string>}>}|null
 	 */
 	public static function line( ?Bulk_Run $run, int $now ): ?array {
-		if ( null === $run || ( ! $run->is_running() && $run->finished_at() + self::SHOW_FINISHED_SECONDS < $now ) ) {
+		if ( null === $run || $run->is_hidden() || ( ! $run->is_running() && $run->finished_at() + self::SHOW_FINISHED_SECONDS < $now ) ) {
 			return null;
 		}
 
@@ -65,7 +65,7 @@ final class Site_Products_Run_Line {
 			return [
 				'active'  => false,
 				'text'    => self::finished( $run ),
-				'actions' => [ $report ],
+				'actions' => [ $report, self::hide_button( $payload ) ],
 			];
 		}
 
@@ -79,6 +79,21 @@ final class Site_Products_Run_Line {
 			'active'  => true,
 			'text'    => self::running( $run ),
 			'actions' => $run->cancel_requested() ? [ $report ] : [ $stop, $report ],
+		];
+	}
+
+	/**
+	 * «Скрыть» of a finished run's line, drawn as a link beside «Подробнее».
+	 *
+	 * @param array<string,string> $payload The run of the line.
+	 * @return array{action:string,label:string,payload:array<string,string>,quiet:bool}
+	 */
+	private static function hide_button( array $payload ): array {
+		return [
+			'action'  => Site_Products_Bulk::RUN_HIDE,
+			'label'   => __( 'Скрыть', 'woodev-plugin-framework' ),
+			'payload' => $payload,
+			'quiet'   => true,
 		];
 	}
 
@@ -157,7 +172,55 @@ final class Site_Products_Run_Line {
 	 */
 	public static function reach( int $total ): string {
 		/* translators: %s: «12 345 товаров». */
-		return sprintf( __( 'Будет затронуто %s по фильтру.', 'woodev-plugin-framework' ), self::number( $total ) . ' ' . Bulk_Validation_Report::products( $total ) );
+		return sprintf( __( 'По фильтру выбрано: %s.', 'woodev-plugin-framework' ), self::number( $total ) . ' ' . Bulk_Validation_Report::products( $total ) );
+	}
+
+	/**
+	 * Warns that the preview of the matching mode counted products and planned none of them.
+	 *
+	 * @since 2.1.39
+	 *
+	 * @return string
+	 */
+	public static function unchecked(): string {
+		return __( 'Заранее товары не проверяются: часть из них действие может пропустить, даже все. Сколько и почему — после обработки по кнопке «Подробнее» в строке аккаунта.', 'woodev-plugin-framework' );
+	}
+
+	/**
+	 * What «Скрыть» answers. A run that was replaced in the meantime needs no sentence either: the table is read again and shows
+	 * the line there is.
+	 *
+	 * @since 2.1.39
+	 *
+	 * @return array<string,mixed> An apply answer of the records engine.
+	 */
+	public static function hidden_answer(): array {
+		return [
+			'requested' => 1,
+			'accepted'  => 1,
+			'skipped'   => 0,
+			'failed'    => 0,
+		];
+	}
+
+	/**
+	 * What «Остановить» shows before it stops: the run it acts on, and no counts — nothing of the table is selected. A run that
+	 * is over by now cannot be stopped.
+	 *
+	 * @since 2.1.39
+	 *
+	 * @param Bulk_Run $run The run of the button.
+	 * @return array<string,mixed> A preview answer of the records engine.
+	 */
+	public static function stop_preview( Bulk_Run $run ): array {
+		return [
+			'requested'   => 1,
+			'eligible'    => 1,
+			'skipped'     => 0,
+			'hide_counts' => true,
+			'can_apply'   => $run->is_running(),
+			'messages'    => [ 'summary' => $run->is_running() ? self::running( $run ) : self::finished( $run ) ],
+		];
 	}
 
 	/**

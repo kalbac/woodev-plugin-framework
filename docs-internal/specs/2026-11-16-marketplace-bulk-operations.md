@@ -231,6 +231,8 @@ its turn comes:
     строке».
 - The finished row stays until the next run replaces it; the account line shows its result for 24 hours after `finished_at`
   **(proposal)**, with «Подробнее».
+- (#1837) Beside «Подробнее» a finished line has the link «Скрыть» (`bulk_hide`): it removes the line from both product tabs
+  until the next run; the 24 hours still apply.
 - While a run is `running` the line's buttons are «Остановить» (`bulk_stop`, payload `{ run_id }` of the run on the line — §2.3) and «Подробнее»; every `all_matching` action is blocked on
   that account with the running sentence. «Остановить» says: «Обработка остановится после текущей части. То, что уже поставлено в
   очередь, будет отправлено».
@@ -241,7 +243,8 @@ All twelve. The four that run inside the request in the ticked mode (flags, ware
 matching mode. «Связать по артикулу» is an account action, not part of A (it is C).
 
 The matching preview costs one `COUNT` (the same as the table total) plus, for every action, one sentence. It does not plan every
-product: planning 50 000 offers is the work the run spreads over parts. Skip reasons arrive in the report.
+product: planning 50 000 offers is the work the run spreads over parts. Skip reasons arrive in the report. Since #1837 the dialog
+draws no count tiles for this mode and says that nothing was checked in advance.
 
 | Action | Preview sentence in the matching mode (after «Будет затронуто N товаров по фильтру.») |
 |---|---|

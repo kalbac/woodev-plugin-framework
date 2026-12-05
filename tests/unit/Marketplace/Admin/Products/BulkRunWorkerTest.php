@@ -729,6 +729,7 @@ final class BulkRunWorkerTest extends Products_Test_Case {
 		foreach ( [ 521, 522 ] as $id ) {
 			$this->shop->product( $id, 'Ваза ' . $id, 'VZ-' . $id, 1, '5', 'simple' );
 			$this->shop->link( $id, 0, 'VZ-' . $id, Link_Record::STATE_CREATED );
+			$this->add_product( [ 'id' => $id ] ); // The price side loads the product: a pull is planned only for a price it can turn back.
 		}
 
 		$this->shop->product( 523, 'Ваза 523', 'VZ-523', 1, '5', 'simple' );

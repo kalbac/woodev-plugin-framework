@@ -142,6 +142,31 @@ final class SiteProductsPriceActionsTest extends Products_Test_Case {
 	}
 
 	/**
+	 * A card whose marketplace price is a fixed own price cannot be turned back into a shop price: the job would skip it, so the preview
+	 * and the answer say so and nothing is queued for it (#1837).
+	 *
+	 * @return void
+	 */
+	public function test_pull_prices_names_a_card_with_a_fixed_own_price_instead_of_accepting_it(): void {
+		$ordinary = $this->linked( false );
+		$fixed    = $this->linked( false );
+		$ids      = [ $ordinary, $fixed ];
+
+		$this->links()->set_price_override( (int) $this->link_of( $fixed )->link_id(), [ 'price' => [ 'kind' => 'fixed', 'value' => '500' ] ] );
+
+		$plan = $this->bulk()->preview( $this->account_now(), Site_Products_Bulk::PULL_PRICES, $ids, array_combine( $ids, $ids ) ?: [] );
+
+		$this->assertSame( [ 2, 1, 1 ], [ $plan['requested'], $plan['eligible'], $plan['skipped'] ] );
+		$this->assertStringContainsString( 'задана отдельно', $plan['groups'][0]['reason'] );
+
+		$result = $this->apply( Site_Products_Bulk::PULL_PRICES, $ids );
+
+		$this->assertSame( [ 1, 1, 0 ], [ $result['accepted'], $result['skipped'], $result['failed'] ] );
+		$this->assertSame( [ [ $this->link_of( $ordinary )->offer_id() ] ], $this->pulled );
+		$this->assertStringContainsString( 'журнал ошибок', $result['messages']['action_status_queued'] );
+	}
+
+	/**
 	 * A scheduler that refuses the batches is an error the merchant reads, not a silent «done».
 	 *
 	 * @return void

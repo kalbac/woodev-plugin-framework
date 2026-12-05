@@ -55,15 +55,17 @@ function ResultView( { result, messages }: { result: ApplyResponse; messages: Me
 				{ /* Only the apply's own sentence: the plan's summary promised what the plan saw, not what happened. */ }
 				{ result.messages.summary ?? '' }
 			</p>
-			<Counts
-				messages={ messages }
-				entries={ [
-					{ key: ACTION_MESSAGE_KEYS.requested, value: result.requested },
-					{ key: ACTION_MESSAGE_KEYS.accepted, value: result.accepted },
-					{ key: ACTION_MESSAGE_KEYS.skipped, value: result.skipped },
-					{ key: ACTION_MESSAGE_KEYS.failed, value: result.failed },
-				] }
-			/>
+			{ ! result.counts_hidden && (
+				<Counts
+					messages={ messages }
+					entries={ [
+						{ key: ACTION_MESSAGE_KEYS.requested, value: result.requested },
+						{ key: ACTION_MESSAGE_KEYS.accepted, value: result.accepted },
+						{ key: ACTION_MESSAGE_KEYS.skipped, value: result.skipped },
+						{ key: ACTION_MESSAGE_KEYS.failed, value: result.failed },
+					] }
+				/>
+			) }
 			<Groups groups={ result.groups } messages={ messages } />
 			{ download && allowed && (
 				<p>
@@ -91,14 +93,16 @@ function PlanView( { state, messages }: { state: FlowState; messages: Messages }
 	return (
 		<div className="woodev-records__plan">
 			{ plan.messages.summary && <p role="status">{ plan.messages.summary }</p> }
-			<Counts
-				messages={ messages }
-				entries={ [
-					{ key: ACTION_MESSAGE_KEYS.requested, value: plan.requested },
-					{ key: ACTION_MESSAGE_KEYS.eligible, value: plan.eligible },
-					{ key: ACTION_MESSAGE_KEYS.skipped, value: plan.skipped },
-				] }
-			/>
+			{ ! plan.counts_hidden && (
+				<Counts
+					messages={ messages }
+					entries={ [
+						{ key: ACTION_MESSAGE_KEYS.requested, value: plan.requested },
+						{ key: ACTION_MESSAGE_KEYS.eligible, value: plan.eligible },
+						{ key: ACTION_MESSAGE_KEYS.skipped, value: plan.skipped },
+					] }
+				/>
+			) }
 			<Warnings warnings={ plan.warnings } messages={ messages } />
 			<Groups groups={ plan.groups } messages={ messages } />
 		</div>
