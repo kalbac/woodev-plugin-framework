@@ -40,12 +40,17 @@ if ( ! interface_exists( '\\Woodev\\Framework\\Shipping\\Api\\Shipping_API' ) ) 
 	 *
 	 * - a refusal MUST throw {@see \Woodev_API_Exception}, whatever shape it arrives in (an HTTP
 	 *   4xx, errors in a 2xx body, a verdict read by a follow-up call);
-	 * - its message is what the merchant reads, so it is a ready sentence in their language that
-	 *   says what the carrier refused, not a fixed technical string or a raw body;
+	 * - its message is written for the merchant: a ready sentence in their language that says
+	 *   what the carrier refused, not a fixed technical string or a raw body. A refusal's sentence
+	 *   is shown after a single-order action and the wizard's export, and goes into the private
+	 *   order note of a background export or cancellation. A bulk action on the orders page shows
+	 *   only counts: the sentence is in the REST answer's `failures`, which the page does not draw;
 	 * - a failure that leaves the outcome unknown MUST stay distinguishable from a refusal. A
 	 *   plain exception thrown from a response validation hook is re-typed by the API base by the
-	 *   HTTP status; one thrown elsewhere is a refusal unless it is a
-	 *   {@see \Woodev_API_Transport_Exception} or a {@see \Woodev_API_Rate_Limit_Exception}.
+	 *   HTTP status; a plain one thrown elsewhere is a refusal. A subclass of your own is never
+	 *   re-typed, and the shipment handler reads it as «unknown» only when its code is a 5xx
+	 *   (500–599). Where the answer was lost or throttled, throw
+	 *   {@see \Woodev_API_Transport_Exception} or {@see \Woodev_API_Rate_Limit_Exception}.
 	 *
 	 * What a missed refusal costs: from {@see self::cancel_order()} the shipment counts as
 	 * cancelled and its carrier id is cleared; from {@see self::create_order()} the missing id

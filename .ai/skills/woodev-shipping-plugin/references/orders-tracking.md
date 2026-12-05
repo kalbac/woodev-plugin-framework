@@ -88,9 +88,12 @@ transport; both validation hooks are empty.
 - **Miss it and:** `cancel_order()` returning a refused answer = the framework clears the carrier id and records the shipment
   as cancelled, while it lives on at the carrier; `create_order()` returning one = no id, so «outcome unknown» and the
   carrier's reason is lost.
-- **The message is the merchant's sentence**, shown as is (secrets redacted): translate the carrier's codes into a Russian
-  sentence in the plugin and keep codes and raw rows on your own exception class for logic. Never a fixed
-  «API request failed.».
+- **The message is the merchant's sentence**: translate the carrier's codes into a Russian sentence in the plugin and keep
+  codes and raw rows on your own exception class for logic. Never a fixed «API request failed.».
+- **Where a refusal's sentence is seen** (secrets redacted): the notice of a single-order action (orders page, order box)
+  and of the wizard's export, prefixed with the carrier name; the private order note of a background export or
+  cancellation. NOT seen: a bulk action on the orders page shows only counts and writes no note for a failed manual
+  export — the sentence is in the REST answer's `failures[]`, which the page does not draw.
 - **Keep «unknown» apart from «refused».** A plain `Woodev_API_Exception` thrown from a validation hook is re-typed by the
   HTTP status (429 → rate limit, 5xx → transport). Your own SUBCLASS is not: it is read as transport only with a 5xx code, so
   re-type a 429 into `Woodev_API_Rate_Limit_Exception` yourself (CDEK `Cdek_Order_Api::translate()`). Outside the hooks,

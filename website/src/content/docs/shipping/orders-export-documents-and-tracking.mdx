@@ -283,7 +283,7 @@ Your plugin draws this line, because only it knows how its carrier says no. The 
 
 - **Throw `Woodev_API_Exception` for every refusal**: an HTTP 4xx, errors inside a 200 answer, or a verdict you read with a second call. The usual place for the first two is the validation hooks of your client, see [Calling external APIs](../../core/calling-external-apis/#errors).
 - **What a missed refusal costs.** If `cancel_order()` returns, the framework clears the carrier's order id and records the shipment as cancelled, although it still exists at the carrier. If `create_order()` returns without an id, the export becomes "outcome unknown" and the carrier's reason never reaches the merchant.
-- **Write the message for the merchant.** It is shown to them as it is, with secrets masked, after the carrier's name. Turn the carrier's codes into a sentence in the merchant's language. Do not pass a raw response body or a fixed text such as "API request failed". Keep codes on an exception class of your own when your code needs them.
+- **Write the message for the merchant.** [Where they see it](#where-the-merchant-sees-the-message) is listed below. Turn the carrier's codes into a sentence in the merchant's language. Do not pass a raw response body or a fixed text such as "API request failed". Keep codes on an exception class of your own when your code needs them.
 - **Keep "refused" and "unknown" apart.** A plain `Woodev_API_Exception` thrown from a validation hook is re-typed by the HTTP status. An exception class of your own is not re-typed: it counts as unanswered only when its code is a 5xx, and for a 429 you throw `Woodev_API_Rate_Limit_Exception` yourself.
 
 ```php
@@ -299,6 +299,17 @@ public function cancel_order( string $order_id ): \Woodev_API_Response {
 	return $response;
 }
 ```
+
+#### Where the merchant sees the message
+
+The sentence of a refusal, with secrets masked:
+
+| Where | What the merchant sees |
+|---|---|
+| One order, on the orders page or in the order box | The sentence in a notice, after the carrier's name. |
+| The export made right after an order is put together by hand | The same. |
+| A background export or cancellation | The sentence inside a private order note. |
+| A bulk action on the orders page | **Not the sentence.** The page shows only counts, and a failed manual export leaves no order note. The sentence is in the `failures` list of the REST answer, which the page does not display. |
 
 An order action of your shipment handler works the other way round: `refuse()`, `update()` and your own actions **return** `Action_Result::failure( $reason )`.
 
