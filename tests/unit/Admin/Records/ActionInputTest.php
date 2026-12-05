@@ -136,7 +136,7 @@ class ActionInputTest extends TestCase {
 		$this->assertFieldError( Action_Input::validate( $action, [ 'note' => str_repeat( 'x', 501 ) ] ), 'note' );
 	}
 
-	public function test_a_scanned_code_field_keeps_the_group_separator_and_refuses_every_other_control_character(): void {
+	public function test_a_scanned_code_field_keeps_the_group_separator_and_a_tab_and_refuses_every_other_control_character(): void {
 		$definition = Action_Definitions::with_actions();
 
 		foreach ( $definition['row_actions'] as &$row_action ) {
@@ -151,7 +151,9 @@ class ActionInputTest extends TestCase {
 
 		$this->assertSame( [ 'note' => $code ], Action_Input::validate( $action, [ 'note' => ' ' . $code . ' ' ] ) );
 
-		foreach ( [ "\0", "\n", "\t", "\x1C", "\x1E", "\x1F", "\x7F" ] as $control ) {
+		$this->assertSame( [ 'note' => "a\tb" ], Action_Input::validate( $action, [ 'note' => "a\tb" ] ), 'The provider judges a Tab.' );
+
+		foreach ( [ "\0", "\n", "\x1C", "\x1E", "\x1F", "\x7F", "\t\n" ] as $control ) {
 			$this->assertFieldError( Action_Input::validate( $action, [ 'note' => 'a' . $control . 'b' ] ), 'note' );
 		}
 	}

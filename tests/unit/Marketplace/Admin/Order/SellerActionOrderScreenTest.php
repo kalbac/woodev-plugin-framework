@@ -352,6 +352,36 @@ final class SellerActionOrderScreenTest extends TestCase {
 		$this->assertSame( [], $this->adapter->calls );
 	}
 
+	public function test_a_code_with_a_tab_is_refused_with_the_marketplaces_sentence_for_it(): void {
+		$_POST['fields']             = [ 'sgtin' => "0104\t91EE06" ];
+		$this->adapter->input_errors = [ 'sgtin' => 'Сканер вводит Tab вместо разделителя: настройте его.' ];
+
+		$answer = $this->call( 'handle_run' );
+
+		$this->assertSame( 422, $answer->status );
+		$this->assertSame( $this->adapter->input_errors, $answer->data['errors'] );
+		$this->assertSame( "0104\t91EE06", $this->adapter->checked[0]->value( 'sgtin' ) );
+		$this->assertSame( [], $this->adapter->calls );
+	}
+
+	public function test_a_code_with_a_tab_is_never_sent_when_the_marketplace_accepts_it(): void {
+		$_POST['fields'] = [ 'sgtin' => "0104\t91EE06" ];
+
+		$answer = $this->call( 'handle_run' );
+
+		$this->assertSame( 422, $answer->status );
+		$this->assertSame( [ 'sgtin' => 'Значение содержит недопустимые символы.' ], $answer->data['errors'] );
+		$this->assertCount( 1, $this->adapter->checked );
+		$this->assertSame( [], $this->adapter->calls );
+	}
+
+	public function test_a_tab_beside_another_control_character_does_not_reach_the_marketplaces_rule(): void {
+		$_POST['fields'] = [ 'sgtin' => "0104\t91\x00EE06" ];
+
+		$this->assertSame( 422, $this->call( 'handle_run' )->status );
+		$this->assertSame( [], $this->adapter->checked );
+	}
+
 	public function test_the_whole_order_takes_only_an_action_offered_on_an_order(): void {
 		unset( $_POST['unit'] );
 

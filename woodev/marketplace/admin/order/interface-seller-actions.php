@@ -64,6 +64,10 @@ interface Seller_Actions {
 	 * length, an option of a fixed list); this is the marketplace's own rule, for example the format of a marking code. It must
 	 * not call the marketplace.
 	 *
+	 * Since 2.1.40 a scanned code may reach this method with a Tab in it (a scanner set to type Tab as the group separator).
+	 * Such a value is never sent: return a sentence for the field to tell the seller what to change; without one the
+	 * framework refuses it with its own.
+	 *
 	 * @since 2.1.27
 	 *
 	 * @param Account            $account Account of the orders.

@@ -514,12 +514,7 @@ final class Seller_Action_Runner {
 	 * @throws Seller_Action_Refused  When the adapter refuses something that is not a declared field.
 	 */
 	private function require_accepted_input( Account $account, Seller_Action $action, Seller_Action_Call $call ): void {
-		$errors = $this->adapter->check_seller_input( $account, $call );
-
-		if ( [] === $errors ) {
-			return;
-		}
-
+		$errors   = $this->adapter->check_seller_input( $account, $call );
 		$declared = [];
 
 		foreach ( $action->fields() as $field ) {
@@ -528,6 +523,13 @@ final class Seller_Action_Runner {
 
 		if ( [] !== array_diff_key( $errors, $declared ) ) {
 			throw new Seller_Action_Refused( implode( ' ', array_map( 'strval', $errors ) ) ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
+		}
+
+		// What may never be sent is refused even when the adapter accepts it; the adapter's sentence for the field wins.
+		$errors += Seller_Action_Input::unsendable( $action, $call );
+
+		if ( [] === $errors ) {
+			return;
 		}
 
 		throw new Action_Input_Exception( $errors ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.

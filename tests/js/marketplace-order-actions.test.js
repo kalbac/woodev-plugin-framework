@@ -75,8 +75,29 @@ beforeEach( () => {
 } );
 
 describe( 'seller action dialog', () => {
-	test( 'a scanned code is sent with its group separator when the scanner presses Enter', async () => {
+	test( 'the Enter a scanner types after a code sends nothing; the button sends it with its group separator', async () => {
 		button( CONFIG ).click();
+
+		const input = document.querySelector( '[data-field="sgtin"]' );
+		const enter = new window.KeyboardEvent( 'keydown', { key: 'Enter', bubbles: true, cancelable: true } );
+
+		input.value = '0104\u001d91AA';
+		input.dispatchEvent( enter );
+		await settle();
+
+		expect( enter.defaultPrevented ).toBe( true );
+		expect( sent ).toHaveLength( 0 );
+
+		answers.push( { success: true, data: { message: 'Partly done', lines: [ 'Line' ], changed: false } } );
+		document.getElementById( 'woodev-mp-action-confirm' ).click();
+		await settle();
+
+		expect( sent ).toHaveLength( 1 );
+		expect( sent[ 0 ][ 'fields[sgtin]' ] ).toBe( '0104\u001d91AA' );
+	} );
+
+	test( 'Enter in a line of text sends the dialog, and a refusal keeps the form', async () => {
+		button( { ...CONFIG, fields: [ { ...CONFIG.fields[ 0 ], type: 'text' } ] } ).click();
 
 		const input = document.querySelector( '[data-field="sgtin"]' );
 

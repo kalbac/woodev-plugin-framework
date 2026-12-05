@@ -139,11 +139,14 @@
 		input.type         = 'text';
 		input.autocomplete = 'off';
 		input.spellcheck   = false;
-		// A scanner types the code and sends Enter.
+		// A scanner types a code and sends Enter: nothing of a code goes to the marketplace without the seller pressing the button.
 		input.addEventListener( 'keydown', function ( event ) {
 			if ( event.key === 'Enter' ) {
 				event.preventDefault();
-				send();
+
+				if ( field.type !== 'code' ) {
+					send();
+				}
 			}
 		} );
 

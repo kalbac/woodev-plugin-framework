@@ -31,7 +31,8 @@ final class Seller_Action_Field {
 
 	/**
 	 * A code that a scanner or a copy brings in, passed on exactly as typed: no character is removed, and the group separator
-	 * (U+001D) of a marking code is allowed. The «Заказы» table takes it without that separator; the order screen takes it with it.
+	 * (U+001D) of a marking code is allowed. A Tab is shown to the adapter's check and then refused (since 2.1.40). Enter
+	 * does not send the dialog of the order screen from this field (since 2.1.40): the merchant confirms with the button.
 	 */
 	public const CODE = 'code';
 
