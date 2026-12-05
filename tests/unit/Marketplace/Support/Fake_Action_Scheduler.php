@@ -13,6 +13,9 @@ use Brain\Monkey\Functions;
  * Call {@see self::install()} after `Brain\Monkey\setUp()`. It models the one fact the jobs' scheduling depends on that a stub
  * which always answers «false» hides: `as_has_scheduled_action()` is true for an action that is **running** as well as for a
  * pending one, while `as_get_scheduled_actions( status = pending )` is true for a pending one only.
+ *
+ * It also freezes `time()` until `Brain\Monkey\tearDown()`: a job schedules at `time() + delay` and the double records
+ * `$when - time()`, so a second ticking in between would record a delay one short (#1813).
  */
 final class Fake_Action_Scheduler {
 	/**
@@ -58,6 +61,8 @@ final class Fake_Action_Scheduler {
 	public static function install(): self {
 		$fake = new self();
 
+		self::freeze_time();
+
 		Functions\when( 'as_has_scheduled_action' )->alias(
 			static function ( string $hook, array $args = [] ) use ( $fake ): bool {
 				return [] !== $fake->matching( $hook, $args, null );
@@ -96,6 +101,15 @@ final class Fake_Action_Scheduler {
 		);
 
 		return $fake;
+	}
+
+	/**
+	 * Stops the clock at the current second. `time` is listed in `patchwork.json` so that it can be replaced.
+	 *
+	 * @return void
+	 */
+	private static function freeze_time(): void {
+		Functions\when( 'time' )->justReturn( time() );
 	}
 
 	/**

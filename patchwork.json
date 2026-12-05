@@ -1,6 +1,7 @@
 {
     "redefinable-internals": [
         "function_exists",
+        "time",
         "error_log",
         "set_exception_handler",
         "restore_exception_handler",
