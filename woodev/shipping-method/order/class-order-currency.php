@@ -64,7 +64,7 @@ if ( ! class_exists( __NAMESPACE__ . '\\Order_Currency' ) ) :
 		/**
 		 * Whether a currency code is another currency than the shop's.
 		 *
-		 * @since 2.1.43
+		 * @since 2.1.44
 		 *
 		 * @param string $currency ISO code.
 		 * @return bool false for an empty code and while the shop names no currency.
@@ -232,7 +232,7 @@ if ( ! class_exists( __NAMESPACE__ . '\\Order_Currency' ) ) :
 		 * The framework shipping method the order is delivered by: its zone instance, or the registered method of the
 		 * shipping line when that instance has since been removed from its zone.
 		 *
-		 * @since 2.1.43
+		 * @since 2.1.44
 		 *
 		 * @param \WC_Order $order the order.
 		 * @return Shipping_Method|null null when no shipping line leads to one.
@@ -262,7 +262,7 @@ if ( ! class_exists( __NAMESPACE__ . '\\Order_Currency' ) ) :
 		/**
 		 * The framework shipping method behind a chosen rate: its zone instance, or the registered method.
 		 *
-		 * @since 2.1.43
+		 * @since 2.1.44
 		 *
 		 * @param string $rate_id `method_id:instance_id`, as WooCommerce names a chosen rate.
 		 * @return Shipping_Method|null null for a method that is not the framework's.

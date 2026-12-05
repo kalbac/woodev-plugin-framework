@@ -37,7 +37,7 @@ final class Site_Products_Definition {
 	 * @param string                                      $marketplace Merchant-facing marketplace name.
 	 * @param array<int,array{value:string,label:string}> $categories  Product categories for the filter.
 	 * @param string[]                                    $withheld    Action ids the adapter cannot serve (for example linking without the import capability).
-	 * @param string                                      $detach_warning The adapter's warning of taking a link off ({@see Detach_Warning_Text}), '' for the framework's. Added in 2.1.43.
+	 * @param string                                      $detach_warning The adapter's warning of taking a link off ({@see Detach_Warning_Text}), '' for the framework's. Added in 2.1.44.
 	 * @return array<string,mixed>
 	 */
 	public static function build( array $accounts, string $marketplace, array $categories, array $withheld = [], string $detach_warning = '' ): array {

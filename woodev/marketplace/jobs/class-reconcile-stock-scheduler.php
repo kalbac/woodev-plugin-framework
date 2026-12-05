@@ -116,7 +116,7 @@ final class Reconcile_Stock_Scheduler {
 	/**
 	 * Returns the hook that tells that an account was saved.
 	 *
-	 * @since 2.1.43
+	 * @since 2.1.44
 	 *
 	 * @return string
 	 */
@@ -128,7 +128,7 @@ final class Reconcile_Stock_Scheduler {
 	 * Starts the stock reconcile of one account: creates its daily run when it has none, and then queues one pass due at once
 	 * (it counts against the day's continuations). An account that already has its daily run gets nothing.
 	 *
-	 * @since 2.1.43
+	 * @since 2.1.44
 	 *
 	 * @param int $account_id An account that is enabled and syncs stock.
 	 * @return void

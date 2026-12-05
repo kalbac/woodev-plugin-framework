@@ -97,7 +97,7 @@ final class Orders_Analytics_Report {
 	 * @param callable                   $order_url   `function ( int $order_id ): string`, the order's edit link or '' when the user may not edit it.
 	 * @param callable                   $product_url `function ( int $product_id ): string`, the product's edit link or ''.
 	 * @param Posting_Status_Groups|null $groups      The adapter's waiting statuses; the framework's defaults without it.
-	 * @param Posting_Numbers|null       $numbers     What names a posting (since 2.1.43); null shows the registry key.
+	 * @param Posting_Numbers|null       $numbers     What names a posting (since 2.1.44); null shows the registry key.
 	 */
 	public function __construct( Orders_Analytics_Query $query, array $accounts, ?Posting_Status_Names $names, string $created_via, callable $order_url, callable $product_url, ?Posting_Status_Groups $groups = null, ?Posting_Numbers $numbers = null ) {
 		$this->numbers     = $numbers;

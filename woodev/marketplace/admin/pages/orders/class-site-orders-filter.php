@@ -249,7 +249,7 @@ final class Site_Orders_Filter {
 	/**
 	 * The same filter reading every one of several posting statuses: the codes a merchant sees under one name.
 	 *
-	 * @since 2.1.43
+	 * @since 2.1.44
 	 *
 	 * @param string[] $codes Stored posting statuses; the ones of another shape are dropped.
 	 * @return self
@@ -262,7 +262,7 @@ final class Site_Orders_Filter {
 	}
 
 	/**
-	 * @since 2.1.43
+	 * @since 2.1.44
 	 *
 	 * @return string[] The posting statuses the read is narrowed to, empty for any.
 	 */
