@@ -20,13 +20,61 @@ if ( ! class_exists( __NAMESPACE__ . '\\Foreign_Currency_Payments' ) ) :
 	 * together with payment on receipt while the order is, or is about to be, in another currency.
 	 *
 	 * The cart answers with the buyer's active currency and the delivery chosen in the session — the classic and the
-	 * block checkout alike; the pay-for-order screen answers with the order being paid.
+	 * block checkout alike; paying an existing order (the pay-for-order page, the Store API `checkout/{id}` route)
+	 * answers with that order.
 	 *
 	 * @internal
 	 *
 	 * @since 2.1.43
 	 */
 	final class Foreign_Currency_Payments {
+		/**
+		 * The order the Store API request being handled pays, 0 outside such a request.
+		 *
+		 * @var int
+		 */
+		private static $store_api_order_id = 0;
+
+		/**
+		 * Remembers the order of a Store API payment request. Taken from the dispatched request, not the address, so
+		 * a batched or internal request counts too.
+		 *
+		 * @since 2.1.43
+		 *
+		 * @param mixed $response passed through.
+		 * @param mixed $handler  unused.
+		 * @param mixed $request  the dispatched REST request.
+		 * @return mixed
+		 */
+		public static function enter_rest_request( $response, $handler, $request ) {
+			$order_id = self::store_api_order_id( $request );
+
+			if ( 0 !== $order_id ) {
+				self::$store_api_order_id = $order_id;
+			}
+
+			return $response;
+		}
+
+		/**
+		 * Forgets that order once its request is answered.
+		 *
+		 * @since 2.1.43
+		 *
+		 * @param mixed $response passed through.
+		 * @param mixed $handler  unused.
+		 * @param mixed $request  the dispatched REST request.
+		 * @return mixed
+		 */
+		public static function leave_rest_request( $response, $handler, $request ) {
+
+			if ( 0 !== self::store_api_order_id( $request ) ) {
+				self::$store_api_order_id = 0;
+			}
+
+			return $response;
+		}
+
 		/**
 		 * The gateways without those that are payment on receipt for a foreign-currency delivery.
 		 *
@@ -64,17 +112,61 @@ if ( ! class_exists( __NAMESPACE__ . '\\Foreign_Currency_Payments' ) ) :
 		}
 
 		/**
-		 * @return \WC_Order|null the order of the pay-for-order screen, null anywhere else.
+		 * @return \WC_Order|null the existing order this request pays, null while the cart is being checked out.
 		 */
 		private static function order_being_paid(): ?\WC_Order {
+			return 0 === self::$store_api_order_id
+				? self::pay_page_order()
+				: self::order( self::$store_api_order_id );
+		}
 
-			if ( ! function_exists( 'is_wc_endpoint_url' ) || ! is_wc_endpoint_url( 'order-pay' ) ) {
+		/**
+		 * The order of the pay-for-order page. The `order-pay` query var comes from the client, so it counts only on
+		 * the checkout page, with that order's key and outside a wc-ajax handler: those always work on the cart.
+		 *
+		 * @return \WC_Order|null
+		 */
+		private static function pay_page_order(): ?\WC_Order {
+
+			if ( ! function_exists( 'is_checkout_pay_page' ) || ! is_checkout_pay_page() || self::is_running_wc_ajax() ) {
 				return null;
 			}
 
-			$order = wc_get_order( absint( get_query_var( 'order-pay' ) ) );
+			$order = self::order( absint( get_query_var( 'order-pay' ) ) );
+
+			// phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- only compared with the order key.
+			$key = (string) wc_clean( wp_unslash( $_GET['key'] ?? '' ) );
+
+			return null !== $order && hash_equals( (string) $order->get_order_key(), $key ) ? $order : null;
+		}
+
+		/**
+		 * @return bool
+		 */
+		private static function is_running_wc_ajax(): bool {
+			$action = (string) get_query_var( 'wc-ajax' );
+
+			return '' !== $action && doing_action( 'wc_ajax_' . $action );
+		}
+
+		/**
+		 * @param int $order_id order id.
+		 * @return \WC_Order|null
+		 */
+		private static function order( int $order_id ): ?\WC_Order {
+			$order = wc_get_order( $order_id );
 
 			return $order instanceof \WC_Order ? $order : null;
+		}
+
+		/**
+		 * @param mixed $request the dispatched REST request.
+		 * @return int the order a Store API `checkout/{id}` request pays, 0 for any other request.
+		 */
+		private static function store_api_order_id( $request ): int {
+			$route = $request instanceof \WP_REST_Request ? (string) $request->get_route() : '';
+
+			return preg_match( '~^/wc/store(?:/v\d+)?/checkout/(\d+)~i', $route, $matches ) ? (int) $matches[1] : 0;
 		}
 
 		/**

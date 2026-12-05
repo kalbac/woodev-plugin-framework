@@ -51,6 +51,10 @@ $shop_package = Shop_Currency::package( $package );
   The cart side reads the SESSION's chosen rates: a Store API request has no `$_POST['shipping_method']`. FOX without
   multiple-currency mode answers the shop currency on checkout, Store API and `checkout_process` (1.5.8 source), so
   display-only currencies keep cash on delivery.
+- An existing order is paid on two paths, and the cart answers for neither. The `order-pay` query var is the
+  client's: trust it only on the checkout page, with the order key and outside `wc_ajax_*` (core's
+  `ShippingMethodRestrictionsTrait` guards the same way). Store API `POST /wc/store/v1/checkout/{id}` has no endpoint
+  at all: the order id is taken from the dispatched request (`rest_request_before_callbacks`), batches included.
 - No rate = refuse, never pass the amount through: `to_shop()` / `from_shop()` throw. The method of an order is looked up
   by its zone instance and, once that instance is removed, among the registered methods, or the refusal disappears.
 - The export asks the shop currency (`get_option`) before it reads the order: a unit test calling `export()` must stub

@@ -9,7 +9,7 @@ namespace Woodev\Tests\Unit\Shipping\Checkout;
 
 use Brain\Monkey\Functions;
 use Mockery;
-use Woodev\Framework\Shipping\Checkout\Checkout_Handler;
+use Woodev\Framework\Shipping\Checkout\{Checkout_Handler, Foreign_Currency_Payments};
 use Woodev\Tests\Unit\TestCase;
 
 require_once __DIR__ . '/CheckoutHandlerGatewayCoordinationTest.php';
@@ -41,11 +41,15 @@ final class ForeignCurrencyPaymentsTest extends TestCase {
 	/** @var array<string, mixed> what a site hooked to `woodev_shipping_available_payment_gateways` adds */
 	private $added_by_site = [];
 
+	/** @var array<string, string> the request's query vars */
+	private $query_vars = [];
+
 	/** @return void */
 	protected function setUp(): void {
 		parent::setUp();
 
 		$_POST = [];
+		$_GET  = [];
 
 		Functions\when( 'wc_clean' )->returnArg();
 		Functions\when( 'wp_unslash' )->returnArg();
@@ -119,6 +123,62 @@ final class ForeignCurrencyPaymentsTest extends TestCase {
 		$this->assertSame( array_keys( self::GATEWAYS ), $this->offered() );
 	}
 
+	/** @return void */
+	public function test_an_order_pay_query_outside_the_checkout_page_leaves_the_cart_check_on(): void {
+		$this->pay_page_of( 'RUB' );
+		Functions\when( 'is_checkout_pay_page' )->justReturn( false );
+
+		$this->assertSame( [ 'bacs' ], $this->offered() );
+	}
+
+	/** @return void */
+	public function test_an_order_pay_query_without_that_orders_key_leaves_the_cart_check_on(): void {
+		$this->pay_page_of( 'RUB' );
+		$_GET['key'] = 'wc_order_forged';
+
+		$this->assertSame( [ 'bacs' ], $this->offered() );
+	}
+
+	/** @return void */
+	public function test_a_cart_submit_over_wc_ajax_ignores_the_order_pay_query(): void {
+		$this->pay_page_of( 'RUB' );
+		$this->query_vars['wc-ajax'] = 'checkout';
+		Functions\when( 'doing_action' )->alias( static fn( $hook ) => 'wc_ajax_checkout' === $hook );
+
+		$this->assertSame( [ 'bacs' ], $this->offered() );
+	}
+
+	/** @return void */
+	public function test_a_store_api_payment_of_a_foreign_order_answers_with_the_order_not_the_cart(): void {
+		$this->buyer_currency = 'RUB';
+		$this->chosen         = [];
+		$this->existing_order( 'USD' );
+		$request = $this->rest_request( '/wc/store/v1/checkout/15' );
+
+		Foreign_Currency_Payments::enter_rest_request( null, [], $request );
+		$during = $this->offered();
+		Foreign_Currency_Payments::leave_rest_request( null, [], $request );
+
+		$this->assertSame( [ 'bacs' ], $during );
+		$this->assertSame( array_keys( self::GATEWAYS ), $this->offered(), 'the cart answers again afterwards' );
+	}
+
+	/** @return void */
+	public function test_a_store_api_payment_of_a_shop_currency_order_ignores_a_foreign_cart(): void {
+		$this->existing_order( 'RUB' );
+
+		Foreign_Currency_Payments::enter_rest_request( null, [], $this->rest_request( '/wc/store/v1/checkout/15' ) );
+
+		$this->assertSame( array_keys( self::GATEWAYS ), $this->offered() );
+	}
+
+	/** @return void */
+	public function test_the_store_api_cart_checkout_still_answers_with_the_cart(): void {
+		Foreign_Currency_Payments::enter_rest_request( null, [], $this->rest_request( '/wc/store/v1/checkout' ) );
+
+		$this->assertSame( [ 'bacs' ], $this->offered() );
+	}
+
 	/**
 	 * @param array<string, string> $gateways what WooCommerce resolved.
 	 * @return string[] gateway ids left after coordination.
@@ -128,22 +188,46 @@ final class ForeignCurrencyPaymentsTest extends TestCase {
 	}
 
 	/**
-	 * @param string $currency currency of the order on the pay-for-order screen.
+	 * @param string $currency currency of the order on the pay-for-order page, opened with its key.
 	 * @return void
 	 */
 	private function pay_page_of( string $currency ): void {
+		$this->existing_order( $currency );
+		$this->query_vars = [ 'order-pay' => '15' ];
+		$_GET['key']      = 'wc_order_key';
+
+		Functions\when( 'is_wc_endpoint_url' )->alias( static fn( $endpoint ) => 'order-pay' === $endpoint );
+		Functions\when( 'is_checkout_pay_page' )->justReturn( true );
+		Functions\when( 'get_query_var' )->alias( fn( $name ) => $this->query_vars[ $name ] ?? '' );
+		Functions\when( 'absint' )->alias( 'intval' );
+	}
+
+	/**
+	 * @param string $currency currency of order 15, delivered by the framework method.
+	 * @return void
+	 */
+	private function existing_order( string $currency ): void {
 		$line = Mockery::mock( 'WC_Order_Item_Shipping' );
 		$line->shouldReceive( 'get_instance_id' )->andReturn( 0 );
 		$line->shouldReceive( 'get_method_id' )->andReturn( 'carrier_courier' );
 
 		$order = Mockery::mock( 'WC_Order' );
 		$order->shouldReceive( 'get_currency' )->andReturn( $currency );
+		$order->shouldReceive( 'get_order_key' )->andReturn( 'wc_order_key' );
 		$order->shouldReceive( 'get_shipping_methods' )->andReturn( [ $line ] );
 
-		Functions\when( 'is_wc_endpoint_url' )->alias( static fn( $endpoint ) => 'order-pay' === $endpoint );
-		Functions\when( 'get_query_var' )->justReturn( '15' );
-		Functions\when( 'absint' )->alias( 'intval' );
 		Functions\when( 'wc_get_order' )->justReturn( $order );
+	}
+
+	/**
+	 * @param string $route REST route.
+	 * @return \Mockery\MockInterface&\WP_REST_Request
+	 */
+	private function rest_request( string $route ) {
+		$request = Mockery::mock( 'WP_REST_Request' );
+		$request->shouldReceive( 'get_route' )->andReturn( $route );
+
+		return $request;
 	}
 
 	/** @return object `WC()` with one framework method, a session and a cart. */
