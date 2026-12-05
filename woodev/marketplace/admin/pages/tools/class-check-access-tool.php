@@ -13,7 +13,7 @@ use Woodev\Framework\Marketplace\Admin\Shared\Part_Text;
 use Woodev\Framework\Marketplace\Capabilities\Marketplace_Adapter;
 use Woodev\Framework\Marketplace\Data\Wpdb_Account_Store;
 use Woodev\Framework\Marketplace\Jobs\Part_Check;
-use Woodev\Framework\Shipping\Settings\Tool_Result;
+use Woodev\Framework\Settings\Settings_Action_Result;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -51,7 +51,7 @@ final class Check_Access_Tool {
 			static function (): string {
 				return __( 'Настройки и товары не изменятся: обновятся только состояния разделов.', 'woodev-plugin-framework' );
 			},
-			static function ( int $account_id ) use ( $accounts, $check ): Tool_Result {
+			static function ( int $account_id ) use ( $accounts, $check ): Settings_Action_Result {
 				return self::run( $accounts, $check, $account_id );
 			}
 		);
@@ -63,28 +63,28 @@ final class Check_Access_Tool {
 	 * @param Wpdb_Account_Store $accounts   Accounts.
 	 * @param Part_Check         $check      Check.
 	 * @param int                $account_id Account.
-	 * @return Tool_Result
+	 * @return Settings_Action_Result
 	 */
-	private static function run( Wpdb_Account_Store $accounts, Part_Check $check, int $account_id ): Tool_Result {
+	private static function run( Wpdb_Account_Store $accounts, Part_Check $check, int $account_id ): Settings_Action_Result {
 		$account = $accounts->get( $account_id );
 
 		if ( null === $account ) {
-			return Tool_Result::failure( __( 'Аккаунт не найден или выключен.', 'woodev-plugin-framework' ) );
+			return Settings_Action_Result::failure( __( 'Аккаунт не найден или выключен.', 'woodev-plugin-framework' ) );
 		}
 
 		$held = $check->seconds_left( $account );
 
 		if ( $held > 0 ) {
-			return Tool_Result::failure( self::held_sentence( $held ) );
+			return Settings_Action_Result::failure( self::held_sentence( $held ) );
 		}
 
 		$stored = [] === $check->run( $account ) ? null : $accounts->get( $account_id );
 
 		if ( null === $stored ) {
-			return Tool_Result::failure( __( 'Узнать состояние разделов не получилось: прежние состояния сохранены. Повторите позже.', 'woodev-plugin-framework' ) );
+			return Settings_Action_Result::failure( __( 'Узнать состояние разделов не получилось: прежние состояния сохранены. Повторите позже.', 'woodev-plugin-framework' ) );
 		}
 
-		return Tool_Result::success( self::summary( $stored ) );
+		return Settings_Action_Result::success( self::summary( $stored ) );
 	}
 
 	/**

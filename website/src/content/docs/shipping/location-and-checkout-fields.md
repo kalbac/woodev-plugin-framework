@@ -430,7 +430,7 @@ Checkout is built so a shopper cannot get stuck or place an order the carrier ca
 
 - **The server decides.** A field that JavaScript hides is still posted, and WooCommerce checks presence, not visibility. The framework validates the managed fields itself when the order is placed, in the classic checkout and through the Store API in the block checkout. A pickup method can never be ordered without a pickup point, whatever the field's own condition says.
 - **A hidden address row is not required.** When the merchant hides the address or postcode for pickup methods, the framework also relaxes `required` for that row while a pickup method is chosen. The shopper is never rejected for a field they cannot see.
-- **The settlement field cannot be lost.** If another plugin removes the city field or makes it optional, the framework puts it back as required and tells the merchant on the «Доставка» tab.
+- **The settlement field cannot be lost.** If another plugin removes the city field or makes it optional, the framework puts it back as required and tells the merchant on the «Доставка» tab. On the block checkout a hidden city is shown again (without the note).
 - **The place-order button waits.** By default the button stays disabled until the required delivery fields are filled. The merchant can turn that off with «Блокировать оформление заказа» (Block order placement); the server check stays on either way.
 - **Messages are yours to word.** Use `set_error_label()`, `set_required_message()` and `set_invalid_message()` so a button-driven field never says "enter a value" about an input that is not on the page.
 

@@ -248,7 +248,8 @@ namespace Woodev\Tests\Unit\Shipping\Order {
 					continue;
 				}
 
-				if ( false !== strpos( (string) file_get_contents( $file->getPathname() ), 'Action_Result' ) ) {
+				// A whole word: `Settings_Action_Result` is another type.
+				if ( preg_match( '/\bAction_Result\b/', (string) file_get_contents( $file->getPathname() ) ) ) {
 					$found[] = ltrim( str_replace( [ $root, '\\' ], [ '', '/' ], $file->getPathname() ), '/' );
 				}
 			}

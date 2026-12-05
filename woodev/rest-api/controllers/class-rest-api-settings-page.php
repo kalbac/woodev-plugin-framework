@@ -417,14 +417,12 @@ if ( ! class_exists( 'Woodev_REST_API_Settings_Page' ) ) :
 		}
 
 		/**
-		 * Runs one «Инструменты» tool (#505) through {@see \Woodev\Framework\Shipping\Settings\Shipping_Tools_Registry}.
+		 * Runs one «Инструменты» tool (#505).
 		 *
 		 * Mirrors {@see self::test_connection()}: finds the button the targeted
-		 * provider's sections declare, scopes the POSTed args to the
-		 * tool's own declared selector names (a crafted request must not reach
-		 * anything else — the registry re-applies the same allow-list, this is
-		 * defense in depth, not the only gate), and catches `\Throwable` around
-		 * the callback exactly the same way.
+		 * provider's sections declare, runs it ({@see \Woodev\Framework\Settings\Settings_Action::run()}, which lets only
+		 * the declared selector names through to the callback) and catches `\Throwable` around the callback exactly the
+		 * same way.
 		 *
 		 * @internal
 		 *
@@ -478,15 +476,8 @@ if ( ! class_exists( 'Woodev_REST_API_Settings_Page' ) ) :
 				);
 			}
 
-			// Scope POSTed args to the tool's own declared selector names (allow-list).
-			$args = array_intersect_key(
-				(array) $request->get_param( 'args' ),
-				array_flip( $tool->get_selector_names() )
-			);
-
 			try {
-				$registry = \Woodev\Framework\Shipping\Settings\Shipping_Tools_Registry::instance();
-				$result   = $registry->execute( $tool, $args );
+				$result = $tool->run( (array) $request->get_param( 'args' ) );
 			} catch ( \Throwable $e ) {
 				error_log( sprintf( '[woodev] shipping tool run failed for %s/%s: %s', $provider_id, $tool_id, \Woodev_API_Base::redact_secret_log_text( $e->getMessage(), [], true ) ) ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- diagnostic for an unexpected callback failure.
 				return new WP_Error(

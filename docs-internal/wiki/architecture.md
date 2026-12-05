@@ -120,9 +120,12 @@ A `Settings_Provider` returns `Settings_Section`s; the registry serialises each 
 page (`src/settings-page/`) renders. An ORDINARY section is a list of setting ids plus, optionally,
 `with_actions( Settings_Action[] )` (buttons under the fields, run through the tool REST route scoped to the tab).
 `Settings_Action` (#1671) is the neutral button descriptor every section kind takes; `Shipping_Tool` is its empty
-shipping subclass, still required by the `woodev_shipping_tools` filter. The callback's `Tool_Result` and the runner
-(`Shipping_Tools_Registry::execute()`) still live under `Shipping\Settings`. The tool REST route runs the button the
-tab's section declares, tools blocks included, so a neutral one never has to enter that registry.
+shipping subclass, still required by the `woodev_shipping_tools` filter. The callback returns a
+`Settings_Action_Result` (#2215; `Tool_Result` is its empty-but-for-`from()` shipping subclass) and
+`Settings_Action::run()` is the one runner: it refuses a disabled action, passes only the declared selector names and
+turns any other return value into a failure. `Shipping_Tools_Registry::execute()`, `Marketplace\…\Tool::run()` and
+`Tool_Runner::run()` keep their `Tool_Result` signatures and convert through `Tool_Result::from()`. The tool REST route
+runs the button the tab's section declares, tools blocks included, so a neutral one never has to enter that registry.
 
 **Groups (`Settings_Group`, `Settings_Section::with_groups()`, s165).** Related fields and actions can sit in ONE
 titled card:
@@ -225,7 +228,10 @@ setting uses decides which checkout it can reach:
 |---|---|---|
 | Controls | `priority` (order), `hidden`, `required` | presence (`unset`) |
 | Reaches | classic **and** block checkout | classic only |
-| Used by | field-order preset, `region_field=remove`, `postcode_field=remove` | the same two `remove` values, structurally |
+| Used by | field-order preset, `region_field=remove`, `postcode_field=remove`, the settlement invariant (city shown and required) | the same two `remove` values, structurally |
+
+A locale entry the policy creates for the shop base country starts from the default locale, as core's
+own copy would (#2180, gotcha `a-partial-country-locale-entry-stops-woocommerce-seeding-it-from-default`).
 
 Anything that must reach the block checkout has to travel through A — the block checkout never sees
 `woocommerce_checkout_fields` at all (gotcha
