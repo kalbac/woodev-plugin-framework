@@ -166,6 +166,23 @@ final class Offer_Id_Renames {
 			return $this->queue( $account );
 		}
 
+		if ( ! $this->links->request_offer_id_rename( $account->id(), $link_id, $offer_id ) ) {
+			return $this->why_not_saved( $account, $offer_id, $link_id );
+		}
+
+		return $this->queue( $account );
+	}
+
+	/**
+	 * The sentence for a change the store did not record: the article belongs to another product, else the card changed.
+	 *
+	 * @param Account $account  Account.
+	 * @param string  $offer_id The article typed.
+	 * @param int     $link_id  The row that wanted it.
+	 * @return string
+	 * @throws \RuntimeException When the database refuses a read.
+	 */
+	private function why_not_saved( Account $account, string $offer_id, int $link_id ): string {
 		if ( $this->links->offer_id_is_taken( $account->id(), $offer_id, $link_id ) ) {
 			return sprintf(
 				/* translators: %s: article. */
@@ -174,11 +191,7 @@ final class Offer_Id_Renames {
 			);
 		}
 
-		if ( ! $this->links->request_offer_id_rename( $account->id(), $link_id, $offer_id ) ) {
-			return __( 'Не удалось изменить артикул: карточка товара изменилась. Обновите страницу и повторите.', 'woodev-plugin-framework' );
-		}
-
-		return $this->queue( $account );
+		return __( 'Не удалось изменить артикул: карточка товара изменилась. Обновите страницу и повторите.', 'woodev-plugin-framework' );
 	}
 
 	/**
