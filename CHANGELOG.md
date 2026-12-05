@@ -1,6 +1,44 @@
 # Changelog
 
 All notable changes to Woodev Plugin Framework are documented here.
+## [2.1.40] — 2026-12-05
+### Bug Fixes
+- **checkout-blocks**: Geocode city plus region on the pickup map (#1434) (#2212)
+
+- **hooks**: Check woodev/ assets on a worktree push (#2118) (#2208)
+
+- **shipping**: Restore a removed checkout address field with WooCommerce's stock args (#2181) (#2207)
+
+- **ci**: Empty the query stand-in when a mappings test shop is built (#2222)
+
+- **shipping**: Keep the base country's default locale and show a hidden required city (#2180) (#2219)
+
+- **checkout-blocks**: Centre the pickup map on the settlement when geocoding fails (#2223)
+
+- **shipping**: Drop a field editor's optional mark from a field the framework requires (#2182) (#2216)
+
+- **shipping**: Calculate delivery in the shop currency when the buyer pays in another (#2183) (#2210)
+
+- **shipping**: Keep a hidden region and postcode optional in every shipping country (#2218) (#2225)
+
+- **marketplace**: Scanned code is not sent by Enter; a Tab reaches the adapter's check (#2226)
+
+
+### Documentation
+- **gotchas**: Record where the four cited symbols live (#1640) (#2221)
+
+
+### Refactoring
+- **settings**: A neutral action descriptor for settings sections (#2214)
+
+- **settings**: A neutral result and runner for settings actions (#2220)
+
+
+### Build
+- **phpstan**: Load the WooCommerce internals supplement (#1600) (#2206)
+
+
+
 ## [2.1.39] — 2026-12-05
 ### Bug Fixes
 - **shipping**: Tell the shopper pickup points are temporarily unavailable (#2172)
