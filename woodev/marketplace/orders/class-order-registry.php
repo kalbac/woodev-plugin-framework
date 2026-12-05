@@ -93,6 +93,39 @@ final class Order_Registry {
 	}
 
 	/**
+	 * Counts an account's postings that have no WooCommerce order and still hold stock taken from the shop (a line with a
+	 * positive `qty_applied`): their rows are the only record that gives those units back on a cancellation. The account's
+	 * current switches play no part: an order accounted this way stays so after order creation is switched on.
+	 *
+	 * @since 2.1.38
+	 *
+	 * @param int $account_id Account id.
+	 * @return int
+	 * @throws \RuntimeException When the database refused the read, which must not be taken for «none».
+	 */
+	public function count_holding_stock_without_order( int $account_id ): int {
+		$positive = [];
+
+		// The lines are JSON this class writes; a positive quantity starts with a non-zero digit.
+		foreach ( range( 1, 9 ) as $digit ) {
+			$positive[] = '%"qty_applied":' . $digit . '%';
+		}
+
+		$count = $this->db->get_var( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare,WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- One placeholder per digit.
+			$this->db->prepare(
+				'SELECT COUNT(*) FROM %i WHERE account_id = %d AND wc_order_id IS NULL AND (' . implode( ' OR ', array_fill( 0, count( $positive ), '`lines` LIKE %s' ) ) . ')', // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Only placeholders are concatenated.
+				array_merge( [ $this->table, $account_id ], $positive )
+			)
+		);
+
+		if ( '' !== (string) $this->db->last_error ) {
+			throw new Persistence_Exception( 'The postings could not be counted: ' . $this->db->last_error ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
+		}
+
+		return (int) $count;
+	}
+
+	/**
 	 * Lists a batch of an account's postings with the WooCommerce order each one became, for a deletion that has work to do on the
 	 * orders before it removes the rows ({@see self::delete_postings()}).
 	 *

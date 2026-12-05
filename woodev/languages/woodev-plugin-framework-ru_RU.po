@@ -11078,7 +11078,7 @@ msgstr ""
 #. translators: 1: the marketplace's word for several postings, «отправления», 2: the word for one in the genitive, «отправления».
 #: marketplace/deletion/class-account-deletion-preview.php:149
 #, php-format
-msgid "У аккаунта выключен импорт заказов, поэтому %1$s в плагине — единственный учёт списанных остатков. После удаления отмена старого %2$s не вернёт остаток на склад."
+msgid "У аккаунта есть %1$s без заказа WooCommerce со списанными остатками: другого учёта этих списаний нет. После удаления отмена старого %2$s не вернёт остаток на склад."
 msgstr ""
 
 #: marketplace/deletion/class-account-deletion-preview.php:130
@@ -14512,7 +14512,7 @@ msgstr ""
 #. translators: 1: the marketplace's word for several postings, «отправления», 2: the word for one in the genitive, «отправления».
 #: marketplace/deletion/class-account-deletion-preview.php:201
 #, php-format
-msgid "У аккаунта выключен импорт заказов, поэтому %1$s в плагине — единственный учёт списанных остатков. После удаления отмена старого %2$s не вернёт остаток на сайте."
+msgid "У аккаунта есть %1$s без заказа WooCommerce со списанными остатками: другого учёта этих списаний нет. После удаления отмена старого %2$s не вернёт остаток на сайте."
 msgstr ""
 
 #: marketplace/admin/diagnostics/class-report-builder.php:506

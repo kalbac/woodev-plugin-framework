@@ -35,7 +35,6 @@ use Woodev\Framework\Marketplace\Ledger\Wpdb_Event_Ledger;
 use Woodev\Framework\Marketplace\Ledger\Wpdb_Task_Ledger;
 use Woodev\Framework\Marketplace\Marketplace_Plugin;
 use Woodev\Framework\Marketplace\Orders\Order_Registry;
-use Woodev\Framework\Marketplace\Settings\Effective_Settings;
 use Woodev\Framework\Marketplace\Settings\Posting_Noun;
 use Woodev\Framework\Marketplace\Settings\Warehouse_Options;
 use Woodev\Framework\Marketplace\Stock\Sync_State_Store;
@@ -153,12 +152,13 @@ final class Deletion_Module {
 
 		$preview = new Account_Deletion_Preview(
 			[
-				'links'     => [ $stores['links'], 'count_for_account' ],
-				'tasks'     => [ $stores['tasks'], 'count_for_account' ],
-				'postings'  => [ $stores['postings'], 'count_for_account' ],
-				'documents' => [ $stores['documents'], 'count_for_account' ],
+				'links'          => [ $stores['links'], 'count_for_account' ],
+				'tasks'          => [ $stores['tasks'], 'count_for_account' ],
+				'postings'       => [ $stores['postings'], 'count_for_account' ],
+				'documents'      => [ $stores['documents'], 'count_for_account' ],
+				// Not a count the screen lists: it decides the stock warning.
+				'stock_postings' => [ $stores['postings'], 'count_holding_stock_without_order' ],
 			],
-			Effective_Settings::for_adapter( $adapter->id() ),
 			$has_push,
 			Posting_Noun::for_descriptor( $adapter->settings_descriptor() ),
 			$adapter instanceof Delivery_Schemes,

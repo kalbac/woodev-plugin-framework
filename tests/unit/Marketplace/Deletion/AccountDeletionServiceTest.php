@@ -20,7 +20,6 @@ use Woodev\Framework\Marketplace\Deletion\Account_Deletion_Refused;
 use Woodev\Framework\Marketplace\Deletion\Account_Deletion_Scheduler;
 use Woodev\Framework\Marketplace\Ledger\Wpdb_Task_Ledger;
 use Woodev\Framework\Marketplace\Orders\Order_Registry;
-use Woodev\Framework\Marketplace\Settings\Effective_Settings;
 use Woodev\Tests\Unit\Marketplace\Data\Support\Sqlite_Tables;
 use Woodev\Tests\Unit\Marketplace\Support\Sync_Test_Case;
 
@@ -255,29 +254,50 @@ final class AccountDeletionServiceTest extends Sync_Test_Case {
 	 * @return void
 	 */
 	public function test_the_preview_says_that_the_buyers_data_goes(): void {
-		$preview = new Account_Deletion_Preview( [], new Effective_Settings( Sqlite_Tables::MARKETPLACE_ID ), false, null, true );
+		$preview = new Account_Deletion_Preview( [], false, null, true );
 
 		$this->assertStringContainsString( 'данные покупателей от маркетплейса будут удалены', $preview->describe( $this->accounts()->get( $this->account_id ) )['kept'] );
 	}
 
 	/**
-	 * Postings that are the only stock record are warned about when order import is off; the push address is warned about
-	 * for a marketplace that has push.
+	 * A cart accounted while order creation was off keeps its own record of the written-off stock after the merchant
+	 * switches order creation on, so the deletion still warns about it.
+	 *
+	 * @return void
+	 */
+	public function test_an_accounted_group_is_warned_about_after_order_creation_is_switched_on(): void {
+		$this->accounts()->set_enabled( $this->account_id, false );
+		$this->accounts()->update_fields( $this->account_id, [ 'orders_enabled' => false ] );
+		$this->accounted_group( 'CART-1', 2 );
+		$this->accounts()->update_fields( $this->account_id, [ 'orders_enabled' => true ] );
+
+		$warnings = $this->service()->state( $this->account_id )['preview']['warnings'];
+
+		$this->assertCount( 1, $warnings );
+		$this->assertStringContainsString( 'без заказа WooCommerce со списанными остатками', $warnings[0] );
+	}
+
+	/**
+	 * Only a posting without a WooCommerce order that still holds stock is warned about, whatever the account's switches say;
+	 * the push address is warned about for a marketplace that has push.
 	 *
 	 * @return void
 	 */
 	public function test_the_warnings_follow_the_account(): void {
 		$this->accounts()->set_enabled( $this->account_id, false );
+		$this->accounts()->update_fields( $this->account_id, [ 'orders_enabled' => false ] );
 		$this->own_rows( $this->account_id, 0, 0, 2, 0 );
+		$this->accounted_group( 'RETURNED', 0 );
+		$this->accounted_group( 'ORDERED', 1 );
+		$this->db->update( Sqlite_Tables::table( 'postings' ), [ 'wc_order_id' => 501 ], [ 'external_key' => 'ORDERED' ] );
+		$this->accounted_group( 'FOREIGN', 1, 77 );
 
-		$off = $this->service()->state( $this->account_id )['preview']['warnings'];
-		$this->assertCount( 1, $off );
-		$this->assertStringContainsString( 'импорт заказов', $off[0] );
-
-		$this->accounts()->update_fields( $this->account_id, [ 'import_enabled' => true ] );
-		$this->assertSame( [], $this->service()->state( $this->account_id )['preview']['warnings'], 'order import keeps the stock record' );
-
+		$this->assertSame( [], $this->service()->state( $this->account_id )['preview']['warnings'], 'no record of this account would be lost' );
 		$this->assertCount( 1, $this->service( Sqlite_Tables::MARKETPLACE_ID, true )->state( $this->account_id )['preview']['warnings'], 'push: the address warning' );
+
+		$this->accounted_group( 'CART-10', 10 );
+
+		$this->assertCount( 1, $this->service()->state( $this->account_id )['preview']['warnings'] );
 	}
 
 	/**
@@ -367,12 +387,12 @@ final class AccountDeletionServiceTest extends Sync_Test_Case {
 			'cabinet_ref',
 			new Account_Deletion_Preview(
 				[
-					'links'     => [ $links, 'count_for_account' ],
-					'tasks'     => [ $tasks, 'count_for_account' ],
-					'postings'  => [ $postings, 'count_for_account' ],
-					'documents' => [ $documents, 'count_for_account' ],
+					'links'          => [ $links, 'count_for_account' ],
+					'tasks'          => [ $tasks, 'count_for_account' ],
+					'postings'       => [ $postings, 'count_for_account' ],
+					'documents'      => [ $documents, 'count_for_account' ],
+					'stock_postings' => [ $postings, 'count_holding_stock_without_order' ],
 				],
-				new Effective_Settings( Sqlite_Tables::MARKETPLACE_ID ),
 				$has_push
 			),
 			$this->progress,
@@ -426,6 +446,26 @@ final class AccountDeletionServiceTest extends Sync_Test_Case {
 		}
 
 		$this->fail( 'Expected a refusal with ' . $status . '. ' . $message );
+	}
+
+	/**
+	 * Records a grouped posting without a WooCommerce order, as the registry-only accounting leaves it.
+	 *
+	 * @param string   $key         Group key.
+	 * @param int      $qty_applied Units its line holds from stock.
+	 * @param int|null $account     Account id; the test's account when null.
+	 * @return void
+	 */
+	private function accounted_group( string $key, int $qty_applied, ?int $account = null ): void {
+		$account  = $account ?? $this->account_id;
+		$registry = new Order_Registry( $this->db, Sqlite_Tables::table( 'postings' ) );
+		$line     = [ 'offer_id' => 'ART-1', 'sku' => '11', 'qty_seen' => $qty_applied, 'unit' => 'task-1' ];
+
+		$registry->reserve( $account, $key );
+		$token = (string) $registry->claim( $account, $key );
+		$registry->record( $account, $key, $token, 'new', false, [ $line ], [ 'task-1' => [] ] );
+		$this->assertTrue( $registry->apply_line( $account, $key, $token, Order_Registry::line_identity( $line ), $qty_applied ) );
+		$registry->release_claim( $account, $key, $token );
 	}
 
 	/**
