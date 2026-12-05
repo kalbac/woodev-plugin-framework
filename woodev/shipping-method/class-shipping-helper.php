@@ -209,11 +209,61 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Helper' ) ) :
 					$multiplier = pow( 10, $precision );
 					return floor( $cost * $multiplier ) / $multiplier;
 				case 'round':
-					return round( $cost, $precision );
+					return self::round_half_up( $cost, $precision );
 				case 'none':
 				default:
 					return $cost;
 			}
+		}
+
+		/**
+		 * Rounds to `$precision` decimals with a half going away from zero, the same on every PHP version.
+		 *
+		 * PHP 8.4 changed `round()`: `191.585` (stored as `191.58499999…`) gave `191.59` before and `191.58` since.
+		 * The float noise is stripped at the sixth decimal of the scaled number and the half is decided here.
+		 *
+		 * @since 2.1.39
+		 *
+		 * @param float $amount    amount.
+		 * @param int   $precision decimals; may be negative.
+		 * @return float
+		 */
+		public static function round_half_up( float $amount, int $precision = 2 ): float {
+
+			$multiplier = pow( 10, $precision );
+			$rounded    = floor( round( abs( $amount ) * $multiplier, 6 ) + 0.5 ) / $multiplier;
+
+			return $amount < 0 ? -$rounded : $rounded;
+		}
+
+		/**
+		 * Rounds the parts of a per-item cost to kopecks so that they still add up to the rounded total.
+		 *
+		 * Rounding each part alone can drift from the total by a kopeck (and so step over a maximum cost); the
+		 * difference goes to the largest part. A part that is not numeric is left alone.
+		 *
+		 * @since 2.1.39
+		 *
+		 * @param array $parts per-item cost, as {@see Shipping_Rate::get_cost()} holds it.
+		 * @return array
+		 */
+		public static function round_cost_parts( array $parts ): array {
+
+			$numeric = array_map( 'floatval', array_filter( $parts, 'is_numeric' ) );
+
+			if ( [] === $numeric ) {
+				return $parts;
+			}
+
+			$rounded = array_map( [ self::class, 'round_half_up' ], $numeric );
+			$drift   = self::round_half_up( self::round_half_up( array_sum( $numeric ) ) - array_sum( $rounded ) );
+
+			if ( 0.0 !== $drift ) {
+				$largest             = array_search( max( $rounded ), $rounded, true );
+				$rounded[ $largest ] = self::round_half_up( $rounded[ $largest ] + $drift );
+			}
+
+			return array_replace( $parts, $rounded );
 		}
 
 		/**

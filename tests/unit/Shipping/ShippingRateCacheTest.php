@@ -315,6 +315,11 @@ namespace Woodev\Tests\Unit\Shipping {
 			return $this->instance_title;
 		}
 
+		/** @return array the instance fields, as WooCommerce answers them. */
+		public function get_instance_form_fields() {
+			return $this->instance_form_fields;
+		}
+
 		/** @return string the option the instance settings are saved under, as WooCommerce names it. */
 		public function get_instance_option_key() {
 			return 'woocommerce_' . $this->id . '_' . $this->instance_id . '_settings';
@@ -1512,6 +1517,50 @@ namespace Woodev\Tests\Unit\Shipping {
 			$this->options[ $option ] = [ 'title' => 'Courier', 'markup' => '20' ];
 			$method->calculate_shipping( $this->package() );
 			$this->assertSame( 2, $method->carrier_calls );
+		}
+
+		/**
+		 * #1571: a shop filter may answer a setting per buyer; each answer is its own entry.
+		 *
+		 * @return void
+		 */
+		public function test_a_filtered_instance_setting_moves_the_key(): void {
+			$method                                              = $this->method();
+			$method->instance_form_fields                        = [ 'fee' => [ 'default' => '0' ] ];
+			$this->options[ $method->get_instance_option_key() ] = [ 'title' => 'Courier' ];
+
+			$unfiltered = $this->key( $method, $this->package() );
+			$this->assertArrayNotHasKey( 'filtered_settings', $method->get_rate_cache_context( $this->package() ) );
+
+			$hook = 'woocommerce_shipping_rate-cache-method_instance_option';
+			$fee  = '10';
+
+			Functions\when( 'has_filter' )->alias( static fn( $tag ) => $tag === $hook );
+			$this->filters[ $hook ] = static function ( $value, $key ) use ( &$fee ) {
+				return 'fee' === $key ? $fee : $value;
+			};
+
+			$retail = $this->key( $method, $this->package() );
+			$this->assertNotSame( '', $retail );
+
+			$method->calculate_shipping( $this->package() );
+			$method->calculate_shipping( $this->package() );
+			$this->assertSame( 1, $method->carrier_calls, 'the same answer is the same entry' );
+
+			$fee = '20';
+			$method->calculate_shipping( $this->package() );
+			$this->assertSame( 2, $method->carrier_calls, 'another buyer, another entry' );
+
+			$this->assertNotSame( $unfiltered, $retail );
+			$this->assertNotSame( $retail, $this->key( $method, $this->package() ) );
+			$this->assertSame(
+				[
+					'title' => 'Courier',
+					'fee'   => '20',
+				],
+				$method->get_rate_cache_context( $this->package() )['filtered_settings'],
+				'a never-saved field is filtered from its default'
+			);
 		}
 
 		/** @return void */

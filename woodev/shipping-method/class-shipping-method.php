@@ -1452,10 +1452,14 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Method' ) ) :
 						}
 					}
 
-					// last: the limits bound what the customer pays, so they come after the fee (inside rate_package())
+					// after everything that adds to the price: the limits bound what the customer pays, so they come after the fee (inside rate_package())
 					// and the packaging cost; a rate the carrier made free is never raised to the minimum
 					if ( null !== $rate && $this->supports_cost_limits() ) {
 						$rate = $this->limit_rate_cost( $rate, $carrier_free );
+					}
+
+					if ( null !== $rate ) {
+						$rate = self::round_rate_to_kopecks( $rate );
 					}
 
 					// the services the customer is quoted travel with the rate — and into the rate cache with it — so the
@@ -2668,7 +2672,8 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Method' ) ) :
 		 * Limits a calculated cost to the merchant's range.
 		 *
 		 * The framework already runs this over every rate of a method that declared
-		 * {@see self::FEATURE_COST_LIMITS}, as the LAST step of {@see self::calculate_rate()} — after the
+		 * {@see self::FEATURE_COST_LIMITS}, at the end of {@see self::calculate_rate()} (only the rounding to kopecks
+		 * comes later) — after the
 		 * carrier's `rate_package()` (so after its fee, {@see self::apply_fee_for_package()}, and after its
 		 * free-shipping rule), after the declared price features ({@see self::apply_price_features()}) and
 		 * after the box-packing cost. A carrier therefore calls this only if it
@@ -2777,6 +2782,36 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Method' ) ) :
 			}
 
 			return $rate->with_cost( $cost );
+		}
+
+		/**
+		 * The rate with the customer's price in whole kopecks ({@see Shipping_Helper::round_half_up()}) — the last
+		 * step of {@see self::calculate_rate()}, over every rate, whatever features the method declared.
+		 *
+		 * The carrier's own price ({@see Shipping_Rate::get_carrier_cost()}) stays as the carrier quoted it.
+		 *
+		 * @since 2.1.39
+		 *
+		 * @param Shipping_Rate $rate priced rate.
+		 * @return Shipping_Rate the same rate when its cost is already in kopecks, or is not a number.
+		 */
+		private static function round_rate_to_kopecks( Shipping_Rate $rate ): Shipping_Rate {
+
+			$cost = $rate->get_cost();
+
+			if ( is_array( $cost ) ) {
+				$rounded = Shipping_Helper::round_cost_parts( $cost );
+
+				return $rounded == $cost ? $rate : $rate->with_cost( $rounded ); // phpcs:ignore Universal.Operators.StrictComparisons.LooseEqual -- `100` and `100.0` are the same price.
+			}
+
+			if ( ! is_numeric( $cost ) ) {
+				return $rate;
+			}
+
+			$rounded = Shipping_Helper::round_half_up( (float) $cost );
+
+			return (float) $cost === $rounded ? $rate : $rate->with_cost( $rounded );
 		}
 
 		/**
@@ -3301,6 +3336,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Method' ) ) :
 		 * @since 2.1.20 A pickup method is no longer keyed by postcode and street, and the gateway id is replaced
 		 *               by the `cod` flag unless the method declared {@see self::FEATURE_GATEWAY_DEPENDENT_PRICE}.
 		 *               The instance settings are the saved row, not the array WooCommerce writes into on read.
+		 * @since 2.1.39 With `woocommerce_shipping_{id}_instance_option` hooked, the filtered settings are keyed too.
 		 *
 		 * @param array $package WooCommerce shipping package.
 		 *
@@ -3313,6 +3349,14 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Method' ) ) :
 			$context['method']   = (string) $this->get_id();
 			$context['instance'] = property_exists( $this, 'instance_id' ) ? (int) $this->instance_id : 0;
 			$context['settings'] = $this->saved_instance_settings();
+
+			// a shop filter may answer a setting differently per buyer; without one the key stays what it was
+			$filtered = $this->filtered_instance_settings( $context['settings'] );
+
+			if ( [] !== $filtered ) {
+				$context['filtered_settings'] = $filtered;
+			}
+
 			$context['packing']  = [
 				'enabled'   => $this->supports_box_packing(),
 				'algorithm' => $this->supports_box_packing() ? $this->get_packing_algorithm() : '',
@@ -3466,6 +3510,39 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Method' ) ) :
 			$saved  = '' === $option ? [] : get_option( $option, [] );
 
 			return is_array( $saved ) ? $saved : [];
+		}
+
+		/**
+		 * This instance's settings as the `woocommerce_shipping_{id}_instance_option` filter answers them now, for
+		 * the rate-cache key: a shop that changes a markup by customer group must not serve one buyer's price to
+		 * another.
+		 *
+		 * Not read through `get_instance_option()`, for the reason given in {@see self::saved_instance_settings()}:
+		 * the filter is applied here to the saved value, or to the field's default, as WooCommerce would.
+		 *
+		 * @since 2.1.39
+		 *
+		 * @param array<string, mixed> $saved the saved instance settings.
+		 * @return array<string, mixed> Empty when nothing is hooked on the filter.
+		 */
+		private function filtered_instance_settings( array $saved ): array {
+
+			$hook = 'woocommerce_shipping_' . $this->get_id() . '_instance_option';
+
+			if ( ! has_filter( $hook ) ) {
+				return [];
+			}
+
+			$fields   = (array) $this->get_instance_form_fields();
+			$filtered = [];
+
+			foreach ( array_keys( $saved + $fields ) as $key ) {
+				$value = $saved[ $key ] ?? ( $fields[ $key ]['default'] ?? '' );
+
+				$filtered[ $key ] = apply_filters( $hook, $value, $key, $this ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- WooCommerce's own hook.
+			}
+
+			return $filtered;
 		}
 
 		/**
