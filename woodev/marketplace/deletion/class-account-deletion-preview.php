@@ -28,7 +28,7 @@ final class Account_Deletion_Preview {
 	private $counters;
 
 	/**
-	 * Resolver of the account's order import switch.
+	 * Resolver of the account's order intake switch (`orders_enabled`; `import_enabled` is the auto-import of new cards).
 	 *
 	 * @var Effective_Settings
 	 */
@@ -71,7 +71,7 @@ final class Account_Deletion_Preview {
 	 * @since 2.1.36 Takes whether the marketplace has warehouses.
 	 *
 	 * @param array<string,callable> $counters         Keys `links`, `tasks`, `postings`, `documents`, each `function ( int $account_id ): int`.
-	 * @param Effective_Settings     $settings         Resolver of `import_enabled`.
+	 * @param Effective_Settings     $settings         Resolver of `orders_enabled`.
 	 * @param bool                   $has_push         Whether the marketplace has push notifications.
 	 * @param Posting_Noun|null      $noun             The marketplace's word for a posting; null for «отправление».
 	 * @param bool                   $keeps_buyer_data Whether the marketplace's orders may keep the buyer's data (an adapter with delivery schemes).
@@ -179,7 +179,7 @@ final class Account_Deletion_Preview {
 	private function warnings( Account $account, int $postings ): array {
 		$warnings = [];
 
-		if ( $postings > 0 && ! $this->settings->import_enabled( $account ) ) {
+		if ( $postings > 0 && ! $this->settings->orders_enabled( $account ) ) {
 			$warnings[] = sprintf( $this->unrecorded_stock_warning(), $this->noun->many(), $this->noun->of_one() );
 		}
 

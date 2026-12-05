@@ -261,7 +261,7 @@ final class AccountDeletionServiceTest extends Sync_Test_Case {
 	}
 
 	/**
-	 * Postings that are the only stock record are warned about when order import is off; the push address is warned about
+	 * Postings that are the only stock record are warned about when order intake is off; the push address is warned about
 	 * for a marketplace that has push.
 	 *
 	 * @return void
@@ -269,15 +269,44 @@ final class AccountDeletionServiceTest extends Sync_Test_Case {
 	public function test_the_warnings_follow_the_account(): void {
 		$this->accounts()->set_enabled( $this->account_id, false );
 		$this->own_rows( $this->account_id, 0, 0, 2, 0 );
+		$this->accounts()->update_fields( $this->account_id, [ 'orders_enabled' => false ] );
 
 		$off = $this->service()->state( $this->account_id )['preview']['warnings'];
 		$this->assertCount( 1, $off );
 		$this->assertStringContainsString( 'импорт заказов', $off[0] );
 
-		$this->accounts()->update_fields( $this->account_id, [ 'import_enabled' => true ] );
-		$this->assertSame( [], $this->service()->state( $this->account_id )['preview']['warnings'], 'order import keeps the stock record' );
+		$this->accounts()->update_fields( $this->account_id, [ 'orders_enabled' => true ] );
+		$this->assertSame( [], $this->service()->state( $this->account_id )['preview']['warnings'], 'order intake keeps the stock record' );
 
 		$this->assertCount( 1, $this->service( Sqlite_Tables::MARKETPLACE_ID, true )->state( $this->account_id )['preview']['warnings'], 'push: the address warning' );
+	}
+
+	/**
+	 * Importing new cards automatically is a different switch: it neither raises the stock warning nor silences it.
+	 *
+	 * @return void
+	 */
+	public function test_the_card_auto_import_does_not_decide_the_stock_warning(): void {
+		$this->accounts()->set_enabled( $this->account_id, false );
+		$this->own_rows( $this->account_id, 0, 0, 2, 0 );
+
+		$this->accounts()->update_fields(
+			$this->account_id,
+			[
+				'orders_enabled' => true,
+				'import_enabled' => false,
+			]
+		);
+		$this->assertSame( [], $this->service()->state( $this->account_id )['preview']['warnings'] );
+
+		$this->accounts()->update_fields(
+			$this->account_id,
+			[
+				'orders_enabled' => false,
+				'import_enabled' => true,
+			]
+		);
+		$this->assertCount( 1, $this->service()->state( $this->account_id )['preview']['warnings'] );
 	}
 
 	/**

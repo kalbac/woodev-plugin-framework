@@ -131,7 +131,7 @@ final class PostingNounTest extends TestCase {
 			];
 			$preview  = new Account_Deletion_Preview( $counters, Effective_Settings::for_adapter( 'avito' ), true, null, true, $has_warehouses );
 
-			return $preview->describe( new Account( 1, 'avito', 'Основной', true, [], null, [ 'import_enabled' => false, 'override_orders' => true ] ) );
+			return $preview->describe( new Account( 1, 'avito', 'Основной', true, [], null, [ 'orders_enabled' => false, 'override_orders' => true ] ) );
 		};
 
 		$with    = (string) json_encode( $describe( true ), JSON_UNESCAPED_UNICODE );
