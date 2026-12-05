@@ -1,6 +1,22 @@
 # Changelog
 
 All notable changes to Woodev Plugin Framework are documented here.
+## [2.1.41] — 2026-12-05
+### Bug Fixes
+- **shipping**: Carrier rates survive a theme's AJAX add-to-cart (#2229) (#2232)
+
+- **shipping**: Write the chosen pickup point address into the order and e-mails (#2234)
+
+
+### Documentation
+- Flexible agent fleet roles, add Antigravity, phase out Qwen Code (#2231)
+
+
+### Features
+- **marketplace**: Say under a scanned code how its keys behave (#2233)
+
+
+
 ## [2.1.40] — 2026-12-05
 ### Bug Fixes
 - **checkout-blocks**: Geocode city plus region on the pickup map (#1434) (#2212)
