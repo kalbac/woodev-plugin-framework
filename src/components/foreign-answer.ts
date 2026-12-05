@@ -4,6 +4,9 @@
  * without either was replaced, and its HTTP status is all there is to show. `apiFetch` drops that status when it parses
  * an answer itself, hence the middleware.
  *
+ * The marketplace screens and the orders page register the middleware; a request read raw (a file download) goes through
+ * {@link readAnswer} and {@link readFailure} itself.
+ *
  * The admin scripts write the same sentence, from `Foreign_Answer_Text` in PHP.
  *
  * @package woodev-plugin-framework
@@ -36,7 +39,7 @@ function isResponse( value: unknown ): value is Response {
 }
 
 /** A successful answer: its JSON, or the rejection of a page served in its place (a bot check). */
-async function readAnswer( answer: unknown ): Promise< unknown > {
+export async function readAnswer( answer: unknown ): Promise< unknown > {
 	if ( ! isResponse( answer ) ) {
 		return answer;
 	}
@@ -52,7 +55,7 @@ async function readAnswer( answer: unknown ): Promise< unknown > {
 }
 
 /** A failed request: the server's own body when it is a REST error. No answer at all (network, abort) passes through. */
-async function readFailure( error: unknown ): Promise< never > {
+export async function readFailure( error: unknown ): Promise< never > {
 	if ( ! isResponse( error ) ) {
 		throw error;
 	}

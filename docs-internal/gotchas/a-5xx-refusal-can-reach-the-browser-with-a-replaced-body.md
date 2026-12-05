@@ -28,9 +28,19 @@ return new \WP_Error( 'my_carrier_refused', $reason, [ 'status' => 502 ] );
 return new \WP_Error( 'my_carrier_refused', $reason, [ 'status' => Orders_Controller::CARRIER_REFUSAL_STATUS ] );
 ```
 
-On the client, read an action's answer raw and name the status when there is no message
-(`actionRequest()` in `src/shipping-orders-page/rest.ts`). On `rest_cookie_invalid_nonce` it repeats the request with
-the default parsing, so `apiFetch` can renew the nonce.
+On the client there is **one implementation**, `src/components/foreign-answer.ts` (#2067). A React screen registers its
+middleware once in the bundle's entry, scoped to its own routes (`src/marketplace-admin/index.tsx`,
+`src/shipping-orders-page/index.tsx`):
+
+```ts
+apiFetch.use( nameForeignAnswers( /woodev\/v1\/shipping\/orders/ ) );
+```
+
+Requests then stay ordinary `apiFetch()` calls: the middleware reads the answer raw, names the status of a replaced one,
+and `apiFetch` still renews an expired nonce. It leaves a `parse: false` request alone, so a raw request (a PDF
+download) passes `readFailure` / `readAnswer` itself (`getDocument()` in `src/shipping-orders-page/rest.ts`). An answer
+counts as the plugin's only with a `message` **and** a numeric `data.status`: give every `WP_Error` of such a route a
+`status`, or its sentence is replaced by this one.
 
 ## Not every answer without a message was replaced (#2076)
 
@@ -38,7 +48,7 @@ the default parsing, so `apiFetch` can renew the nonce.
 and `-1` (`check_ajax_referer()` refused the nonce; HTTP 403). A script on `admin-ajax.php` must tell these apart before
 it blames a proxy, matching **the body and the status together** (a 503 with `0` or a 502 with `-1` is not WordPress's): the marketplace scripts write `Foreign_Answer_Text::stale_session()` for them and
 `Foreign_Answer_Text::template()` for everything else. REST routes never answer so (an expired nonce is a REST error with
-a message), so `foreign-answer.ts` and `rest.ts` need no such branch.
+a message), so `foreign-answer.ts` needs no such branch.
 
 ## Related
 

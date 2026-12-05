@@ -11,8 +11,7 @@
  */
 
 import apiFetch from '@wordpress/api-fetch';
-import type { APIFetchOptions } from '@wordpress/api-fetch';
-import { __, sprintf } from '@wordpress/i18n';
+import { readAnswer, readFailure } from '../components/foreign-answer';
 import { withQuery } from '../components/rest-url';
 
 /** `status` — the plain WC order status (increment 1; kept alongside `delivery_status`). */
@@ -393,75 +392,6 @@ export type OrderDocument =
 	/** The carrier is still preparing the document; try again after `retryAfter` seconds. */
 	| { kind: 'pending'; message: string; retryAfter: number };
 
-/** The `{ code, message }` a REST error carries, whichever way `apiFetch` surfaced it. */
-interface RestFailure {
-	message?: string;
-	code?: string;
-}
-
-/**
- * What the merchant reads when an answer explains nothing (#1979). Every refusal of these routes carries a message, so
- * such an answer was replaced on the way, and its HTTP status is all there is to show.
- */
-function foreignAnswerMessage( status: number ): string {
-	return sprintf(
-		/* translators: %d: the HTTP status code of the answer. */
-		__(
-			'Ответ пришёл не от плагина (HTTP %d) — возможно, его подменила защита или другой сервис перед сайтом.',
-			'woodev-plugin-framework'
-		),
-		status
-	);
-}
-
-/**
- * `apiFetch` with `parse: false` rejects with the raw `Response`; turn it into its JSON error body, never without a
- * `message`. Anything else it rejects with (no network, an aborted request) is returned as it is.
- */
-async function restFailure( error: unknown ): Promise<RestFailure> {
-	if ( ! error || 'function' !== typeof ( error as Response ).json ) {
-		return ( error || {} ) as RestFailure;
-	}
-
-	const response = error as Response;
-	const body = ( await response.json().catch( () => null ) ) as RestFailure | null;
-
-	return body?.message ? body : { ...body, message: foreignAnswerMessage( response.status ) };
-}
-
-/** The JSON of a successful answer; a page served in its place (a bot check) rejects with a {@link RestFailure}. */
-async function readJson< T >( response: Response ): Promise< T > {
-	try {
-		return ( await response.json() ) as T;
-	} catch {
-		throw { code: 'invalid_json', message: foreignAnswerMessage( response.status ) } as RestFailure;
-	}
-}
-
-/**
- * A request of a carrier action. Read raw (`parse: false`), because an answer `apiFetch` parses itself loses its HTTP
- * status — see {@link foreignAnswerMessage}.
- */
-async function actionRequest< T >( options: APIFetchOptions< true > ): Promise< T > {
-	let response: Response;
-
-	try {
-		response = ( await apiFetch( { ...options, parse: false } ) ) as unknown as Response;
-	} catch ( error ) {
-		const failure = await restFailure( error );
-
-		// `apiFetch` renews an expired nonce only for an answer it parses itself, so ask once more that way. The refused
-		// request never reached the route: the action cannot run twice.
-		if ( 'rest_cookie_invalid_nonce' === failure.code ) {
-			return apiFetch< T >( options );
-		}
-
-		throw failure;
-	}
-
-	return readJson< T >( response );
-}
-
 /** Response header the bulk route names the orders left out in: `id:code,id:code`. */
 const SKIPPED_HEADER = 'X-Woodev-Skipped';
 
@@ -486,7 +416,7 @@ function parseSkippedHeader( value: string | null ): SkippedOrder[] {
  */
 async function readDocumentResponse( response: Response, fallbackFilename: string ): Promise<OrderDocument> {
 	if ( 202 === response.status ) {
-		const body = await readJson< { message?: string; retry_after?: number } >( response );
+		const body = ( await readAnswer( response ) ) as { message?: string; retry_after?: number };
 
 		return {
 			kind: 'pending',
@@ -508,7 +438,7 @@ async function readDocumentResponse( response: Response, fallbackFilename: strin
 		};
 	}
 
-	const body = await readJson< { status?: string; url?: string; skipped?: SkippedOrder[] } >( response );
+	const body = ( await readAnswer( response ) ) as { status?: string; url?: string; skipped?: SkippedOrder[] };
 
 	if ( 'url' === body.status && 'string' === typeof body.url && '' !== body.url ) {
 		return {
@@ -518,26 +448,20 @@ async function readDocumentResponse( response: Response, fallbackFilename: strin
 		};
 	}
 
-	throw {} as RestFailure;
+	throw {};
 }
 
-/** One GET to a documents route; a rejected request carries the server's own `{ code, message }`. */
+/** One GET to a documents route, read raw for the PDF; a rejected request carries a `{ code, message }`. */
 async function getDocument( url: string, fallbackFilename: string, signal?: AbortSignal ): Promise<OrderDocument> {
 	const { nonce = '' } = bootstrap();
 
-	let response: Response;
-
-	try {
-		response = ( await apiFetch( {
-			url: withQuery( url, 'format=json' ),
-			method: 'GET',
-			headers: { 'X-WP-Nonce': nonce },
-			parse: false,
-			...( signal ? { signal } : {} ),
-		} ) ) as unknown as Response;
-	} catch ( error ) {
-		throw await restFailure( error );
-	}
+	const response = ( await apiFetch( {
+		url: withQuery( url, 'format=json' ),
+		method: 'GET',
+		headers: { 'X-WP-Nonce': nonce },
+		parse: false,
+		...( signal ? { signal } : {} ),
+	} ).catch( readFailure ) ) as unknown as Response;
 
 	return readDocumentResponse( response, fallbackFilename );
 }
@@ -796,7 +720,7 @@ export function performOrderAction(
 ): Promise<OrderActionResult> {
 	const { restRoot = '', nonce = '' } = bootstrap();
 
-	return actionRequest<OrderActionResult>( {
+	return apiFetch<OrderActionResult>( {
 		url: `${ restRoot.replace( /\/+$/, '' ) }/${ orderId }/actions/${ action }`,
 		method: 'POST',
 		headers: { 'X-WP-Nonce': nonce },
@@ -826,7 +750,7 @@ export function fetchActionFieldOptions(
 ): Promise<{ options: OrderActionFieldOption[] }> {
 	const { restRoot = '', nonce = '' } = bootstrap();
 
-	return actionRequest<{ options: OrderActionFieldOption[] }>( {
+	return apiFetch<{ options: OrderActionFieldOption[] }>( {
 		url: `${ restRoot.replace( /\/+$/, '' ) }/${ orderId }/actions/${ action }/fields/${ fieldId }/options`,
 		method: 'GET',
 		headers: { 'X-WP-Nonce': nonce },
@@ -877,7 +801,7 @@ export interface BulkActionResult {
 export function performBulkOrderAction( action: string, ids: number[] ): Promise<BulkActionResult> {
 	const { restRoot = '', nonce = '' } = bootstrap();
 
-	return actionRequest<BulkActionResult>( {
+	return apiFetch<BulkActionResult>( {
 		url: `${ restRoot.replace( /\/+$/, '' ) }/bulk/${ action }`,
 		method: 'POST',
 		headers: { 'X-WP-Nonce': nonce },
@@ -1127,7 +1051,7 @@ export function fetchToolbarDialog( id: string ): Promise<{ id: string; dialog: 
 export function submitToolbarAction( id: string, payload: OrderActionPayload ): Promise<ToolbarSubmitResult> {
 	const { nonce = '' } = bootstrap();
 
-	return actionRequest<ToolbarSubmitResult>( {
+	return apiFetch<ToolbarSubmitResult>( {
 		url: `${ toolbarRoot() }/${ encodeURIComponent( id ) }`,
 		method: 'POST',
 		headers: { 'X-WP-Nonce': nonce },
@@ -1144,7 +1068,7 @@ export function performToolbarRowAction(
 ): Promise<ToolbarRowActionResult> {
 	const { nonce = '' } = bootstrap();
 
-	return actionRequest<ToolbarRowActionResult>( {
+	return apiFetch<ToolbarRowActionResult>( {
 		url: `${ toolbarRoot() }/${ encodeURIComponent( id ) }/rows`,
 		method: 'POST',
 		headers: { 'X-WP-Nonce': nonce },
