@@ -215,6 +215,35 @@ class CardStoreTest extends TestCase {
 		$this->assertSame( [], $this->found( '' ) );
 	}
 
+	/**
+	 * The lock the claimed write takes (`SELECT … FOR UPDATE`) is real SQL only here.
+	 */
+	public function test_a_claimed_write_stores_rows_only_under_the_claim_on_the_account_row(): void {
+		global $wpdb;
+
+		$accounts = $this->schema->table_name( 'accounts', $wpdb->prefix );
+		$wpdb->insert(
+			$accounts,
+			[
+				'account_id'         => self::ACCOUNT,
+				'external_id'        => 'cab-3',
+				'secret_enc'         => '',
+				'notification_token' => str_repeat( 'n', 32 ),
+				'claim_token'        => str_repeat( 'b', 32 ),
+				'claim_until'        => gmdate( 'Y-m-d H:i:s', time() + 120 ),
+			]
+		);
+		$store = $this->store();
+		$write = function () use ( $store ): void {
+			$store->upsert( self::ACCOUNT, [ $this->row( 'C-1', 'Карточка' ) ], 1, 1, 1700000000 );
+		};
+
+		$this->assertFalse( $store->write_claimed( self::ACCOUNT, new \Woodev\Framework\Marketplace\Data\Claim_Fence( $accounts, str_repeat( 'a', 32 ) ), $write ) );
+		$this->assertSame( [], $this->found( '' ) );
+		$this->assertTrue( $store->write_claimed( self::ACCOUNT, new \Woodev\Framework\Marketplace\Data\Claim_Fence( $accounts, str_repeat( 'b', 32 ) ), $write ) );
+		$this->assertSame( [ 'C-1' ], $this->found( '' ) );
+	}
+
 	private function drop_tables(): void {
 		global $wpdb;
 

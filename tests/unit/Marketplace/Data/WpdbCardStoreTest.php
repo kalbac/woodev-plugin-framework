@@ -509,18 +509,7 @@ final class WpdbCardStoreTest extends TestCase {
 	}
 
 	public function test_a_fenced_sweep_of_a_run_whose_claim_was_taken_over_deletes_nothing(): void {
-		$accounts = Sqlite_Tables::table( 'accounts' );
-		$this->db->insert(
-			$accounts,
-			[
-				'account_id'         => self::ACCOUNT,
-				'external_id'        => 'cab-7',
-				'secret_enc'         => '',
-				'notification_token' => str_repeat( 'n', 32 ),
-				'claim_token'        => str_repeat( 'b', 32 ),
-				'claim_until'        => gmdate( 'Y-m-d H:i:s', self::NOW + 120 ),
-			]
-		);
+		$accounts = $this->claimed_account( str_repeat( 'b', 32 ) );
 		$this->refresh( [ $this->row( 'KEPT' ) ] );
 
 		$store = $this->store();
@@ -531,5 +520,83 @@ final class WpdbCardStoreTest extends TestCase {
 		$this->assertSame( [ 'KEPT' ], self::articles( $store->page( self::ACCOUNT, null, '', 1, 20 ) ) );
 
 		$this->assertSame( 1, $store->finish_refresh( self::ACCOUNT, $run, self::NOW, new Claim_Fence( $accounts, str_repeat( 'b', 32 ) ) ), 'the owner sweeps' );
+	}
+
+	public function test_a_claimed_write_runs_only_while_the_claim_is_the_runs_and_has_not_expired(): void {
+		$accounts = $this->claimed_account( str_repeat( 'b', 32 ) );
+		$store    = $this->store();
+		$ran      = 0;
+		$write    = static function () use ( &$ran ): void {
+			++$ran;
+		};
+
+		$this->assertFalse( $store->write_claimed( self::ACCOUNT, new Claim_Fence( $accounts, str_repeat( 'a', 32 ) ), $write ), 'another run holds it' );
+		$this->assertTrue( $store->write_claimed( self::ACCOUNT, new Claim_Fence( $accounts, str_repeat( 'b', 32 ) ), $write ) );
+
+		$this->now += 121;
+
+		$this->assertFalse( $store->write_claimed( self::ACCOUNT, new Claim_Fence( $accounts, str_repeat( 'b', 32 ) ), $write ), 'expired' );
+		$this->assertSame( 1, $ran );
+	}
+
+	public function test_a_claimed_write_that_throws_leaves_no_row(): void {
+		$accounts = $this->claimed_account( str_repeat( 'b', 32 ) );
+		$store    = $this->store();
+
+		try {
+			$store->write_claimed(
+				self::ACCOUNT,
+				new Claim_Fence( $accounts, str_repeat( 'b', 32 ) ),
+				function () use ( $store ): void {
+					$store->upsert( self::ACCOUNT, [ $this->row( 'HALF' ) ], 1, 1, self::NOW );
+
+					throw new \RuntimeException( 'cut off' );
+				}
+			);
+			$this->fail( 'the failure goes up' );
+		} catch ( \RuntimeException $e ) {
+			$this->assertSame( 'cut off', $e->getMessage() );
+		}
+
+		$this->assertSame( 0, $store->count( self::ACCOUNT ) );
+	}
+
+	public function test_a_takeover_between_the_sweep_and_the_record_leaves_the_record_alone(): void {
+		$accounts = $this->claimed_account( str_repeat( 'b', 32 ) );
+		$this->refresh( [ $this->row( 'KEPT' ) ] );
+
+		$store = $this->store();
+		$run   = $store->begin_refresh( self::ACCOUNT, self::NOW + 60 );
+
+		$this->db->before_query_pattern = '/^START TRANSACTION$/';
+		$this->db->before_query         = function () use ( $accounts ): void {
+			$this->db->update( $accounts, [ 'claim_token' => str_repeat( 'c', 32 ) ], [ 'account_id' => self::ACCOUNT ] );
+		};
+
+		$this->assertNull( $store->finish_refresh( self::ACCOUNT, $run, self::NOW + 60, new Claim_Fence( $accounts, str_repeat( 'b', 32 ) ) ) );
+		$this->assertSame( self::NOW, $store->refreshed_at( self::ACCOUNT ) );
+	}
+
+	/**
+	 * An account row claimed for two minutes.
+	 *
+	 * @param string $token Claim token on the row.
+	 * @return string The accounts table.
+	 */
+	private function claimed_account( string $token ): string {
+		$accounts = Sqlite_Tables::table( 'accounts' );
+		$this->db->insert(
+			$accounts,
+			[
+				'account_id'         => self::ACCOUNT,
+				'external_id'        => 'cab-7',
+				'secret_enc'         => '',
+				'notification_token' => str_repeat( 'n', 32 ),
+				'claim_token'        => $token,
+				'claim_until'        => gmdate( 'Y-m-d H:i:s', self::NOW + 120 ),
+			]
+		);
+
+		return $accounts;
 	}
 }

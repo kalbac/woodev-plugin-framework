@@ -353,8 +353,8 @@ final class Wpdb_Card_Store {
 	 *
 	 * Nothing is swept or recorded for a generation that is not above the last finished one: a run that lost its account claim and
 	 * came back after a newer refresh finished must not delete that refresh's rows or move the generation back. With a fence the
-	 * sweep itself is conditional on the account claim, as the fenced writes of {@see Wpdb_Link_Store} are, and a run whose claim
-	 * was taken over records nothing.
+	 * sweep itself is conditional on the account claim, as the fenced writes of {@see Wpdb_Link_Store} are, the record is written
+	 * by {@see self::write_claimed()}, and a run whose claim was taken over records nothing.
 	 *
 	 * @since 2.1.13
 	 *
@@ -385,10 +385,97 @@ final class Wpdb_Card_Store {
 			$swept  += $deleted;
 		} while ( $deleted >= self::SWEEP );
 
-		if ( null !== $fence && ! $this->claim_held( $account_id, $fence ) ) {
-			return null;
+		if ( null === $fence ) {
+			$this->record_refresh( $account_id, $run, $now );
+
+			return $swept;
 		}
 
+		$recorded = $this->write_claimed(
+			$account_id,
+			$fence,
+			function () use ( $account_id, $run, $now ): void {
+				$this->record_refresh( $account_id, $run, $now );
+			}
+		);
+
+		return $recorded ? $swept : null;
+	}
+
+	/**
+	 * Runs the writes of a run that holds the account claim as one transaction that first locks the account row: no other run can
+	 * take the claim between the check and the commit, so a run that stalled past its claim writes neither rows nor options.
+	 *
+	 * @since 2.1.39
+	 *
+	 * @param int         $account_id Account id.
+	 * @param Claim_Fence $fence      The run's claim.
+	 * @param callable    $write      `function (): void`, the writes; run only while the claim is the run's.
+	 * @return bool False when the claim was taken over or has expired, and nothing was written.
+	 * @throws Persistence_Exception When the database refuses the transaction or the lock.
+	 * @throws \Throwable            Whatever the writes threw, after the rollback.
+	 */
+	public function write_claimed( int $account_id, Claim_Fence $fence, callable $write ): bool {
+		$this->transaction_statement( 'START TRANSACTION' );
+
+		try {
+			$held = $this->lock_claim( $account_id, $fence );
+
+			if ( $held ) {
+				$write();
+			}
+		} catch ( \Throwable $e ) {
+			$this->db->query( 'ROLLBACK' ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- A transaction statement.
+
+			throw $e;
+		}
+
+		$this->transaction_statement( 'COMMIT' );
+
+		return $held;
+	}
+
+	/**
+	 * Runs a statement that opens or commits a transaction.
+	 *
+	 * @param string $statement `START TRANSACTION` or `COMMIT`.
+	 * @return void
+	 * @throws Persistence_Exception When the database refuses it.
+	 */
+	private function transaction_statement( string $statement ): void {
+		if ( false === $this->db->query( $statement ) ) { // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.DirectDatabaseQuery -- One of two fixed statements.
+			throw Persistence_Exception::database( 'the cards list in a transaction', (string) $this->db->last_error ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
+		}
+	}
+
+	/**
+	 * Locks the account row until the transaction ends, if the run's claim is still on it.
+	 *
+	 * @param int         $account_id Account id.
+	 * @param Claim_Fence $fence      The run's claim.
+	 * @return bool False when the claim was taken over or has expired.
+	 * @throws Persistence_Exception When the database refuses the read.
+	 */
+	private function lock_claim( int $account_id, Claim_Fence $fence ): bool {
+		$sql   = $this->db->prepare( 'SELECT 1 FROM %i WHERE account_id = %d AND claim_token = %s AND claim_until > %s FOR UPDATE', $fence->table(), $account_id, $fence->token(), gmdate( 'Y-m-d H:i:s', $this->now() ) );
+		$found = $this->db->get_var( $sql ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.DirectDatabaseQuery -- Prepared above.
+
+		if ( '' !== (string) $this->db->last_error ) {
+			throw Persistence_Exception::database( 'the account claim', (string) $this->db->last_error ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
+		}
+
+		return null !== $found;
+	}
+
+	/**
+	 * Records a refresh as the last finished one.
+	 *
+	 * @param int $account_id Account id.
+	 * @param int $run        The refresh's generation.
+	 * @param int $now        Unix time.
+	 * @return void
+	 */
+	private function record_refresh( int $account_id, int $run, int $now ): void {
 		$meta                  = $this->meta( $account_id );
 		$meta['generation']    = $run;
 		$meta['running']       = 0;
@@ -397,21 +484,6 @@ final class Wpdb_Card_Store {
 		$meta['error']         = '';
 
 		$this->save_meta( $account_id, $meta );
-
-		return $swept;
-	}
-
-	/**
-	 * Whether the run still holds the account claim.
-	 *
-	 * @param int         $account_id Account id.
-	 * @param Claim_Fence $fence      The run's claim.
-	 * @return bool
-	 */
-	private function claim_held( int $account_id, Claim_Fence $fence ): bool {
-		$sql = $this->db->prepare( 'SELECT COUNT(*) FROM %i WHERE account_id = %d AND claim_token = %s AND claim_until > %s', $fence->table(), $account_id, $fence->token(), gmdate( 'Y-m-d H:i:s', $this->now() ) );
-
-		return 1 === (int) $this->db->get_var( $sql ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.DirectDatabaseQuery -- Prepared above.
 	}
 
 	/**

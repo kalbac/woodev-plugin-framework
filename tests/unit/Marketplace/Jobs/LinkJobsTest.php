@@ -44,6 +44,11 @@ final class LinkJobsTest extends Export_Test_Case {
 	private const PREFIX  = 'fake_seller_';
 
 	/**
+	 * The first statement of a write of the cards list: where a stalled run meets the run that took its claim over.
+	 */
+	private const LIST_WRITE = '/^(START TRANSACTION$|INSERT INTO \S*_cards )/';
+
+	/**
 	 * Options and transients of the test, by name.
 	 *
 	 * @var array<string,mixed>
@@ -1251,5 +1256,110 @@ final class LinkJobsTest extends Export_Test_Case {
 
 		$this->assertSame( [ 'KEEP-1', 'KEEP-2' ], $this->listed() );
 		$this->assertSame( self::NOW, $this->card_store()->refreshed_at( $this->account_id ) );
+	}
+
+	/**
+	 * A run that stalls after its last claim renewal and loses the claim writes neither the page's rows nor the cursor (#1869).
+	 *
+	 * @return void
+	 */
+	public function test_a_takeover_before_a_page_is_written_leaves_the_rows_and_the_cursor_alone(): void {
+		$paged          = new Paged_Link_Resolver();
+		$paged->pages   = [ [ $this->detail( 9, 'STALE' ) ] ];
+		$paged->on_page = function (): void {
+			$this->wp_storage[ $this->refresh_cursor() ] = [ 'owner' => 'another run' ];
+			$this->take_over_before( self::LIST_WRITE );
+		};
+
+		$this->jobs( null, $paged )->refresh_cards( $this->account_id, 0 );
+
+		$this->assertSame( [], $this->listed() );
+		$this->assertSame( [ 'owner' => 'another run' ], $this->wp_storage[ $this->refresh_cursor() ] );
+		$this->assert_comes_back_later( self::REFRESH );
+	}
+
+	/**
+	 * The same for a resolver that is read in one piece.
+	 *
+	 * @return void
+	 */
+	public function test_a_takeover_before_a_batch_of_a_whole_read_is_written_leaves_the_rows_alone(): void {
+		$this->resolver->snapshot = [ $this->detail( 9, 'STALE' ) ];
+		$this->resolver->on_read  = function (): void {
+			$this->take_over_before( self::LIST_WRITE );
+		};
+
+		$this->jobs()->refresh_cards( $this->account_id, 0 );
+
+		$this->assertSame( [], $this->listed() );
+		$this->assert_comes_back_later( self::REFRESH );
+	}
+
+	/**
+	 * A notification's read that lost the claim before its write leaves the rows alone.
+	 *
+	 * @return void
+	 */
+	public function test_a_takeover_before_a_notified_row_is_written_leaves_it_alone(): void {
+		$paged         = new Paged_Link_Resolver();
+		$paged->single = [ 'LATE' => $this->detail( 9, 'LATE' ) ];
+		$this->take_over_before( self::LIST_WRITE );
+
+		$this->jobs( null, $paged )->refresh_card_rows( $this->account_id, [ 'LATE' ], 0 );
+
+		$this->assertSame( [], $this->listed() );
+		$this->assertCount( 1, $this->scheduler->of( self::ROWS ) );
+	}
+
+	/**
+	 * A read that fails after the claim was taken over neither writes over the new owner's cursor nor gives the refresh up.
+	 *
+	 * @return void
+	 */
+	public function test_a_failure_after_a_takeover_keeps_the_new_owners_cursor_and_records_no_error(): void {
+		$paged          = new Paged_Link_Resolver();
+		$paged->pages   = [ [ $this->detail( 9, 'STALE' ) ] ];
+		$paged->on_page = function (): void {
+			$this->wp_storage[ $this->refresh_cursor() ] = [ 'owner' => 'another run' ];
+			$this->db->update(
+				Sqlite_Tables::table( 'accounts' ),
+				[
+					'claim_token' => 'another-run',
+					'claim_until' => '2100-01-01 00:00:00',
+				],
+				[ 'account_id' => $this->account_id ]
+			);
+
+			throw Fake_Remote_Exception::of( Remote_Error::FAIL, 'timed out' );
+		};
+		$this->card_store()->mark_refreshing( $this->account_id );
+
+		$this->jobs( null, $paged )->refresh_cards( $this->account_id, 0 );
+
+		$this->assertSame( [ 'owner' => 'another run' ], $this->wp_storage[ $this->refresh_cursor() ] );
+		$this->assertSame( '', $this->card_store()->last_error( $this->account_id ) );
+		$this->assert_comes_back_later( self::REFRESH );
+	}
+
+	/**
+	 * The option that holds the cursor of the account's refresh.
+	 *
+	 * @return string
+	 */
+	private function refresh_cursor(): string {
+		return self::PREFIX . Link_Progress_Store::OPTION . 'refresh_' . $this->account_id;
+	}
+
+	/**
+	 * The job queued itself once more, for when the account is free.
+	 *
+	 * @param string $hook Job.
+	 * @return void
+	 */
+	private function assert_comes_back_later( string $hook ): void {
+		$retry = $this->scheduler->of( $hook );
+
+		$this->assertCount( 1, $retry );
+		$this->assertSame( Job_Gate::BUSY_DELAY, $retry[0]['delay'] );
 	}
 }
