@@ -545,7 +545,8 @@ $cell-padding: 8px;
 	// A card narrower than that (a 1024px window with the WordPress menu collapsed is 908px) must still read a name whole and show
 	// every row button (F4, #2240). The supplies and the cards tables give their name column a floor — by the column only each of
 	// them has — and the columns that can break between words do: the state's second line, a heading of three words, a list of posting
-	// numbers (between numbers, never inside one) and the «На сайте» link.
+	// numbers and the «На сайте» link. Only the list wraps: it is the column the adapter names and so cannot sort (`Posting_Numbers`).
+	// A sortable posting column holds one number, which stays on its line — a browser would break «0108174923-0045-1» at a hyphen.
 	.woocommerce-table__table:has( .woodev-records__col-shipping ) .woodev-records__col-name,
 	.woocommerce-table__table:has( .woodev-records__col-on_site ) .woodev-records__col-name {
 		min-width: 20ch;
@@ -556,7 +557,7 @@ $cell-padding: 8px;
 		.woocommerce-table__table:has( .woodev-records__col-shipping ) .woodev-records__col-state,
 		.woocommerce-table__header.woodev-records__col-shipping,
 		.woocommerce-table__header.woodev-records__col-shipping .components-button,
-		.woodev-records__col-posting {
+		.woocommerce-table__table:has( th.woodev-records__col-posting:not( .is-sortable ) ) .woodev-records__col-posting {
 			white-space: normal;
 		}
 
@@ -564,8 +565,10 @@ $cell-padding: 8px;
 			width: 18ch;
 		}
 
-		// A card's name takes a third line before it ends in «…»: two would not tell one long name from another here.
-		.woocommerce-table__table:has( .woodev-records__col-on_site ) .woodev-records__col-name .woodev-records__text:not( .is-full ) {
+		// A card's name — a link where the marketplace gives its card an address — takes a third line before it ends in «…»: two would
+		// not tell one long name from another here.
+		.woocommerce-table__table:has( .woodev-records__col-on_site ) .woodev-records__col-name .woodev-records__text:not( .is-full ),
+		.woocommerce-table__table:has( .woodev-records__col-on_site ) .woodev-records__col-name .woodev-records__link {
 			-webkit-line-clamp: 3;
 			line-clamp: 3;
 		}

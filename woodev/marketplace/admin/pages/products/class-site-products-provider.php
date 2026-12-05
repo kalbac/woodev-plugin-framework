@@ -353,6 +353,7 @@ final class Site_Products_Provider implements Records_Provider, Provides_Field_O
 	 * Replans from current state and applies an action.
 	 *
 	 * @since 2.1.4
+	 * @since 2.1.43 An accepted reset of a waiting row answers with the rows as they are now.
 	 *
 	 * @param array<string,string> $context Resolved context.
 	 * @param string               $action  Action id.
@@ -380,7 +381,14 @@ final class Site_Products_Provider implements Records_Provider, Provides_Field_O
 		$call   = $this->prepare( $context, $action, $ids, $payload );
 		$result = $this->bulk->apply( $call['account'], $action, $call['offers'], $call['editable'], $call['warehouse'], $call['category'] );
 
-		return $row ? [ 'hide_counts' => true ] + $result : $result;
+		if ( ! $row ) {
+			return $result;
+		}
+
+		$result = [ 'hide_counts' => true ] + $result;
+
+		// The row's wait ended with the reset: without its rows the badge and the button would stay until the next refresh.
+		return $result['accepted'] > 0 ? $result + [ 'rows' => $this->rows_after_reset( $call['account'], $ids ) ] : $result;
 	}
 
 	/**
@@ -915,6 +923,23 @@ final class Site_Products_Provider implements Records_Provider, Provides_Field_O
 		}
 
 		return $rows;
+	}
+
+	/**
+	 * The rows a reset of the asked ones redraws: each of them, and the variable product above a variation.
+	 *
+	 * @since 2.1.43
+	 *
+	 * @param Account  $account Account.
+	 * @param string[] $row_ids Row ids that were reset.
+	 * @return array<int,array<string,mixed>>
+	 */
+	private function rows_after_reset( Account $account, array $row_ids ): array {
+		$products = $this->products_of( $account->id(), $row_ids );
+		$parents  = array_column( $this->reader->kinds( $products['variations'] ), 'parent' );
+		$listed   = array_values( array_unique( array_map( 'intval', array_merge( $products['listed'], $parents ) ) ) );
+
+		return array_merge( $this->parent_rows( $account, $listed ), $this->variation_rows( $account, $products['variations'] ) );
 	}
 
 	/**

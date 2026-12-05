@@ -24,6 +24,13 @@ require_once dirname( __DIR__ ) . '/Mappings/wp-term-stub.php';
  * @covers \Woodev\Framework\Marketplace\Admin\Pages\Products\Site_Products_Definition
  */
 final class WaitingRowResetTest extends Products_Test_Case {
+	/**
+	 * Whether the provider's activity reader is that of an adapter that opted in.
+	 *
+	 * @var bool
+	 */
+	private $open = false;
+
 	protected function setUp(): void {
 		parent::setUp();
 
@@ -69,6 +76,55 @@ final class WaitingRowResetTest extends Products_Test_Case {
 		$this->assertTrue( $result['hide_counts'] );
 		$this->assertArrayNotHasKey( 'hide_counts', $bulk );
 		$this->assertSame( $bulk, array_diff_key( $result, [ 'hide_counts' => true ] ), 'It is the bulk reset of one row.' );
+	}
+
+	public function test_the_applied_reset_answers_with_the_row_as_it_is_now(): void {
+		Functions\when( 'get_edit_post_link' )->justReturn( '' );
+
+		$this->open                 = true;
+		$this->lifecycle            = new Scripted_Releasing_Lifecycle();
+		$this->gateway->task_number = '';
+
+		$product = $this->add_product( [ 'sku' => 'NB-1' ] );
+		$product->shouldReceive( 'get_image_id' )->andReturn( 0 );
+
+		$id = (int) $product->get_id();
+		$this->shop->product( $id, 'Новинка', 'NB-1', null, null, 'simple' );
+		$this->service()->enqueue( $this->account_now(), [ $id ] );
+		$this->export_runner()->run( $this->account_id, [ (int) $this->link_of( $id )->link_id() ], 0 );
+
+		$waiting = $this->provider()->get_activity( $this->context(), [ $this->row_id( $id ) ] )['rows'][0];
+		$this->assertContains( Site_Products_Bulk::RESET_ROW, array_column( $waiting['actions'], 'id' ) );
+
+		$result = $this->provider()->apply( $this->context(), Site_Products_Bulk::RESET_ROW, [ $this->row_id( $id ) ], [] );
+
+		$this->assertSame( 1, $result['accepted'] );
+		$this->assertSame( [ $this->row_id( $id ) ], array_column( $result['rows'], 'id' ) );
+		$this->assertNotContains( Site_Products_Bulk::RESET_ROW, array_column( $result['rows'][0]['actions'], 'id' ) );
+		$this->assertSame( [], $result['rows'][0]['activity']['processes'] );
+
+		$definition = Records_Definition::from_array( Site_Products_Definition::build( [], 'Тестмаркет', [], [], true ) );
+		$body       = Action_Response::apply( $definition, $definition->get_action( Site_Products_Bulk::RESET_ROW ), $result );
+		$this->assertIsArray( $body, 'The engine accepts the answer.' );
+		$this->assertCount( 1, $body['rows'] );
+	}
+
+	public function test_a_reset_variation_answers_with_its_own_row_and_its_parents(): void {
+		Functions\when( 'get_edit_post_link' )->justReturn( '' );
+
+		$result = $this->provider()->apply( $this->context(), Site_Products_Bulk::RESET_ROW, [ $this->row_id( 21 ) ], [] );
+
+		$this->assertSame( 1, $result['accepted'] );
+		$this->assertSame( [ $this->row_id( 20 ), $this->row_id( 21 ) ], array_column( $result['rows'], 'id' ) );
+
+		$again = $this->provider()->apply( $this->context(), Site_Products_Bulk::RESET_ROW, [ $this->row_id( 21 ) ], [] );
+
+		$this->assertSame( 0, $again['accepted'] );
+		$this->assertArrayNotHasKey( 'rows', $again, 'Nothing was reset, nothing to redraw.' );
+	}
+
+	protected function activity(): Site_Products_Activity {
+		return new Site_Products_Activity( $this->ledger(), $this->db, Sqlite_Tables::table( 'sync_state' ), Sqlite_Tables::table( 'accounts' ), $this->clock(), null, null, $this->open );
 	}
 
 	/**
