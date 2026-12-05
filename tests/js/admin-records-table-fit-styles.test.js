@@ -238,7 +238,7 @@ describe( 'the text of a busy or locked row in the actions column (#1937)', () =
 		expect( rule ).not.toMatch( /min-width/ );
 		// #2240: the rest of the line is the text's margin, so it never stands beside the buttons as if it were another column.
 		expect( rule ).toMatch( /margin-right:\s*max\(\s*0px,\s*calc\(\s*100% - 12rem\s*\)\s*\)/ );
-		expect( block( scss, ".woodev-records__process[data-state='failed']" ) ).toMatch( /-webkit-line-clamp:\s*4/ );
+		expect( block( scss, '.woodev-records__failure' ) ).toMatch( /white-space:\s*nowrap[\s\S]*text-overflow:\s*ellipsis/ );
 	} );
 
 	test( 'only a table that shows such text frees the 1% actions column; a table without it keeps its layout', () => {

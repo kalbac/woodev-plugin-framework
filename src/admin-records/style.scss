@@ -318,14 +318,6 @@ $cell-padding: 8px;
 		white-space: normal;
 	}
 
-	// Why the last send failed: four lines at most, the whole text is the line's tooltip.
-	.woodev-records__process[data-state='failed'] > span:last-child:not( :first-child ) {
-		display: -webkit-box;
-		overflow: hidden;
-		-webkit-box-orient: vertical;
-		-webkit-line-clamp: 4;
-	}
-
 	// A table that shows such text lets the actions column take what it needs from the card's spare width, which a `1%` column never
 	// does (it stays as narrow as its buttons and the text would be four letters wide). A table without text keeps the `1%` above, so its
 	// layout does not change by a pixel. A browser without `:has()` keeps the narrow column: the text still fits the card.
@@ -649,6 +641,29 @@ $cell-padding: 8px;
 		&.is-danger {
 			background: #eba3a3;
 			color: #570000;
+		}
+	}
+
+	// A failed process is its label on one line with the warning mark; why is the badge's tooltip. A label longer than its room ends
+	// in «…».
+	.woodev-records__failure {
+		display: flex;
+
+		.woodev-records__badge {
+			gap: 4px;
+			white-space: nowrap;
+		}
+
+		.woodev-records__badge-label {
+			overflow: hidden;
+			text-overflow: ellipsis;
+		}
+
+		.dashicons {
+			flex: none;
+			font-size: 16px;
+			height: 16px;
+			width: 16px;
 		}
 	}
 
