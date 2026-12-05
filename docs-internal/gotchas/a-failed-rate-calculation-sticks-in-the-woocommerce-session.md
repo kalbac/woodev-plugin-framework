@@ -36,10 +36,12 @@ delivery.
 - Ending the hold on `woocommerce_cart_emptied` alone: `WC_Cart::remove_cart_item()` empties a cart without it, and
   package keys are reused. The classic cart page selects through `wc_ajax_update_shipping_method`, which neither the
   order review nor the Store API hook sees.
-- Tracking the hold per package: keys are positions, so removing a parcel renumbers them and a split copies them. Three
-  rounds of migrating per-package holds each opened a new hole (a copy that recreates a released hold, a pick that
-  misses an unmigrated one). One hold for the whole cart — what was chosen, what the buyer was left with, the cart
-  lines — has nothing to migrate.
+- Tracking the hold per package KEY: keys are positions, so removing a parcel renumbers them and a split copies them.
+  Three rounds of migrating per-package holds each opened a new hole (a copy that recreates a released hold, a pick
+  that misses an unmigrated one). One hold for the whole cart that any pick ends has nothing to migrate, but lets
+  another parcel through with its substitute (#2129). Key what is owed by the CART LINES, which survive both.
+- Restoring or ending a hold by comparing package keys: after a parcel is removed, the lost rate picked again is
+  compared with another parcel's and ignored (#2129).
 - Judging a Store API selection against the snapshot of the last refusal: a free-shipping coupon moves the selection
   afterwards, and picking the old rate back looked unchanged. Note `chosen_shipping_methods` when the request begins
   (`rest_request_before_callbacks`); WooCommerce stores the pick before it announces it.
@@ -58,29 +60,23 @@ delivery.
 `woocommerce_shipping_packages`, and `set( $key, null )` on `shutdown` before priority 20. Refuse a block order on
 `woocommerce_store_api_cart_errors` (checkout `POST` only), with `woocommerce_store_api_checkout_update_order_meta`
 for a calculation that fails after that validation. Remove the `payment` error in the classic hook (run it at
-`PHP_INT_MIN`, while that code holds core's entry only). Hold the lost choice in the session until the buyer picks a
-delivery (checkout, cart page, Store API) or the cart is emptied, and tie it to the cart item keys of the lost parcel,
-following them across package keys: refuse a submit of another one, select the lost rate back when it is offered
-(`reload_checkout`, not `refresh_totals`), and while it is not offered refuse every repeat. A buyer left with one rate
-cannot pick it: the way on is the lost rate returning or an emptied cart, and the refusal says so. One request can
-still ask a failing carrier more than once: losing a pickup choice changes the package. A carrier failure turned into
-`null` fires no action and is not covered.
+`PHP_INT_MIN`, while that code holds core's entry only). Hold the lost choice in the session, per cart line (`owed`),
+until the buyer picks a delivery for a package carrying that line (checkout, cart page, Store API) or the cart is
+emptied: refuse a submit of another one, select the lost rate back when it is offered to a package holding only goods
+that lost it (`reload_checkout`, not `refresh_totals`), and while it is not offered refuse every repeat. A classic pick
+is posted by package key, so read it against the packages last SHOWN (`woocommerce_review_order_after_shipping`,
+`woocommerce_cart_totals_after_shipping`, the refusal), not the ones calculated since; a block pick is read against the
+current ones. A buyer left with one rate cannot pick it: the way on is the lost rate returning or an emptied cart, and
+the refusal says so. One request can still ask a failing carrier more than once: losing a pickup choice changes the
+package. A carrier failure turned into `null` fires no action and is not covered.
 
-## Scope — one package
+## Several packages
 
-The hold keeps the delivery from being replaced on a repeat order **for a cart of one package**. No Woodev carrier
-splits a cart, so that is every Woodev shop. A third-party package splitter (WooCommerce's Advanced Shipping Packages,
-Multiple Shipping Packages) is not covered, and three gaps are known and left open — card
-[#2129](https://github.com/kalbac/woodev-plugin-framework/issues/2129):
-
-1. Recovery compares the lost choice with the packages it was made for, so a package created by a split after the
-   loss goes through with its substitute once the original one recovers.
-2. A pick on one package ends the hold for all of them, so another package that lost its delivery goes through with
-   its substitute.
-3. On the classic checkout, picking the recovered rate again is ignored after a package changed its key (another
-   parcel removed), so the buyer must pick a third rate first.
-
-The fix, if it is needed, keeps the one record and acknowledges only the package the buyer picked for.
+No Woodev carrier splits a cart; third-party splitters do. Because the cart line carries what is owed (#2129), a parcel
+split off after the loss owes it too, a renumbered one keeps it, and a pick or a swapped delivery's resubmit releases
+that parcel only. Two limits: a line whose QUANTITY is spread over several parcels is one line, so those parcels share
+what it owes; and a split that happens during a first submit, with nothing held yet, is compared by package key, as
+WooCommerce itself keys the choices.
 
 ## Related
 

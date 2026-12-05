@@ -24,6 +24,13 @@ namespace {
 			/** @var callable|null what a calculation does to the session */
 			public $on_calculate = null;
 
+			/** @var array<int, array<string, mixed>> the packages the cart would be shipped in */
+			public array $shipping_packages = [];
+
+			public function get_shipping_packages(): array {
+				return $this->shipping_packages;
+			}
+
 			public function is_empty(): bool {
 				return $this->empty;
 			}

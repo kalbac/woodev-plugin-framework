@@ -1358,6 +1358,9 @@ namespace Woodev\Tests\Integration\Shipping {
 
 			$other = 'flat_rate:' . $this->zone->add_shipping_method( 'flat_rate' );
 			$this->lose_the_second_parcel_then_remove_the_first();
+			// the checkout page drawn for the one parcel left: the remaining goods are package 0 now
+			$this->refresh_classic( $this->flat_rate );
+			$this->next_request();
 
 			// the buyer clicks the other radio before pressing the button again
 			$this->refresh_classic( $other );
@@ -1387,7 +1390,7 @@ namespace Woodev\Tests\Integration\Shipping {
 			$this->assert_placed_with( $other, $this->place_block_order( 'bacs' ) );
 		}
 
-		public function test_goods_split_into_two_parcels_after_the_loss_stay_refused_until_a_pick_ends_the_hold(): void {
+		public function test_goods_split_into_two_parcels_after_the_loss_stay_refused_until_each_parcel_gets_a_pick(): void {
 
 			$other = 'flat_rate:' . $this->zone->add_shipping_method( 'flat_rate' );
 			$this->drop_the_fixtures_checkout_rules();
@@ -1414,11 +1417,16 @@ namespace Woodev\Tests\Integration\Shipping {
 			$this->assert_refused_by_the_framework_alone( $this->place_classic_order( [ $this->flat_rate, $this->flat_rate ] ) );
 			$this->next_request();
 
-			// a pick on one parcel ends it, and nothing brings it back for the other
+			// a pick on one parcel answers for that parcel alone (#2129)
 			$this->refresh_classic( [ $other, $this->flat_rate ] );
 			$this->next_request();
+			$this->assert_refused_by_the_framework_alone( $this->place_classic_order( [ $other, $this->flat_rate ] ) );
+			$this->next_request();
 
-			$this->assert_placed_with( $other, $this->place_classic_order( [ $other, $this->flat_rate ] ) );
+			$this->refresh_classic( [ $other, $other ] );
+			$this->next_request();
+
+			$this->assert_placed_with( $other, $this->place_classic_order( [ $other, $other ] ) );
 		}
 
 		public function test_a_rate_selected_after_a_coupon_moved_the_selection_is_a_pick_on_the_block_checkout(): void {

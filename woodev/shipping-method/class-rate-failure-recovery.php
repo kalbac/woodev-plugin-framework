@@ -40,31 +40,31 @@ if ( ! class_exists( __NAMESPACE__ . '\Rate_Failure_Recovery' ) ) :
 	 * block one. Failures and choices are kept per package key: two packages may choose the same rate.
 	 *
 	 * THE LOST CHOICE IS HELD, SO REPEATING THE ORDER NEVER PLACES ANOTHER DELIVERY (#2126). One hold for the whole
-	 * cart is kept in the session: the deliveries the buyer had chosen, the ones they were left with, the ones last
-	 * put in front of them and the cart lines. While it is set:
+	 * cart is kept in the session: for every cart line that lost its delivery, the one the buyer had chosen for it;
+	 * the selection last put in front of the buyer (by a refusal, or by the classic form) and the lines of each
+	 * package at that moment. While it is set, for a package carrying such a line:
 	 * - the lost rate is offered again — a submit that does not carry it is refused, and the rate is selected
 	 *   back (the classic page is reloaded, so it shows the selection; the block answer carries it in the cart);
 	 * - it is still not offered — every submit is refused, however often it is repeated; nothing else, a coupon or
 	 *   a removed parcel included, makes a delivery the buyer's pick.
-	 * The hold ends when the buyer picks a delivery themselves (order form, cart page, block checkout or cart), when
-	 * the lost deliveries are chosen again, when the cart is emptied or its last item removed, and once none of its
-	 * lines is in the cart. There is no package identity in it: a pick on any package ends it.
+	 * The package is released when the buyer picks a delivery for it (order form, cart page, block checkout or
+	 * cart). The whole hold ends when every package has its lost delivery chosen again, when the cart is emptied or
+	 * its last item removed, and once none of the lines that lost a delivery is in the cart.
+	 *
+	 * GOODS, NOT PACKAGE KEYS (#2129). A package key is a position: a third-party splitter renumbers the packages
+	 * when a parcel is removed and creates new ones at will. The cart lines carry the obligation instead, so a
+	 * package split off after the loss owes it too, and a renumbered one keeps it. Only a pick, which WooCommerce
+	 * posts by key, is read against the packages the buyer was shown. A line whose quantity a splitter spreads over
+	 * several packages is one line here: those packages share what it owes.
 	 *
 	 * A CLASSIC SUBMIT NEVER SWAPS THE DELIVERY, WHATEVER THE CAUSE (#1825). When WooCommerce's recalculation for
 	 * the posted address leaves another rate selected than the one submitted (the posted one, or the session's
 	 * when the form posted none), the submit is refused and the lost choice held. Only where a framework carrier's
 	 * rate is on either side: a swap between two foreign rates is not ours to judge. The refusal says the
-	 * delivery changed, so unlike a failed carrier's hold THIS one is also ended by the next submit that posts a
-	 * delivery other than the lost one, offered and selected — a lone rate included, which no pick on the form
-	 * could express. Posting nothing, the lost rate or one not on offer is refused again. A carrier failure
-	 * during the hold turns it into a failed carrier's one.
-	 *
-	 * SCOPE: THE GUARANTEE HOLDS FOR A CART OF ONE PACKAGE. No Woodev carrier splits a cart, so that is every
-	 * Woodev shop; a third-party package splitter is not covered. Three gaps are known and left open
-	 * (https://github.com/kalbac/woodev-plugin-framework/issues/2129): recovery looks at the packages the lost
-	 * choice was made for, not at a package that appeared since, so such a package can go through with its
-	 * substitute; a pick on one package ends the hold for all of them; and on the classic checkout a pick of the
-	 * recovered rate is ignored after a package changed its key.
+	 * delivery changed, so unlike a failed carrier's hold THIS one is also ended, package by package, by the next
+	 * submit that posts a delivery other than the lost one, offered and selected — a lone rate included, which no
+	 * pick on the form could express. Posting nothing, the lost rate or one not on offer is refused again. A
+	 * carrier failure during the hold turns it into a failed carrier's one.
 	 *
 	 * ONLY A CHOICE BETWEEN RATES IS A PICK. A form posts its selection with every refresh, and WooCommerce renders
 	 * a lone rate as a hidden input, so a posted value counts when other rates were listed beside it and it is
@@ -90,10 +90,10 @@ if ( ! class_exists( __NAMESPACE__ . '\Rate_Failure_Recovery' ) ) :
 		public const ERROR_CODE = 'woodev_shipping_rate_recalculation_failed';
 
 		/**
-		 * The session key of the cart's hold: `intended` (the deliveries the buyer had chosen, per package key),
-		 * `snapshot` (the ones they were left with), `shown` (the ones last put in front of them: by a refusal, or
-		 * by the classic order form), `lines` (the cart item keys of the cart), `swapped` (a recalculation, not a
-		 * failed carrier, took the delivery).
+		 * The session key of the cart's hold: `owed` (per cart item key: the `rate` the buyer had chosen for it and
+		 * lost, and whether a recalculation `swapped` it rather than a carrier failing), `shown` (the deliveries last
+		 * put in front of the buyer, per package key: by a refusal, or by the classic form), `parcels` (the cart item
+		 * keys of each package at that moment).
 		 */
 		private const HELD_SESSION_KEY = 'woodev_shipping_lost_choices';
 
@@ -134,6 +134,11 @@ if ( ! class_exists( __NAMESPACE__ . '\Rate_Failure_Recovery' ) ) :
 		private static array $lost_choices = [];
 
 		/**
+		 * @var array<int|string, string[]> package key => the cart item keys of the package the choice was lost in
+		 */
+		private static array $lost_lines = [];
+
+		/**
 		 * @var bool whether this request is a block checkout order (`POST /wc/store/…/checkout`) not yet refused
 		 */
 		private static bool $block_order = false;
@@ -165,13 +170,14 @@ if ( ! class_exists( __NAMESPACE__ . '\Rate_Failure_Recovery' ) ) :
 			// First in line: the only «payment» error there yet is WooCommerce's own, which the refusal replaces.
 			add_action( 'woocommerce_after_checkout_validation', [ self::class, 'validate_classic_checkout' ], PHP_INT_MIN, 2 );
 			add_filter( 'rest_request_before_callbacks', [ self::class, 'note_store_api_order' ], 10, 3 );
-			// A delivery the buyer picks themselves ends the hold; so does an emptied cart (a placed order).
+			// A delivery the buyer picks themselves releases its package; an emptied cart (a placed order) ends the hold.
 			add_action( 'woocommerce_checkout_update_order_review', [ self::class, 'note_classic_choice' ] );
 			// ahead of WooCommerce's own handler, which stores the pick and ends the request
 			add_action( 'wc_ajax_update_shipping_method', [ self::class, 'note_cart_choice' ], 5 );
 			add_action( 'woocommerce_store_api_cart_select_shipping_rate', [ self::class, 'note_block_choice' ], 10, 2 );
-			// what the classic order form shows from now on: its posting that again is no pick
+			// what the classic order form and cart page show from now on: posting that again is no pick
 			add_action( 'woocommerce_review_order_after_shipping', [ self::class, 'note_rendered_choices' ] );
+			add_action( 'woocommerce_cart_totals_after_shipping', [ self::class, 'note_rendered_choices' ] );
 			add_action( 'woocommerce_cart_emptied', [ self::class, 'forget_held_choices' ] );
 			// removing the last item empties the cart without that action
 			add_action( 'woocommerce_cart_item_removed', [ self::class, 'note_removed_item' ], 10, 2 );
@@ -252,6 +258,7 @@ if ( ! class_exists( __NAMESPACE__ . '\Rate_Failure_Recovery' ) ) :
 				// The first one stands: a later calculation sees the choice WooCommerce has already moved.
 				if ( ! isset( self::$lost_choices[ $key ] ) && is_string( $choice ) && self::is_rate_of_any( $choice, $failed ) ) {
 					self::$lost_choices[ $key ] = $choice;
+					self::$lost_lines[ $key ]   = self::package_lines( $package );
 				}
 			}
 
@@ -324,7 +331,7 @@ if ( ! class_exists( __NAMESPACE__ . '\Rate_Failure_Recovery' ) ) :
 
 			$posted = (array) ( $data['shipping_method'] ?? [] );
 
-			self::end_a_swap_hold_when_the_new_delivery_is_submitted( $posted );
+			self::release_resubmitted_swaps( $posted );
 
 			$submitted = self::submitted_choices( $posted );
 			$reason    = self::refusal( $submitted, $submitted );
@@ -419,9 +426,9 @@ if ( ! class_exists( __NAMESPACE__ . '\Rate_Failure_Recovery' ) ) :
 		}
 
 		/**
-		 * Ends the hold when the classic order form changed a delivery: it posted one of several listed rates that
-		 * is neither one the buyer had lost (a form not refreshed since the failure), nor the selected one, nor the
-		 * one the form was already showing.
+		 * Releases a package when the classic order form changed its delivery: it posted one of several listed rates
+		 * that is neither the one the package had lost (a form not refreshed since the failure), nor the selected one,
+		 * nor the one the form was already showing.
 		 *
 		 * @internal Hooked on `woocommerce_checkout_update_order_review`; not for direct calls.
 		 *
@@ -430,11 +437,11 @@ if ( ! class_exists( __NAMESPACE__ . '\Rate_Failure_Recovery' ) ) :
 		 * @return void
 		 */
 		public static function note_classic_choice(): void {
-			self::end_the_hold_when_a_delivery_is_picked( true );
+			self::release_picked_packages( true );
 		}
 
 		/**
-		 * The same for a delivery changed on the classic cart page, which shows the selected one.
+		 * The same for a delivery changed on the classic cart page, which posts what it shows.
 		 *
 		 * @internal Hooked on `wc_ajax_update_shipping_method`; not for direct calls.
 		 *
@@ -446,12 +453,12 @@ if ( ! class_exists( __NAMESPACE__ . '\Rate_Failure_Recovery' ) ) :
 
 			// WooCommerce's own handler verifies this nonce after this hook; a request it will reject changes nothing.
 			if ( check_ajax_referer( 'update-shipping-method', 'security', false ) ) {
-				self::end_the_hold_when_a_delivery_is_picked( false );
+				self::release_picked_packages( false );
 			}
 		}
 
 		/**
-		 * Ends the hold when another rate was selected on the block checkout or cart.
+		 * Releases the packages another rate was selected for on the block checkout or cart.
 		 *
 		 * @internal Hooked on `woocommerce_store_api_cart_select_shipping_rate`; not for direct calls.
 		 *
@@ -470,11 +477,12 @@ if ( ! class_exists( __NAMESPACE__ . '\Rate_Failure_Recovery' ) ) :
 				return;
 			}
 
-			$chosen = (array) $session->get( 'chosen_shipping_methods' );
-			$listed = (array) $session->get( 'previous_shipping_methods' );
+			$chosen  = (array) $session->get( 'chosen_shipping_methods' );
+			$listed  = (array) $session->get( 'previous_shipping_methods' );
+			$parcels = self::parcels( self::current_packages() );
 
 			// What stood selected before the request — a coupon may have moved it since the buyer was refused;
-			// the hold's own snapshot is only the answer when the route did not tell us.
+			// what the hold last showed is only the answer when the route did not tell us.
 			$before = null === self::$selection_before ? $hold['shown'] : self::$selection_before;
 
 			foreach ( null === $package_id ? array_keys( $chosen ) : [ $package_id ] as $key ) {
@@ -484,17 +492,18 @@ if ( ! class_exists( __NAMESPACE__ . '\Rate_Failure_Recovery' ) ) :
 					&& $rate_id !== ( $before[ $key ] ?? null )
 					&& self::is_one_of_several( $rate_id, $listed[ $key ] ?? [] )
 				) {
-					self::hold( null );
-
-					return;
+					$hold = self::release( $hold, $parcels[ $key ] ?? [] );
 				}
 			}
+
+			self::hold( $hold );
 		}
 
 		/**
-		 * Records what the classic order form now shows.
+		 * Records what the classic order form or cart page now shows.
 		 *
-		 * @internal Hooked on `woocommerce_review_order_after_shipping`; not for direct calls.
+		 * @internal Hooked on `woocommerce_review_order_after_shipping` and `woocommerce_cart_totals_after_shipping`;
+		 *           not for direct calls.
 		 *
 		 * @since 2.1.33
 		 *
@@ -505,9 +514,9 @@ if ( ! class_exists( __NAMESPACE__ . '\Rate_Failure_Recovery' ) ) :
 			$hold = self::held();
 
 			if ( null !== $hold ) {
-				$hold['shown'] = self::selection( (array) WC()->shipping()->get_packages() );
+				$packages = (array) WC()->shipping()->get_packages();
 
-				self::hold( $hold );
+				self::hold( self::show( $hold, $packages, self::selection( $packages ) ) );
 			}
 		}
 
@@ -556,6 +565,7 @@ if ( ! class_exists( __NAMESPACE__ . '\Rate_Failure_Recovery' ) ) :
 			self::$failed_rate_ids = [];
 			self::$failed_lists    = [];
 			self::$lost_choices    = [];
+			self::$lost_lines      = [];
 			self::$block_order             = false;
 			self::$selection_before        = null;
 			self::$selection_before_submit = [];
@@ -637,12 +647,12 @@ if ( ! class_exists( __NAMESPACE__ . '\Rate_Failure_Recovery' ) ) :
 		}
 
 		/**
-		 * Ends the hold when the posted classic form picked a delivery, before WooCommerce stores it.
+		 * Releases the packages the posted classic form picked a delivery for, before WooCommerce stores the pick.
 		 *
 		 * @param bool $on_order_form whether the order form posted: what it last rendered is no pick either.
 		 * @return void
 		 */
-		private static function end_the_hold_when_a_delivery_is_picked( bool $on_order_form ): void {
+		private static function release_picked_packages( bool $on_order_form ): void {
 
 			$hold    = self::held();
 			$session = self::session();
@@ -658,8 +668,11 @@ if ( ! class_exists( __NAMESPACE__ . '\Rate_Failure_Recovery' ) ) :
 
 			foreach ( $posted as $key => $pick ) {
 
+				// the key the form posts is a package as the buyer was shown it
+				$lines = $hold['parcels'][ $key ] ?? [];
+
 				if ( ! is_string( $pick )
-					|| in_array( $pick, $hold['intended'], true )
+					|| in_array( $pick, self::wanted_rates( $hold, $lines ), true )
 					|| $pick === ( $chosen[ $key ] ?? null )
 					|| ( $on_order_form && $pick === ( $hold['shown'][ $key ] ?? null ) )
 					|| ! self::is_one_of_several( $pick, $listed[ $key ] ?? [] )
@@ -667,42 +680,46 @@ if ( ! class_exists( __NAMESPACE__ . '\Rate_Failure_Recovery' ) ) :
 					continue;
 				}
 
-				self::hold( null );
-
-				return;
+				$hold = self::release( $hold, $lines );
 			}
+
+			self::hold( $hold );
 		}
 
 		/**
-		 * Ends the hold of a swapped delivery when the classic submit posts, for every package that lost one,
-		 * another delivery that is offered and selected: the buyer was told it changed and orders it knowingly.
+		 * Releases a swapped delivery's package when the classic submit posts for it another delivery that is offered
+		 * and selected: the buyer was told it changed and orders it knowingly. Only goods the buyer was shown in that
+		 * package count; a failed carrier's obligation is never released here.
 		 *
 		 * @param array<int|string, mixed> $posted the posted deliveries, per package key.
 		 * @return void
 		 */
-		private static function end_a_swap_hold_when_the_new_delivery_is_submitted( array $posted ): void {
+		private static function release_resubmitted_swaps( array $posted ): void {
 
 			$hold = self::held();
 
-			if ( null === $hold || ! $hold['swapped'] ) {
+			if ( null === $hold ) {
 				return;
 			}
 
 			$packages = (array) WC()->shipping()->get_packages();
 			$chosen   = self::selection( $packages );
-			$lost     = array_diff_assoc( $hold['intended'], $hold['snapshot'] );
 
-			foreach ( $lost as $key => $lost_rate ) {
+			foreach ( $packages as $key => $package ) {
 				$pick = $posted[ $key ] ?? '';
 
-				if ( $pick === $lost_rate || ( $chosen[ $key ] ?? null ) !== $pick || ! isset( $packages[ $key ]['rates'][ $pick ] ) ) {
-					return;
+				if ( ( $chosen[ $key ] ?? null ) !== $pick || ! isset( $package['rates'][ $pick ] ) ) {
+					continue;
+				}
+
+				$shown = array_intersect( self::package_lines( $package ), $hold['parcels'][ $key ] ?? [] );
+
+				if ( ! in_array( $pick, self::wanted_rates( $hold, $shown ), true ) ) {
+					$hold = self::release( $hold, array_keys( array_filter( self::owed_by( $hold, $shown ), [ self::class, 'is_swapped' ] ) ) );
 				}
 			}
 
-			if ( [] !== $lost ) {
-				self::hold( null );
-			}
+			self::hold( $hold );
 		}
 
 		/**
@@ -731,7 +748,8 @@ if ( ! class_exists( __NAMESPACE__ . '\Rate_Failure_Recovery' ) ) :
 
 		/**
 		 * Why a submitted order must be refused, or `null` to let it pass. Holds the deliveries lost in this request
-		 * (to a failed carrier, or on the classic checkout to any swap), selects back the held ones that are offered again, and saves what the buyer is left looking at.
+		 * (to a failed carrier, or on the classic checkout to any swap), selects back the held ones that are offered
+		 * again, and saves what the buyer is left looking at.
 		 *
 		 * @param array<int|string, mixed>      $choices the deliveries submitted (classic) or lost (block), per package key.
 		 * @param array<int|string, mixed>|null $posted  the deliveries the order form asks for; `null` on the block checkout.
@@ -748,65 +766,40 @@ if ( ! class_exists( __NAMESPACE__ . '\Rate_Failure_Recovery' ) ) :
 			}
 
 			$chosen = self::selection( $packages );
-			$lines  = self::cart_lines( $packages );
-			$hold   = self::held();
+			$held   = self::held();
+			// Goods that left the cart owe nothing any more.
+			$hold = self::release_departed( $held ?? self::empty_hold(), $packages );
+			$lost = self::failed_choices( $choices );
 
-			// Another purchase: none of the goods the choice was lost for is in the cart any more.
-			if ( null !== $hold && [] !== $hold['lines'] && [] === array_intersect( $hold['lines'], $lines ) ) {
-				$hold = null;
-				self::hold( null );
+			foreach ( $lost as $key => $rate_id ) {
+				$hold = self::owe( $hold, self::$lost_lines[ $key ] ?? self::package_lines( $packages[ $key ] ?? null ), $rate_id, false );
 			}
 
-			$lost = [];
-
-			foreach ( $choices as $key => $rate_id ) {
-				if ( is_string( $rate_id ) && self::is_rate_of_any( $rate_id, self::$failed_rate_ids[ $key ] ?? [] ) && ! self::is_still_chosen( $key, $rate_id ) ) {
-					$lost[ $key ] = $rate_id;
-				}
+			// The block order submits no delivery of its own to compare with: only a failed carrier counts there.
+			foreach ( null === $posted ? [] : self::replaced_choices( $posted, $packages, $chosen ) as $key => $rate_id ) {
+				$hold = self::owe( $hold, self::package_lines( $packages[ $key ] ), $rate_id, true );
 			}
 
 			if ( [] !== $lost ) {
-				// A failed carrier's hold is the stricter one: it takes over from a swapped delivery's.
-				if ( null !== $hold && $hold['swapped'] ) {
-					$hold = null;
-				}
-
-				// A hold already set stays: the substitute failing in its turn was never the buyer's pick.
-				$hold          = $hold ?? [
-					'intended' => array_replace( $chosen, $lost ),
-					'snapshot' => $chosen,
-					'lines'    => $lines,
-					'swapped'  => false,
-				];
-				$hold['shown'] = $chosen;
-
-				self::hold( $hold );
+				self::hold( self::show( $hold, $packages, $chosen ) );
 
 				return self::REASON_FAILED;
 			}
 
-			// The block order submits no delivery of its own to compare with: only a failed carrier counts there.
-			$replaced = null === $posted ? [] : self::replaced_choices( $posted, $packages, $chosen );
+			if ( [] === $hold['owed'] ) {
+				if ( null !== $held ) {
+					self::hold( null );
+				}
 
-			if ( [] !== $replaced && null === $hold ) {
-				$hold = [
-					'intended' => array_replace( $chosen, $replaced ),
-					'snapshot' => $chosen,
-					'lines'    => $lines,
-					'swapped'  => true,
-				];
-			}
-
-			if ( null === $hold ) {
 				return null;
 			}
 
-			$screen = null === $posted ? $hold['shown'] : $posted;
+			$unmet = self::unmet_packages( $hold, $packages, $chosen );
 
-			if ( self::covers( $chosen, $hold['intended'] ) ) {
+			if ( [] === $unmet ) {
 
 				// The lost deliveries are chosen again — and are what the buyer sees: the hold has done its work.
-				if ( self::covers( $screen, $hold['intended'] ) ) {
+				if ( [] === self::unmet_packages( $hold, $packages, $posted ?? $hold['shown'] ) ) {
 					self::hold( null );
 
 					return null;
@@ -815,21 +808,18 @@ if ( ! class_exists( __NAMESPACE__ . '\Rate_Failure_Recovery' ) ) :
 				$reason = self::REASON_RESTORED;
 
 			} else {
-				$restored = self::restore( $hold, $packages, $chosen, $lines );
+				$restored = self::restore( $hold, $unmet, $packages );
 
-				if ( null !== $restored ) {
-					$chosen = $restored;
+				if ( [] !== $restored ) {
+					$chosen = array_replace( $chosen, $restored );
 					$session->set( 'chosen_shipping_methods', array_replace( (array) $session->get( 'chosen_shipping_methods' ), $restored ) );
 					$reason = self::REASON_RESTORED;
-				} elseif ( $hold['swapped'] ) {
-					$reason = self::REASON_CHANGED;
 				} else {
-					$reason = self::has_alternative( $packages ) ? self::REASON_UNAVAILABLE : self::REASON_NO_ALTERNATIVE;
+					$reason = self::unrestored_reason( $hold, $unmet, $packages );
 				}
 			}
 
-			$hold['shown'] = $chosen;
-			self::hold( $hold );
+			self::hold( self::show( $hold, $packages, $chosen ) );
 
 			return $reason;
 		}
@@ -858,92 +848,241 @@ if ( ! class_exists( __NAMESPACE__ . '\Rate_Failure_Recovery' ) ) :
 		}
 
 		/**
-		 * Whether `$selection` has, for every package of `$wanted`, that very delivery.
+		 * The submitted deliveries whose method failed in this request, and which did not come back.
 		 *
-		 * @param array<int|string, mixed> $selection the deliveries to look at.
-		 * @param array<int|string, mixed> $wanted    the deliveries asked for.
-		 * @return bool
+		 * @param array<int|string, mixed> $choices the deliveries, per package key.
+		 * @return array<int|string, string>
 		 */
-		private static function covers( array $selection, array $wanted ): bool {
+		private static function failed_choices( array $choices ): array {
 
-			foreach ( $wanted as $key => $rate_id ) {
-				if ( (string) ( $selection[ $key ] ?? '' ) !== (string) $rate_id ) {
-					return false;
+			$lost = [];
+
+			foreach ( $choices as $key => $rate_id ) {
+				if ( is_string( $rate_id ) && self::is_rate_of_any( $rate_id, self::$failed_rate_ids[ $key ] ?? [] ) && ! self::is_still_chosen( $key, $rate_id ) ) {
+					$lost[ $key ] = $rate_id;
 				}
 			}
 
-			return true;
+			return $lost;
 		}
 
 		/**
-		 * Selects back, where they are offered again, the deliveries the buyer lost — only while the cart is as it
-		 * was: with other packages or goods the positions mean something else.
+		 * A hold nothing is owed in yet.
 		 *
-		 * @param array<string, array<int|string, string>|string[]> $hold     the hold.
-		 * @param array<int|string, mixed>                          $packages the calculated packages.
-		 * @param array<int|string, string>                         $chosen   the selected deliveries.
-		 * @param string[]                                          $lines    the cart item keys.
-		 * @return array<int|string, string>|null the selection after it, `null` when nothing was selected back.
+		 * @return array{owed: array<string, array{rate: string, swapped: bool}>, shown: array<int|string, string>, parcels: array<int|string, string[]>}
 		 */
-		private static function restore( array $hold, array $packages, array $chosen, array $lines ): ?array {
+		private static function empty_hold(): array {
+			return [
+				'owed'    => [],
+				'shown'   => [],
+				'parcels' => [],
+			];
+		}
 
-			$keys = array_map( 'strval', array_keys( $packages ) );
-			$was  = array_map( 'strval', array_keys( $hold['snapshot'] ) );
+		/**
+		 * What the lines are owed.
+		 *
+		 * @param array<string, mixed> $hold  the hold.
+		 * @param string[]             $lines cart item keys.
+		 * @return array<string, array{rate: string, swapped: bool}> per owed cart item key.
+		 */
+		private static function owed_by( array $hold, array $lines ): array {
+			return array_intersect_key( $hold['owed'], array_flip( $lines ) );
+		}
 
-			sort( $keys );
-			sort( $was );
+		/**
+		 * The lost deliveries a package of these lines has to be ordered with: none, one, or — when parcels that
+		 * lost different ones were merged — several.
+		 *
+		 * @param array<string, mixed> $hold  the hold.
+		 * @param string[]             $lines cart item keys.
+		 * @return string[]
+		 */
+		private static function wanted_rates( array $hold, array $lines ): array {
+			return array_values( array_unique( array_column( self::owed_by( $hold, $lines ), 'rate' ) ) );
+		}
 
-			if ( $keys !== $was || [] !== array_diff( $lines, $hold['lines'] ) || [] !== array_diff( $hold['lines'], $lines ) ) {
-				return null;
+		/**
+		 * Whether an obligation comes from a swapped delivery rather than a failed carrier.
+		 *
+		 * @param array{rate: string, swapped: bool} $owed an obligation.
+		 * @return bool
+		 */
+		private static function is_swapped( array $owed ): bool {
+			return $owed['swapped'];
+		}
+
+		/**
+		 * Records that the lines of a package lost a delivery. What they already owe stays — the substitute lost in
+		 * its turn was never the buyer's pick — except that a failed carrier takes over from a swapped delivery.
+		 *
+		 * @param array<string, mixed> $hold    the hold.
+		 * @param string[]             $lines   the package's cart item keys.
+		 * @param string               $rate_id the lost delivery.
+		 * @param bool                 $swapped whether a recalculation swapped it.
+		 * @return array<string, mixed> the hold.
+		 */
+		private static function owe( array $hold, array $lines, string $rate_id, bool $swapped ): array {
+
+			$owed   = self::owed_by( $hold, $lines );
+			$strict = count( $owed ) > count( array_filter( $owed, [ self::class, 'is_swapped' ] ) );
+
+			if ( [] !== $owed && ( $swapped || $strict ) ) {
+				return $hold;
 			}
 
-			$restored = false;
+			foreach ( $lines as $line ) {
+				$hold['owed'][ $line ] = [
+					'rate'    => $rate_id,
+					'swapped' => $swapped,
+				];
+			}
 
-			foreach ( $hold['intended'] as $key => $rate_id ) {
+			return $hold;
+		}
 
-				if ( ( $hold['snapshot'][ $key ] ?? null ) === $rate_id || ( $chosen[ $key ] ?? null ) === $rate_id || ! isset( $packages[ $key ]['rates'][ $rate_id ] ) ) {
+		/**
+		 * Frees the lines of what they owe.
+		 *
+		 * @param array<string, mixed> $hold  the hold.
+		 * @param string[]             $lines cart item keys.
+		 * @return array<string, mixed> the hold.
+		 */
+		private static function release( array $hold, array $lines ): array {
+
+			$hold['owed'] = array_diff_key( $hold['owed'], array_flip( $lines ) );
+
+			return $hold;
+		}
+
+		/**
+		 * Frees the lines that are in no package any more.
+		 *
+		 * @param array<string, mixed>     $hold     the hold.
+		 * @param array<int|string, mixed> $packages the calculated packages.
+		 * @return array<string, mixed> the hold.
+		 */
+		private static function release_departed( array $hold, array $packages ): array {
+
+			$present      = array_merge( [], ...array_values( self::parcels( $packages ) ) );
+			$hold['owed'] = array_intersect_key( $hold['owed'], array_flip( $present ) );
+
+			return $hold;
+		}
+
+		/**
+		 * Notes what the buyer is looking at.
+		 *
+		 * @param array<string, mixed>      $hold     the hold.
+		 * @param array<int|string, mixed>  $packages the calculated packages.
+		 * @param array<int|string, string> $chosen   the selected deliveries.
+		 * @return array<string, mixed> the hold.
+		 */
+		private static function show( array $hold, array $packages, array $chosen ): array {
+
+			$hold['shown']   = $chosen;
+			$hold['parcels'] = self::parcels( $packages );
+
+			return $hold;
+		}
+
+		/**
+		 * The packages whose delivery in `$selection` is not the one their goods lost.
+		 *
+		 * @param array<string, mixed>     $hold      the hold.
+		 * @param array<int|string, mixed> $packages  the calculated packages.
+		 * @param array<int|string, mixed> $selection the deliveries to look at, per package key.
+		 * @return array<int|string, string[]> package key => the deliveries wanted there.
+		 */
+		private static function unmet_packages( array $hold, array $packages, array $selection ): array {
+
+			$unmet = [];
+
+			foreach ( self::parcels( $packages ) as $key => $lines ) {
+				$wanted = self::wanted_rates( $hold, $lines );
+
+				if ( [] !== $wanted && [ (string) ( $selection[ $key ] ?? '' ) ] !== $wanted ) {
+					$unmet[ $key ] = $wanted;
+				}
+			}
+
+			return $unmet;
+		}
+
+		/**
+		 * The lost deliveries that can be selected back: offered again to a package whose goods all lost that one
+		 * delivery. A package with other goods in it is not the one the choice was made for.
+		 *
+		 * @param array<string, mixed>        $hold     the hold.
+		 * @param array<int|string, string[]> $unmet    {@see self::unmet_packages()}.
+		 * @param array<int|string, mixed>    $packages the calculated packages.
+		 * @return array<int|string, string> package key => the delivery to select.
+		 */
+		private static function restore( array $hold, array $unmet, array $packages ): array {
+
+			$restored = [];
+
+			foreach ( $unmet as $key => $wanted ) {
+				$lines = self::package_lines( $packages[ $key ] );
+
+				if ( 1 === count( $wanted ) && count( self::owed_by( $hold, $lines ) ) === count( $lines ) && isset( $packages[ $key ]['rates'][ $wanted[0] ] ) ) {
+					$restored[ $key ] = $wanted[0];
+				}
+			}
+
+			return $restored;
+		}
+
+		/**
+		 * Why a hold nothing could be selected back for refuses the order.
+		 *
+		 * @param array<string, mixed>        $hold     the hold.
+		 * @param array<int|string, string[]> $unmet    {@see self::unmet_packages()}.
+		 * @param array<int|string, mixed>    $packages the calculated packages.
+		 * @return string a `REASON_*` value.
+		 */
+		private static function unrestored_reason( array $hold, array $unmet, array $packages ): string {
+
+			$reason = self::REASON_CHANGED;
+
+			foreach ( array_keys( $unmet ) as $key ) {
+				$owed = self::owed_by( $hold, self::package_lines( $packages[ $key ] ) );
+
+				if ( count( $owed ) === count( array_filter( $owed, [ self::class, 'is_swapped' ] ) ) ) {
 					continue;
 				}
 
-				$chosen[ $key ] = $rate_id;
-				$restored       = true;
-			}
-
-			return $restored ? $chosen : null;
-		}
-
-		/**
-		 * Whether any package offers two rates or more: only then can the buyer choose anything.
-		 *
-		 * @param array<int|string, mixed> $packages the calculated packages.
-		 * @return bool
-		 */
-		private static function has_alternative( array $packages ): bool {
-
-			foreach ( $packages as $package ) {
-				if ( is_array( $package ) && count( (array) ( $package['rates'] ?? [] ) ) > 1 ) {
-					return true;
+				// only a choice between two rates or more is a pick
+				if ( count( (array) ( $packages[ $key ]['rates'] ?? [] ) ) < 2 ) {
+					return self::REASON_NO_ALTERNATIVE;
 				}
+
+				$reason = self::REASON_UNAVAILABLE;
 			}
 
-			return false;
+			return $reason;
 		}
 
 		/**
-		 * The cart item keys in the packages.
+		 * The cart item keys of each package.
 		 *
-		 * @param array<int|string, mixed> $packages the calculated packages.
-		 * @return string[]
+		 * @param array<int|string, mixed> $packages the packages.
+		 * @return array<int|string, string[]>
 		 */
-		private static function cart_lines( array $packages ): array {
+		private static function parcels( array $packages ): array {
+			return array_map( [ self::class, 'package_lines' ], $packages );
+		}
 
-			$lines = [];
+		/**
+		 * The packages as they stand in a request that may not have calculated them yet.
+		 *
+		 * @return array<int|string, mixed>
+		 */
+		private static function current_packages(): array {
 
-			foreach ( $packages as $package ) {
-				$lines = array_merge( $lines, self::package_lines( $package ) );
-			}
+			$packages = (array) WC()->shipping()->get_packages();
 
-			return array_values( array_unique( $lines ) );
+			return [] !== $packages ? $packages : (array) WC()->cart->get_shipping_packages();
 		}
 
 		/**
@@ -959,23 +1098,18 @@ if ( ! class_exists( __NAMESPACE__ . '\Rate_Failure_Recovery' ) ) :
 		/**
 		 * The cart's hold, `null` when there is none.
 		 *
-		 * @return array{intended: array<int|string, string>, snapshot: array<int|string, string>, shown: array<int|string, string>, lines: string[], swapped: bool}|null
+		 * @return array{owed: array<string, array{rate: string, swapped: bool}>, shown: array<int|string, string>, parcels: array<int|string, string[]>}|null
 		 */
 		private static function held(): ?array {
 
 			$session = self::session();
 			$hold    = null === $session ? null : $session->get( self::HELD_SESSION_KEY );
 
-			return is_array( $hold ) && is_array( $hold['intended'] ?? null ) ? $hold + [
-				'snapshot' => [],
-				'shown'    => [],
-				'lines'    => [],
-				'swapped'  => false,
-			] : null;
+			return is_array( $hold ) && is_array( $hold['owed'] ?? null ) ? $hold + self::empty_hold() : null;
 		}
 
 		/**
-		 * Saves the cart's hold; `null` removes it.
+		 * Saves the cart's hold; `null`, or one nothing is owed in, removes it.
 		 *
 		 * @param array<string, mixed>|null $hold the hold.
 		 * @return void
@@ -985,7 +1119,7 @@ if ( ! class_exists( __NAMESPACE__ . '\Rate_Failure_Recovery' ) ) :
 			$session = self::session();
 
 			if ( null !== $session ) {
-				$session->set( self::HELD_SESSION_KEY, $hold );
+				$session->set( self::HELD_SESSION_KEY, null === $hold || [] === $hold['owed'] ? null : $hold );
 			}
 		}
 
