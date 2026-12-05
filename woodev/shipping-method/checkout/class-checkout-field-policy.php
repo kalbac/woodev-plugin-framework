@@ -104,7 +104,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Checkout\\Checkout_Field_Po
 		 * markers are listed: `thwcfd-optional` is Checkout Field Editor 2.2.2 with its
 		 * «required» override on (issue #2182).
 		 *
-		 * @since 2.1.39
+		 * @since 2.1.40
 		 * @var string[]
 		 */
 		private const OPTIONAL_MARK_CLASSES = [ 'thwcfd-optional' ];
@@ -840,7 +840,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Checkout\\Checkout_Field_Po
 		 *
 		 * Pure — touches no WordPress function.
 		 *
-		 * @since 2.1.39
+		 * @since 2.1.40
 		 *
 		 * @param array<string, mixed> $field checkout field args.
 		 *
