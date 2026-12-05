@@ -1670,6 +1670,8 @@ namespace Woodev\Tests\Unit\Shipping\Pickup {
 			$config = $this->make_handler( [ 'plugin' => $plugin ] )->get_js_config();
 
 			$this->assertSame( [ 43.1155, 131.8855 ], $config['location']['settlementCenter'] );
+			// #2211: the block checkout reads the same pair live.
+			$this->assertSame( [ 43.1155, 131.8855 ], $this->make_handler( [ 'plugin' => $plugin ] )->get_settlement_center() );
 		}
 
 		/**
@@ -1697,9 +1699,12 @@ namespace Woodev\Tests\Unit\Shipping\Pickup {
 				]
 			);
 
-			$config = $this->make_handler( [ 'plugin' => $this->location_plugin( $half, null, true ) ] )->get_js_config();
+			$handler = $this->make_handler( [ 'plugin' => $this->location_plugin( $half, null, true ) ] );
 
-			$this->assertNull( $config['location']['settlementCenter'] );
+			$this->assertNull( $handler->get_js_config()['location']['settlementCenter'] );
+			$this->assertNull( $handler->get_settlement_center() );
+			// No location layer wired at all.
+			$this->assertNull( $this->make_handler()->get_settlement_center() );
 		}
 
 		/**

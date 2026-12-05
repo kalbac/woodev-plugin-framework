@@ -8,8 +8,9 @@
  * stores and the Store API:
  *
  * - CONTEXT is read LIVE, at the moment the session asks — the chosen point from the cart's
- *   confirmed snapshot, the locality KEY from the server's own answer (never the typed city) and the
- *   locality NAME (and the city + region the map geocodes) from the native shipping address.
+ *   confirmed snapshot, the locality KEY and its CENTRE from the server's own answer (never the
+ *   typed city) and the locality NAME (and the city + region the map geocodes) from the native
+ *   shipping address.
  *   The points requests carry the LIVE payment gateway (`getRequestContext()`): the block checkout
  *   keeps the choice in the browser, and the session's own record may be an earlier checkout's.
  * - CONFIRMATION is one `cart/extensions` command, with Place Order blocked while it is in flight.
@@ -118,6 +119,14 @@ export function createHost( { data, field, config, trigger, onClose, isCurrent }
 			const view = currentView( data );
 
 			return view.field === field ? view.owner?.locality ?? '' : '';
+		},
+
+		// The same settlement's own coordinates: where the map goes when its geocoder cannot
+		// place the city (#2211).
+		getLocalityCenter: () => {
+			const view = currentView( data );
+
+			return view.field === field ? view.owner?.locality_center ?? null : null;
 		},
 
 		getNonce: () => liveNonce( config ),

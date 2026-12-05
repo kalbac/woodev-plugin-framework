@@ -1902,6 +1902,41 @@ describe( 'createHost — the map geocodes city plus region, so a namesake city 
 	} );
 } );
 
+describe( 'createHost — the city’s own coordinates for a map whose geocoder gives no answer (#2211)', () => {
+	const host = (): PickupSessionHost =>
+		createHost( { data, field: data.fields![ 0 ], config, trigger: null, onClose: () => undefined } );
+
+	const ownerCarries = ( center: [ number, number ] | null | undefined ): void => {
+		const extension = mockStore.extensions[ NAMESPACE ] as { owner: Record< string, unknown > };
+
+		extension.owner = { ...extension.owner, locality_center: center };
+	};
+
+	it( 'answers the settlement centre the cart names, read when asked', () => {
+		const asked = host();
+
+		ownerCarries( [ 43.1155, 131.8855 ] );
+
+		expect( asked.getLocalityCenter() ).toEqual( [ 43.1155, 131.8855 ] );
+	} );
+
+	it.each( [
+		[ 'the record has no coordinates', null ],
+		[ 'the server predates the field', undefined ],
+	] )( 'answers null when %s', ( _case, center ) => {
+		ownerCarries( center );
+
+		expect( host().getLocalityCenter() ).toBeNull();
+	} );
+
+	it( 'answers null once the chosen rate is no longer the owner’s', () => {
+		ownerCarries( [ 43.1155, 131.8855 ] );
+		chooseRate( COURIER_RATE );
+
+		expect( host().getLocalityCenter() ).toBeNull();
+	} );
+} );
+
 describe( 'PickupPicker — a required point blocks the order', () => {
 	it( 'sets a hidden validation error while our rate has no point, and shows it once WooCommerce reveals it', () => {
 		renderPicker();

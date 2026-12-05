@@ -713,7 +713,9 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Pickup\\Store_Api_Pickup' )
 		 * (SP-11 C-2b, #1089): ownership is decided here, against the full server rate id, never
 		 * inferred in the browser from a label or a method-id list. `locality` is the key the
 		 * owner's points are addressed by — the same one a confirmation is remembered under —
-		 * and `''` when the customer has not chosen a settlement.
+		 * and `''` when the customer has not chosen a settlement. `locality_center` is that
+		 * settlement's `[ lat, lon ]` or null — the map's fallback centre when its geocoder gives
+		 * no answer (#2211).
 		 *
 		 * `remembered_point_id` is the point this session remembers for the owner's rate and
 		 * locality, `''` when none — whether or not its confirmation still holds. After a switch
@@ -725,7 +727,8 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Pickup\\Store_Api_Pickup' )
 		 *
 		 * @since 2.0.2
 		 * @param array<string, mixed> $context Server cart context.
-		 * @return array{plugin_id: string, field_id: string, rate_id: string, locality: string, remembered_point_id: string}|null
+		 * @since 2.1.40 Added `locality_center`.
+		 * @return array{plugin_id: string, field_id: string, rate_id: string, locality: string, locality_center: array{0: float, 1: float}|null, remembered_point_id: string}|null
 		 */
 		private static function owner( array $context ): ?array {
 			if ( '' === $context['rate_id'] ) {
@@ -742,6 +745,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Pickup\\Store_Api_Pickup' )
 						'field_id' => (string) $field_id,
 						'rate_id' => $context['rate_id'],
 						'locality' => (string) ( $selected['locality'] ?? '' ),
+						'locality_center' => $handler->get_settlement_center(),
 						'remembered_point_id' => (string) ( $selected['point_id'] ?? '' ),
 					];
 				}
