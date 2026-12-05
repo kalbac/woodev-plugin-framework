@@ -560,7 +560,7 @@ What the code settled, where the text above left it open:
   `woodev_{plugin id}_account_price_rules_changed`; `Flow_Wiring` listens and queues the recompute of that account.
 - **Logging.** `Marketplace_Plugin` follows `Shipping_Plugin`: `log_error()` writes at ERROR whatever «Логирование» says,
   `log_debug()` and `log_api_request()` only while it is on. The text goes through `Report_Redactor::redact_text()`, which
-  hands the text to `Woodev_API_Base::redact_secret_log_text()` (`name=value` pairs, credential header lines, scheme tokens)
+  hands the text to `Woodev_API_Base::redact_secret_log_text()` (`name=value` pairs, secret-named JSON fields, credential header lines, scheme tokens)
   and adds its own passes (JSON pairs, `Bearer` schemes, adapter secret fields, `print_r()` dumps, the webhook token path).
 - **Queue health** asks Action Scheduler through its public API (`as_get_scheduled_actions()`, the store's
   `query_actions()`), scoped to the plugin's group; the report counts offers (`kind = offer`) by their real card states.

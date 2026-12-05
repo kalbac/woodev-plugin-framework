@@ -363,17 +363,75 @@ final class ApiBaseLogTextRedactionTest extends TestCase {
 	}
 
 	// -------------------------------------------------------------------------
+	// Secret-named JSON fields, bare or quoted inside prose (#2158).
+	// -------------------------------------------------------------------------
+
+	/**
+	 * @dataProvider json_secret_cases
+	 * @param string $text Input text.
+	 * @param string $expected Expected redacted text.
+	 * @return void
+	 */
+	public function test_secret_named_json_fields_are_redacted( string $text, string $expected ): void {
+		$this->assertSame( $expected, \Woodev_API_Base::redact_secret_log_text( $text ) );
+	}
+
+	/**
+	 * @return array<string, array{string, string}>
+	 */
+	public static function json_secret_cases(): array {
+		return [
+			'api_key'           => [ '{"api_key":"LIVE"}', '{"api_key":"[REDACTED]"}' ],
+			'in prose'          => [ 'rejected: {"token": "LIVE", "q": "a"} (403)', 'rejected: {"token": "[REDACTED]", "q": "a"} (403)' ],
+			'every listed name' => [
+				'{"access_token":"a1","secret":"b2","password":"c3","client_secret":"d4"}',
+				'{"access_token":"[REDACTED]","secret":"[REDACTED]","password":"[REDACTED]","client_secret":"[REDACTED]"}',
+			],
+			'spelling variant'  => [ '{"apiKey":"LIVE"}', '{"apiKey":"[REDACTED]"}' ],
+			'nested'            => [ '{"auth":{"token":"LIVE"}}', '{"auth":{"token":"[REDACTED]"}}' ],
+			'escaped quote'     => [ '{"password":"ab\\"cd ef","q":"a"}', '{"password":"[REDACTED]","q":"a"}' ],
+			'number'            => [ '{"password":123456}', '{"password":[REDACTED]}' ],
+			'single quotes'     => [ "{'token': 'LIVE'}", "{'token': '[REDACTED]'}" ],
+			'cut off'           => [ 'body: {"client_secret":"LIVE and mo', 'body: {"client_secret":"[REDACTED]' ],
+			'cut off at escape' => [ '{"token":"LIVE\\', '{"token":"[REDACTED]\\' ],
+			'already masked'    => [ '{"token":"[REDACTED]"}', '{"token":"[REDACTED]"}' ],
+			'empty'             => [ '{"token":""}', '{"token":""}' ],
+			'other names'       => [ '{"mytoken_count":"3","q":"token"}', '{"mytoken_count":"3","q":"token"}' ],
+		];
+	}
+
+	public function test_a_json_field_is_partially_masked_only_for_a_log(): void {
+		$this->assertSame(
+			'{"api_key":"ab****op"}',
+			\Woodev_API_Base::redact_secret_log_text( '{"api_key":"abcdefghijklmnop"}', [], true )
+		);
+	}
+
+	/**
+	 * The `name=value` scan reads compact JSON on to its end, and its partial
+	 * mask keeps the last characters: they must not be those of a later secret.
+	 */
+	public function test_a_json_secret_after_a_query_secret_leaves_no_tail(): void {
+		$this->assertStringNotContainsString(
+			'WXYZ',
+			\Woodev_API_Base::redact_secret_log_text( '{"url":"x?token=abc","password":"abcdefghijklWXYZ"}', [], true )
+		);
+	}
+
+	public function test_an_extra_secret_name_also_covers_a_json_field(): void {
+		$this->assertSame(
+			'{"dadata_key":"[REDACTED]"}',
+			\Woodev_API_Base::redact_secret_log_text( '{"dadata_key":"LIVE"}', [ 'dadata_key' ] )
+		);
+	}
+
+	// -------------------------------------------------------------------------
 	// Pinned LIMITATION — these carry a real secret and are NOT redacted,
 	// because the scan is a NAME-based `name=value` / `<name>value</name>`
 	// scan, not a shape-based one — see the method's own docblock. Pinned
 	// here so a future strengthening of the routine has a test telling it
 	// exactly what changed, per the critic's explicit ask.
 	// -------------------------------------------------------------------------
-
-	public function test_a_json_shaped_secret_using_a_colon_is_not_redacted(): void {
-		$text = '{"api_key":"LIVE"}';
-		$this->assertSame( $text, \Woodev_API_Base::redact_secret_log_text( $text ) );
-	}
 
 	public function test_a_colon_separated_name_value_pair_is_not_redacted(): void {
 		$text = 'api_key: LIVE';

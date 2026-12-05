@@ -140,7 +140,7 @@ final class My_Carrier_Location_Adapter implements Location_Adapter {
 `get_my_carrier_api()` stands for your own API client (see [Calling external APIs](../../core/calling-external-apis/)). What matters is the contract of `resolve()`:
 
 - **Return `null` when the carrier does not serve the place.** `null` is a normal answer. The framework remembers it for the session, so the carrier is not asked again.
-- **Throw only for a failure that may succeed on the next request**, such as a timeout. A thrown exception is logged and is not remembered, so the next calculation tries again. Never throw for "not served": that would call your carrier's API again on every rate calculation.
+- **Throw only for a failure that may succeed on the next request**, such as a timeout. A thrown exception is logged and is not remembered, so the next calculation tries again. If you wrap a lower-level failure, pass it as the previous exception: since 2.1.38 the log line names every cause. Never throw for "not served": that would call your carrier's API again on every rate calculation.
 - **Keep it cheap.** `resolve()` runs on any request that calculates rates or loads pickup points, not only at checkout. The first call for a new place always reaches your code, so use a local dictionary or cache the API answer.
 - **Never use a display name as an identifier.** Names change with the shopper's language. Match on the record's key or on the carrier's own code.
 
