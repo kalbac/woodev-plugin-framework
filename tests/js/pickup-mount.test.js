@@ -525,9 +525,11 @@ StubPanels.prototype.updatePoint = function( pointId, fields ) {
  * DOM, since the real `Panels.prototype.showMessage()`'s own DOM contract is `pickup-panels.test.js`'s
  * job (spec V-5's centred card lives on the panels, not the dialog).
  */
-StubPanels.prototype.showMessage = function( key ) {
+StubPanels.prototype.showMessage = function( key, ownText ) {
 	this.showMessageCalls = this.showMessageCalls || [];
 	this.showMessageCalls.push( key );
+	this.showMessageTexts = this.showMessageTexts || [];
+	this.showMessageTexts.push( ownText );
 };
 
 StubPanels.prototype.hideMessageCalls = 0;
@@ -2808,6 +2810,21 @@ test( 'a plain (non-select2) address field does NOT get change.select2', async (
 // dataSource error/empty mapping (Task 20: THIS FILE now calls fetchPoints()
 // itself, right after provider.init() resolves under strategy: 'bulk')
 // -------------------------------------------------------------------------
+
+test( 'a source that cannot answer for now shows the server\'s own sentence (#1614)', async () => {
+	window.WoodevPickupDataSource = fakeDataSourceFactory( () =>
+		Promise.reject( { status: 503, code: 'woodev_pickup_unavailable', message: 'Пункты временно недоступны.' } )
+	);
+	setConfig( makeConfig() );
+	mountAll();
+	clickTrigger();
+
+	await flushAsync();
+
+	const panels = StubPanels.instances[ StubPanels.instances.length - 1 ];
+	expect( panels.showMessageCalls ).toEqual( [ 'upstreamError' ] );
+	expect( panels.showMessageTexts ).toEqual( [ 'Пункты временно недоступны.' ] );
+} );
 
 test.each( [
 	[ 'woodev_pickup_upstream_error', 'upstreamError' ],
@@ -6019,6 +6036,16 @@ describe( 'selection confirmation', () => {
 		await rejectSelect( { status: 500, code: 'woodev_pickup_upstream_error' } );
 
 		expect( panels.showSelectionError ).toHaveBeenCalledWith( 'Не удалось' );
+		expect( panels.setPointVerdict ).not.toHaveBeenCalled();
+	} );
+
+	it( 'shows the server\'s own sentence when the source cannot answer for now (#1614)', async () => {
+		const { emitSelect, rejectSelect, panels } = openPicker( { i18n: { selectFailed: 'Не удалось' } } );
+
+		emitSelect( { id: 'P1' } );
+		await rejectSelect( { status: 503, code: 'woodev_pickup_unavailable', message: 'Пункты временно недоступны.' } );
+
+		expect( panels.showSelectionError ).toHaveBeenCalledWith( 'Пункты временно недоступны.' );
 		expect( panels.setPointVerdict ).not.toHaveBeenCalled();
 	} );
 

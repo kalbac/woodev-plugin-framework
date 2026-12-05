@@ -20,6 +20,41 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Pickup\\Pickup_Selection_Se
 	 */
 	final class Pickup_Selection_Service {
 		/**
+		 * What to tell the shopper when the point source could not answer, or `''` when there is nothing
+		 * to add to the surface's own «could not load / try again» text.
+		 *
+		 * A {@see \Woodev_API_Rate_Limit_Exception} — an HTTP 429, or a plugin's spent request budget —
+		 * gets a framework default; a carrier plugin replaces it, or names any other failure of its own,
+		 * through `woodev_shipping_pickup_unavailable_message`. The exception's own text is never used.
+		 *
+		 * @since 2.1.38
+		 *
+		 * @param \Woodev_API_Exception $exception What the point source threw.
+		 * @param string                $plugin_id The owning plugin id.
+		 *
+		 * @return string Plain text for the storefront, or `''`.
+		 */
+		public static function unavailable_message( \Woodev_API_Exception $exception, string $plugin_id ): string {
+			$default = $exception instanceof \Woodev_API_Rate_Limit_Exception
+				? __( 'Pickup points are temporarily unavailable. Please choose a pickup point later or pick another delivery method.', 'woodev-plugin-framework' )
+				: '';
+
+			/**
+			 * Filters what the shopper reads when the pickup point source could not answer.
+			 *
+			 * @since 2.1.38
+			 *
+			 * @param string                $message   Plain text. Default: a «temporarily unavailable» sentence for a
+			 *                                         rate-limit refusal, `''` (the generic failure text) otherwise.
+			 * @param \Woodev_API_Exception $exception What the point source threw.
+			 * @param string                $plugin_id The owning plugin id.
+			 */
+			$message = apply_filters( 'woodev_shipping_pickup_unavailable_message', $default, $exception, $plugin_id );
+
+			return is_string( $message ) ? trim( $message ) : $default;
+		}
+
+		/**
 		 * Checks live payment and weight constraints.
 		 *
 		 * @since 2.0.2

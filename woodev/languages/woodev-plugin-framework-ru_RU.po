@@ -5515,6 +5515,10 @@ msgstr ""
 msgid "Если в плагине Woodev произойдёт сбой, мы получим версии плагина, WordPress, WooCommerce и PHP, вид ошибки и место в коде плагина: файл, строку и названия функций. Тексты сообщений об ошибках, данные покупателей и адрес сайта не передаются — вместо адреса только обезличенный код."
 msgstr ""
 
+#: shipping-method/pickup/class-pickup-selection-service.php:33
+msgid "Pickup points are temporarily unavailable. Please choose a pickup point later or pick another delivery method."
+msgstr "Пункты выдачи временно недоступны. Выберите пункт позже или другой способ доставки."
+
 #: shipping-method/checkout/blocks/class-pickup-blocks.php:158
 #: shipping-method/rest-api/class-pickup-controller.php:582
 msgid "Please choose a pickup point."

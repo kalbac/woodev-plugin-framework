@@ -30,7 +30,7 @@
  *     the request never reached the server (network failure) or the
  *     response body could not be parsed as JSON.
  *   - `code` — the server's machine-readable error code
- *     (`woodev_pickup_upstream_error`, `woodev_pickup_rate_limited`,
+ *     (`woodev_pickup_upstream_error`, `woodev_pickup_unavailable`, `woodev_pickup_rate_limited`,
  *     `woodev_pickup_point_not_found`), or one of this module's own
  *     transport-level codes (`woodev_pickup_network_error`,
  *     `woodev_pickup_invalid_response`) when the failure never reached the
