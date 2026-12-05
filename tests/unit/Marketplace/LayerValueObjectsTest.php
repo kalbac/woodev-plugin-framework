@@ -380,7 +380,7 @@ final class LayerValueObjectsTest extends TestCase {
 				Sync_Reason::NOT_LINKED,
 				Sync_Reason::STOCK_SYNC_OFF,
 				Sync_Reason::NO_WAREHOUSE,
-				Sync_Reason::RATE_LIMITED,
+				Sync_Reason::RETRY_SCHEDULED,
 				Sync_Reason::LAST_ERROR,
 			),
 			array_map( array( $this, 'reason_code' ), $reasons )

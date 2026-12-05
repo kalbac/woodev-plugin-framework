@@ -2240,6 +2240,14 @@ Seller 2.0.x or delivery plugin on an older framework copy, sees no change; no c
   The import note holds one sentence a line, and `Link_Note_Badge` says identical lines once, so the stored sentence is not repeated
   in the tooltip (#2141). A multi-sentence note stored before that fix is one line and stays repeated until the card is imported again.
 
+## «Почему не синхронизируется»: a postponed send names no cause (2.1.38, #2035)
+
+`sync_state.next_attempt_at` says when a pair is sent again, never why: a card that is not ready (`Stock_Rules::NOT_READY`), a
+retry after an error, a hold and a real 429 all write it. So `Why_Not_Syncing` turns `retry_after_seconds` into
+`Sync_Reason::RETRY_SCHEDULED` («Отправка отложена — следующая попытка через N с.»), and the cause, when one is stored, is the
+«last error» reason beside it. `Sync_Reason::RATE_LIMITED` and its sentence stay for a caller that does know the answer was a 429;
+the framework no longer produces it. Naming the limit again needs the cause stored with the row, not a guess from the time.
+
 ## A label refusal of one order (framework 2.1.36, #2149)
 
 Asked by Wildberries Seller (no sticker until the required customs declaration is there). **Optional**: without it nothing changes,

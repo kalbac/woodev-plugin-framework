@@ -16,7 +16,7 @@ defined( 'ABSPATH' ) || exit;
 
 /**
  * Lists, in a fixed order, the reasons a link does not sync, each as a {@see Sync_Reason} (code and parameters). The order is the
- * order of §10.2: licence, account, key, card, closed parts of the account's access, switches, warehouse, rate limit, the price that did not take effect, last error. The sentences are not written here: a
+ * order of §10.2: licence, account, key, card, closed parts of the account's access, switches, warehouse, postponed send, the price that did not take effect, last error. The sentences are not written here: a
  * shared admin mapper turns each code into translated text.
  *
  * Marketplace-specific reasons (an oversize product without an oversize warehouse) are appended by the adapter after this list.
@@ -36,7 +36,7 @@ final class Why_Not_Syncing {
 	 *                                        `has_warehouses` (bool, default true: false for a marketplace without them, which
 	 *                                        gives no warehouse reason; 2.1.36),
 	 *                                        `warehouse_unavailable` (bool, default false: the chosen warehouse is switched off; 2.1.25),
-	 *                                        `retry_after_seconds` (int|null), `price_error_code` (a
+	 *                                        `retry_after_seconds` (int|null: until the next attempt of a postponed send, whatever postponed it), `price_error_code` (a
 	 *                                        {@see \Woodev\Framework\Marketplace\Price\Price_Refusal} code, 2.1.25) with its
 	 *                                        `price_error` text, `last_error` (string|null) for any other trouble.
 	 * @return Sync_Reason[] Reasons, most fundamental first; empty when nothing blocks the sync.
@@ -66,7 +66,8 @@ final class Why_Not_Syncing {
 
 		$retry_after = (int) ( $sync_state['retry_after_seconds'] ?? 0 );
 		if ( $retry_after > 0 ) {
-			$reasons[] = new Sync_Reason( Sync_Reason::RATE_LIMITED, [ 'seconds' => $retry_after ] );
+			// A queued row keeps only the time of its next attempt, not why it waits, so no cause is named.
+			$reasons[] = new Sync_Reason( Sync_Reason::RETRY_SCHEDULED, [ 'seconds' => $retry_after ] );
 		}
 
 		$price_code = (string) ( $sync_state['price_error_code'] ?? '' );

@@ -3939,6 +3939,12 @@ msgstr ""
 msgid "Не выбран склад — выберите склад в настройках аккаунта."
 msgstr ""
 
+#. translators: %d: seconds until the next attempt.
+#: marketplace/admin/shared/class-sync-reason-text.php:60
+#, php-format
+msgid "Отправка отложена — следующая попытка через %d с."
+msgstr ""
+
 #. translators: %d: seconds until the next retry.
 #: marketplace/admin/shared/class-sync-reason-text.php:55
 #, php-format

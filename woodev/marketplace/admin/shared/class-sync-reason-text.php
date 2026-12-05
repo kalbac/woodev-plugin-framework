@@ -56,6 +56,9 @@ final class Sync_Reason_Text {
 			case Sync_Reason::RATE_LIMITED:
 				/* translators: %d: seconds until the next retry. */
 				return sprintf( __( 'Маркетплейс ограничил частоту запросов — следующая попытка через %d с.', 'woodev-plugin-framework' ), (int) ( $params['seconds'] ?? 0 ) );
+			case Sync_Reason::RETRY_SCHEDULED:
+				/* translators: %d: seconds until the next attempt. */
+				return sprintf( __( 'Отправка отложена — следующая попытка через %d с.', 'woodev-plugin-framework' ), (int) ( $params['seconds'] ?? 0 ) );
 			case Sync_Reason::PRICE_REFUSED:
 				/* translators: %s: reason returned by the marketplace. */
 				return sprintf( __( 'Маркетплейс не принял новую цену: %s', 'woodev-plugin-framework' ), (string) ( $params['message'] ?? '' ) );
