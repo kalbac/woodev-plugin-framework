@@ -9,7 +9,7 @@ namespace Woodev\Framework\Shipping\Order;
 
 defined( 'ABSPATH' ) || exit;
 
-use Woodev\Framework\Shipping\Admin\Orders\Orders_Registry;
+use Woodev\Framework\Shipping\Admin\Orders\{Orders_Provider, Orders_Registry};
 
 if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Order\\Buyer_Pickup_Point' ) ) :
 
@@ -18,8 +18,8 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Order\\Buyer_Pickup_Point' 
 	 * carrier plugin, whatever the order's address fields hold (#2230).
 	 *
 	 * WooCommerce fires `woocommerce_email_after_order_table` from the order-details part of its e-mails. One listener
-	 * serves every active carrier: the carrier is resolved per order from its marker meta, and the point is the one
-	 * stored under {@see \Woodev\Framework\Shipping\Admin\Orders\Orders_Provider::get_pickup_point_meta_key()}.
+	 * serves every active carrier: the carrier is resolved per order from its marker meta, and the point is the one its
+	 * `pickup_point_meta_key` holds, or the one its pickup handler stored beside the id kept there.
 	 *
 	 * **No point — no output.** Nothing is printed for a courier order, another carrier's order, or a stored value
 	 * that holds no address.
@@ -73,14 +73,12 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Order\\Buyer_Pickup_Point' 
 			}
 
 			$provider = Orders_Registry::instance()->resolve_provider_for_order( $order );
-			$key      = null !== $provider ? $provider->get_pickup_point_meta_key() : null;
 
-			if ( null === $key ) {
+			if ( null === $provider ) {
 				return;
 			}
 
-			// Read as stored, not rehydrated: Pickup_Point validates and throws, and an e-mail must not die on old data.
-			$point   = \Woodev_Order_Compatibility::get_order_meta( $order, $key );
+			$point   = self::chosen_point( $order, $provider );
 			$address = is_array( $point ) && is_scalar( $point['address'] ?? null ) ? trim( (string) $point['address'] ) : '';
 
 			if ( '' === $address ) {
@@ -98,6 +96,40 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Order\\Buyer_Pickup_Point' 
 				'woocommerce/woodev/shipping/',
 				dirname( __DIR__ ) . '/templates/'
 			);
+		}
+
+		/**
+		 * The full point of an order, in whichever of the two shapes its carrier keeps it: whole under the
+		 * provider's `pickup_point_meta_key`, or a scalar id there and the snapshot where the carrier's
+		 * pickup handler stores it ({@see \Woodev\Framework\Shipping\Pickup\Pickup_Handler::stored_pickup_point()}).
+		 *
+		 * @param \WC_Order       $order    the order.
+		 * @param Orders_Provider $provider the order's carrier.
+		 * @return array<string, mixed>|null
+		 */
+		private static function chosen_point( \WC_Order $order, Orders_Provider $provider ): ?array {
+			$key = $provider->get_pickup_point_meta_key();
+
+			if ( null === $key ) {
+				return null;
+			}
+
+			// Read as stored, not rehydrated: Pickup_Point validates and throws, and an e-mail must not die on old data.
+			$value = \Woodev_Order_Compatibility::get_order_meta( $order, $key );
+
+			if ( is_array( $value ) ) {
+				return $value;
+			}
+
+			// No id under the carrier's own key: not a pickup order (the order editor deletes it on a switch).
+			if ( ! is_scalar( $value ) || '' === (string) $value ) {
+				return null;
+			}
+
+			$plugin  = Orders_Registry::instance()->get_provider_plugin( $provider->get_id() );
+			$handler = null !== $plugin ? $plugin->get_pickup_handler() : null;
+
+			return null !== $handler ? $handler->stored_pickup_point( $order ) : null;
 		}
 	}
 

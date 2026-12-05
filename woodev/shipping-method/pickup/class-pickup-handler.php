@@ -4792,14 +4792,43 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Pickup\\Pickup_Handler' ) )
 		}
 
 		/**
+		 * The full point {@see self::persist_full_point()} stored on an order, while it still is the
+		 * order's chosen one.
+		 *
+		 * A carrier may keep the scalar point id under the field id and the snapshot under a key of
+		 * its own: the snapshot counts only while the two name the same point, so one left behind by
+		 * an order since switched to a courier is not read.
+		 *
+		 * @since 2.1.41
+		 *
+		 * @param \WC_Order $order the order.
+		 *
+		 * @return array<string, mixed>|null null when persistence is not wired, nothing is stored, or it is stale.
+		 */
+		public function stored_pickup_point( \WC_Order $order ): ?array {
+			if ( null === $this->order_handler || null === $this->point_field_logical ) {
+				return null;
+			}
+
+			$point = $this->order_handler->get( $order, $this->point_field_logical );
+
+			if ( ! is_array( $point ) || ! is_scalar( $point['id'] ?? null ) ) {
+				return null;
+			}
+
+			return $this->persisted_point_id( $order ) === (string) $point['id'] ? $point : null;
+		}
+
+		/**
 		 * Writes the chosen point's address into the order the checkout just placed, so the
 		 * order, the e-mails and the carrier export name where the parcel goes whatever the
 		 * «Подстановка адреса» setting says and whether the browser's replacement ran (#2230).
 		 *
 		 * The street line and the postcode, only where the point has them; the city (the town
 		 * alone, as the browser writes it) only where `$with_city` allows and the settlement is
-		 * not held to the buyer's own pick ({@see self::holds_settlement()}). The shipping
-		 * address always; the billing address only when the checkout's target is billing
+		 * not held to the buyer's own pick ({@see self::holds_settlement()}). A written street
+		 * line clears `address_2`. The shipping address always; the billing address where the
+		 * shop ships to the billing address, else only when the checkout's target is billing
 		 * ({@see Address_Target}) AND it still is the same address as the shipping one — a
 		 * distinct billing address is never overwritten. An order already holding these values
 		 * is not saved again. Never throws: the order already exists.
@@ -4840,8 +4869,15 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Pickup\\Pickup_Handler' ) )
 
 				$fields = array_filter( $fields, static fn( string $value ): bool => '' !== $value );
 
-				// Read BEFORE the writes: afterwards the two addresses differ by construction.
-				$billing_follows = 'billing' === Address_Target::resolve( $ship_to_different ) && self::billing_is_destination( $order );
+				// A returning buyer's flat or office is no part of the point's street.
+				if ( isset( $fields['address_1'] ) ) {
+					$fields['address_2'] = '';
+				}
+
+				// Where the shop ships to the billing address, billing IS the destination, whatever stale or
+				// unset shipping fields hold. Elsewhere read BEFORE the writes: afterwards the two differ.
+				$billing_follows = wc_ship_to_billing_address_only()
+					|| ( 'billing' === Address_Target::resolve( $ship_to_different ) && self::billing_is_destination( $order ) );
 				$changed         = false;
 
 				foreach ( $fields as $key => $value ) {

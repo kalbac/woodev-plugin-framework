@@ -7637,7 +7637,7 @@ namespace Woodev\Tests\Unit\Shipping\Pickup {
 		}
 
 		public function test_classic_order_keeps_a_distinct_billing_address(): void {
-			$this->stub_destination_functions( true );
+			$this->stub_destination_functions( false );
 
 			$state = [
 				'billing_address_1'  => 'Юридический адрес, 7',
@@ -7682,6 +7682,90 @@ namespace Woodev\Tests\Unit\Shipping\Pickup {
 			$this->destination_handler()->handle_checkout_order_processed( 1, [], $this->addressed_order( $state ) );
 
 			$this->assertArrayNotHasKey( 'saves', $state );
+		}
+
+		public function test_billing_only_shop_writes_billing_despite_stale_or_unset_shipping_fields(): void {
+			$this->stub_destination_functions( true );
+
+			foreach ( [ [], [ 'shipping_country' => '' ], [ 'shipping_address_1' => 'старый адрес', 'shipping_address_2' => 'кв. 9' ] ] as $stale ) {
+				$state = $stale + [
+					'billing_city'      => 'Москва',
+					'billing_address_1' => 'ул. Ленина, 5',
+				];
+				$_POST = [ 'pickup_point' => 'P1' ];
+
+				$this->destination_handler()->handle_checkout_order_processed( 1, [], $this->addressed_order( $state ) );
+
+				$this->assertSame( 'Невский пр., 1', $state['billing_address_1'] );
+				$this->assertSame( '190000', $state['billing_postcode'] );
+				$this->assertSame( 'Невский пр., 1', $state['shipping_address_1'] );
+			}
+		}
+
+		public function test_the_buyers_flat_is_cleared_beside_the_point_street(): void {
+			$this->stub_destination_functions( false );
+
+			$state = [
+				'billing_address_2'  => 'кв. 42',
+				'shipping_address_2' => 'кв. 42',
+			];
+			$_POST = [ 'pickup_point' => 'P1' ];
+
+			$this->destination_handler()->handle_checkout_order_processed( 1, [], $this->addressed_order( $state ) );
+
+			$this->assertSame( '', $state['shipping_address_2'] );
+			$this->assertSame( '', $state['billing_address_2'] );
+		}
+
+		public function test_a_distinct_billing_address_keeps_its_flat(): void {
+			$this->stub_destination_functions( false );
+
+			$state = [
+				'billing_address_1'  => 'Юридический адрес, 7',
+				'billing_address_2'  => 'оф. 3',
+				'shipping_address_2' => 'кв. 42',
+			];
+			$_POST = [ 'pickup_point' => 'P1' ];
+
+			$this->destination_handler()->handle_checkout_order_processed( 1, [], $this->addressed_order( $state ) );
+
+			$this->assertSame( '', $state['shipping_address_2'] );
+			$this->assertSame( 'оф. 3', $state['billing_address_2'] );
+		}
+
+		public function test_stored_pickup_point_counts_only_while_the_scalar_id_matches(): void {
+			$meta = [
+				'pickup_point'   => 'P1',
+				'own_full_point' => [ 'id' => 'P1', 'address' => 'Тверская, 1' ],
+			];
+			Functions\when( 'get_post_meta' )->alias(
+				static function ( $id, $key ) use ( &$meta ) {
+					return $meta[ $key ] ?? '';
+				}
+			);
+
+			$handler = $this->make_handler(
+				[
+					'field_id'            => 'pickup_point',
+					'order_handler'       => new Shipping_Order_Handler( [ 'pickup_full' => 'own_full_point' ] ),
+					'point_field_logical' => 'pickup_full',
+				]
+			);
+			$order = $this->order_shipped_with( 'own_pickup' );
+			$order->shouldReceive( 'get_meta' )->andReturnUsing(
+				static function ( $key ) use ( &$meta ) {
+					return $meta[ $key ] ?? '';
+				}
+			);
+
+			$this->assertSame( 'Тверская, 1', $handler->stored_pickup_point( $order )['address'] ?? null );
+
+			$meta['pickup_point'] = 'P2';
+			$this->assertNull( $handler->stored_pickup_point( $order ) );
+
+			$meta['pickup_point'] = '';
+			$this->assertNull( $handler->stored_pickup_point( $order ) );
+			$this->assertNull( $this->make_handler()->stored_pickup_point( $order ), 'persistence not wired' );
 		}
 
 		public function test_a_point_without_postcode_or_locality_keeps_the_buyers_own(): void {

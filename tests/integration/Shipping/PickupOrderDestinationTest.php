@@ -95,6 +95,8 @@ class PickupOrderDestinationTest extends TestCase {
 	 * @return void
 	 */
 	public function test_a_distinct_billing_address_is_kept( string $checkout, bool $replaced ): void {
+		update_option( 'woocommerce_ship_to_destination', 'billing' );
+
 		$order = $this->order(
 			[ 'address_1' => 'Юридический адрес, 7', 'postcode' => '101000', 'city' => 'Москва' ],
 			[ 'address_1' => $replaced ? 'Невский пр., 1' : 'ул. Ленина, 5', 'postcode' => '190000', 'city' => 'Санкт-Петербург' ]
@@ -106,6 +108,29 @@ class PickupOrderDestinationTest extends TestCase {
 		$this->assertSame( 'Невский пр., 1', $fresh->get_shipping_address_1() );
 		$this->assertSame( 'Юридический адрес, 7', $fresh->get_billing_address_1() );
 		$this->assertSame( '101000', $fresh->get_billing_postcode() );
+	}
+
+	/**
+	 * Shipping to the billing address: stale shipping meta does not keep billing off the point,
+	 * and the buyer's flat does not stay beside the point's street.
+	 *
+	 * @dataProvider checkout_provider
+	 * @param string $checkout `classic` or `block`.
+	 * @param bool   $replaced unused here.
+	 * @return void
+	 */
+	public function test_billing_only_writes_billing_past_stale_shipping_meta( string $checkout, bool $replaced ): void {
+		$order = $this->order(
+			[ 'address_1' => 'ул. Ленина, 5', 'address_2' => 'кв. 42', 'city' => 'Москва' ],
+			[ 'address_1' => 'старый адрес', 'state' => 'MOW' ]
+		);
+
+		$this->place( $checkout, $order );
+
+		$fresh = wc_get_order( $order->get_id() );
+		$this->assertSame( 'Невский пр., 1', $fresh->get_billing_address_1() );
+		$this->assertSame( '', $fresh->get_billing_address_2() );
+		$this->assertSame( 'Невский пр., 1', $fresh->get_shipping_address_1() );
 	}
 
 	/** @return array<string,array{0:string,1:bool}> */
