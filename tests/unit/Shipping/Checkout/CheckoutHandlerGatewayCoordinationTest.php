@@ -61,6 +61,7 @@ namespace {
 
 namespace Woodev\Tests\Unit\Shipping\Checkout {
 
+	use Brain\Monkey\Actions;
 	use Brain\Monkey\Functions;
 	use Woodev\Framework\Shipping\Checkout\Checkout_Fields;
 	use Woodev\Framework\Shipping\Checkout\Checkout_Handler;
@@ -71,6 +72,7 @@ namespace Woodev\Tests\Unit\Shipping\Checkout {
 	require_once dirname( __DIR__, 4 ) . '/woodev/shipping-method/checkout/class-field.php';
 	require_once dirname( __DIR__, 4 ) . '/woodev/shipping-method/checkout/class-checkout-fields.php';
 	require_once dirname( __DIR__, 4 ) . '/woodev/shipping-method/checkout/class-checkout-condition.php';
+	require_once dirname( __DIR__, 4 ) . '/woodev/shipping-method/checkout/class-checkout-config.php';
 	require_once dirname( __DIR__, 4 ) . '/woodev/shipping-method/checkout/class-checkout-handler.php';
 	require_once dirname( __DIR__, 4 ) . '/woodev/shipping-method/checkout/presets/class-pickup-field.php';
 
@@ -393,14 +395,131 @@ namespace Woodev\Tests\Unit\Shipping\Checkout {
 			$this->assertSame( [], $result );
 		}
 
+		// -------------------------------------------------------------------------
+		// During a classic submit the filter sees the method the order is placed with
+		// (#2147); a render or the pay-for-order screen keeps reading the post.
+		// -------------------------------------------------------------------------
+
 		/**
-		 * Stubs `WC()->shipping()->get_shipping_methods()` to return the given methods.
+		 * @return array<string, array{0: array<string, mixed>}>
+		 */
+		public static function submits_that_do_not_decide(): array {
+			return [
+				'no shipping_method key'  => [ [] ],
+				'empty value'             => [ [ 'shipping_method' => [ '' ] ] ],
+				'a rate that was dropped' => [ [ 'shipping_method' => [ 'carrier_courier:8' ] ] ],
+			];
+		}
+
+		/**
+		 * @dataProvider submits_that_do_not_decide
+		 * @runInSeparateProcess
+		 * @preserveGlobalState disabled
 		 *
-		 * @param array<int, \Woodev\Framework\Shipping\Shipping_Method> $methods methods to expose.
+		 * @param array<string, mixed> $post the submitted data.
+		 */
+		public function test_a_submit_coordinates_the_method_the_order_is_placed_with( array $post ): void {
+			$chosen = new Coordination_Fake_Shipping_Method( 'carrier_pickup', true );
+			$this->stub_wc_shipping( [ $chosen ], [ 'carrier_pickup:2' ] );
+
+			$_POST                         = $post;
+			$_POST['carrier_pickup_point'] = 'PVZ-001';
+			$this->register_pickup_handler();
+			$captured = $this->capture_coordination_args();
+
+			do_action( 'woocommerce_checkout_process' );
+			Checkout_Handler::apply_gateway_coordination( [] );
+
+			$this->assertSame( [ $chosen, 'PVZ-001' ], $captured->args );
+		}
+
+		/**
+		 * A page render or the pay-for-order screen: the session's choice must not stand in.
+		 *
+		 * @runInSeparateProcess
+		 * @preserveGlobalState disabled
+		 */
+		public function test_outside_a_submit_the_session_choice_is_not_used(): void {
+			$this->stub_wc_shipping(
+				[ new Coordination_Fake_Shipping_Method( 'carrier_pickup', true ) ],
+				[ 'carrier_pickup:2' ]
+			);
+			unset( $_POST['shipping_method'] );
+			$captured = $this->capture_coordination_args();
+
+			Checkout_Handler::apply_gateway_coordination( [] );
+
+			$this->assertSame( [ null, null ], $captured->args );
+		}
+
+		/**
+		 * While `woocommerce_checkout_process` runs, `update_session()` has not taken the post yet.
+		 *
+		 * @runInSeparateProcess
+		 * @preserveGlobalState disabled
+		 */
+		public function test_before_the_session_takes_the_post_the_posted_method_is_used(): void {
+			$posted = new Coordination_Fake_Shipping_Method( 'carrier_courier', false );
+			$this->stub_wc_shipping(
+				[ $posted, new Coordination_Fake_Shipping_Method( 'carrier_pickup', true ) ],
+				[ 'carrier_pickup:2' ]
+			);
+			$_POST['shipping_method'] = [ 'carrier_courier:8' ];
+			$captured                 = $this->capture_coordination_args();
+
+			Actions\expectDone( 'woocommerce_checkout_process' )->once()->whenHappen(
+				static function (): void {
+					Checkout_Handler::apply_gateway_coordination( [] );
+				}
+			);
+			do_action( 'woocommerce_checkout_process' );
+
+			$this->assertSame( [ $posted, null ], $captured->args );
+		}
+
+		/**
+		 * Registers a handler whose pickup slot the `carrier_pickup` method requires.
+		 */
+		private function register_pickup_handler(): void {
+			Functions\when( 'add_filter' )->justReturn( true );
+			Functions\when( 'add_action' )->justReturn( true );
+
+			$fields = Checkout_Fields::from_array( [ Pickup_Field::create( 'carrier_pickup_point', [ 'carrier_pickup' ] )->to_array() ] );
+			( new Checkout_Handler( $fields, 'carrier' ) )->register();
+		}
+
+		/**
+		 * Records the chosen method and pickup point the coordination filter receives.
+		 *
+		 * @return \stdClass its `args` property holds `[ $chosen_method, $pickup_point ]`.
+		 */
+		private function capture_coordination_args(): \stdClass {
+			$captured       = new \stdClass();
+			$captured->args = null;
+
+			Functions\when( 'apply_filters' )->alias(
+				static function ( $tag, $value = null, ...$args ) use ( $captured ) {
+					if ( 'woodev_shipping_available_payment_gateways' === $tag ) {
+						$captured->args = $args;
+					}
+
+					return $value;
+				}
+			);
+
+			return $captured;
+		}
+
+		/**
+		 * Stubs `WC()->shipping()->get_shipping_methods()` to return the given methods,
+		 * with a cart that needs shipping and a session holding `$session_choice`.
+		 *
+		 * @param array<int, \Woodev\Framework\Shipping\Shipping_Method> $methods        methods to expose.
+		 * @param array<int, string>                                      $session_choice the session's `chosen_shipping_methods`.
 		 *
 		 * @return void
 		 */
-		private function stub_wc_shipping( array $methods ): void {
+		private function stub_wc_shipping( array $methods, array $session_choice = [] ): void {
 			$shipping = new class( $methods ) {
 				/** @var array */
 				private array $methods;
@@ -415,11 +534,33 @@ namespace Woodev\Tests\Unit\Shipping\Checkout {
 				}
 			};
 
-			$wc = new class( $shipping ) {
-				public $shipping_service;
+			$session = new class( $session_choice ) {
+				private array $choice;
 
-				public function __construct( $shipping_service ) {
+				public function __construct( array $choice ) {
+					$this->choice = $choice;
+				}
+
+				public function get( $key, $default = null ) {
+					return 'chosen_shipping_methods' === $key ? $this->choice : $default;
+				}
+			};
+
+			$cart = new class() {
+				public function needs_shipping(): bool {
+					return true;
+				}
+			};
+
+			$wc = new class( $shipping, $session, $cart ) {
+				public $shipping_service;
+				public $session;
+				public $cart;
+
+				public function __construct( $shipping_service, $session, $cart ) {
 					$this->shipping_service = $shipping_service;
+					$this->session          = $session;
+					$this->cart             = $cart;
 				}
 
 				public function shipping() {
