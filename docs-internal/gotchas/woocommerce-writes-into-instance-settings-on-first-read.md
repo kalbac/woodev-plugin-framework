@@ -31,7 +31,9 @@ $option              = $this->get_instance_option_key(); // '' without an instan
 $context['settings'] = '' === $option ? [] : get_option( $option, [] );
 ```
 
-A value changed only in memory is then not part of the identity: key it explicitly.
+A value changed only in memory is then not part of the identity: key it explicitly. The one the framework keys itself (2.1.39,
+#1571) is the `woocommerce_shipping_{id}_instance_option` filter: while it is hooked, `filtered_settings` holds the filter's
+answer for each saved value or field default, applied directly rather than through `get_instance_option()`.
 
 ## Related
 

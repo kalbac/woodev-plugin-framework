@@ -116,7 +116,8 @@ own price from `rate_package()`; it builds no price field and applies no markup,
 
 Order the framework applies (`Shipping_Method::apply_price_features()`, then `calculate_rate()`): carrier price → markup →
 free shipping (amount ABOVE the threshold, or a free-shipping coupon) → rounding → box cost → cost limits (a free rate stays
-free). Exactly AT the threshold the carrier price is quoted without the markup — the Yandex/CDEK v1 behaviour, kept so their
+free) → kopecks, half up, for EVERY rate (2.1.39, #1571; money a plugin rounds itself goes through `Shipping_Helper::round_half_up()`,
+not `round()`, which differs on PHP 8.4+). Exactly AT the threshold the carrier price is quoted without the markup — the Yandex/CDEK v1 behaviour, kept so their
 migration does not move a quote. The order amount is the cart subtotal less the coupon discounts (the discount tax too while prices show with tax) — the way
 WooCommerce's Free shipping measures it, the same with and without a coupon; `contents_cost` when the package has no subtotal.
 The `free_before_discount` checkbox (default off, shown only while the shop uses coupons) measures the THRESHOLD on the subtotal

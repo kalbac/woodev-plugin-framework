@@ -220,7 +220,7 @@ The classic checkout recalculates after every pause in typing and every change o
 | Payment method | `cod`: whether it is payment on receipt, by the gateways of the filter `woodev_shipping_insurance_cod_gateways`. All other gateways share one rate. |
 | [Fee by payment method](../method-features/#fee-by-payment-method) | `fee_applies`: whether the fee applies to the chosen gateway. |
 
-The instance settings in the key are the ones saved in the database. WooCommerce fills defaults into the loaded settings while it reads them, so the key does not use that copy.
+The instance settings in the key are the ones saved in the database. WooCommerce fills defaults into the loaded settings while it reads them, so the key does not use that copy. When a shop hooks WooCommerce's `woocommerce_shipping_{id}_instance_option` filter, for example to change a markup by customer group, the filtered values are keyed as well (since 2.1.39).
 
 If your price reads something the default key leaves out, put it back:
 

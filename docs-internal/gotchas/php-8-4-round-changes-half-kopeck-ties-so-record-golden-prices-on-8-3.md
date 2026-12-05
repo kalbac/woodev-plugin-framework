@@ -18,9 +18,17 @@ representation just below `.585` is no longer nudged up). The plugin matrix runs
 ❌ **Wrong** — regenerate a golden fixture with whatever PHP the machine has.
 
 ✅ **Correct** — record price fixtures on PHP ≤ 8.3 (the CI versions; the Docker test image), and keep tie cases (`x.xx5`) in the set so a
-drift shows up. Card #1571 tracks the kopeck-rounding follow-up in the framework.
+drift shows up.
+
+**Framework since 2.1.39 (#1571):** the final delivery price is in whole kopecks, half away from zero on every PHP version
+(`Shipping_Helper::round_half_up()`, the answer PHP ≤ 8.3 gave). A plugin's OWN `round()` of money still differs by version:
+
+```php
+round( 191.585, 2 );                            // ❌ 191.59 on PHP ≤ 8.3, 191.58 on 8.4+
+Shipping_Helper::round_half_up( 191.585 );      // ✅ 191.59 everywhere
+```
 
 ## Related
 
 - [testing topic index](../gotcha-index/testing.md)
-- [Card #1571](https://github.com/kalbac/woodev-plugin-framework/issues/1571) — kopeck rounding and the PHP 8.4 tie difference
+- [Card #1571](https://github.com/kalbac/woodev-plugin-framework/issues/1571) — kopeck rounding in the framework

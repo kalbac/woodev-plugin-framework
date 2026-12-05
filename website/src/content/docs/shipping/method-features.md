@@ -37,6 +37,9 @@ The framework applies them in a fixed order:
 4. Rounding. A free rate stays 0.
 5. The box cost, when the method packs boxes.
 6. The [cost limits](#cost-limits), when declared. A free rate is never raised to the minimum.
+7. Rounding to kopecks, for every method, whether it declares a price feature or not (since 2.1.39).
+
+The last step rounds the customer's cost to two decimals, a half going up (`191.585` is `191.59`) on every PHP version; PHP's own `round()` answers differently since 8.4. In a per-item cost array each part is rounded and the parts still add up to the rounded total. The carrier's price stays as quoted. If your plugin rounds money itself, use `Shipping_Helper::round_half_up( $amount )`.
 
 The order amount that free delivery, a percentage markup and the [order-amount limits](#order-amount-limits) are measured on is the cart subtotal less the coupon discounts — the way WooCommerce's own Free shipping measures it. With prices shown including tax, the tax on the discount is taken off too. It is the same amount with a coupon and without one. The one exception is the free-delivery threshold, which the merchant can switch to the subtotal before discounts (see below).
 
@@ -53,7 +56,7 @@ $this->supports = [
 ];
 ```
 
-A method that declares none of them gets no new field, and its price is exactly what `rate_package()` returned.
+A method that declares none of them gets no new field, and its price is what `rate_package()` returned, in whole kopecks.
 
 ### Markup
 

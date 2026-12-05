@@ -432,6 +432,68 @@ final class PriceFeaturesTest extends TestCase {
 		$this->assertSame( 150.0, $this->price( $no_threshold, [ 'contents_cost' => 99999 ] ), 'no threshold' );
 	}
 
+	/** @return array<string, array{0: float, 1: float}> */
+	public function kopeck_halves(): array {
+		return [
+			'PHP 8.4 round() gives .58' => [ 191.585, 191.59 ],
+			'the Russian Post case'     => [ 466.635, 466.64 ],
+			'a classic noisy half'      => [ 1.005, 1.01 ],
+			'noise in the sixth place'  => [ 100.0 * 1.07, 107.0 ],
+			'below a half'              => [ 191.5849, 191.58 ],
+			'negative, away from zero'  => [ -191.585, -191.59 ],
+			'already kopecks'           => [ 123.45, 123.45 ],
+		];
+	}
+
+	/**
+	 * #1571: a half kopeck goes up on every PHP version.
+	 *
+	 * @dataProvider kopeck_halves
+	 * @param float $amount   amount.
+	 * @param float $expected result.
+	 * @return void
+	 */
+	public function test_a_half_kopeck_is_rounded_away_from_zero( float $amount, float $expected ): void {
+		$this->assertSame( $expected, Shipping_Helper::round_half_up( $amount ) );
+	}
+
+	/** @return void */
+	public function test_the_precision_rounding_of_a_cost_uses_the_same_half(): void {
+		$this->assertSame( 191.59, Shipping_Helper::round_cost( 191.585, 'round', 2 ) );
+	}
+
+	/**
+	 * #1571: the price the customer pays is in whole kopecks, with or without price features.
+	 *
+	 * @return void
+	 */
+	public function test_the_finished_price_is_in_whole_kopecks(): void {
+		$plain             = $this->method( [], [] );
+		$plain->next_rate  = new Shipping_Rate( 'cost-limits', 'cost-limits:1', 'Courier', 466.635 );
+		$marked_up         = $this->method( [ Shipping_Method::FEATURE_MARKUP ], [ 'fee' => '0.635' ] );
+		$marked_up->next_rate = new Shipping_Rate( 'cost-limits', 'cost-limits:1', 'Courier', 466 );
+
+		$rate = $plain->finished_rate( [ 'contents_cost' => 1000 ] );
+
+		$this->assertSame( 466.64, $rate->get_cost() );
+		$this->assertSame( 466.635, $rate->get_carrier_cost(), 'the carrier quote is not touched' );
+		$this->assertSame( 466.64, $marked_up->finished_rate( [ 'contents_cost' => 1000 ] )->get_cost() );
+	}
+
+	/**
+	 * #1571: the parts of a per-item cost are in kopecks and add up to the rounded total, so a maximum cost holds.
+	 *
+	 * @return void
+	 */
+	public function test_the_parts_of_a_cost_add_up_to_the_rounded_total(): void {
+		$method            = $this->method( [], [] );
+		$method->next_rate = new Shipping_Rate( 'cost-limits', 'cost-limits:1', 'Courier', [ 'a' => 100.005, 'b' => 199.995, 'note' => 'x' ] );
+
+		$cost = $method->finished_rate( [ 'contents_cost' => 1000 ] )->get_cost();
+
+		$this->assertSame( [ 'a' => 100.01, 'b' => 199.99, 'note' => 'x' ], $cost );
+	}
+
 	/**
 	 * #2010: free shipping, a markup, rounding and the cost limits make the customer's price; the rate keeps what the
 	 * carrier asked, which the admin records as the shop's own cost of a delivery.
