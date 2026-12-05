@@ -257,7 +257,48 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Checkout\\Checkout_Field_Po
 		 * @return array<string, array<string, array<string, mixed>>>
 		 */
 		public function filter_country_locale( $locale ): array {
-			return self::locale_contribution( $this->effective(), (array) $locale, $this->shipping_countries(), Checkout_Config::cart_needs_shipping() );
+			$countries = $this->shipping_countries();
+
+			return self::locale_contribution(
+				$this->effective(),
+				$this->seed_base_country( (array) $locale, $countries ),
+				$countries,
+				Checkout_Config::cart_needs_shipping()
+			);
+		}
+
+		/**
+		 * Starts the shop base country's locale entry from the default locale, when the country has
+		 * none yet and the policy is about to create one.
+		 *
+		 * `WC_Countries::get_country_locale()` copies `locale['default']` into the base country only
+		 * when that country has no entry — and this filter runs before the copy. An entry built from
+		 * nothing would drop whatever another plugin put into the default locale: a field editor's
+		 * «hidden and optional» turned into «hidden but required», and the block checkout could not
+		 * place the order (#2180).
+		 *
+		 * @since 2.1.40
+		 *
+		 * @param array<string, array<string, array<string, mixed>>> $locale             the locale array so far.
+		 * @param string[]                                           $shipping_countries every shipping country of the store.
+		 *
+		 * @return array<string, array<string, array<string, mixed>>>
+		 */
+		private function seed_base_country( array $locale, array $shipping_countries ): array {
+			if ( [] === $shipping_countries ) {
+				return $locale;
+			}
+
+			$base_country = WC()->countries->get_base_country();
+
+			if ( isset( $locale[ $base_country ] ) || ! in_array( $base_country, $shipping_countries, true ) ) {
+				return $locale;
+			}
+
+			// phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- WooCommerce's own filter, applied the way WC_Countries::get_country_locale() applies it.
+			$locale[ $base_country ] = apply_filters( 'woocommerce_get_country_locale_default', WC()->countries->get_default_address_fields() );
+
+			return $locale;
 		}
 
 		/**
@@ -428,9 +469,8 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Checkout\\Checkout_Field_Po
 		/**
 		 * Instrument A's pure contribution. Every shipping country's locale entry gets
 		 * the `field_order_preset` priorities and/or the region/postcode `remove`
-		 * hide+unrequire, plus the settlement invariant (`city.required = true`, always,
-		 * re-asserted LAST so nothing above it can clobber it — Task 7's restoration
-		 * extends this same seam).
+		 * hide+unrequire, plus the settlement invariant (`city` shown and required,
+		 * re-asserted LAST so nothing above it can clobber it).
 		 *
 		 * Creates a fresh per-country entry — and fresh per-field sub-arrays — for a
 		 * country/field WC's own base locale has none for, rather than only merging into
@@ -454,7 +494,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Checkout\\Checkout_Field_Po
 		 * @param array<string, array<string, array<string, mixed>>> $locale             the locale array to contribute onto.
 		 * @param string[]                                           $shipping_countries every shipping country of the store (S5).
 		 * @param bool                                               $needs_shipping     whether the cart has anything to ship; when it has not,
-		 *                                                                                the city's `required` is left as the locale had it (#1664).
+		 *                                                                                the city's `hidden`/`required` are left as the locale had them (#1664).
 		 *
 		 * @return array<string, array<string, array<string, mixed>>>
 		 */
@@ -509,10 +549,10 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Checkout\\Checkout_Field_Po
 					$locale[ $country ]['postcode']['required'] = false;
 				}
 
-				// Settlement invariant — always, re-asserted LAST. Task 7 extends this
-				// same seam with restoration of a third-party-removed city field; this
-				// line is the already-required baseline it builds on.
+				// Settlement invariant (S8: present AND required) — re-asserted LAST. A city a field
+				// editor hid is shown again: required but hidden is an order nobody can place (#2180).
 				if ( $needs_shipping ) {
+					$locale[ $country ]['city']['hidden']   = false;
 					$locale[ $country ]['city']['required'] = true;
 				}
 			}

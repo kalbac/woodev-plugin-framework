@@ -549,8 +549,16 @@ final class CheckoutFieldPolicyTest extends TestCase {
 		Functions\when( 'WC' )->justReturn(
 			(object) [
 				'countries' => new class() {
+					public function get_base_country(): string {
+						return 'RU';
+					}
+
 					public function get_shipping_countries(): array {
 						return [ 'RU' => 'Россия', 'KZ' => 'Казахстан' ];
+					}
+
+					public function get_default_address_fields(): array {
+						return [];
 					}
 				},
 			]
