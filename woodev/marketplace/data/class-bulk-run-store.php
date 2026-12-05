@@ -188,6 +188,27 @@ final class Bulk_Run_Store {
 	}
 
 	/**
+	 * Takes a finished run off the account line («Скрыть»); its report stays stored. Nothing else writes a finished row.
+	 *
+	 * @since 2.1.39
+	 *
+	 * @param int    $account_id Account.
+	 * @param string $run_id     Run.
+	 * @return bool False when the run is not that one, or still running.
+	 */
+	public function hide( int $account_id, string $run_id ): bool {
+		$run = $this->find( $account_id );
+
+		if ( null === $run || $run->run_id() !== $run_id || $run->is_running() ) {
+			return false;
+		}
+
+		$cursor = $this->encode( array_merge( $run->cursor(), [ 'hidden' => true ] ) );
+
+		return false !== $this->db->query( $this->db->prepare( 'UPDATE %i SET `cursor` = %s WHERE account_id = %d AND run_id = %s AND state <> %s', $this->table, $cursor, $account_id, $run_id, Bulk_Run::RUNNING ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Own table.
+	}
+
+	/**
 	 * Ends a running run without a tick: «Остановить» that got the named lock itself, or a tick that stops a run before it took its token.
 	 *
 	 * @since 2.1.8

@@ -98,7 +98,7 @@ export function ActivityLoop( { table, state, ownership }: ActivityLoopProps ) {
 						buttons.map( ( entry ) => (
 							<Button
 								key={ entry.action }
-								variant="secondary"
+								variant={ entry.quiet ? 'link' : 'secondary' }
 								data-action={ entry.action }
 								disabled={ accountBlockedReason( health, entry.action ) !== '' }
 								accessibleWhenDisabled

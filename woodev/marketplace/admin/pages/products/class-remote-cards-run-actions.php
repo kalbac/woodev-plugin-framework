@@ -73,7 +73,7 @@ final class Remote_Cards_Run_Actions {
 	 * @return bool
 	 */
 	public static function is_line_action( string $action ): bool {
-		return in_array( $action, [ Site_Products_Bulk::RUN_STOP, Site_Products_Bulk::RUN_REPORT ], true );
+		return in_array( $action, [ Site_Products_Bulk::RUN_STOP, Site_Products_Bulk::RUN_REPORT, Site_Products_Bulk::RUN_HIDE ], true );
 	}
 
 	/**
@@ -127,6 +127,7 @@ final class Remote_Cards_Run_Actions {
 			'requested'      => $total,
 			'eligible'       => $total,
 			'skipped'        => 0,
+			'hide_counts'    => true,
 			'scope_sentence' => Remote_Cards_Run_Line::preview( $total ),
 		];
 	}
@@ -166,6 +167,7 @@ final class Remote_Cards_Run_Actions {
 			'skipped'   => 0,
 			'failed'    => 0,
 			'queued'    => true,
+			'hide_counts' => true,
 			'run'       => [
 				'id'             => $run_id,
 				'products_total' => $total,
@@ -193,11 +195,7 @@ final class Remote_Cards_Run_Actions {
 		$run = $this->shown_run( $account, $payload );
 
 		if ( Site_Products_Bulk::RUN_STOP === $action ) {
-			return [
-				'requested' => 1,
-				'eligible'  => 1,
-				'skipped'   => 0,
-			];
+			return Site_Products_Run_Line::stop_preview( $run );
 		}
 
 		$counts = $run->counts();
@@ -231,6 +229,7 @@ final class Remote_Cards_Run_Actions {
 				'accepted'  => 0,
 				'skipped'   => 1,
 				'failed'    => 0,
+				'hide_counts' => true,
 				'messages'  => [ 'action_status_failed' => __( 'Это действие уже закончилось — новое действие не остановлено.', 'woodev-plugin-framework' ) ],
 			];
 		}
@@ -244,12 +243,28 @@ final class Remote_Cards_Run_Actions {
 			'accepted'  => 1,
 			'skipped'   => 0,
 			'failed'    => 0,
+			'hide_counts' => true,
 			'messages'  => [
 				'action_status_done'    => $text,
 				'action_status_partial' => $text,
 				'action_status_queued'  => $text,
 			],
 		];
+	}
+
+	/**
+	 * «Скрыть»: takes the finished run the merchant saw off the line of both product tables.
+	 *
+	 * @since 2.1.39
+	 *
+	 * @param Account             $account Account.
+	 * @param array<string,mixed> $payload Validated fields: the id of the run the button belongs to.
+	 * @return array<string,mixed>
+	 */
+	public function apply_hide( Account $account, array $payload ): array {
+		$this->runs->hide( $account->id(), (string) ( $payload[ Site_Products_Bulk::RUN_FIELD ] ?? '' ) );
+
+		return Site_Products_Run_Line::hidden_answer();
 	}
 
 	/**

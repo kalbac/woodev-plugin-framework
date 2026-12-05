@@ -37,6 +37,8 @@ export interface PreviewResponse {
 	fields: ActionField[];
 	confirm_label: string;
 	can_apply: boolean;
+	/** The server counted nothing for these tiles (a by-filter plan, a background run's button): show the sentences only. */
+	counts_hidden?: boolean;
 }
 
 /** Derived by the server from the counts: a partial result is never reported as done. */
@@ -64,6 +66,8 @@ export interface ApplyResponse {
 	download?: DownloadTarget;
 	/** The background run an «every row under the filter» apply started. */
 	run?: ApplyRun;
+	/** As in {@link PreviewResponse.counts_hidden}. */
+	counts_hidden?: boolean;
 }
 
 export interface ApplyRun {

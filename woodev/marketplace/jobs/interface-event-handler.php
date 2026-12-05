@@ -28,6 +28,8 @@ interface Event_Handler {
 	 *
 	 * @param Inbound_Event $event Claimed event.
 	 * @return string Short result text, stored on the row.
+	 * @throws Account_Busy When the handler needs the account claim and another run holds it; the event waits without
+	 *                      spending an attempt (@since 2.1.39).
 	 * @throws \Throwable On any failure; the runner schedules a retry.
 	 */
 	public function handle( Inbound_Event $event ): string;

@@ -20,7 +20,10 @@ defined( 'ABSPATH' ) || exit;
  * - `requested`, `eligible`, `skipped` — whole numbers; `requested` counts distinct targets
  *   after parent/child normalisation, or the whole account for an account-wide action;
  * - optional `groups`, `warnings`, `messages`, and `scope_sentence`, `confirm_label`,
- *   `can_apply` to refine what the definition declared.
+ *   `can_apply` to refine what the definition declared;
+ * - optional `hide_counts` (since 2.1.39) `true` when the numbers would claim work nobody has
+ *   counted (an «every row under the filter» plan, a button that acts on a background run): the
+ *   dialog then shows the sentences and no count tiles. The counts must still add up.
  *
  * What it returns from `apply()` (which replans from current state — there is no receipt):
  *
@@ -31,7 +34,8 @@ defined( 'ABSPATH' ) || exit;
  *   `open` (since 2.1.28) `true` when the address is a page to show rather than a file to save)
  *   for a download action;
  * - optional `run` (`id`, `products_total`) when an «every row under the filter» apply started a
- *   background run: the engine keeps exactly those two keys.
+ *   background run: the engine keeps exactly those two keys;
+ * - optional `hide_counts`, as for a preview.
  *
  * Each `groups` entry is `reason` plus `count`, and optionally `kind` (`skipped`, `failed` or
  * `warning`), `fix_label`, `fix_url` and a few `examples`.
@@ -73,7 +77,7 @@ final class Action_Response {
 		try {
 			$counts = self::counts( $result, [ 'eligible', 'skipped' ] );
 
-			return [
+			$body = [
 				'action'        => $action['id'],
 				'scope'         => [
 					'type'     => $action['scope'],
@@ -89,6 +93,8 @@ final class Action_Response {
 				'confirm_label' => self::text_or( $result, 'confirm_label', self::MAX_SHORT_LENGTH, $action['confirm_label'] ),
 				'can_apply'     => $counts['eligible'] > 0 && false !== ( $result['can_apply'] ?? true ),
 			];
+
+			return $body + self::count_visibility( $result );
 		} catch ( \UnexpectedValueException $e ) {
 			return Records_Error::internal( 'woodev_records_invalid_provider_response' );
 		}
@@ -129,10 +135,20 @@ final class Action_Response {
 				$body['run'] = self::run( $result['run'] );
 			}
 
-			return $body;
+			return $body + self::count_visibility( $result );
 		} catch ( \UnexpectedValueException $e ) {
 			return Records_Error::internal( 'woodev_records_invalid_provider_response' );
 		}
+	}
+
+	/**
+	 * Tells the browser to draw no count tiles, when the provider asked for it.
+	 *
+	 * @param array<string,mixed> $result Provider result.
+	 * @return array{counts_hidden?:true}
+	 */
+	private static function count_visibility( array $result ): array {
+		return true === ( $result['hide_counts'] ?? false ) ? [ 'counts_hidden' => true ] : [];
 	}
 
 	/**

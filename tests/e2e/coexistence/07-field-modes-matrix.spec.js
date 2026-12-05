@@ -22,7 +22,7 @@
  *   B  text / list           Новосибирск (big)                  → Дивеево       (small, CDEK courier only) → order CDEK courier
  *   C  preset / text         Санкт-Петербург (big, own region)  → Эльтон        (small, Yandex pickup only) → order Yandex pickup
  *   D  preset / list         Екатеринбург (big)                 → Мышкин        (small, mixed)         → order Yandex pickup
- *   E  list / text           Чемал (small, CDEK only)                                                  → order CDEK pickup
+ *   E  list / text           Чемал (small, mixed)                                                      → order CDEK pickup
  *   F  list / list           Красная Поляна (small, four)                                              → order Yandex courier
  *   G  REMOVED / text        Приозерск (small, four)                                                   → order Yandex pickup
  *   H  REMOVED / list        Ферапонтово (small, NOBODY serves it) — viewed by the admin, «Логирование» ON → no order; the hint says why
@@ -31,7 +31,7 @@
  * two settlements one carrier serves alone (Дивеево — CDEK, Эльтон — Yandex), one that nobody serves (Ферапонтово), and each
  * carrier's pickup picker confirmed in 5 cells. The expected sets below were MEASURED on the live accounts on 15.10.2026 (a settlement's
  * coverage is carrier data, so a drift shows as a failing set with the observed rates in the message — prove it with a
- * second run before calling it a defect).
+ * second run before calling it a defect). Чемал was re-measured on 05.12.2026: Yandex now offers a pickup point there too.
  *
  * API BUDGET (measured 15.10.2026 by the outbound-request counter, printed as `API-CALLS 07 …` / `API-ENDPOINTS 07 …`): a checkout
  * opening costs ≤ 3 CDEK tariff + ≤ 2 Yandex pricing calls TWICE (the page, then WooCommerce's own `update_checkout`), a region
@@ -55,11 +55,13 @@ const {
 	chosenRate,
 	expectCarrierOwnData,
 	expectNoStaleKeys,
+	explainingMissingRates,
 	openCheckout,
 	optionScope,
 	pickFirstPoint,
 	requireRig,
 	slotValue,
+	switchCityModeOff,
 	zoneInstances,
 } = require( './helpers' );
 const M = require( './matrix-helpers' );
@@ -80,7 +82,7 @@ const PLACE = {
 	diveevo:     { name: 'Дивеево', region: 'Нижегородская область', kind: 'village, CDEK only', serves: [ CDEK_COURIER ] },
 	elton:       { name: 'Эльтон', region: 'Волгоградская область', kind: 'village, Yandex only', serves: [ METHOD_YANDEX_PICKUP ] },
 	myshkin:     { name: 'Мышкин', region: 'Ярославская область', kind: 'small town, mixed', serves: [ CDEK_COURIER, METHOD_YANDEX_PICKUP ] },
-	chemal:      { name: 'Чемал', region: 'Республика Алтай', kind: 'village, CDEK only', serves: [ METHOD_CDEK_PICKUP, CDEK_COURIER ] },
+	chemal:      { name: 'Чемал', region: 'Республика Алтай', kind: 'village, mixed', serves: [ METHOD_CDEK_PICKUP, CDEK_COURIER, METHOD_YANDEX_PICKUP ] },
 	krPolyana:   { name: 'Красная Поляна', region: 'Краснодарский край', kind: 'village', serves: [ METHOD_CDEK_PICKUP, CDEK_COURIER, METHOD_YANDEX_PICKUP, METHOD_YANDEX_COURIER ] },
 	priozersk:   { name: 'Приозерск', region: 'Ленинградская область', kind: 'small town', serves: [ METHOD_CDEK_PICKUP, CDEK_COURIER, METHOD_YANDEX_PICKUP, METHOD_YANDEX_COURIER ] },
 	ferapontovo: { name: 'Ферапонтово', region: 'Вологодская область', kind: 'village, nobody serves it', serves: [] },
@@ -135,6 +137,7 @@ test.beforeAll( async () => {
 
 	Object.assign( rigBefore, M.rigSnapshot() );
 	profile.save();
+	switchCityModeOff( options );
 	M.installApiCounter( fs.readFileSync( path.join( __dirname, 'rig', 'zz-1179-api-counter.php' ), 'utf8' ) );
 
 	// The field-mode cells assume the region axis offers all three modes; it does only while the active provider can list.
@@ -191,7 +194,9 @@ for ( const cell of CELLS ) {
 
 			rates = await M.carrierRates( page );
 
-			expect( Object.keys( rates ).sort(), `${ cell.id } ${ place.name } (${ place.kind }): offered carrier methods — ${ M.describeRates( rates ) }` ).toEqual( [ ...place.serves ].sort() );
+			await explainingMissingRates( () =>
+				expect( Object.keys( rates ).sort(), `${ cell.id } ${ place.name } (${ place.kind }): offered carrier methods — ${ M.describeRates( rates ) }` ).toEqual( [ ...place.serves ].sort() )
+			);
 
 			for ( const [ id, price ] of Object.entries( rates ) ) {
 				expect( sane( price ), `${ cell.id } ${ place.name }: ${ id } price ${ price } is a sane number` ).toBe( true );

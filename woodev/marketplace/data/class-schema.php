@@ -199,6 +199,17 @@ final class Schema {
 	}
 
 	/**
+	 * Names of the tables of this copy's schema, without any prefix, in creation order.
+	 *
+	 * @since 2.1.39
+	 *
+	 * @return string[] e.g. `accounts`.
+	 */
+	public function table_keys(): array {
+		return self::TABLES;
+	}
+
+	/**
 	 * Returns one `CREATE TABLE` statement per table.
 	 *
 	 * @since 2.0.29

@@ -367,6 +367,10 @@ final class Site_Products_Provider implements Records_Provider, Provides_Field_O
 			return $this->report_preview( $context, $payload );
 		}
 
+		if ( Site_Products_Bulk::RUN_HIDE === $action ) {
+			return $this->hide_apply( $context, $payload );
+		}
+
 		$call = $this->prepare( $context, $action, $ids, $payload );
 
 		return $this->bulk->apply( $call['account'], $action, $call['offers'], $call['editable'], $call['warehouse'], $call['category'] );
@@ -395,7 +399,9 @@ final class Site_Products_Provider implements Records_Provider, Provides_Field_O
 			'requested'      => $total,
 			'eligible'       => $total,
 			'skipped'        => 0,
+			'hide_counts'    => true,
 			'scope_sentence' => Site_Products_Run_Line::reach( $total ) . ' ' . Site_Products_Run_Line::effect( $action, $name ) . ' ' . Site_Products_Run_Line::background(),
+			'messages'       => [ 'summary' => Site_Products_Run_Line::unchecked() ],
 		];
 
 		if ( Site_Products_Bulk::ARCHIVE === $action ) {
@@ -459,6 +465,7 @@ final class Site_Products_Provider implements Records_Provider, Provides_Field_O
 			'skipped'   => 0,
 			'failed'    => 0,
 			'queued'    => true,
+			'hide_counts' => true,
 			'run'       => [
 				'id'             => $run_id,
 				'products_total' => $total,
@@ -659,6 +666,23 @@ final class Site_Products_Provider implements Records_Provider, Provides_Field_O
 	}
 
 	/**
+	 * «Скрыть»: takes the finished run the merchant saw off the line of both product tables.
+	 *
+	 * @param array<string,string> $context Resolved context.
+	 * @param array<string,mixed>  $payload Validated fields: the id of the run the button belongs to.
+	 * @return array<string,mixed>
+	 */
+	private function hide_apply( array $context, array $payload ): array {
+		$account = $this->account( $context );
+
+		if ( null !== $account && null !== $this->run_store ) {
+			$this->run_store->hide( $account->id(), (string) ( $payload[ Site_Products_Bulk::RUN_FIELD ] ?? '' ) );
+		}
+
+		return Site_Products_Run_Line::hidden_answer();
+	}
+
+	/**
 	 * «Остановить»: what stopping does.
 	 *
 	 * @param array<string,string> $context Resolved context.
@@ -667,13 +691,7 @@ final class Site_Products_Provider implements Records_Provider, Provides_Field_O
 	 * @throws Action_State_Exception When that run is not the account's current one any more.
 	 */
 	private function stop_preview( array $context, array $payload ): array {
-		$this->shown_run( $context, $payload );
-
-		return [
-			'requested' => 1,
-			'eligible'  => 1,
-			'skipped'   => 0,
-		];
+		return Site_Products_Run_Line::stop_preview( $this->shown_run( $context, $payload ) );
 	}
 
 	/**
@@ -695,6 +713,7 @@ final class Site_Products_Provider implements Records_Provider, Provides_Field_O
 				'accepted'  => 0,
 				'skipped'   => 1,
 				'failed'    => 0,
+				'hide_counts' => true,
 				'messages'  => [ 'action_status_failed' => $gone ],
 			];
 		}
@@ -708,6 +727,7 @@ final class Site_Products_Provider implements Records_Provider, Provides_Field_O
 			'accepted'  => 1,
 			'skipped'   => 0,
 			'failed'    => 0,
+			'hide_counts' => true,
 			'messages'  => [
 				'action_status_done'    => $text,
 				'action_status_partial' => $text,

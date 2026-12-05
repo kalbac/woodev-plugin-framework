@@ -17,6 +17,7 @@ const fs = require( 'node:fs' );
 const os = require( 'node:os' );
 const path = require( 'node:path' );
 const { expect, test } = require( '@playwright/test' );
+const { checkoutHasBeenQuiet } = require( './checkout-quiet' );
 
 /**
  * The ledger of orders the specs created, one line per order: `<id>`, or `keep:<id>` for an order cleanup must spare (the one
@@ -177,6 +178,16 @@ function optionScope() {
 			saved.clear();
 		},
 	};
+}
+
+/**
+ * Switches range-shipping's «city mode» off through an `optionScope()`. With it on, «Населённый пункт» is a short closed list
+ * without a search, and the specs that find a settlement by typing cannot run (#1823). `scope.restore()` puts it back.
+ *
+ * @param {{ set: ( name: string, value: string ) => void }} scope
+ */
+function switchCityModeOff( scope ) {
+	scope.set( 'woodev_range_rate_city_mode', 'no' );
 }
 
 /**
@@ -393,17 +404,67 @@ function requireRig() {
 	}
 }
 
-/* ------------------------------------------------------------------------------------------------------------- browser */
+/**
+ * The newest «Rate calculation failed» lines of the rig's WooCommerce logs: the framework writes there why it hid a method.
+ * Files are taken by modification time, not by the date in their name, and the lines of all of them are sorted by their
+ * leading timestamp (UTC), because each method logs into a file of its own.
+ *
+ * @returns {string}
+ */
+function recentRateFailures() {
+	const command = 'find /var/www/html/wp-content/uploads/wc-logs -name "*.log" -mtime -1 -exec grep -h "Rate calculation failed" {} + | sort | tail -n 5 | cut -c1-250';
+
+	return execFileSync( 'docker', [ 'exec', cliContainer(), 'sh', '-c', command ], { encoding: 'utf8' } ).trim();
+}
+
+/** Prints `recentRateFailures()`. Never throws: it runs while another failure is being reported. */
+function printRecentRateFailures() {
+	let lines;
+
+	try {
+		lines = recentRateFailures() || '(none in the last day)';
+	} catch ( error ) {
+		lines = `(log read failed: ${ error.message })`;
+	}
+
+	// eslint-disable-next-line no-console
+	console.log( `Recent rate failures on the rig (check the time against this run):\n${ lines }` );
+}
 
 /**
- * Waits for WooCommerce's `update_checkout` to finish: no `.blockOverlay`, then a beat of quiet. Polls — a timer here
+ * Runs an assertion about the offered shipping methods and, when it fails, prints why the rig hid a method. A live carrier that
+ * throttles («Yandex throttled the request») takes its rate away for a while, which otherwise reads as a defect (#1823). The
+ * failure itself is rethrown untouched.
+ *
+ * @param {() => (void|Promise<void>)} check
+ */
+async function explainingMissingRates( check ) {
+	try {
+		await check();
+	} catch ( error ) {
+		printRecentRateFailures();
+
+		throw error;
+	}
+}
+
+/* ------------------------------------------------------------------------------------------------------------- browser */
+
+/** How long the checkout must stay without an overlay to count as settled. */
+const QUIET_MS = 800;
+
+let settleCount = 0;
+
+/**
+ * Waits for WooCommerce's `update_checkout` to finish: no `.blockOverlay` for a continuous beat of quiet. Polls — a timer here
  * invents defects (gotcha `a-rig-measurement-on-a-timer-invents-a-defect-that-is-not-there`).
  *
  * @param {import('@playwright/test').Page} page
  */
 async function settle( page ) {
-	await page.waitForFunction( () => 0 === document.querySelectorAll( '.blockOverlay' ).length, null, { timeout: 60_000 } );
-	await page.waitForTimeout( 800 );
+	const key = `woodevE2eQuietSince${ ++settleCount }`;
+
+	await page.waitForFunction( checkoutHasBeenQuiet, { key, quietMs: QUIET_MS }, { timeout: 60_000, polling: 50 } );
 }
 
 /**
@@ -439,7 +500,7 @@ async function chosenRate( page ) {
 async function chooseShipping( page, methodId ) {
 	const radio = page.locator( `input[name^="shipping_method"][value^="${ methodId }:"]` );
 
-	await expect( radio, `Shipping method "${ methodId }" is not offered on the rig.` ).toHaveCount( 1 );
+	await explainingMissingRates( () => expect( radio, `Shipping method "${ methodId }" is not offered on the rig.` ).toHaveCount( 1 ) );
 	await radio.check();
 	await settle( page );
 }
@@ -685,6 +746,7 @@ module.exports = {
 	expectKnownDefect,
 	expectNoStaleKeys,
 	expectOnlyCarrier,
+	explainingMissingRates,
 	fillContact,
 	getOption,
 	latestOrderId,
@@ -699,6 +761,7 @@ module.exports = {
 	setInstanceEnabled,
 	settle,
 	slotValue,
+	switchCityModeOff,
 	wp,
 	wpEval,
 	zoneInstances,

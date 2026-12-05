@@ -18,14 +18,14 @@ defined( 'ABSPATH' ) || exit;
  *
  * Request time only calls {@see self::record()}: one `INSERT IGNORE`. Runners call {@see self::claim()}, which takes up
  * to a batch of due rows with one `UPDATE` that stamps a fresh token on every row it wins and then reads the batch back
- * by that token, so a partly won batch is exact (spec 6.3, 3.5). `complete()`, `retry()` and `fail()` carry the token in
- * their `WHERE`: a runner whose rows were reclaimed changes 0 rows and learns it lost them.
+ * by that token, so a partly won batch is exact (spec 6.3, 3.5). `complete()`, `retry()`, `defer()` and `fail()` carry the
+ * token in their `WHERE`: a runner whose rows were reclaimed changes 0 rows and learns it lost them.
  *
  * Not final only so that a test can interleave a second claimer between the two halves of {@see self::claim()}.
  *
  * @since 2.0.29
  */
-class Wpdb_Event_Ledger implements Event_Ledger {
+class Wpdb_Event_Ledger implements Event_Ledger, Defers_Events {
 	use \Woodev\Framework\Marketplace\Ledger\Claimable; // phpcs:ignore Universal.UseStatements.NoLeadingBackslash.LeadingBackslashFound -- The layer scanner reads a trait `use` as an import and wants the full name.
 
 	public const STATUS_NEW        = 'new';
@@ -223,6 +223,28 @@ class Wpdb_Event_Ledger implements Event_Ledger {
 			$token,
 			"status = 'retry', next_attempt_at = %s, result = %s",
 			[ $this->claim_clock( max( 0, $delay ) ), self::clip( $error ) ],
+			true
+		);
+	}
+
+	/**
+	 * Releases a claimed event as due after the delay and gives back the attempt the claim counted.
+	 *
+	 * @since 2.1.39
+	 *
+	 * @param int    $event_id Row id.
+	 * @param string $token    Claim token.
+	 * @param int    $delay    Seconds until the event is due again.
+	 * @param string $note     Why the event waits.
+	 * @return bool False when the token no longer owns the row.
+	 */
+	public function defer( int $event_id, string $token, int $delay, string $note ): bool {
+		return $this->update_if_claimed(
+			$this->table,
+			[ 'event_id' => $event_id ],
+			$token,
+			"status = 'retry', attempts = attempts - 1, next_attempt_at = %s, result = %s",
+			[ $this->claim_clock( max( 0, $delay ) ), self::clip( $note ) ],
 			true
 		);
 	}

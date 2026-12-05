@@ -76,7 +76,7 @@ gateway's `dist/` Parcel bundles are already minified and are referenced by thei
 | `Woodev_Lifecycle` | Install/upgrade routines and milestone notices |
 | `Woodev_REST_API` | Registers plugin REST API routes |
 | `Woodev_Blocks_Handler` | Declares WC Cart/Checkout block compatibility |
-| `Woodev\Framework\Setup\Setup_Wizard` | Admin onboarding wizard — neutral React-driven, opt-in via `build_setup_wizard_handler()` (WC wrapper: `Woocommerce_Setup_Wizard`) |
+| `Woodev\Framework\Setup\Setup_Wizard` | Admin onboarding wizard — neutral React-driven, opt-in via `build_setup_wizard_handler()` (WC wrapper: `Woocommerce_Setup_Wizard`). The first-install redirect never fires in the multisite network admin (#1532) |
 | `Woodev_Admin_Pages` | Plugin settings page registration |
 | `Woodev_Plugin_Compatibility` | WP/WC version helpers |
 | `Woodev_Order_Compatibility` | HPOS-compatible order data access |

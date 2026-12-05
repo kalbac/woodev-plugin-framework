@@ -9,7 +9,9 @@ namespace Woodev\Framework\Marketplace\Sync;
 
 use Woodev\Framework\Marketplace\Account\Account;
 use Woodev\Framework\Marketplace\Price\Money;
+use Woodev\Framework\Marketplace\Price\Price_Currency;
 use Woodev\Framework\Marketplace\Price\Price_Pair;
+use Woodev\Framework\Marketplace\Price\Price_Rule;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -59,32 +61,29 @@ final class Shop_Price_Writer {
 	 * @return array{regular:Money|null,sale:Money|null}|null
 	 */
 	public function restore( Account $account, \WC_Product $product, Price_Pair $remote, ?array $override, ?string &$refusal ): ?array {
+		$terms = $this->invertible_terms( $account, $product, $override, $refusal );
+
+		if ( null === $terms ) {
+			return null;
+		}
+
+		if ( $remote->price()->currency() !== $terms['currency']->target() ) {
+			/* translators: 1: currency the marketplace keeps the price in, 2: currency of the cabinet */
+			$refusal = sprintf( __( 'Маркетплейс хранит цену в другой валюте (%1$s), чем кабинет (%2$s).', 'woodev-plugin-framework' ), $remote->price()->currency(), $terms['currency']->target() );
+
+			return null;
+		}
+
 		try {
-			$terms = $this->contexts->price_terms( $account, $product );
-
-			if ( $terms['currency']->is_unresolved() ) {
-				$refusal = __( 'Валюта магазина и валюта кабинета разные, а правила валюты в профиле нет.', 'woodev-plugin-framework' );
-
-				return null;
-			}
-
-			if ( $remote->price()->currency() !== $terms['currency']->target() ) {
-				/* translators: 1: currency the marketplace keeps the price in, 2: currency of the cabinet */
-				$refusal = sprintf( __( 'Маркетплейс хранит цену в другой валюте (%1$s), чем кабинет (%2$s).', 'woodev-plugin-framework' ), $remote->price()->currency(), $terms['currency']->target() );
-
-				return null;
-			}
-
 			$restored = $this->contexts->invert( $remote->price(), $remote->old_price(), $terms['rule'], $override, $terms['currency'] );
 		} catch ( \InvalidArgumentException $e ) {
-			/* translators: %s: technical reason */
-			$refusal = sprintf( __( 'Правило цены, курс или своя цена не читаются: %s', 'woodev-plugin-framework' ), $e->getMessage() );
+			$refusal = self::unreadable_terms( $e );
 
 			return null;
 		}
 
 		if ( null === $restored ) {
-			$refusal = __( 'Цена для маркетплейса у товара задана отдельно (своя цена или поле товара) — обратный расчёт невозможен.', 'woodev-plugin-framework' );
+			$refusal = self::separate_price();
 
 			return null;
 		}
@@ -98,6 +97,62 @@ final class Shop_Price_Writer {
 		}
 
 		return $restored;
+	}
+
+	/**
+	 * The rule and currency terms to undo for a product, when the shop alone can tell that they can be undone. It reads nothing
+	 * from the marketplace, so a plan asks it before anything is queued; what depends on the marketplace's answer is for
+	 * {@see self::restore()}.
+	 *
+	 * @since 2.1.39
+	 *
+	 * @param Account                  $account  Account.
+	 * @param \WC_Product              $product  Product or variation.
+	 * @param array<string,mixed>|null $override The link's price override, null for a product with no link.
+	 * @param string|null              $refusal  Receives the sentence the merchant reads when null is returned.
+	 * @return array{rule:Price_Rule,currency:Price_Currency}|null
+	 */
+	public function invertible_terms( Account $account, \WC_Product $product, ?array $override, ?string &$refusal ): ?array {
+		try {
+			$terms = $this->contexts->price_terms( $account, $product );
+
+			if ( $terms['currency']->is_unresolved() ) {
+				$refusal = __( 'Валюта магазина и валюта кабинета разные, а правила валюты в профиле нет.', 'woodev-plugin-framework' );
+
+				return null;
+			}
+
+			// Whether a price is set apart from the shop's does not depend on its amount, so a zero price asks the question.
+			$probe = $this->contexts->invert( Money::zero( $terms['currency']->target() ), null, $terms['rule'], $override, $terms['currency'] );
+		} catch ( \InvalidArgumentException $e ) {
+			$refusal = self::unreadable_terms( $e );
+
+			return null;
+		}
+
+		if ( null === $probe ) {
+			$refusal = self::separate_price();
+
+			return null;
+		}
+
+		return $terms;
+	}
+
+	/**
+	 * @return string Why a price set apart from the shop's cannot be loaded.
+	 */
+	private static function separate_price(): string {
+		return __( 'Цена для маркетплейса у товара задана отдельно (своя цена или поле товара) — обратный расчёт невозможен.', 'woodev-plugin-framework' );
+	}
+
+	/**
+	 * @param \InvalidArgumentException $e What could not be read.
+	 * @return string Why a price cannot be loaded.
+	 */
+	private static function unreadable_terms( \InvalidArgumentException $e ): string {
+		/* translators: %s: technical reason */
+		return sprintf( __( 'Правило цены, курс или своя цена не читаются: %s', 'woodev-plugin-framework' ), $e->getMessage() );
 	}
 
 	/**
