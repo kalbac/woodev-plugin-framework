@@ -1417,6 +1417,8 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Method' ) ) :
 				\Woodev_API_Request_Purpose::RATES,
 				function () use ( $package ): ?Shipping_Rate {
 
+					$package = $this->package_in_shop_currency( $package );
+
 					$packed = $this->supports_box_packing()
 						? $this->pack_package( $package )
 						: null;
@@ -1759,7 +1761,12 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Method' ) ) :
 		 * or the WooCommerce-aware packer is unavailable; rate without dimensional
 		 * data in that case.
 		 *
+		 * The package amounts are in the SHOP currency even while the buyer pays in another one
+		 * ({@see Shop_Currency}), and the cost the rate carries must be in it too. The products on the lines are the
+		 * exception: their prices answer in the active currency.
+		 *
 		 * @since 2.0.0
+		 * @since 2.1.39 The package amounts are brought back to the shop currency.
 		 *
 		 * @param array                      $package Package data.
 		 * @param \Woodev_Packer_Result|null $packed  Packed parcels, or null (see above).
@@ -2611,6 +2618,19 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Method' ) ) :
 		}
 
 		/**
+		 * The package a method calculates with: its amounts in the shop currency ({@see Shop_Currency}).
+		 *
+		 * The admin order wizard's package is left alone: it is built from an order, not from a buyer's cart, so the
+		 * currency active in the manager's request says nothing about its amounts.
+		 *
+		 * @param array $package WooCommerce shipping package.
+		 * @return array
+		 */
+		private function package_in_shop_currency( array $package ): array {
+			return $this->admin_rate_calculation ? $package : Shop_Currency::package( $package );
+		}
+
+		/**
 		 * Whether the order amount of `$package` is inside the merchant's bounds; an amount equal to a bound is inside.
 		 *
 		 * The amount is {@see self::price_order_amount()}: the same one the markup and the free-shipping threshold use,
@@ -2624,7 +2644,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Method' ) ) :
 		 */
 		private function order_amount_within_limits( array $package ): bool {
 
-			$amount = $this->price_order_amount( $package );
+			$amount = $this->price_order_amount( $this->package_in_shop_currency( $package ) );
 			$min    = $this->get_min_order_amount();
 			$max    = $this->get_max_order_amount();
 

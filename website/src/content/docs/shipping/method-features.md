@@ -43,6 +43,18 @@ The last step rounds the customer's cost to two decimals, a half going up (`191.
 
 The order amount that free delivery, a percentage markup and the [order-amount limits](#order-amount-limits) are measured on is the cart subtotal less the coupon discounts — the way WooCommerce's own Free shipping measures it. With prices shown including tax, the tax on the discount is taken off too. It is the same amount with a coupon and without one. The one exception is the free-delivery threshold, which the merchant can switch to the subtotal before discounts (see below).
 
+### A buyer who pays in another currency
+
+A multi-currency plugin puts the buyer's currency on the shipping package, while the merchant's threshold, limits and markup are in the shop currency, and the plugin converts the finished rate afterwards. So while the active currency (`get_woocommerce_currency()`) differs from the shop's `woocommerce_currency` option, the framework brings the package amounts back to the shop currency before it calculates: `contents_cost`, `cart_subtotal` and the money values of every `contents` line. Your `rate_package()` receives that package. Read amounts from it and return the cost in the shop currency. The products on the lines still answer `get_price()` in the buyer's currency, and so do the totals of an order placed in it.
+
+FOX — Currency Switcher works without any code. For another plugin, convert the amount yourself:
+
+```php
+add_filter( 'woodev_shipping_amount_in_shop_currency', function ( float $converted, float $buyer_amount ): float {
+	return my_currency_to_shop_currency( $buyer_amount );
+}, 10, 2 );
+```
+
 ```php
 <?php
 // In the constructor of your method, before parent::__construct():

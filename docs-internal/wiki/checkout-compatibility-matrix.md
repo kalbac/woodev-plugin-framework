@@ -52,8 +52,9 @@ never happens. See [the gotcha](../gotchas/a-partial-country-locale-entry-stops-
 | A gateway that lists the buyer's currency | offered, receives an order in that currency | rig |
 | T-Bank instalments plugin with a non-RUB buyer currency | v2 is RUB-only by [its spec](../specs/2026-10-27-tbank-v2-plugin-design.md) (D11), so the gateway should be hidden; its code was not on the machine | code (spec) |
 | WooCommerce core free shipping minimum | converted correctly | rig |
-| Framework "free shipping from" threshold | **broken** — shop-currency threshold compared with a buyer-currency amount (#2183) | rig |
-| Percentage markup on the order amount, min/max order amounts, amounts a carrier reads from the package (declared value) | same buyer-currency amounts reach them (#2183) | code; only the package amount itself was seen on the rig |
+| Framework "free shipping from" threshold | was broken (shop-currency threshold against a buyer-currency amount); fixed in #2183: the method calculates on a package converted back to the shop currency (`Shop_Currency`) | rig (bug); unit tests, and the converter against real FOX 1.5.8 in a throwaway Playground (fix) |
+| Percentage markup on the order amount, min/max order amounts, amounts a carrier reads from the package (declared value) | same cause, fixed by the same conversion (#2183) | unit tests |
+| Export of an order placed in another currency (declared value, item prices, cash on delivery) | amounts stay in the order currency (#2209) | code |
 | Fixed-amount shipping modes, geolocation, other currency modes, paid features | — | not checked |
 
 ## WooCommerce Subscriptions (core library 8.2.0 only)

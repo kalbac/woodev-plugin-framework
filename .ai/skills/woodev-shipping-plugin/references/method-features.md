@@ -97,6 +97,14 @@ account and the calculator returned nothing for every tariff, so the method vani
 retries once without the refused service, remembers it for 24 h, writes an order note and an admin notice
 (`Cdek_Refused_Services`, `Cdek_Service_Rules` in the plugin; s167). Encode documented incompatibilities in your own rules class.
 
+## Currency of the package (#2183, 2.1.39)
+
+`rate_package()` gets its package amounts (`contents_cost`, `cart_subtotal`, the lines' money keys) in the SHOP
+currency even when a multi-currency plugin lets the buyer pay in another one (`Shop_Currency`: FOX out of the box,
+others through `woodev_shipping_amount_in_shop_currency`). Return the cost in the shop currency. Do not read
+`WC()->cart` totals or `$line['data']->get_price()` for money in a quote: those stay in the buyer's currency. An
+ORDER placed in a foreign currency keeps its totals in it; the framework does not convert them for export.
+
 ## The merchant price options every calculated-rate method offers
 
 A merchant expects the SAME price controls in every carrier's method settings. Forgotten twice — Yandex, then Russian Post
