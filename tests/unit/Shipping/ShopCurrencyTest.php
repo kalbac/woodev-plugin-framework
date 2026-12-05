@@ -343,6 +343,94 @@ final class ShopCurrencyTest extends TestCase {
 	}
 
 	/**
+	 * The conversion moves while the buyer's package and currency stay the same.
+	 *
+	 * @return array<string, array{0: string}>
+	 */
+	public function converters(): array {
+		return [
+			'FOX changes its rate'            => [ 'fox' ],
+			'a site converter changes answer' => [ 'site' ],
+		];
+	}
+
+	/**
+	 * At 80 roubles a dollar the 12.50 cart is 1000 and pays; at 100 it is 1250 and ships free. A rate cached
+	 * for the first conversion must not answer for the second, while an unchanged conversion still hits the cache.
+	 *
+	 * @dataProvider converters
+	 *
+	 * @param string $converter which converter is hooked.
+	 * @return void
+	 */
+	public function test_a_cached_rate_does_not_survive_a_changed_conversion( string $converter ): void {
+		$transients = [];
+
+		Functions\when( 'get_transient' )->alias(
+			static function ( $key ) use ( &$transients ) {
+				return $transients[ $key ] ?? false;
+			}
+		);
+		Functions\when( 'set_transient' )->alias(
+			static function ( $key, $value ) use ( &$transients ): bool {
+				$transients[ $key ] = $value;
+
+				return true;
+			}
+		);
+
+		$this->active_currency = 'USD';
+
+		$convert_at = function ( float $roubles ) use ( $converter ): void {
+			if ( 'fox' === $converter ) {
+				$this->hook_fox( 1 / $roubles );
+			} else {
+				$this->hook_site_converter( static fn( $converted, $buyer_amount ) => $buyer_amount * $roubles );
+			}
+		};
+		$quote      = function (): array {
+			$method = $this->method( [ Shipping_Method::FEATURE_FREE_SHIPPING, Shipping_Method::FEATURE_RATE_CACHE ], [ 'free_cost' => '1100' ] );
+
+			return [ $this->cost( $method, $this->package( 12.5 ) ), [] !== $method->rated_package ];
+		};
+
+		$convert_at( 80 );
+
+		$this->assertSame( [ 100.0, true ], $quote() );
+		$this->assertSame( [ 100.0, false ], $quote(), 'the same conversion is served from the cache' );
+
+		$convert_at( 100 );
+
+		$this->assertSame( [ 0.0, true ], $quote() );
+	}
+
+	/**
+	 * A shop-currency buyer keeps the key an installed site already has.
+	 *
+	 * @return void
+	 */
+	public function test_only_a_converted_package_adds_to_the_rate_cache_key(): void {
+		$method = $this->method( [ Shipping_Method::FEATURE_RATE_CACHE ] );
+
+		$this->hook_fox( 0.0125 );
+
+		$this->assertArrayNotHasKey( 'shop_amounts', $method->get_rate_cache_context( $this->package( 1000 ) ) );
+
+		$this->active_currency = 'USD';
+
+		$this->assertSame(
+			[
+				'package' => [
+					'contents_cost' => 1000.0,
+					'cart_subtotal' => 1000.0,
+				],
+				'lines'   => [ 'line' => [ 'line_total' => 1000.0 ] ],
+			],
+			$method->get_rate_cache_context( $this->package( 12.5 ) )['shop_amounts']
+		);
+	}
+
+	/**
 	 * The admin order wizard prices an order's lines; the currency of the manager's own request says nothing
 	 * about them.
 	 *

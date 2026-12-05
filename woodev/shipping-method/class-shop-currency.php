@@ -76,6 +76,32 @@ if ( ! class_exists( __NAMESPACE__ . '\\Shop_Currency' ) ) :
 		}
 
 		/**
+		 * The money values of a package and of its lines, for the rate-cache key.
+		 *
+		 * @since 2.1.40
+		 *
+		 * @param array $package WooCommerce shipping package.
+		 * @return array{package: array<string, mixed>, lines: array<int|string, array<string, mixed>>} lines in key order.
+		 */
+		public static function money_values( array $package ): array {
+			$lines    = [];
+			$contents = isset( $package['contents'] ) && is_array( $package['contents'] ) ? $package['contents'] : [];
+
+			foreach ( $contents as $key => $line ) {
+				if ( is_array( $line ) ) {
+					$lines[ $key ] = array_intersect_key( $line, array_flip( self::LINE_AMOUNTS ) );
+				}
+			}
+
+			ksort( $lines );
+
+			return [
+				'package' => array_intersect_key( $package, array_flip( self::PACKAGE_AMOUNTS ) ),
+				'lines'   => $lines,
+			];
+		}
+
+		/**
 		 * Whether anything is hooked that can convert an amount; without it there is nothing to ask about.
 		 *
 		 * @return bool

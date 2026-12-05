@@ -1761,9 +1761,10 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Method' ) ) :
 		 * or the WooCommerce-aware packer is unavailable; rate without dimensional
 		 * data in that case.
 		 *
-		 * The package amounts are in the SHOP currency even while the buyer pays in another one
-		 * ({@see Shop_Currency}), and the cost the rate carries must be in it too. The products on the lines are the
-		 * exception: their prices answer in the active currency.
+		 * CONTRACT: the package amounts are in the SHOP currency even while the buyer pays in another one
+		 * ({@see Shop_Currency}). A carrier asked to quote in a currency must be asked for the shop currency
+		 * (`get_option( 'woocommerce_currency' )`, never `get_woocommerce_currency()`), and the cost the rate carries
+		 * must be in it. The products on the lines are the exception: their prices answer in the active currency.
 		 *
 		 * @since 2.0.0
 		 * @since 2.1.40 The package amounts are brought back to the shop currency.
@@ -3357,6 +3358,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Method' ) ) :
 		 *               by the `cod` flag unless the method declared {@see self::FEATURE_GATEWAY_DEPENDENT_PRICE}.
 		 *               The instance settings are the saved row, not the array WooCommerce writes into on read.
 		 * @since 2.1.39 With `woocommerce_shipping_{id}_instance_option` hooked, the filtered settings are keyed too.
+		 * @since 2.1.40 While the buyer pays in another currency, the converted shop-currency amounts are keyed too.
 		 *
 		 * @param array $package WooCommerce shipping package.
 		 *
@@ -3369,6 +3371,14 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Method' ) ) :
 			$context['method']   = (string) $this->get_id();
 			$context['instance'] = property_exists( $this, 'instance_id' ) ? (int) $this->instance_id : 0;
 			$context['settings'] = $this->saved_instance_settings();
+
+			// the same buyer-currency amounts convert differently once the exchange rate moves, so the amounts the rate
+			// is calculated with are keyed too; a package that is not converted leaves the key what it was
+			$calculated = $this->package_in_shop_currency( $package );
+
+			if ( $calculated !== $package ) {
+				$context['shop_amounts'] = Shop_Currency::money_values( $calculated );
+			}
 
 			// a shop filter may answer a setting differently per buyer; without one the key stays what it was
 			$filtered = $this->filtered_instance_settings( $context['settings'] );

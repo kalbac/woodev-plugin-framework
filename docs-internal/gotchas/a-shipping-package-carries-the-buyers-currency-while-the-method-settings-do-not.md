@@ -20,6 +20,11 @@ $free = (float) $package['cart_subtotal'] > $threshold;
 $package = Shop_Currency::package( $package );
 ```
 
+- **Carrier contract:** amounts arrive in the shop currency, so quote in it: a calculator currency comes from
+  `get_option( 'woocommerce_currency' )`, not `get_woocommerce_currency()`. The CDEK v2 rate service picked the
+  latter when the review of PR #2210 read it; it breaks once that plugin bundles a framework with the conversion.
+- The raw package and the currency code do not identify the conversion, so the rate-cache key carries the converted
+  amounts (`shop_amounts`); without them a moved exchange rate hits a stale rate.
 - The framework converts inside the method only. Rewriting the package on `woocommerce_cart_shipping_packages`
   would make the multi-currency plugin convert it a second time for core Free shipping.
 - FOX publishes `woocs_back_convert_price`; pass `true` as the second argument, or its display-only mode (amounts
