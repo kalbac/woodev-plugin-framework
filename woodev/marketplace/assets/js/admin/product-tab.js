@@ -11,6 +11,9 @@
 
 	var settings   = window.woodevMarketplaceProduct || { texts: {} };
 	var CONFIRM_MS = 5000;
+
+	/** Reading time of one character of a long question, which stays longer than the shortest window. */
+	var CONFIRM_MS_PER_CHAR = 70;
 	// The whole body of WordPress's own refusal in `admin-ajax.php`, by its HTTP status: 400 is nobody to handle the request
 	// (a signed-out session), 403 a refused nonce. The same body with another status is not WordPress's.
 	var BARE_REFUSALS = { 400: '0', 403: '-1' };
@@ -55,10 +58,11 @@
 	 *
 	 * @param {jQuery} $button The button.
 	 * @param {jQuery} $result The result line of the block.
+	 * @param {string} [asked] The question, when it is not the button's `data-confirm`.
 	 * @return {boolean} True when the second click came in time.
 	 */
-	function confirmed( $button, $result ) {
-		var question = $button.data( 'confirm' );
+	function confirmed( $button, $result, asked ) {
+		var question = undefined === asked ? $button.data( 'confirm' ) : asked;
 
 		if ( ! question || $button.data( 'armed' ) ) {
 			return true;
@@ -75,7 +79,7 @@
 						$result.text( '' );
 					}
 				},
-				CONFIRM_MS
+				Math.max( CONFIRM_MS, String( question ).length * CONFIRM_MS_PER_CHAR )
 			)
 		);
 
@@ -536,7 +540,7 @@
 			event.preventDefault();
 
 			// The result line is shared by the buttons around it: whatever is armed elsewhere loses its prompt now.
-			$scope.find( '[data-woodev-mp-vop]' ).not( $button ).each(
+			$scope.find( '[data-woodev-mp-vop], .woodev-mp-variants__apply' ).not( $button ).each(
 				function () {
 					disarm( $( this ) );
 				}
@@ -564,7 +568,8 @@
 		'click',
 		'.woodev-mp-variants__apply',
 		function () {
-			var $table   = $( this ).closest( '.woodev-mp-variants' );
+			var $apply   = $( this );
+			var $table   = $apply.closest( '.woodev-mp-variants' );
 			var $select  = $table.find( '.woodev-mp-variants__select' );
 			var $result  = $table.find( '.woodev-mp-result' ).first();
 			var ticked   = $table.find( '.woodev-mp-variants__check:checked' ).map(
@@ -573,17 +578,52 @@
 				}
 			).get();
 
+			// The result line is shared: a question a row button asked is gone once this button writes to it.
+			$table.find( '[data-woodev-mp-vop]' ).each(
+				function () {
+					disarm( $( this ) );
+				}
+			);
+
 			if ( ! $select.val() ) {
+				disarm( $apply );
 				$result.addClass( 'woodev-mp-result--error' ).text( settings.texts.pickAction );
 				return;
 			}
 
 			if ( ! ticked.length ) {
+				disarm( $apply );
 				$result.addClass( 'woodev-mp-result--error' ).text( settings.texts.pickVariants );
 				return;
 			}
 
-			runOnVariations( { source: $table, action: $select.val(), variations: ticked, $result: $result, $controls: $( this ) } );
+			// «Снять связь» asks twice here too, as the buttons of a row do.
+			if ( 'detach' === $select.val() && ! confirmed( $apply, $result, $apply.data( 'confirm-detach' ) ) ) {
+				return;
+			}
+
+			disarm( $apply );
+			runOnVariations( { source: $table, action: $select.val(), variations: ticked, $result: $result, $controls: $apply } );
+		}
+	);
+
+	// Another action was chosen: the question «Применить» asked is no longer about it.
+	$( document ).on(
+		'change',
+		'.woodev-mp-variants__select',
+		function () {
+			var $table  = $( this ).closest( '.woodev-mp-variants' );
+			var $apply  = $table.find( '.woodev-mp-variants__apply' );
+			var $result = $table.find( '.woodev-mp-result' ).first();
+
+			if ( ! $apply.data( 'armed' ) ) {
+				return;
+			}
+
+			disarm( $apply );
+			if ( $result.text() === String( $apply.data( 'confirm-detach' ) ) ) {
+				$result.text( '' );
+			}
 		}
 	);
 

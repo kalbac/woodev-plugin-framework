@@ -10,6 +10,7 @@ namespace Woodev\Framework\Marketplace\Admin\Product;
 use Woodev\Framework\Marketplace\Account\Account;
 use Woodev\Framework\Marketplace\Admin\Pages\Products\Product_Action_Parts;
 use Woodev\Framework\Marketplace\Admin\Pages\Products\Site_Products_Bulk;
+use Woodev\Framework\Marketplace\Admin\Shared\Detach_Warning_Text;
 use Woodev\Framework\Marketplace\Admin\Shared\Link_Note;
 use Woodev\Framework\Marketplace\Price\Price_Override;
 
@@ -76,6 +77,13 @@ final class Panel_View {
 	private $warehouses;
 
 	/**
+	 * The adapter's warning of taking a link off, '' for the framework's.
+	 *
+	 * @var string
+	 */
+	private $detach_warning;
+
+	/**
 	 * Creates the view.
 	 *
 	 * @since 2.1.2
@@ -86,8 +94,10 @@ final class Panel_View {
 	 * @param bool         $renames  Whether the adapter changes the article of a sent card ({@see \Woodev\Framework\Marketplace\Flows\Offer_Id_Renamer}).
 	 * @param string       $read_only_article The adapter's sentence for an article that is not typed at the product ({@see Read_Only_Article}), '' for an editable one.
 	 * @param bool         $warehouses Whether the marketplace has warehouses; false speaks of none. Added in 2.1.36.
+	 * @param string       $detach_warning The adapter's warning of taking a link off ({@see Detach_Warning_Text}), '' for the framework's. Added in 2.1.43.
 	 */
-	public function __construct( Screen_Names $names, bool $oversize = false, bool $prices = true, bool $renames = false, string $read_only_article = '', bool $warehouses = true ) {
+	public function __construct( Screen_Names $names, bool $oversize = false, bool $prices = true, bool $renames = false, string $read_only_article = '', bool $warehouses = true, string $detach_warning = '' ) {
+		$this->detach_warning    = $detach_warning;
 		$this->names             = $names;
 		$this->oversize          = $oversize;
 		$this->prices            = $prices;
@@ -411,11 +421,12 @@ final class Panel_View {
 			}
 
 			printf(
-				'<label class="screen-reader-text" for="%1$s">%2$s</label><select id="%1$s" class="woodev-mp-variants__select">%3$s</select> <button type="button" class="button woodev-mp-variants__apply">%4$s</button>',
+				'<label class="screen-reader-text" for="%1$s">%2$s</label><select id="%1$s" class="woodev-mp-variants__select">%3$s</select> <button type="button" class="button woodev-mp-variants__apply" data-confirm-detach="%5$s">%4$s</button>',
 				esc_attr( $id ),
 				esc_html__( 'Действие над отмеченными вариантами', 'woodev-plugin-framework' ),
 				$options, // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped above.
-				esc_html__( 'Применить', 'woodev-plugin-framework' )
+				esc_html__( 'Применить', 'woodev-plugin-framework' ),
+				esc_attr( $this->confirmations()['detach'] )
 			);
 		}
 
@@ -1041,7 +1052,7 @@ final class Panel_View {
 	private function confirmations(): array {
 		return [
 			'archive' => sprintf( /* translators: %s: marketplace name. */ __( 'Точно архивировать на %s? Нажмите ещё раз.', 'woodev-plugin-framework' ), $this->names->name() ),
-			'detach'  => __( 'Точно снять связь? Нажмите ещё раз.', 'woodev-plugin-framework' ),
+			'detach'  => sprintf( /* translators: %s: warning sentences about what stays on the marketplace. */ __( 'Точно снять связь? %s Нажмите ещё раз.', 'woodev-plugin-framework' ), Detach_Warning_Text::text( $this->detach_warning, $this->names->name() ) ),
 		];
 	}
 
@@ -1223,7 +1234,7 @@ final class Panel_View {
 		return [
 			'export'  => __( 'Проверит товар и поставит его в очередь на отправку на маркетплейс. Результат появится в состоянии выше через минуту-две.', 'woodev-plugin-framework' ),
 			'archive' => __( 'Остаток карточки на маркетплейсе станет нулевым, и карточка уйдёт в архив. Товар на сайте не меняется.', 'woodev-plugin-framework' ),
-			'detach'  => __( 'Сайт забудет связь с карточкой маркетплейса. Сама карточка не удаляется и не меняется.', 'woodev-plugin-framework' ),
+			'detach'  => __( 'Сайт забудет связь с карточкой маркетплейса. Сама карточка не удаляется и не меняется.', 'woodev-plugin-framework' ) . ' ' . Detach_Warning_Text::text( $this->detach_warning, $this->names->name() ),
 		];
 	}
 

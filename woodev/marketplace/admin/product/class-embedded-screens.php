@@ -14,6 +14,7 @@ use Woodev\Framework\Marketplace\Admin\Order\Cancel_Ajax;
 use Woodev\Framework\Marketplace\Admin\Order\Order_Canceller;
 use Woodev\Framework\Marketplace\Admin\Pages\Products\Site_Products_Bulk;
 use Woodev\Framework\Marketplace\Admin\Pages\Products\Site_Products_Module;
+use Woodev\Framework\Marketplace\Admin\Shared\Detach_Warning_Text;
 use Woodev\Framework\Marketplace\Admin\Shared\Link_Notes;
 use Woodev\Framework\Marketplace\Admin\Shared\Posting_Action_Gate;
 use Woodev\Framework\Marketplace\Capabilities\Capability;
@@ -275,7 +276,7 @@ final class Embedded_Screens {
 			$accounts,
 			$links,
 			new Panel_Reader( $links, $contexts, $adapter->export_facts(), $validator, $mappings, $warehouses, $store, $accounts, $license, Logging::for_plugin( $plugin ), $pinned, $adapter->article_policy(), $facts, null, null !== $renames, new Article_Display( $adapter instanceof Sellable_Units ? $adapter : null, new Wpdb_Card_Store( $db, $table( 'cards' ), $table( 'links' ), Uninstaller::option_prefix( $plugin->get_id() ) ) ), $adapter instanceof Link_Notes ? $adapter : null, $model ),
-			new Panel_View( $names, $facts->supports_oversize(), null !== $adapter->price_pusher(), null !== $renames, $read_only_article, $model->has_warehouses() ),
+			new Panel_View( $names, $facts->supports_oversize(), null !== $adapter->price_pusher(), null !== $renames, $read_only_article, $model->has_warehouses(), Detach_Warning_Text::own( $adapter ) ),
 			new Link_Settings_Writer( $links, $intents, $mappings, $warehouses, $stock, $pinned, $renames, '' !== $read_only_article ),
 			new Link_Form_Input( $pinned ),
 			new Export_Service( $links, $contexts, new Export_Scheduler( $job_names ), $adapter->export_facts(), $validator ),

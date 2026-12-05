@@ -282,7 +282,7 @@ final class Orders_Analytics_Query {
 	 * @param int[]    $accounts Account ids.
 	 * @param string[] $statuses The marketplace statuses that wait on the shop (packing, shipping).
 	 * @param string   $before   GMT `Y-m-d H:i:s`: a posting that has waited since before it is stuck.
-	 * @return array{count:int,items:array<int,array{account:int,posting:string,order_id:int,status:string,waiting_since:string}>}
+	 * @return array{count:int,items:array<int,array{account:int,posting:string,member_ids:string[],order_id:int,status:string,waiting_since:string}>} `posting` is the registry key; `member_ids` since 2.1.43.
 	 */
 	public function stuck( array $accounts, array $statuses, string $before ): array {
 		if ( [] === $accounts || [] === $statuses ) {
@@ -304,7 +304,7 @@ final class Orders_Analytics_Query {
 		}
 
 		$rows = $this->run(
-			'SELECT pg.account_id AS account, pg.external_key AS posting, pg.wc_order_id AS order_id, pg.status_raw AS status, ' . self::WAITING_SINCE . ' AS waiting_since'
+			'SELECT pg.account_id AS account, pg.external_key AS posting, pg.members AS members, pg.wc_order_id AS order_id, pg.status_raw AS status, ' . self::WAITING_SINCE . ' AS waiting_since'
 			. ' FROM ' . $this->from_sql() . ' WHERE ' . $where . ' ORDER BY waiting_since ASC, pg.external_key ASC'
 			. $this->db->prepare( ' LIMIT %d', self::STUCK_LIMIT )
 		);
@@ -316,6 +316,7 @@ final class Orders_Analytics_Query {
 					return [
 						'account'       => (int) $row['account'],
 						'posting'       => (string) $row['posting'],
+						'member_ids'    => Site_Orders_Reader::member_ids( $row['members'] ?? null ),
 						'order_id'      => (int) $row['order_id'],
 						'status'        => (string) $row['status'],
 						'waiting_since' => (string) $row['waiting_since'],
