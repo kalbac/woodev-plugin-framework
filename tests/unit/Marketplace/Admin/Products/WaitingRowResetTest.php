@@ -15,6 +15,8 @@ use Woodev\Framework\Marketplace\Admin\Pages\Products\Site_Products_Activity;
 use Woodev\Framework\Marketplace\Admin\Pages\Products\Site_Products_Bulk;
 use Woodev\Framework\Marketplace\Admin\Pages\Products\Site_Products_Definition;
 use Woodev\Framework\Marketplace\Data\Link_Record;
+use Woodev\Framework\Marketplace\Diagnostics\Sync_Reason;
+use Woodev\Framework\Marketplace\Price\Price_Refusal;
 use Woodev\Framework\Marketplace\Stock\Sync_State_Store;
 use Woodev\Tests\Unit\Marketplace\Data\Support\Sqlite_Tables;
 use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace\Scripted_Releasing_Lifecycle;
@@ -85,8 +87,12 @@ final class WaitingRowResetTest extends Products_Test_Case {
 		$this->assertSame( 'running', $unchanged['state'], 'An adapter that did not opt in is unchanged.' );
 		$this->assertArrayNotHasKey( 'keeps_row_open', $unchanged );
 
+		// The queues clear the deadline when a send starts; one still set, even a passed one, is a send that has not started.
 		$this->db->query( $this->db->prepare( 'UPDATE %i SET next_attempt_at = %s WHERE link_id = %d', Sqlite_Tables::table( 'sync_state' ), gmdate( 'Y-m-d H:i:s', $this->now - 5 ), $link_id ) );
-		$this->assertSame( 'running', $this->send_process( 10, true )['state'], 'A deadline that has passed: the send is running again.' );
+		$this->assertSame( 'waiting', $this->send_process( 10, true )['state'], 'A deadline that passed but whose send has not started still waits.' );
+
+		$this->db->query( $this->db->prepare( 'UPDATE %i SET next_attempt_at = NULL WHERE link_id = %d', Sqlite_Tables::table( 'sync_state' ), $link_id ) );
+		$this->assertSame( 'running', $this->send_process( 10, true )['state'], 'No deadline: it is being sent.' );
 	}
 
 	public function test_a_row_that_waits_only_to_resend_stock_offers_no_card_reset(): void {
@@ -103,13 +109,72 @@ final class WaitingRowResetTest extends Products_Test_Case {
 		$this->assertNotContains( Site_Products_Bulk::RESET_ROW, array_column( $row['actions'], 'id' ) );
 	}
 
+	public function test_a_price_that_waits_for_its_next_try_leaves_its_row_usable_without_a_card_reset(): void {
+		Functions\when( 'get_edit_post_link' )->justReturn( '' );
+
+		$this->open = true;
+		$link_id    = (int) $this->link_of( 10 )->link_id();
+		$this->intents()->record( $this->account_id, $link_id, 0, Sync_State_Store::KIND_PRICE, [ 'price' => '120.00' ] );
+		$this->db->query( $this->db->prepare( 'UPDATE %i SET in_flight_rev = pending_rev, in_flight_payload = pending_payload, next_attempt_at = %s WHERE link_id = %d', Sqlite_Tables::table( 'sync_state' ), gmdate( 'Y-m-d H:i:s', $this->now + 120 ), $link_id ) );
+
+		$row     = $this->provider()->get_activity( $this->context(), [ $this->row_id( 10 ) ] )['rows'][0];
+		$process = $row['activity']['processes'][0];
+
+		$this->assertSame( 'Отправка цены', $process['label'] );
+		$this->assertSame( 'waiting', $process['state'] );
+		$this->assertTrue( $process['keeps_row_open'] );
+		$this->assertNotContains( Site_Products_Bulk::RESET_ROW, array_column( $row['actions'], 'id' ) );
+	}
+
+	public function test_a_held_or_refused_price_keeps_its_reason_whatever_its_deadline(): void {
+		$link_id = (int) $this->link_of( 10 )->link_id();
+		$this->intents()->record( $this->account_id, $link_id, 0, Sync_State_Store::KIND_PRICE, [ 'price' => '120.00' ] );
+		$later = gmdate( 'Y-m-d H:i:s', $this->now + 120 );
+
+		// A held pair may keep the snapshot of an expired upload; a refused one has none.
+		foreach ( [ Sync_Reason::PRICE_GROUP_DIFFERS => true, Price_Refusal::REFUSED => false ] as $code => $snapshot ) {
+			$this->db->query( $this->db->prepare( 'UPDATE %i SET in_flight_rev = ' . ( $snapshot ? 'pending_rev' : 'NULL' ) . ', in_flight_payload = ' . ( $snapshot ? 'pending_payload' : 'NULL' ) . ', error_code = %s, last_error = %s, next_attempt_at = %s WHERE link_id = %d', Sqlite_Tables::table( 'sync_state' ), $code, 'held', $later, $link_id ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Fixed fragments.
+
+			$process = $this->send_process( 10, true );
+
+			$this->assertSame( 'failed', $process['state'], $code );
+			$this->assertArrayNotHasKey( 'keeps_row_open', $process );
+			$this->assertStringNotContainsString( 'повторим', $process['text'] );
+		}
+
+		$this->db->query( $this->db->prepare( 'UPDATE %i SET error_code = %s WHERE link_id = %d', Sqlite_Tables::table( 'sync_state' ), Price_Refusal::EXPIRED, $link_id ) );
+		$this->assertSame( 'waiting', $this->send_process( 10, true )['state'], 'An expired upload may wait for its next try.' );
+	}
+
+	public function test_a_send_tried_as_often_as_allowed_is_failed_not_waiting(): void {
+		$link_id = (int) $this->link_of( 10 )->link_id();
+		$later   = gmdate( 'Y-m-d H:i:s', $this->now + 1800 );
+
+		$this->intents()->record( $this->account_id, $link_id, 22, Sync_State_Store::KIND_STOCK, [ 'stock' => 4 ] );
+		$this->db->query( $this->db->prepare( 'UPDATE %i SET in_flight_rev = pending_rev, in_flight_payload = pending_payload, attempts = 3, last_error = %s, next_attempt_at = %s WHERE link_id = %d', Sqlite_Tables::table( 'sync_state' ), 'HTTP 500', $later, $link_id ) );
+
+		$this->assertSame( 'waiting', $this->send_process( 10, true, [ 'stock' => 5 ] )['state'], 'Attempts are left.' );
+		$this->assertSame( 'failed', $this->send_process( 10, true, [ 'stock' => 3 ] )['state'] );
+		$this->assertSame( 'running', $this->send_process( 10, false, [ 'stock' => 3 ] )['state'], 'An adapter that did not opt in is unchanged.' );
+
+		$this->db->query( $this->db->prepare( 'DELETE FROM %i WHERE link_id = %d', Sqlite_Tables::table( 'sync_state' ), $link_id ) );
+		$this->intents()->record( $this->account_id, $link_id, 0, Sync_State_Store::KIND_PRICE, [ 'price' => '120.00' ] );
+		$this->db->query( $this->db->prepare( 'UPDATE %i SET in_flight_rev = pending_rev, in_flight_payload = pending_payload, attempts = 3, last_error = %s, next_attempt_at = %s WHERE link_id = %d', Sqlite_Tables::table( 'sync_state' ), 'HTTP 500', $later, $link_id ) );
+
+		$this->assertSame( 'failed', $this->send_process( 10, true, [ 'price' => 3 ] )['state'] );
+
+		$this->db->query( $this->db->prepare( 'UPDATE %i SET pending_rev = pending_rev + 1 WHERE link_id = %d', Sqlite_Tables::table( 'sync_state' ), $link_id ) );
+		$this->assertSame( 'waiting', $this->send_process( 10, true, [ 'price' => 3 ] )['state'], 'A newer price starts its own count.' );
+	}
+
 	/**
 	 * @param int  $product_id Product.
 	 * @param bool $open       Whether the adapter opted in.
+	 * @param array<string,int> $caps  Attempt caps.
 	 * @return array<string,mixed> The first process of the product's row.
 	 */
-	private function send_process( int $product_id, bool $open ): array {
-		$activity = new Site_Products_Activity( $this->ledger(), $this->db, Sqlite_Tables::table( 'sync_state' ), Sqlite_Tables::table( 'accounts' ), $this->clock(), null, null, $open );
+	private function send_process( int $product_id, bool $open, array $caps = [] ): array {
+		$activity = new Site_Products_Activity( $this->ledger(), $this->db, Sqlite_Tables::table( 'sync_state' ), Sqlite_Tables::table( 'accounts' ), $this->clock(), null, null, $open, $caps );
 		$link     = $this->link_of( $product_id );
 
 		return $activity->for_offers( $this->account_id, [ $product_id => [ 'link_id' => $link->link_id(), 'card_state' => $link->card_state() ] ] )[ $product_id ]['processes'][0];

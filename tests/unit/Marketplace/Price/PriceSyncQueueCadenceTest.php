@@ -9,6 +9,7 @@ namespace Woodev\Tests\Unit\Marketplace\Price;
 
 use PHPUnit\Framework\TestCase;
 use Woodev\Framework\Marketplace\Governor\Sync_Cadence;
+use Woodev\Framework\Marketplace\Price\Price_Intent;
 use Woodev\Framework\Marketplace\Price\Price_Sync_Queue;
 use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace_Adapter;
 use Woodev\Tests\Unit\Marketplace\Support\Sqlite_Schema;
@@ -102,6 +103,24 @@ final class PriceSyncQueueCadenceTest extends TestCase {
 		}
 
 		return $ids;
+	}
+
+	/**
+	 * A send that starts is no longer waiting for its deadline (#2255).
+	 *
+	 * @return void
+	 */
+	public function test_beginning_a_send_clears_the_deadline(): void {
+		$until = gmdate( 'Y-m-d H:i:s', self::NOW + 600 );
+		$this->db->query( 'UPDATE ' . Sqlite_Schema::ACCOUNTS . " SET claim_token = 'tok', claim_until = '{$until}' WHERE account_id = 5" );
+		$this->db->query( 'UPDATE ' . Sqlite_Schema::SYNC_STATE . " SET next_attempt_at = '" . gmdate( 'Y-m-d H:i:s', self::NOW - 5 ) . "' WHERE link_id = 1" );
+
+		$queue = new Price_Sync_Queue( $this->db, Sqlite_Schema::SYNC_STATE, Sqlite_Schema::LINKS, Sqlite_Schema::ACCOUNTS, new Sync_Cadence( 0, 5 ), static function (): int {
+			return self::NOW;
+		} );
+
+		$this->assertTrue( $queue->begin( 5, new Price_Intent( 1, 1, array( 'price' => '20' ) ), 'tok' ) );
+		$this->assertSame( '1', (string) $this->db->get_var( 'SELECT COUNT(*) FROM ' . Sqlite_Schema::SYNC_STATE . ' WHERE link_id = 1 AND next_attempt_at IS NULL' ) );
 	}
 
 	/**
