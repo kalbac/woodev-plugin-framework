@@ -89,6 +89,20 @@ final class WaitingRowResetTest extends Products_Test_Case {
 		$this->assertSame( 'running', $this->send_process( 10, true )['state'], 'A deadline that has passed: the send is running again.' );
 	}
 
+	public function test_a_row_that_waits_only_to_resend_stock_offers_no_card_reset(): void {
+		Functions\when( 'get_edit_post_link' )->justReturn( '' );
+
+		$this->open = true;
+		$link_id    = (int) $this->link_of( 10 )->link_id();
+		$this->intents()->record( $this->account_id, $link_id, 22, Sync_State_Store::KIND_STOCK, [ 'stock' => 4 ] );
+		$this->db->query( $this->db->prepare( 'UPDATE %i SET in_flight_rev = pending_rev, in_flight_payload = pending_payload, next_attempt_at = %s WHERE link_id = %d', Sqlite_Tables::table( 'sync_state' ), gmdate( 'Y-m-d H:i:s', $this->now + 120 ), $link_id ) );
+
+		$row = $this->provider()->get_activity( $this->context(), [ $this->row_id( 10 ) ] )['rows'][0];
+
+		$this->assertSame( 'waiting', $row['activity']['processes'][0]['state'] );
+		$this->assertNotContains( Site_Products_Bulk::RESET_ROW, array_column( $row['actions'], 'id' ) );
+	}
+
 	/**
 	 * @param int  $product_id Product.
 	 * @param bool $open       Whether the adapter opted in.
