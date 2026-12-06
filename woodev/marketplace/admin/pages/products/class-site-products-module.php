@@ -483,14 +483,15 @@ final class Site_Products_Module {
 		$mappings_url = $plugin->get_marketplace_page_url( 'mappings' );
 
 		$released = Capability::has_catalog( $adapter ) && $adapter->card_lifecycle() instanceof Releases_Reset_Imports ? $ledger : null;
+		$detacher = new Link_Detacher( $links, $queue, $ledger, $accounts );
 
 		return new Site_Products_Bulk(
-			new Export_Service( $links, $contexts, new Export_Scheduler( $job_names ), $adapter->export_facts(), new Export_Validator( $adapter->export_rules() ), $released ),
+			new Export_Service( $links, $contexts, new Export_Scheduler( $job_names ), $adapter->export_facts(), new Export_Validator( $adapter->export_rules() ), $released, $detacher ),
 			$links,
 			new Stock_Intents( [ $accounts, 'get' ], $links, $store, $queue, $adapter->stock_policy(), Stock_Model::of( $adapter ) ),
 			new Price_Intents( $accounts, $adapter->id(), $links, $contexts, $store, $log ),
 			$contexts,
-			new Link_Detacher( $links, $queue, $ledger, $accounts ),
+			$detacher,
 			new Link_Scheduler( $job_names ),
 			$ledger,
 			[

@@ -267,6 +267,19 @@ final class Link_Record {
 	}
 
 	/**
+	 * Tells whether the card was created on the marketplace at some point. A reset or a failed update keeps this; a detach clears it.
+	 *
+	 * The remote identifiers do not say the same: a marketplace may hand them out for a card it then refuses to create.
+	 *
+	 * @since 2.1.46
+	 *
+	 * @return bool
+	 */
+	public function is_created(): bool {
+		return 1 === $this->fields['is_created'];
+	}
+
+	/**
 	 * Tells whether the marketplace knows this card, so its article could be changed there.
 	 *
 	 * @since 2.1.13

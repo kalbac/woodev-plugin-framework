@@ -30,6 +30,9 @@ defined( 'ABSPATH' ) || exit;
  * for the call; when a sender holds it, nothing is changed and the caller is told to try again, so an in-flight sender can never
  * acknowledge its old card's value into the replacement's rows.
  *
+ * «Сбросить состояние» of a {@see Releases_Reset_Imports} marketplace retires the same `sync_state` rows and keeps the send
+ * history ({@see self::reset()}).
+ *
  * @since 2.1.0
  */
 final class Link_Detacher {
@@ -136,6 +139,40 @@ final class Link_Detacher {
 			'kept'     => $kept,
 			'busy'     => false,
 		];
+	}
+
+	/**
+	 * Runs a reset of links that retires their `sync_state` rows, as a detach does, under the account claim.
+	 *
+	 * The send history stays, unlike after a detach: the links keep their article, and the next export still has to know that an
+	 * earlier request may have created the card ({@see Task_Ledger::sent_offer_id()}).
+	 *
+	 * @since 2.1.46
+	 *
+	 * @param int      $account_id Account id.
+	 * @param int[]    $link_ids   Link ids.
+	 * @param callable $reset      `function ( callable $retire ): int`, resets the links and calls `$retire()` inside the same transaction.
+	 * @return int|null What `$reset` returns; null when the account's sender holds the claim and nothing was changed.
+	 * @throws \RuntimeException When the database refuses a write.
+	 */
+	public function reset( int $account_id, array $link_ids, callable $reset ): ?int {
+		$token = $this->accounts->claim( $account_id, self::CLAIM_TTL );
+
+		if ( null === $token ) {
+			return null;
+		}
+
+		try {
+			return $reset(
+				function () use ( $account_id, $link_ids, $token ): void {
+					foreach ( $link_ids as $link_id ) {
+						$this->queue->forget_link( $account_id, (int) $link_id, $token );
+					}
+				}
+			);
+		} finally {
+			$this->accounts->release_claim( $account_id, $token );
+		}
 	}
 
 	/**

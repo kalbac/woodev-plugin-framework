@@ -68,6 +68,13 @@ final class Export_Service {
 	private $validator;
 
 	/**
+	 * Retires the `sync_state` rows of a reset card; null when they stay.
+	 *
+	 * @var Link_Detacher|null
+	 */
+	private $detacher;
+
+	/**
 	 * Closes the open import items of a reset card; null when the marketplace keeps them ({@see Releases_Reset_Imports}).
 	 *
 	 * @var Wpdb_Task_Ledger|null
@@ -79,6 +86,7 @@ final class Export_Service {
 	 *
 	 * @since 2.1.0
 	 * @since 2.1.26 Added `$released`.
+	 * @since 2.1.46 Added `$detacher`.
 	 *
 	 * @param Wpdb_Link_Store        $links     Links.
 	 * @param Export_Context_Builder $contexts  Export inputs.
@@ -87,14 +95,16 @@ final class Export_Service {
 	 * @param Export_Validator       $validator Validator with the marketplace's rules.
 	 * @param Wpdb_Task_Ledger|null  $released  The task ledger, when a reset also closes the card's open import items
 	 *                                          ({@see Releases_Reset_Imports}); null when they stay open.
+	 * @param Link_Detacher|null     $detacher  With `$released`, retires the reset links' `sync_state` rows too; null leaves them.
 	 */
-	public function __construct( Wpdb_Link_Store $links, Export_Context_Builder $contexts, Export_Scheduler $scheduler, Export_Facts $facts, Export_Validator $validator, ?Wpdb_Task_Ledger $released = null ) {
+	public function __construct( Wpdb_Link_Store $links, Export_Context_Builder $contexts, Export_Scheduler $scheduler, Export_Facts $facts, Export_Validator $validator, ?Wpdb_Task_Ledger $released = null, ?Link_Detacher $detacher = null ) {
 		$this->links     = $links;
 		$this->contexts  = $contexts;
 		$this->scheduler = $scheduler;
 		$this->facts     = $facts;
 		$this->validator = $validator;
 		$this->released  = $released;
+		$this->detacher  = $detacher;
 	}
 
 	/**
@@ -264,10 +274,10 @@ final class Export_Service {
 	 *
 	 * @param Account $account     Account.
 	 * @param int[]   $product_ids Products or variations; a variable product stands for its variations.
-	 * @return int Links reset.
+	 * @return int|null As {@see self::reset_links()}.
 	 * @throws \Woodev\Framework\Marketplace\Data\Persistence_Exception As {@see self::reset_links()}.
 	 */
-	public function reset( Account $account, array $product_ids ): int {
+	public function reset( Account $account, array $product_ids ): ?int {
 		$link_ids = [];
 
 		foreach ( $this->offers( $product_ids, true ) as $product ) {
@@ -284,23 +294,40 @@ final class Export_Service {
 	/**
 	 * «Сбросить состояние» for offer rows already known by their link id.
 	 *
-	 * For a {@see Releases_Reset_Imports} marketplace the open import items of the links are skipped in the same transaction.
+	 * For a {@see Releases_Reset_Imports} marketplace the open import items of the links are skipped, and, with a detacher, their
+	 * `sync_state` rows are retired ({@see Link_Detacher::reset()}), all in the transaction of the reset. The send history stays.
 	 *
 	 * @since 2.1.26
+	 * @since 2.1.46 Such a marketplace also retires the `sync_state` rows, under the account claim.
 	 *
 	 * @param Account $account  Account.
 	 * @param int[]   $link_ids Link ids.
-	 * @return int Links reset.
+	 * @return int|null Links reset; null when the account's sender holds the claim the detacher needs and nothing was changed.
 	 * @throws \Woodev\Framework\Marketplace\Data\Persistence_Exception For such a marketplace, when the database refuses a write:
-	 *                                                                  nothing is reset or skipped then.
+	 *                                                                  nothing is changed then.
 	 */
-	public function reset_links( Account $account, array $link_ids ): int {
-		$ledger  = $this->released;
-		$release = null === $ledger ? null : static function () use ( $ledger, $account, $link_ids ): void {
-			$ledger->skip_open_items( $account->id(), $link_ids );
+	public function reset_links( Account $account, array $link_ids ): ?int {
+		$ledger = $this->released;
+
+		if ( null === $ledger || [] === $link_ids ) {
+			return $this->links->reset_state( $account->id(), $link_ids );
+		}
+
+		$reset = function ( ?callable $retire = null ) use ( $ledger, $account, $link_ids ): int {
+			return $this->links->reset_state(
+				$account->id(),
+				$link_ids,
+				static function () use ( $ledger, $account, $link_ids, $retire ): void {
+					$ledger->skip_open_items( $account->id(), $link_ids );
+
+					if ( null !== $retire ) {
+						$retire();
+					}
+				}
+			);
 		};
 
-		return $this->links->reset_state( $account->id(), $link_ids, $release );
+		return null === $this->detacher ? $reset() : $this->detacher->reset( $account->id(), $link_ids, $reset );
 	}
 
 	/**
