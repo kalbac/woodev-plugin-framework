@@ -169,7 +169,15 @@ final class Site_Products_Rows {
 
 		// A row that only waits offers its own reset. A variable product's row stands for every variation, the ones that wait
 		// for nothing included, so it offers none: the merchant opens it and resets the waiting one.
-		if ( ! $has_children && in_array( true, array_column( $activity['processes'] ?? [], 'keeps_row_open' ), true ) ) {
+		// A send that waits for its next try (`stock-…`, `price-…`) is not a card's wait: the reset is of the card.
+		$card_waits = array_filter(
+			$activity['processes'] ?? [],
+			static function ( array $process ): bool {
+				return ! empty( $process['keeps_row_open'] ) && 1 === preg_match( '/^(card|task)-/', (string) $process['id'] );
+			}
+		);
+
+		if ( ! $has_children && [] !== $card_waits ) {
 			$actions[] = [
 				'id'      => Site_Products_Bulk::RESET_ROW,
 				'enabled' => true,

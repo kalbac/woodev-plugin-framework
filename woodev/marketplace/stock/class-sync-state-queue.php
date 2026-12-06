@@ -171,7 +171,8 @@ final class Sync_State_Queue {
 	}
 
 	/**
-	 * Freezes the newest pending payload of a row as the one being sent (one statement, so a save in between cannot split it).
+	 * Freezes the newest pending payload of a row as the one being sent (one statement, so a save in between cannot split it). The
+	 * row is taken because its deadline has passed, so the deadline is cleared: from now on the row is being sent, not waiting.
 	 *
 	 * @since 2.0.29
 	 *
@@ -180,7 +181,7 @@ final class Sync_State_Queue {
 	 * @return array{payload:array<string,mixed>,rev:int}|null Null when the claim was lost or the row has nothing pending.
 	 */
 	public function take( array $key, string $token ): ?array {
-		if ( ! $this->fenced( $key, $token, 'in_flight_payload = pending_payload, in_flight_rev = pending_rev', [] ) ) {
+		if ( ! $this->fenced( $key, $token, 'in_flight_payload = pending_payload, in_flight_rev = pending_rev, next_attempt_at = NULL', [] ) ) {
 			return null;
 		}
 

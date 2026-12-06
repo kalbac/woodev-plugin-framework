@@ -279,7 +279,8 @@ final class Price_Sync_Queue {
 			. ' last_error = CASE WHEN error_code IS NOT NULL AND ( error_code = %s OR in_flight_rev IS NULL OR in_flight_rev <> pending_rev ) THEN NULL ELSE last_error END,'
 			// A held pair taken into a request stops being held; the snapshot it kept says its upload had expired.
 			. ' error_code = CASE WHEN in_flight_rev IS NULL OR in_flight_rev <> pending_rev THEN NULL WHEN error_code = %s THEN %s ELSE error_code END,'
-			. ' in_flight_rev = pending_rev, in_flight_payload = pending_payload'
+			// The deadline has passed (the pair was due): from now on the pair is being sent, not waiting.
+			. ' in_flight_rev = pending_rev, in_flight_payload = pending_payload, next_attempt_at = NULL'
 			. ' WHERE account_id = %d AND link_id = %d AND warehouse_id = 0 AND kind = %s AND pending_rev = %d',
 			[ $this->table, Sync_Reason::PRICE_GROUP_DIFFERS, Sync_Reason::PRICE_GROUP_DIFFERS, Price_Refusal::EXPIRED, $account_id, $intent->link_id(), self::KIND, $intent->revision() ],
 			$token

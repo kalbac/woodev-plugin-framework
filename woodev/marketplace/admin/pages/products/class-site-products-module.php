@@ -292,7 +292,20 @@ final class Site_Products_Module {
 			$accounts,
 			$reader,
 			new Site_Products_Selection( $reader ),
-			new Site_Products_Activity( $ledger, $db, $table( 'sync_state' ), $table( 'accounts' ), null, $runs, [ $runner, 'recover' ], $waiting ),
+			new Site_Products_Activity(
+				$ledger,
+				$db,
+				$table( 'sync_state' ),
+				$table( 'accounts' ),
+				null,
+				$runs,
+				[ $runner, 'recover' ],
+				$waiting,
+				[
+					'stock' => $adapter->stock_cadence()->max_attempts(),
+					'price' => $adapter->price_cadence()->max_attempts(),
+				]
+			),
 			$bulk,
 			new Warehouse_Options( new Wpdb_Catalog_Cache( $db, $table( 'catalog_cache' ) ) ),
 			$license,
