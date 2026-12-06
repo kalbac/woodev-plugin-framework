@@ -12,7 +12,7 @@
 import { Button, Notice, Spinner } from '@wordpress/components';
 import { ProblemsLink } from '../../components/help-link';
 import { WoodevDialog } from '../../components/woodev-dialog';
-import { useEffect } from '@wordpress/element';
+import { useEffect, useRef } from '@wordpress/element';
 import type { KeyboardEvent } from 'react';
 import type { TableHandle } from '../extensions';
 import type { Messages } from '../types';
@@ -148,6 +148,7 @@ function Footer( { flow, table, messages }: ActionDialogProps & { messages: Mess
 	const state = flow.state as FlowState;
 	const { action, stage, plan } = state;
 	const busy = stage === 'planning' || stage === 'applying';
+	const terminal = stage === 'done' || ( stage === 'previewed' && state.previewOnly ) || ( stage === 'failed' && state.failedAt === 'apply' );
 	const forward = forwardButton( state );
 	const confirmLabel = plan?.confirm_label || action.confirm_label || action.label;
 	const cancel = actionMessage( messages, ACTION_MESSAGE_KEYS.cancel ) || action.label;
@@ -156,11 +157,20 @@ function Footer( { flow, table, messages }: ActionDialogProps & { messages: Mess
 	const scanned = action.fields.some( ( field ) => field.scanned_code );
 	// A field the merchant must fill (a category, say) keeps the forward button off until it is filled.
 	const incomplete = stage === 'input' && hasEmptyRequired( action, state.payload );
+	const closeButton = useRef< HTMLButtonElement >( null );
+
+	// Moving from an active request (`applying` / `planning`) into a terminal screen unmounts the focused forward button: hand
+	// focus to the Close button so keyboard users stay inside the modal instead of falling out to `document.body`.
+	useEffect( () => {
+		if ( terminal ) {
+			closeButton.current?.focus();
+		}
+	}, [ terminal ] );
 
 	// A report has nothing to apply: its plan is the answer, and the dialog only closes.
-	if ( stage === 'done' || ( stage === 'previewed' && state.previewOnly ) || ( stage === 'failed' && state.failedAt === 'apply' ) ) {
+	if ( terminal ) {
 		return (
-			<Button variant="primary" onClick={ flow.close }>
+			<Button ref={ closeButton } variant="primary" onClick={ flow.close }>
 				{ close }
 			</Button>
 		);
@@ -168,7 +178,12 @@ function Footer( { flow, table, messages }: ActionDialogProps & { messages: Mess
 
 	return (
 		<>
-			<Button variant="tertiary" disabled={ stage === 'applying' } onClick={ flow.close }>
+			<Button
+				variant="tertiary"
+				disabled={ stage === 'applying' }
+				accessibleWhenDisabled={ stage === 'applying' }
+				onClick={ flow.close }
+			>
 				{ cancel }
 			</Button>
 			{ stage === 'failed' && (
@@ -177,7 +192,12 @@ function Footer( { flow, table, messages }: ActionDialogProps & { messages: Mess
 				</Button>
 			) }
 			{ forward === 'preview' && (
-				<Button variant="primary" disabled={ busy || incomplete } onClick={ () => void flow.preview( table ) }>
+				<Button
+					variant="primary"
+					disabled={ busy || incomplete }
+					accessibleWhenDisabled={ busy }
+					onClick={ () => void flow.preview( table ) }
+				>
 					{ action.preview_label || actionMessage( messages, ACTION_MESSAGE_KEYS.preview ) || confirmLabel }
 				</Button>
 			) }
@@ -186,6 +206,7 @@ function Footer( { flow, table, messages }: ActionDialogProps & { messages: Mess
 					variant="primary"
 					isDestructive={ action.tone === 'danger' }
 					disabled={ busy || incomplete || ( stage === 'previewed' && plan?.can_apply !== true ) }
+					accessibleWhenDisabled={ busy }
 					isBusy={ stage === 'applying' }
 					onClick={ () => void flow.confirm( table ) }
 					onKeyDown={ ( event: KeyboardEvent ) => {

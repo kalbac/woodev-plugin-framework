@@ -162,6 +162,13 @@ final class MappingListsTest extends TestCase {
 		$this->assertSame( [ 'edit', 'delete' ], array_column( $mappings['row_actions'], 'id' ) );
 		$this->assertSame( [ 'edit', 'trash' ], array_column( $mappings['row_actions'], 'icon' ) );
 		$this->assertNotSame( '', $mappings['columns'][4]['help'], 'the «Атрибуты» heading explains itself' );
+
+		// Marketplaces without VAT rates (Capability::NO_VAT_RATE) omit VAT from the Profiles description and empty state.
+		$no_vat = Records_Definition::from_array( Profile_List_Definition::build( false ) )->to_array();
+		$this->assertStringNotContainsString( 'НДС', $no_vat['messages']['description'] );
+		$this->assertStringNotContainsString( 'НДС', $no_vat['messages']['empty'] );
+		$this->assertStringContainsString( 'НДС', $profiles['messages']['description'] );
+		$this->assertStringContainsString( 'НДС', $profiles['messages']['empty'] );
 	}
 
 	/**

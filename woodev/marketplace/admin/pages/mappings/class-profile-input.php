@@ -436,7 +436,7 @@ final class Profile_Input {
 				]
 			);
 		} catch ( \InvalidArgumentException $e ) {
-			$this->errors[] = Mapping_Messages::price_rule_invalid();
+			$this->errors[] = Mapping_Messages::price_rule_invalid( $this->choices->has_min_price() );
 
 			return;
 		}

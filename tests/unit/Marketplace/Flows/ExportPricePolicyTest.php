@@ -520,4 +520,72 @@ final class ExportPricePolicyTest extends TestCase {
 		$plain = Export_Price_Policy::invert( Money::from_string( '960', 'RUB' ), Money::from_string( '1200', 'RUB' ), $rule, null, $currency );
 		$this->assertSame( [ '1000.00', '800.00' ], [ $plain['regular']->to_string(), $plain['sale']->to_string() ], 'with no override the rule made the old price too' );
 	}
+
+	/**
+	 * When the marketplace declares NO_MIN_PRICE, stored rule `min_percent` (even malformed) and stale link `min_price` overrides
+	 * are ignored so variations of a one-price card with different old minima produce identical payloads and Ozon stays unchanged.
+	 *
+	 * @return void
+	 */
+	public function test_no_min_price_neutralises_stored_min_percent_and_stale_link_min_overrides(): void {
+		$account = new Account(
+			7,
+			'fake',
+			'WB',
+			true,
+			[],
+			null,
+			[
+				'price_rule' => [
+					'markup_kind' => 'none',
+					'markup'      => '0',
+					'min_percent' => '999',
+				],
+			]
+		);
+		$profile = new Profile(
+			null,
+			'П',
+			[
+				'price_rule' => [
+					'markup_kind' => 'none',
+					'markup'      => '0',
+					'min_percent' => '80',
+				],
+			]
+		);
+
+		$wb_rule = Export_Price_Policy::rule( $account, $profile, false );
+		$this->assertNull( $wb_rule->min_percent(), 'stored profile min_percent is dropped when NO_MIN_PRICE' );
+		$this->assertNull( Export_Price_Policy::rule( $account, new Profile( null, 'Пустой' ), false )->min_percent(), 'malformed stored account min_percent does not throw when NO_MIN_PRICE' );
+
+		$currency  = Price_Currency::none( 'RUB' );
+		$product   = $this->product( '1000', '1000' );
+		$ov_a      = [ 'min_price' => [ 'kind' => 'fixed', 'value' => '500' ] ];
+		$ov_b      = [ 'min_price' => [ 'kind' => 'fixed', 'value' => '600' ] ];
+		$ov_bad    = [ 'min_price' => [ 'kind' => 'percent', 'value' => '999' ] ];
+
+		$wb_a   = Export_Price_Policy::payload( Export_Price_Policy::pair( $product, $wb_rule, $ov_a, $currency, false ) );
+		$wb_b   = Export_Price_Policy::payload( Export_Price_Policy::pair( $product, $wb_rule, $ov_b, $currency, false ) );
+		$wb_bad = Export_Price_Policy::payload( Export_Price_Policy::pair( $product, $wb_rule, $ov_bad, $currency, false ) );
+
+		$this->assertSame( $wb_a, $wb_b, 'different stale link minima yield identical payloads for a one-price WB card' );
+		$this->assertNull( $wb_a['min_price'] );
+		$this->assertNull( $wb_bad['min_price'], 'malformed stale link min_price override does not throw when NO_MIN_PRICE' );
+
+		// Even if a caller passes a Price_Rule that still carries min_percent, pair(..., false) strips it.
+		$ozon_rule = Export_Price_Policy::rule( $account, $profile, true );
+		$this->assertSame( '80', $ozon_rule->min_percent() );
+		$this->assertNull( Export_Price_Policy::pair( $product, $ozon_rule, $ov_a, $currency, false )->min_price() );
+
+		// Ozon (default has_min_price = true) keeps distinct minimum prices.
+		$ozon_a = Export_Price_Policy::payload( Export_Price_Policy::pair( $product, $ozon_rule, $ov_a, $currency ) );
+		$ozon_b = Export_Price_Policy::payload( Export_Price_Policy::pair( $product, $ozon_rule, $ov_b, $currency ) );
+		$this->assertSame( '500.00', $ozon_a['min_price'] );
+		$this->assertSame( '600.00', $ozon_b['min_price'] );
+
+		// Inverse ignores malformed stale min_price override when NO_MIN_PRICE.
+		$inverted = Export_Price_Policy::invert( Money::from_string( '1000', 'RUB' ), null, $wb_rule, $ov_bad, $currency, false );
+		$this->assertSame( '1000.00', $inverted['regular']->to_string() );
+	}
 }

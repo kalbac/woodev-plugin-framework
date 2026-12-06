@@ -9,6 +9,7 @@ namespace Woodev\Tests\Unit\Marketplace\Jobs;
 
 use Woodev\Framework\Marketplace\Diagnostics\Api_Error_Ring;
 use Woodev\Framework\Marketplace\Diagnostics\Sync_Reason;
+use Woodev\Framework\Marketplace\Flows\Export_Price_Policy;
 use Woodev\Framework\Marketplace\Jobs\Export_Scheduler;
 use Woodev\Framework\Marketplace\Jobs\Job_Gate;
 use Woodev\Framework\Marketplace\Jobs\Price_Poll_Runner;
@@ -16,7 +17,9 @@ use Woodev\Framework\Marketplace\Ledger\Async_Task;
 use Woodev\Framework\Marketplace\Ledger\Item_Result;
 use Woodev\Framework\Marketplace\Links\Product_Link;
 use Woodev\Framework\Marketplace\Price\Flush_Result;
+use Woodev\Framework\Marketplace\Price\Price_Currency;
 use Woodev\Framework\Marketplace\Price\Price_Refusal;
+use Woodev\Framework\Marketplace\Price\Price_Rule;
 use Woodev\Framework\Marketplace\Price\Push_Receipt;
 use Woodev\Tests\Unit\Marketplace\Data\Support\Sqlite_Tables;
 use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace\Grouped_Price_Pusher;
@@ -62,6 +65,43 @@ final class PriceGroupFlushTest extends Sync_Test_Case {
 		$this->assertSame( 'Отправлено: 2', $this->flush_now()->message() );
 		$this->assertSame( [ [ 'coat|S', 'coat|L' ] ], $this->sent_articles() );
 		$this->assertSame( [], $this->prices->asked, 'equal prices need no permission' );
+	}
+
+	/**
+	 * Two variations of a one-price WB card with the same selling price and different stale minimum-price overrides are sent
+	 * together when the marketplace declares NO_MIN_PRICE (`has_min_price = false`); with `has_min_price = true` they are held.
+	 *
+	 * @return void
+	 */
+	public function test_different_stale_minimums_do_not_hold_a_one_price_group_when_no_min_price(): void {
+		$product  = \Mockery::mock( \WC_Product::class );
+		$product->shouldReceive( 'get_price' )->andReturn( '1000' );
+		$product->shouldReceive( 'get_regular_price' )->andReturn( '1000' );
+		$rule     = new Price_Rule( Price_Rule::BASE_ACTIVE, Price_Rule::MARKUP_NONE, '0', Price_Rule::ROUND_NONE, Price_Rule::OLD_PRICE_ON_SALE, '80' );
+		$currency = Price_Currency::none( 'RUB' );
+		$ov_s     = [ 'min_price' => [ 'kind' => 'fixed', 'value' => '500' ] ];
+		$ov_l     = [ 'min_price' => [ 'kind' => 'fixed', 'value' => '600' ] ];
+
+		// WB (`has_min_price = false`): stale minima are dropped, so the group is sent whole.
+		$small = $this->size( 'wb-coat|S', 1 );
+		$large = $this->size( 'wb-coat|L', 1 );
+		$this->want_price( $small, Export_Price_Policy::payload( Export_Price_Policy::pair( $product, $rule, $ov_s, $currency, false ) ) );
+		$this->want_price( $large, Export_Price_Policy::payload( Export_Price_Policy::pair( $product, $rule, $ov_l, $currency, false ) ) );
+
+		$this->assertSame( 'Отправлено: 2', $this->flush_now()->message() );
+		$this->assertSame( [ [ 'wb-coat|S', 'wb-coat|L' ] ], $this->sent_articles() );
+		$this->assertNull( $this->price_row( $small )['error_code'] );
+		$this->assertNull( $this->price_row( $large )['error_code'] );
+
+		// Ozon (`has_min_price = true`): different minima hold the one-price group.
+		$ozon_s = $this->size( 'oz-coat|S', 2 );
+		$ozon_l = $this->size( 'oz-coat|L', 2 );
+		$this->want_price( $ozon_s, Export_Price_Policy::payload( Export_Price_Policy::pair( $product, $rule, $ov_s, $currency, true ) ) );
+		$this->want_price( $ozon_l, Export_Price_Policy::payload( Export_Price_Policy::pair( $product, $rule, $ov_l, $currency, true ) ) );
+
+		$this->flush_now();
+		$this->assertSame( self::HELD, $this->price_row( $ozon_s )['error_code'] );
+		$this->assertSame( self::HELD, $this->price_row( $ozon_l )['error_code'] );
 	}
 
 	/**

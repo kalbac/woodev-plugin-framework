@@ -182,7 +182,7 @@ final class Link_Form_Input {
 					]
 				)->field_of( $name );
 			} catch ( \InvalidArgumentException $e ) {
-				$errors[] = self::price_problem( $name );
+				$errors[] = self::price_problem( $name, $this->min_price );
 				continue;
 			}
 
@@ -214,10 +214,11 @@ final class Link_Form_Input {
 	/**
 	 * Names what is wrong with a price field.
 	 *
-	 * @param string $name `Price_Override::FIELD_*`.
+	 * @param string $name          `Price_Override::FIELD_*`.
+	 * @param bool   $has_min_price Whether the marketplace uses a minimum price floor.
 	 * @return string
 	 */
-	private static function price_problem( string $name ): string {
+	private static function price_problem( string $name, bool $has_min_price = true ): string {
 		$labels = [
 			Price_Override::FIELD_PRICE     => __( 'Цена', 'woodev-plugin-framework' ),
 			Price_Override::FIELD_OLD_PRICE => __( 'Старая цена', 'woodev-plugin-framework' ),
@@ -225,8 +226,11 @@ final class Link_Form_Input {
 		];
 
 		return sprintf(
-			/* translators: %s: name of the price field. */
-			__( '«%s»: введите число больше нуля (сумма — не больше двух знаков после запятой; наценка в процентах — не меньше −99, минимальная цена — до 100) или оставьте «По правилу».', 'woodev-plugin-framework' ),
+			$has_min_price
+				/* translators: %s: name of the price field. */
+				? __( '«%s»: введите число больше нуля (сумма — не больше двух знаков после запятой; наценка в процентах — не меньше −99, минимальная цена — до 100) или оставьте «По правилу».', 'woodev-plugin-framework' )
+				/* translators: %s: name of the price field. */
+				: __( '«%s»: введите число больше нуля (сумма — не больше двух знаков после запятой; наценка в процентах — не меньше −99) или оставьте «По правилу».', 'woodev-plugin-framework' ),
 			$labels[ $name ]
 		);
 	}

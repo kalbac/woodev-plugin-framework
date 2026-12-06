@@ -656,7 +656,8 @@ final class Site_Products_Module {
 			$adapter->price_source(),
 			null,
 			null,
-			$ledger
+			$ledger,
+			! $adapter->supports( Capability::NO_MIN_PRICE )
 		);
 	}
 

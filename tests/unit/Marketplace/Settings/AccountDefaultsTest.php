@@ -881,8 +881,37 @@ final class AccountDefaultsTest extends TestCase {
 			'hidden min_percent is ignored and an earlier stored value does no harm'
 		);
 
-		$id = $store->save( new Account( 0, Sqlite_Tables::MARKETPLACE_ID, 'WB', true, [ 'merchant_uid' => '1', 'access_token' => 't1' ], null, [ 'price_rule' => [ 'min_percent' => '80' ] ] ) );
-		$this->assertNotContains( 'account_' . $id . '_price_min_percent', $accounts->parameter_sections()[0]->get_setting_ids() );
+		$id = $store->save(
+			new Account(
+				0,
+				Sqlite_Tables::MARKETPLACE_ID,
+				'WB',
+				true,
+				[ 'merchant_uid' => '1', 'access_token' => 't1' ],
+				null,
+				[
+					'price_rule' => [
+						'base'           => 'active',
+						'markup_kind'    => 'percent',
+						'markup'         => '10',
+						'rounding'       => 'none',
+						'old_price_rule' => 'on_sale',
+						'min_percent'    => '999',
+					],
+				]
+			)
+		);
+		$section = $accounts->parameter_sections()[0];
+		$this->assertNotContains( 'account_' . $id . '_price_min_percent', $section->get_setting_ids() );
+
+		// Validating AND saving a visible account price field must succeed even when a malformed stale min_percent is stored.
+		$markup_id = 'account_' . $id . '_price_markup';
+		$this->assertSame( [], $accounts->validate( [ $markup_id => '25' ] ) );
+		$accounts->write( $markup_id, '25' );
+
+		$saved = $store->get( $id );
+		$this->assertSame( '25', $saved->setting( 'price_rule' )['markup'] );
+		$this->assertNull( $saved->setting( 'price_rule' )['min_percent'] );
 	}
 
 	public function test_one_account_is_one_parameters_section_the_client_draws_without_tabs(): void {
