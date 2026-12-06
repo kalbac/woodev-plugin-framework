@@ -590,6 +590,20 @@ $cell-padding: 8px;
 		}
 	}
 
+	// A card of 850px or less (a 1024px window with the WordPress menu expanded is 784px): the remote cards' name column gives up four
+	// characters so «Не связан · 4» keeps its line, and a status badge of the orders table («Ожидает сборки») wraps again, which a
+	// table with a scheme column cannot afford on one line (#2256). At 908px (the menu collapsed) both keep their room.
+	@container woodev-records-table (max-width: 850px) {
+
+		.woocommerce-table__table:has( .woodev-records__col-on_site ) .woodev-records__col-name {
+			min-width: 16ch;
+		}
+
+		.woodev-records__col-status .woodev-records__badge.is-short {
+			white-space: normal;
+		}
+	}
+
 	// The photo: a small square in a 52px column, pinned beside the checkbox.
 	.woodev-records__col-image {
 		box-sizing: border-box;

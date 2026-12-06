@@ -132,6 +132,15 @@ describe( 'what makes a column rigid may wrap (#1945, #1930)', () => {
 		expect( badge ).toMatch( /min-height: 2\.5em;/ );
 	} );
 
+	test( 'a card of 850px or less: the remote cards name floor drops to 16ch and a status badge wraps again (#2256)', () => {
+		const narrow = block( scss, '@container woodev-records-table (max-width: 850px) {' );
+
+		expect( block( narrow, '.woodev-records__col-on_site ) .woodev-records__col-name {' ) ).toMatch( /min-width: 16ch;/ );
+		expect( block( narrow, '.woodev-records__col-status .woodev-records__badge.is-short {' ) ).toMatch( /white-space: normal;/ );
+		// A wider card keeps the 20ch floor.
+		expect( block( scss, '.woocommerce-table__table:has( .woodev-records__col-on_site ) .woodev-records__col-name {' ) ).toMatch( /min-width: 20ch;/ );
+	} );
+
 	test( 'the date column is 10ch and not nowrap (the date and its time are the nowrap halves)', () => {
 		const nowrap = block( scss, '.woodev-records__col-order,' );
 
