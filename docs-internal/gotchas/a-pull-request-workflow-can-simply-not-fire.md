@@ -16,8 +16,8 @@ following PRs on the same repo got their full run set.
 
 Not established. What IS established is what it is **not**: not a merge conflict (the sibling
 gotcha below), not a `paths` filter, not the `concurrency` group (`pull_request` refs are
-per-PR: `refs/pull/<n>/merge`), and not a credentials or permissions problem — `PR Triage` runs
-on `pull_request_target` and fired every time.
+per-PR: `refs/pull/<n>/merge`), and not a credentials or permissions problem — `PR Triage` ran
+on `pull_request_target` at the time (since moved to `pull_request`) and fired every time.
 
 The asymmetry is the tell: `pull_request_target` delivered, `pull_request` did not. Treat it as a
 GitHub-side event-delivery miss until something better is measured.

@@ -8,8 +8,9 @@ GitHub Actions `pull_request`-triggered workflows run against the **computed mer
 of the PR (head merged into base). If the PR **conflicts** with base, GitHub can't compute
 that merge commit, so it **skips** those workflows entirely — they never appear, never run,
 and there is no "failed" check to alert you. `pull_request_target` workflows (which run
-against the head, not the merge) still run, so a check like "PR Triage / Label PR" passes
-and the PR can look deceptively healthy.
+against the head, not the merge) still run, so a `pull_request_target` check (such as
+"PR Triage / Label PR" before it moved to `pull_request`) passes and the PR can look
+deceptively healthy.
 
 ## The gotcha
 
