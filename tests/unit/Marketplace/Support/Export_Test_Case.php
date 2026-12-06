@@ -21,6 +21,7 @@ use Woodev\Framework\Marketplace\Flows\Article_Keyed_Lifecycle;
 use Woodev\Framework\Marketplace\Flows\Export_Context_Builder;
 use Woodev\Framework\Marketplace\Flows\Export_Service;
 use Woodev\Framework\Marketplace\Flows\Import_Poll_Schedule;
+use Woodev\Framework\Marketplace\Flows\Link_Detacher;
 use Woodev\Framework\Marketplace\Flows\Releases_Reset_Imports;
 use Woodev\Framework\Marketplace\Flows\Link_Context_Resolver;
 use Woodev\Framework\Marketplace\Jobs\Claimed_Import_Notes;
@@ -343,7 +344,7 @@ abstract class Export_Test_Case extends Sync_Test_Case {
 	protected function service(): Export_Service {
 		$released = $this->lifecycle instanceof Releases_Reset_Imports ? $this->ledger() : null;
 
-		return new Export_Service( $this->links(), $this->contexts(), $this->export_scheduler(), $this->facts, $this->validator(), $released );
+		return new Export_Service( $this->links(), $this->contexts(), $this->export_scheduler(), $this->facts, $this->validator(), new Link_Detacher( $this->links(), $this->queue(), $this->ledger(), $this->accounts() ), $released );
 	}
 
 	/**

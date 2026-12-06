@@ -30,6 +30,9 @@ defined( 'ABSPATH' ) || exit;
  * for the call; when a sender holds it, nothing is changed and the caller is told to try again, so an in-flight sender can never
  * acknowledge its old card's value into the replacement's rows.
  *
+ * «Сбросить состояние» of a {@see Releases_Reset_Imports} marketplace ends the same send history and `sync_state` rows
+ * ({@see self::reset()}).
+ *
  * @since 2.1.0
  */
 final class Link_Detacher {
@@ -120,11 +123,7 @@ final class Link_Detacher {
 					continue;
 				}
 
-				$this->guard( $guard );
-				$this->ledger->forget_sent( $link_id );
-
-				$this->guard( $guard );
-				$this->queue->forget_link( $account_id, $link_id, $token );
+				$this->forget( $account_id, $link_id, $token, $guard );
 				++$detached;
 			}
 		} finally {
@@ -136,6 +135,56 @@ final class Link_Detacher {
 			'kept'     => $kept,
 			'busy'     => false,
 		];
+	}
+
+	/**
+	 * Runs a reset of links that ends what a detach ends — the send history and the `sync_state` rows — under the account claim.
+	 * The links keep their identifiers and article: only the reset itself writes the rows.
+	 *
+	 * @since 2.1.46
+	 *
+	 * @param int      $account_id Account id.
+	 * @param int[]    $link_ids   Link ids.
+	 * @param callable $reset      `function ( callable $end ): int`, resets the links and calls `$end()` inside the same transaction.
+	 * @return int|null What `$reset` returns; null when the account's sender holds the claim and nothing was changed.
+	 * @throws \RuntimeException When the database refuses a write.
+	 */
+	public function reset( int $account_id, array $link_ids, callable $reset ): ?int {
+		$token = $this->accounts->claim( $account_id, self::CLAIM_TTL );
+
+		if ( null === $token ) {
+			return null;
+		}
+
+		try {
+			return $reset(
+				function () use ( $account_id, $link_ids, $token ): void {
+					foreach ( $link_ids as $link_id ) {
+						$this->forget( $account_id, (int) $link_id, $token );
+					}
+				}
+			);
+		} finally {
+			$this->accounts->release_claim( $account_id, $token );
+		}
+	}
+
+	/**
+	 * Ends the send history of a link and retires its `sync_state` rows.
+	 *
+	 * @param int           $account_id Account id.
+	 * @param int           $link_id    Link id.
+	 * @param string        $token      The account claim.
+	 * @param callable|null $guard      The caller's check, called before each of the two writes.
+	 * @return void
+	 * @throws \RuntimeException When the database refuses a write.
+	 */
+	private function forget( int $account_id, int $link_id, string $token, ?callable $guard = null ): void {
+		$this->guard( $guard );
+		$this->ledger->forget_sent( $link_id );
+
+		$this->guard( $guard );
+		$this->queue->forget_link( $account_id, $link_id, $token );
 	}
 
 	/**
@@ -202,7 +251,6 @@ final class Link_Detacher {
 		$link_id = (int) $link->link_id();
 
 		$this->links->delete_link( $link_id );
-		$this->ledger->forget_sent( $link_id );
-		$this->queue->forget_link( $link->account_id(), $link_id, $token );
+		$this->forget( $link->account_id(), $link_id, $token );
 	}
 }

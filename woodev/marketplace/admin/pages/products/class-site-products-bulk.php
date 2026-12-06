@@ -339,6 +339,7 @@ final class Site_Products_Bulk {
 	 * What the action would do. Writes nothing.
 	 *
 	 * @since 2.1.4
+	 * @since 2.1.46 Added `$card_warning`.
 	 *
 	 * @param Account        $account   Account.
 	 * @param string         $action    Action id.
@@ -346,9 +347,10 @@ final class Site_Products_Bulk {
 	 * @param array<int,int> $editable  Offer => the product whose edit right decides it.
 	 * @param int|null       $warehouse Warehouse for {@see self::SET_WAREHOUSE}; 0 for the account default.
 	 * @param int|null       $category  Category (`product_cat` term id) {@see self::LINK_BY_ARTICLE} is limited to; null for the whole shop.
+	 * @param string         $card_warning What {@see self::RESET} warns of when a card it resets was created on the marketplace; '' for nothing.
 	 * @return array<string,mixed> The preview answer of the records engine.
 	 */
-	public function preview( Account $account, string $action, array $offers, array $editable, ?int $warehouse = null, ?int $category = null ): array {
+	public function preview( Account $account, string $action, array $offers, array $editable, ?int $warehouse = null, ?int $category = null, string $card_warning = '' ): array {
 		$plan = $this->plan( $account, $action, $offers, $editable, $warehouse, $category );
 
 		if ( self::LINK_BY_ARTICLE === $action ) {
@@ -372,7 +374,27 @@ final class Site_Products_Bulk {
 			$result['warnings'] = [ $this->warning_sentence( $plan['warnings'] ) ];
 		}
 
+		if ( self::RESET === $action && '' !== $card_warning && self::any_created( $plan['targets'] ) ) {
+			$result['warnings'][] = $card_warning;
+		}
+
 		return $result;
+	}
+
+	/**
+	 * Tells whether any of the rows has a card that was created on the marketplace.
+	 *
+	 * @param Link_Record[] $records Rows.
+	 * @return bool
+	 */
+	private static function any_created( array $records ): bool {
+		foreach ( $records as $record ) {
+			if ( $record->is_created() ) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	/**
@@ -1125,7 +1147,7 @@ final class Site_Products_Bulk {
 	 *
 	 * @param Account       $account Account.
 	 * @param Link_Record[] $targets Rows.
-	 * @return array{done:int,groups:array<int,array<string,mixed>>}
+	 * @return array{done:int,groups:array<int,array<string,mixed>>,busy?:bool} `busy` as in {@see self::run_detach()}.
 	 * @throws Bulk_Run_Lost When a bulk run tick lost its run before the write.
 	 */
 	private function run_reset( Account $account, array $targets ): array {
@@ -1139,10 +1161,7 @@ final class Site_Products_Bulk {
 		$this->guard();
 
 		try {
-			return [
-				'done'   => $this->export->reset_links( $account, $link_ids ),
-				'groups' => [],
-			];
+			$done = $this->export->reset_links( $account, $link_ids );
 		} catch ( Persistence_Exception $e ) {
 			$ids = array_map( [ $this, 'product_of' ], $targets );
 
@@ -1151,6 +1170,15 @@ final class Site_Products_Bulk {
 				'groups' => [ $this->group( __( 'состояние не сброшено: изменения не записались в базу данных — повторите действие', 'woodev-plugin-framework' ), $ids ) ],
 			];
 		}
+
+		if ( null === $done ) {
+			return $this->sender_busy( $targets );
+		}
+
+		return [
+			'done'   => $done,
+			'groups' => [],
+		];
 	}
 
 	/**
@@ -1443,20 +1471,30 @@ final class Site_Products_Bulk {
 			throw new Action_State_Exception( __( 'Не удалось снять связь. Повторите чуть позже.', 'woodev-plugin-framework' ) );
 		}
 
-		$ids = array_map( [ $this, 'product_of' ], $targets );
-
 		if ( $outcome['busy'] ) {
-			return [
-				'done'   => 0,
-				'busy'   => true,
-				'groups' => [ $this->group( __( 'сейчас идёт отправка остатков и цен этого аккаунта — повторите через минуту', 'woodev-plugin-framework' ), $ids ) ],
-			];
+			return $this->sender_busy( $targets );
 		}
 
 		return [
 			'done'   => $outcome['detached'],
 			// The detacher says how many it kept, not which: naming the first N targets would blame cards that were detached.
 			'groups' => $outcome['kept'] > 0 ? [ $this->group( __( 'товар сейчас выгружается на маркетплейс — повторите позже', 'woodev-plugin-framework' ), [], null, $outcome['kept'] ) ] : [],
+		];
+	}
+
+	/**
+	 * The outcome of a write the account's sender stood in the way of: nothing was changed.
+	 *
+	 * @param Link_Record[] $targets Rows.
+	 * @return array{done:int,busy:bool,groups:array<int,array<string,mixed>>}
+	 */
+	private function sender_busy( array $targets ): array {
+		$ids = array_map( [ $this, 'product_of' ], $targets );
+
+		return [
+			'done'   => 0,
+			'busy'   => true,
+			'groups' => [ $this->group( __( 'сейчас идёт отправка остатков и цен этого аккаунта — повторите через минуту', 'woodev-plugin-framework' ), $ids ) ],
 		];
 	}
 

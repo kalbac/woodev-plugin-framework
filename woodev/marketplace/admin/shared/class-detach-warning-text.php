@@ -1,6 +1,6 @@
 <?php
 /**
- * The warning of every confirmation that takes a card's link off.
+ * The warning of every confirmation that takes a card's link off or resets its state.
  *
  * @package Woodev\Framework\Marketplace
  */
@@ -10,9 +10,11 @@ namespace Woodev\Framework\Marketplace\Admin\Shared;
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Chooses between the adapter's warning ({@see Detach_Warning}) and the framework's.
+ * Chooses between the adapter's warning ({@see Detach_Warning}) and the framework's. The same words serve «Снять связь» and
+ * «Сбросить состояние».
  *
  * @since 2.1.44
+ * @since 2.1.46 Used by the confirmations of a reset too.
  */
 final class Detach_Warning_Text {
 	/**

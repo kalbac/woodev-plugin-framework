@@ -16,6 +16,9 @@ defined( 'ABSPATH' ) || exit;
  * «Сбросить состояние» then also closes the card's open items in its export tasks (as skipped) in the same transaction, so the
  * merchant can export the card again at once. The older task no longer asks for it, and finishes by itself.
  *
+ * Since 2.1.46 the reset also ends the card's send history and `sync_state` rows, as «Снять связь» does, under the account claim:
+ * while the account's sender holds it, nothing is reset.
+ *
  * Without it the items stay open until the task closes them, at the latest at its deadline, and «Экспортировать» of the products
  * tables refuses the card until then.
  *
