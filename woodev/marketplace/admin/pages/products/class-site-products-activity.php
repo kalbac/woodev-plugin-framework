@@ -29,6 +29,7 @@ defined( 'ABSPATH' ) || exit;
  * | the account row's claim | the account line; «Снять связь» takes the claim itself, so it is blocked while another holder has it |
  *
  * @since 2.1.4
+ * @since 2.1.47 With `waiting_rows_open`, a send that waits for its next try is a waiting process of a usable row, not «Отправляется».
  */
 final class Site_Products_Activity {
 	/**
@@ -332,7 +333,10 @@ final class Site_Products_Activity {
 			$label = 'stock' === $send['kind'] ? __( 'Отправка остатков', 'woodev-plugin-framework' ) : __( 'Отправка цены', 'woodev-plugin-framework' );
 			$id    = $send['kind'] . '-' . $link_id . '-' . (int) $send['warehouse_id'];
 
-			if ( null !== $send['in_flight_rev'] ) {
+			if ( $this->waiting_rows_open && $send['next_attempt_at'] > (int) call_user_func( $this->clock ) ) {
+				// A send that waits for its next try (after a rate limit, say) is not being sent now: its row stays usable.
+				$processes[] = $this->waiting( $this->process( $id, 'waiting', $label, __( 'Ждёт отправки, маркетплейс сейчас не принимает данные — повторим автоматически', 'woodev-plugin-framework' ) ) );
+			} elseif ( null !== $send['in_flight_rev'] ) {
 				$processes[] = $this->process( $id, 'running', $label, __( 'Отправляется', 'woodev-plugin-framework' ) );
 			} elseif ( '' !== trim( (string) $send['last_error'] ) ) {
 				$processes[] = $this->process( $id, 'failed', $label, self::failure_text( $send ) );
@@ -473,7 +477,7 @@ final class Site_Products_Activity {
 		$found = $this->db->get_results(
 			$this->db->prepare(
 				// A held price keeps the snapshot of an expired upload; nothing of it is being sent.
-				'SELECT link_id, kind, warehouse_id, CASE WHEN error_code = %s THEN NULL ELSE in_flight_rev END AS in_flight_rev, error_code, last_error FROM %i WHERE account_id = %d AND pending_payload IS NOT NULL AND (sent_payload IS NULL OR pending_payload <> sent_payload OR in_flight_rev IS NOT NULL) AND (pending_payload <> %s OR last_error IS NOT NULL) AND link_id IN (' . implode( ', ', array_fill( 0, count( $link_ids ), '%d' ) ) . ') ORDER BY link_id ASC, kind ASC, warehouse_id ASC', // phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- Only placeholders are concatenated.
+				'SELECT link_id, kind, warehouse_id, CASE WHEN error_code = %s THEN NULL ELSE in_flight_rev END AS in_flight_rev, error_code, last_error, next_attempt_at FROM %i WHERE account_id = %d AND pending_payload IS NOT NULL AND (sent_payload IS NULL OR pending_payload <> sent_payload OR in_flight_rev IS NOT NULL) AND (pending_payload <> %s OR last_error IS NOT NULL) AND link_id IN (' . implode( ', ', array_fill( 0, count( $link_ids ), '%d' ) ) . ') ORDER BY link_id ASC, kind ASC, warehouse_id ASC', // phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- Only placeholders are concatenated.
 				// A left warehouse's zero that has failed nothing is housekeeping, also while it waits for a switched-off warehouse.
 				array_merge( [ Sync_Reason::PRICE_GROUP_DIFFERS, $this->sync_table, $account_id, (string) wp_json_encode( Sync_State_Store::VACATE_PAYLOAD ) ], $link_ids )
 			),
@@ -488,6 +492,8 @@ final class Site_Products_Activity {
 				'in_flight_rev' => null === $row['in_flight_rev'] ? null : (int) $row['in_flight_rev'],
 				'error_code'    => (string) $row['error_code'],
 				'last_error'    => (string) $row['last_error'],
+				// Unix time of the next try, 0 when none is set.
+				'next_attempt_at' => empty( $row['next_attempt_at'] ) ? 0 : (int) strtotime( $row['next_attempt_at'] . ' UTC' ),
 			];
 		}
 
