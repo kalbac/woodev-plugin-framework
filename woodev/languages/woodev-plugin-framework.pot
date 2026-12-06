@@ -2833,6 +2833,10 @@ msgstr ""
 msgid "Ждёт отправки"
 msgstr ""
 
+#: marketplace/admin/pages/products/class-site-products-activity.php:338
+msgid "Ждёт отправки, маркетплейс сейчас не принимает данные — повторим автоматически"
+msgstr ""
+
 #. translators: %d: number of variations.
 #: marketplace/admin/pages/products/class-site-products-activity.php:316
 #, php-format
