@@ -1,6 +1,12 @@
 # Changelog
 
 All notable changes to Woodev Plugin Framework are documented here.
+## [2.1.45] — 2026-12-06
+### Bug Fixes
+- **marketplace**: Waiting rows stay usable, table columns hold, one-object dialogs (#2240 part A) (#2244)
+
+
+
 ## [2.1.44] — 2026-12-05
 ### Bug Fixes
 - **shipping**: No payment on receipt at checkout for a foreign-currency order (#2238) (#2239)
