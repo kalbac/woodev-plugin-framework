@@ -1,6 +1,14 @@
 # Changelog
 
 All notable changes to Woodev Plugin Framework are documented here.
+## [2.1.47] — 2026-12-06
+### Bug Fixes
+- **marketplace**: A send waiting for its next try leaves its row usable (#2255) (#2257)
+
+- **marketplace**: Shipments table, add-to-shipment dialog, mapping rows (#2256) (#2258)
+
+
+
 ## [2.1.46] — 2026-12-06
 ### Bug Fixes
 - **marketplace**: Show the Tab/Enter hint under scanned code on shipments (#2251)
