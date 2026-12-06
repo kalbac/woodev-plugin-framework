@@ -255,8 +255,7 @@ function SearchableField( props: FieldProps ) {
 					<Spinner />
 				</span>
 			) }
-			{ /* A refusal of the EMPTY search is the server telling the merchant what to type: the field's own help already says so. */ }
-			{ source.status === 'error' && search !== '' && (
+			{ source.status === 'error' && (
 				<p role="alert" className="woodev-records__field-error">
 					{ source.message || actionMessage( messages, ACTION_MESSAGE_KEYS.optionsError ) }
 				</p>

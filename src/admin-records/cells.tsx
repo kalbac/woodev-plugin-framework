@@ -31,6 +31,9 @@ function TextValue( { value, title, full }: { value: string | number; title?: st
 /** A badge longer than this is a sentence (an error text), not a state: it wraps instead of widening the column. */
 const LONG_BADGE_LENGTH = 32;
 
+/** A badge this short («Отправлен · 4», «Создан · 3») is a counted state: it keeps one line; a longer one may wrap in a squeezed table. */
+const SHORT_BADGE_LENGTH = 16;
+
 /**
  * The status badge of «Заказы доставки» (the size, the corners and the colours are the stylesheet's). A badge with a
  * `tooltip` explains itself on hover and on keyboard focus: the sub-lines and the errors a cell used to stack under it.
@@ -40,7 +43,7 @@ export function Badge( { value, icon }: { value: BadgeCell; icon?: 'warning' } )
 	const tooltip = value.tooltip ?? '';
 	const badge = (
 		<span
-			className={ `woodev-records__badge is-${ value.tone }${ long ? ' is-long' : '' }${ tooltip === '' ? '' : ' has-tooltip' }` }
+			className={ `woodev-records__badge is-${ value.tone }${ long ? ' is-long' : '' }${ value.label.length <= SHORT_BADGE_LENGTH ? ' is-short' : '' }${ tooltip === '' ? '' : ' has-tooltip' }` }
 			tabIndex={ tooltip === '' ? undefined : 0 }
 		>
 			{ icon ? (

@@ -148,13 +148,6 @@ $cell-padding: 8px;
 		color: wd.$ink;
 	}
 
-	// The refusal of a searched list, under its field: the size and colour of the field's help.
-	.woodev-records__field-error {
-		color: #b32d2e;
-		font-size: 12px;
-		margin: 4px 0 0;
-	}
-
 	// The switch of a boolean filter: its label is the plain 13px text of the delivery page's «Расширенные фильтры».
 	&__boolean {
 		align-items: center;
@@ -652,9 +645,9 @@ $cell-padding: 8px;
 	}
 
 	// The status badge of «Заказы доставки» (`.woodev-orders-status`, itself WooCommerce's `.order-status`): 2.5em tall, 13px of
-	// padding a side, 4px corners, the same colour pairs per tone. A label is one line while its column has room; in a squeezed
-	// table it breaks at its spaces («Не связан × 3» into two lines) instead of fixing the column at its full width, which is what
-	// pushed «Товары сайта» past a 784px card (#1945) — the same wrapping a long label already has below.
+	// padding a side, 4px corners, the same colour pairs per tone. A short counted state («Отправлен · 4», 16 characters or fewer, `is-short`)
+	// is always one line. A longer status breaks at its spaces in a squeezed table instead of fixing the column at its full width, which
+	// is what pushed the orders and cards tables past a 784px card (#1945, #1930).
 	.woodev-records__badge {
 		align-items: center;
 		border-bottom: 1px solid rgba( 0, 0, 0, 0.05 );
@@ -666,7 +659,12 @@ $cell-padding: 8px;
 		max-width: 100%;
 		min-height: 2.5em;
 		padding: 4px 13px;
-		white-space: nowrap;
+		white-space: normal;
+
+		// A short counted state keeps its line («Отправлен · 4»); a longer status wraps at its spaces so the table still fits the card.
+		&.is-short {
+			white-space: nowrap;
+		}
 
 		&.has-tooltip {
 			cursor: help;
@@ -1003,6 +1001,14 @@ $cell-padding: 8px;
 	padding: 4px 8px;
 	white-space: pre-line;
 	width: max-content;
+}
+
+// The refusal of a searched list, under its field: the size and colour of the field's help. Outside `.woodev-records`: the dialog is
+// portalled to the body.
+.woodev-records__field-error {
+	color: #b32d2e;
+	font-size: 12px;
+	margin: 4px 0 0;
 }
 
 // The action dialog is a portal: it sits outside `.woodev-records`, so its rules stand on their own.

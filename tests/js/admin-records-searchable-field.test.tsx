@@ -514,3 +514,36 @@ describe( 'a switch that hides a required field', () => {
 		await waitFor( () => expect( within( dialog ).queryByRole( 'status' ) ).not.toBeInTheDocument() );
 	} );
 } );
+
+describe( 'a searchable select field with no placeholder of its own', () => {
+	const BARE: ActionDescriptor = { ...LINK, fields: [ { ...PRODUCT, placeholder: undefined } ] };
+
+	function serveBare( options: () => unknown ) {
+		fetchMock.mockImplementation( ( { path }: { path: string } ) => {
+			const route = decodeURIComponent( path ).split( '?' )[ 0 ];
+
+			if ( route.endsWith( '/definition' ) ) {
+				return Promise.resolve( definitionEnvelope( BARE ) );
+			}
+			if ( route.endsWith( '/options' ) ) {
+				return options() as Promise< unknown >;
+			}
+
+			return Promise.resolve( fixtureList( [ fixtureRow( 'c1', 'Карточка 1', { actions: [ { id: 'link_to', enabled: true, reason: '' } ] } ) ] ) );
+		} );
+	}
+
+	test( 'shows the dialog’s «choose» word, so the box never looks empty', async () => {
+		serveBare( () => Promise.resolve( { options: [], next_cursor: null } ) );
+		const dialog = await openDialog();
+
+		expect( await within( dialog ).findByRole( 'searchbox', { name: 'Товар сайта' } ) ).toHaveAttribute( 'placeholder', 'Выберите товар' );
+	} );
+
+	test( 'says why the list could not be read even before anything was typed', async () => {
+		serveBare( () => Promise.reject( { code: 'woodev_records_action_conflict', message: 'Wildberries не отвечает.', data: { status: 500 } } ) );
+		const dialog = await openDialog();
+
+		expect( await within( dialog ).findByText( 'Wildberries не отвечает.' ) ).toBeInTheDocument();
+	} );
+} );

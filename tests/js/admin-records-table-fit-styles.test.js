@@ -122,10 +122,11 @@ describe( 'the columns of the products and mappings tables', () => {
 } );
 
 describe( 'what makes a column rigid may wrap (#1945, #1930)', () => {
-	test( 'a badge keeps one line (operator, 06.12.2026, WB #64); only a long one (`is-long`) wraps', () => {
+	test( 'a long status wraps; only a short counted state (`is-short`, 16 characters or fewer) keeps one line (#1945, #1930, WB #64)', () => {
 		const badge = block( scss, '.woodev-records__badge {' );
 
-		expect( badge ).toMatch( /white-space: nowrap;/ );
+		expect( badge ).toMatch( /white-space: normal;/ );
+		expect( block( scss, '&.is-short {' ) ).toMatch( /white-space: nowrap;/ );
 		expect( block( scss, '&.is-long {' ) ).toMatch( /white-space: normal;/ );
 		// The delivery page's 2.5em badge stays 2.5em tall on one line.
 		expect( badge ).toMatch( /min-height: 2\.5em;/ );

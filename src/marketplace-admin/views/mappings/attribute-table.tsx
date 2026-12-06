@@ -58,6 +58,7 @@ export function AttributeTable( { api, messages, categoryKey, productFields, wcA
 					onChange={ setTerm }
 				/>
 			) }
+			{ searchable && needle !== '' && shown.length === 0 && <p className="description">{ messages.noResults }</p> }
 			<AttributeRows
 				api={ api }
 				messages={ messages }

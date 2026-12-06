@@ -44,6 +44,7 @@ final class ShipmentsPageTest extends Shipments_Test_Case {
 		$this->assertSame( 'Создать поставку', $bulk['create'] );
 		$this->assertSame( [ 'shipping', 'cargo', 'doc-qr', 'handover', 'move' ], array_column( $definition['row_actions'], 'id' ) );
 		$this->assertSame( [ 'create', 'refresh', 'bulk-move' ], array_column( $definition['bulk_actions'], 'id' ) );
+		$this->assertSame( 'Выберите поставку', array_column( $definition['bulk_actions'], null, 'id' )['bulk-move']['fields'][0]['placeholder'] );
 		$this->assertSame( [ 'q', 'state', 'reship' ], array_column( $definition['filters'], 'id' ) );
 		$this->assertNotNull( $definition['children'] );
 		$this->assertStringStartsWith( 'На этой странице отображаются ', $definition['messages']['description'] );
@@ -292,6 +293,12 @@ final class ShipmentsPageTest extends Shipments_Test_Case {
 		$this->assertSame( [ 'bulk-ship-add' ], array_column( $definition['bulk_actions'], 'id' ) );
 		$this->assertSame( 'Добавить в поставку', $definition['row_actions'][1]['label'] );
 		$this->assertNotEmpty( $definition['messages']['bulk_apply'] );
+
+		// One order is added in one step; orders in bulk are checked first. Both name what to choose in the empty box.
+		$this->assertTrue( $definition['row_actions'][1]['skip_preview'] );
+		$this->assertFalse( $definition['bulk_actions'][0]['skip_preview'] );
+		$this->assertSame( 'Выберите поставку', $definition['row_actions'][1]['fields'][0]['placeholder'] );
+		$this->assertSame( 'Выберите поставку', $definition['bulk_actions'][0]['fields'][0]['placeholder'] );
 
 		$this->assertSame( [ 'new' ], array_column( $action->field_options( $this->account(), 'target', '' ), 'value' ) );
 		$this->assertSame( [], $action->row_states( $this->account(), $this->wc_orders[104] ) );
