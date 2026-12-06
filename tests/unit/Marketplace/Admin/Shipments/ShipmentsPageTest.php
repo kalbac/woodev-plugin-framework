@@ -47,6 +47,10 @@ final class ShipmentsPageTest extends Shipments_Test_Case {
 		$this->assertSame( [ 'q', 'state', 'reship' ], array_column( $definition['filters'], 'id' ) );
 		$this->assertNotNull( $definition['children'] );
 		$this->assertStringStartsWith( 'На этой странице отображаются ', $definition['messages']['description'] );
+		$this->assertSame(
+			'Tab записывается в код, Shift+Tab — выйти из поля. Enter код не отправляет: кнопку подтверждения нажимайте пробелом.',
+			$definition['messages']['action_scanned_hint']
+		);
 		$this->assertStringNotContainsString( 'Ozon', (string) wp_json_encode( $definition ) );
 	}
 
