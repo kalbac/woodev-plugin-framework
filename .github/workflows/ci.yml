@@ -434,25 +434,40 @@ jobs:
         with:
           fetch-depth: 0
 
-      # A re-run, or a release already published by hand, must not fail on the tag or double-publish (#2248).
-      - name: Skip when the tag already exists
+      # A re-run must finish a half-done release, not skip it: only an already published GitHub Release
+      # means there is nothing left to do. A tag without a release is reused when it sits on this commit (#2248).
+      - name: Check what is already published
         id: tag
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          if git ls-remote --exit-code --tags origin "refs/tags/v${{ needs.version.outputs.current }}" >/dev/null; then
-            echo "exists=true" >> "$GITHUB_OUTPUT"
-            echo "Tag v${{ needs.version.outputs.current }} already exists; nothing to release."
+          TAG="v${{ needs.version.outputs.current }}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "published=true" >> "$GITHUB_OUTPUT"
+            echo "Release $TAG is already published; nothing to release."
+            exit 0
+          fi
+          echo "published=false" >> "$GITHUB_OUTPUT"
+          if git ls-remote --exit-code --tags origin "refs/tags/${TAG}" >/dev/null; then
+            git fetch origin "refs/tags/${TAG}:refs/tags/${TAG}"
+            if [ "$(git rev-parse "${TAG}^{commit}")" != "$(git rev-parse HEAD)" ]; then
+              echo "::error::Tag $TAG exists on another commit and has no release; resolve it by hand."
+              exit 1
+            fi
+            echo "tag_exists=true" >> "$GITHUB_OUTPUT"
+            echo "Tag $TAG already exists on this commit; reusing it."
           else
-            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "tag_exists=false" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Install git-cliff
-        if: steps.tag.outputs.exists != 'true'
+        if: steps.tag.outputs.published != 'true'
         uses: taiki-e/install-action@v2.90.11
         with:
           tool: git-cliff
 
       - name: Create and push tag
-        if: steps.tag.outputs.exists != 'true'
+        if: steps.tag.outputs.published != 'true' && steps.tag.outputs.tag_exists != 'true'
         run: |
           TAG="v${{ needs.version.outputs.current }}"
           git config user.name "github-actions[bot]"
@@ -461,11 +476,11 @@ jobs:
           git push origin "$TAG"
 
       - name: Generate release notes
-        if: steps.tag.outputs.exists != 'true'
+        if: steps.tag.outputs.published != 'true'
         run: git cliff --current --output RELEASE_NOTES.md
 
       - name: Build release ZIP
-        if: steps.tag.outputs.exists != 'true'
+        if: steps.tag.outputs.published != 'true'
         id: zip
         run: |
           VERSION="${{ needs.version.outputs.current }}"
@@ -479,7 +494,7 @@ jobs:
           echo "zip_name=${ZIP_NAME}" >> $GITHUB_OUTPUT
 
       - name: Publish GitHub Release
-        if: steps.tag.outputs.exists != 'true'
+        if: steps.tag.outputs.published != 'true'
         uses: softprops/action-gh-release@v3
         with:
           tag_name: v${{ needs.version.outputs.current }}
@@ -494,7 +509,7 @@ jobs:
       # Last on purpose: the release is already published, so a main that moved ahead during this run can
       # no longer cost the version its tag and release (#2248). Rebuild on the fresh tip and retry.
       - name: Update CHANGELOG.md
-        if: steps.tag.outputs.exists != 'true'
+        if: steps.tag.outputs.published != 'true'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
