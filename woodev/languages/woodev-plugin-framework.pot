@@ -2905,6 +2905,10 @@ msgstr ""
 msgid "карточка ещё не создана на маркетплейсе"
 msgstr ""
 
+#: marketplace/admin/pages/products/class-site-products-bulk.php:905
+msgid "карточка сейчас обновляется на маркетплейсе — дождитесь результата"
+msgstr ""
+
 #: marketplace/admin/pages/products/class-site-products-bulk.php:626
 msgid "синхронизация остатков выключена"
 msgstr ""

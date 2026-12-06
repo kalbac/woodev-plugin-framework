@@ -280,6 +280,18 @@ final class Link_Record {
 	}
 
 	/**
+	 * Tells whether a card that already exists on the marketplace is being sent again and has not come back to `created` yet: an update
+	 * in flight. Such a card is not "not created yet", and nothing can be sent to it until the update is confirmed.
+	 *
+	 * @since 2.1.48
+	 *
+	 * @return bool
+	 */
+	public function is_being_updated(): bool {
+		return $this->is_created() && in_array( $this->card_state(), array_merge( [ self::STATE_QUEUED, self::STATE_SUBMITTED ], self::LIFECYCLE_STATES ), true );
+	}
+
+	/**
 	 * Tells whether the marketplace knows this card, so its article could be changed there.
 	 *
 	 * @since 2.1.13
