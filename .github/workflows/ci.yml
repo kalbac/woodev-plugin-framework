@@ -445,7 +445,7 @@ jobs:
           ZIP_NAME="woodev-plugin-framework-${{ needs.version.outputs.current }}.zip"
           # Published = not a draft AND the ZIP is attached; a draft or a release missing the ZIP is resumed by the release action.
           if RELEASE=$(gh release view "$TAG" --json isDraft,assets 2>&1); then
-            if echo "$RELEASE" | jq -e --arg zip "$ZIP_NAME" '.isDraft == false and any(.assets[]; .name == $zip)' >/dev/null; then
+            if echo "$RELEASE" | jq -e --arg zip "$ZIP_NAME" '.isDraft == false and any(.assets[]; .name == $zip and .state == "uploaded")' >/dev/null; then
               echo "published=true" >> "$GITHUB_OUTPUT"
               echo "Release $TAG is already published; nothing to publish."
               exit 0
