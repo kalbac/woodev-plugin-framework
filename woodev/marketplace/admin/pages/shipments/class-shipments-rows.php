@@ -214,13 +214,11 @@ final class Shipments_Rows {
 	 */
 	private function state_cell( array $row, Shipment_Contents $contents ): array {
 		$shipment = $contents->shipment();
-		$cell     = [
-			$shipment->is_open()
-				? self::badge( __( 'Открыта', 'woodev-plugin-framework' ), 'info' )
-				: self::badge( __( 'Передана', 'woodev-plugin-framework' ), 'success' ),
-		];
+		$badge    = $shipment->is_open() ? __( 'Открыта', 'woodev-plugin-framework' ) : __( 'Передана', 'woodev-plugin-framework' );
+		$cell     = [ self::badge( $badge, $shipment->is_open() ? 'info' : 'success' ) ];
 
-		if ( '' !== $shipment->status_label() ) {
+		// The marketplace's own status is a second line only when it says more than the badge: never the same word twice.
+		if ( '' !== $shipment->status_label() && mb_strtolower( trim( $shipment->status_label() ) ) !== mb_strtolower( $badge ) ) {
 			$cell[] = self::text( $shipment->status_label() );
 		}
 

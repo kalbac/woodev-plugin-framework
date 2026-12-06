@@ -58,6 +58,18 @@ describe( 'a badge', () => {
 		expect( badge.getAttribute( 'style' ) ).toBeNull();
 	} );
 
+	test( 'a short counted state keeps its line, a longer status may wrap', () => {
+		render(
+			<div>
+				{ renderCell( 'badge', { label: 'Отправлен · 4', tone: 'info' } ) }
+				{ renderCell( 'badge', { label: 'Повторная отгрузка: 3', tone: 'warning' } ) }
+			</div>
+		);
+
+		expect( screen.getByText( 'Отправлен · 4' ) ).toHaveClass( 'is-short' );
+		expect( screen.getByText( 'Повторная отгрузка: 3' ) ).not.toHaveClass( 'is-short' );
+	} );
+
 	test( 'a sentence is marked long, so the stylesheet wraps it inside a bounded width', () => {
 		render(
 			<div>

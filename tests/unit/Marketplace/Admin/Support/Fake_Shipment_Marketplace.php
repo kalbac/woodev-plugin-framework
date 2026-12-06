@@ -383,7 +383,7 @@ final class Fake_Shipment_Marketplace implements Shipment_Batches {
 			$shipment['name'],
 			$shipment['open'],
 			[
-				'status_label'   => $shipment['open'] ? 'Собирается' : 'Принята',
+				'status_label'   => $shipment['status'] ?? ( $shipment['open'] ? 'Собирается' : 'Принята' ),
 				'shipping_label' => $shipment['shipping'],
 				'created_at'     => 1794139200 + (int) substr( $id, -1 ),
 				'facts'          => [ 'kind' => $shipment['kind'] ],

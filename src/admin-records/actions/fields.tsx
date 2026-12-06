@@ -211,7 +211,7 @@ function SearchableField( props: FieldProps ) {
 				__nextHasNoMarginBottom
 				type="search"
 				label={ field.label }
-				placeholder={ field.placeholder ?? '' }
+				placeholder={ field.placeholder || actionMessage( messages, ACTION_MESSAGE_KEYS.choose ) }
 				value={ shown }
 				help={ helpOf( field, error ) }
 				aria-invalid={ error !== '' }
@@ -256,7 +256,9 @@ function SearchableField( props: FieldProps ) {
 				</span>
 			) }
 			{ source.status === 'error' && (
-				<p role="alert">{ source.message || actionMessage( messages, ACTION_MESSAGE_KEYS.optionsError ) }</p>
+				<p role="alert" className="woodev-records__field-error">
+					{ source.message || actionMessage( messages, ACTION_MESSAGE_KEYS.optionsError ) }
+				</p>
 			) }
 			{ source.hasMore && (
 				<Button variant="link" disabled={ disabled } onClick={ source.loadMore }>

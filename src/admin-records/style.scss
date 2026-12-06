@@ -246,6 +246,12 @@ $cell-padding: 8px;
 		width: 26ch;
 	}
 
+	// The pickup point and date: «Не выбраны» never breaks; a long point may wrap, and the heading takes two lines at most.
+	.woodev-records__col-shipping {
+		min-width: 11ch;
+		width: 12ch;
+	}
+
 	// A sum, a price, a stock: one width. A column whose definition says `align: right` ends its numbers at the same edge.
 	.woodev-records__col-total {
 		width: 12ch;
@@ -552,9 +558,14 @@ $cell-padding: 8px;
 	// them has — and the columns that can break between words do: the state's second line, a heading of three words, a list of posting
 	// numbers and the «На сайте» link. Only the list wraps: it is the column the adapter names and so cannot sort (`Posting_Numbers`).
 	// A sortable posting column holds one number, which stays on its line — a browser would break «0108174923-0045-1» at a hyphen.
-	.woocommerce-table__table:has( .woodev-records__col-shipping ) .woodev-records__col-name,
 	.woocommerce-table__table:has( .woodev-records__col-on_site ) .woodev-records__col-name {
 		min-width: 20ch;
+	}
+
+	// The shipments table: its badges and the pickup point keep one line (they are wider than they were when they could wrap), so the
+	// name gives up three characters; a posting number («WB-GI-320723920») still fits whole.
+	.woocommerce-table__table:has( .woodev-records__col-shipping ) .woodev-records__col-name {
+		min-width: 17ch;
 	}
 
 	@container woodev-records-table (max-width: 999px) {
@@ -576,6 +587,20 @@ $cell-padding: 8px;
 		.woocommerce-table__table:has( .woodev-records__col-on_site ) .woodev-records__col-name .woodev-records__link {
 			-webkit-line-clamp: 3;
 			line-clamp: 3;
+		}
+	}
+
+	// A card of 850px or less (a 1024px window with the WordPress menu expanded is 784px): the remote cards' name column gives up four
+	// characters so «Не связан · 4» keeps its line, and a status badge of the orders table («Ожидает сборки») wraps again, which a
+	// table with a scheme column cannot afford on one line (#2256). At 908px (the menu collapsed) both keep their room.
+	@container woodev-records-table (max-width: 850px) {
+
+		.woocommerce-table__table:has( .woodev-records__col-on_site ) .woodev-records__col-name {
+			min-width: 16ch;
+		}
+
+		.woodev-records__col-status .woodev-records__badge.is-short {
+			white-space: normal;
 		}
 	}
 
@@ -634,9 +659,9 @@ $cell-padding: 8px;
 	}
 
 	// The status badge of «Заказы доставки» (`.woodev-orders-status`, itself WooCommerce's `.order-status`): 2.5em tall, 13px of
-	// padding a side, 4px corners, the same colour pairs per tone. A label is one line while its column has room; in a squeezed
-	// table it breaks at its spaces («Не связан × 3» into two lines) instead of fixing the column at its full width, which is what
-	// pushed «Товары сайта» past a 784px card (#1945) — the same wrapping a long label already has below.
+	// padding a side, 4px corners, the same colour pairs per tone. A short counted state («Отправлен · 4», 16 characters or fewer, `is-short`)
+	// is always one line. A longer status breaks at its spaces in a squeezed table instead of fixing the column at its full width, which
+	// is what pushed the orders and cards tables past a 784px card (#1945, #1930).
 	.woodev-records__badge {
 		align-items: center;
 		border-bottom: 1px solid rgba( 0, 0, 0, 0.05 );
@@ -650,6 +675,11 @@ $cell-padding: 8px;
 		padding: 4px 13px;
 		white-space: normal;
 
+		// A short counted state keeps its line («Отправлен · 4»); a longer status wraps at its spaces so the table still fits the card.
+		&.is-short {
+			white-space: nowrap;
+		}
+
 		&.has-tooltip {
 			cursor: help;
 		}
@@ -657,6 +687,7 @@ $cell-padding: 8px;
 		&.is-long {
 			max-width: 240px;
 			overflow-wrap: anywhere;
+			white-space: normal;
 		}
 
 		&.is-neutral {
@@ -780,9 +811,13 @@ $cell-padding: 8px;
 		gap: 8px;
 	}
 
-	// In the filter row they take its right end (the margin pushes them there; «Статус данных» before them does the same).
+	// In the filter row they take the free space's end; «Статус данных» follows them and closes the row, like the orders page's block.
 	.woodev-records__toolbar > .woodev-records__account-actions {
 		margin-left: auto;
+	}
+
+	.woodev-records__toolbar > .woodev-records__account-actions + .woodev-records__data-status {
+		margin-left: 0;
 	}
 
 	.woodev-records__state.is-empty &__account-actions {
@@ -980,6 +1015,14 @@ $cell-padding: 8px;
 	padding: 4px 8px;
 	white-space: pre-line;
 	width: max-content;
+}
+
+// The refusal of a searched list, under its field: the size and colour of the field's help. Outside `.woodev-records`: the dialog is
+// portalled to the body.
+.woodev-records__field-error {
+	color: #b32d2e;
+	font-size: 12px;
+	margin: 4px 0 0;
 }
 
 // The action dialog is a portal: it sits outside `.woodev-records`, so its rules stand on their own.

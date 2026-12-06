@@ -358,8 +358,8 @@ export function FiltersBar( { definition, account, query, facets, messages, onCh
 						{ resetLabel }
 					</Button>
 				) }
-				{ aside }
 				{ trailing }
+				{ aside }
 			</div>
 			{ ( switches.length > 0 || advanced.length > 0 ) && (
 				<div className="woodev-records__switches">
