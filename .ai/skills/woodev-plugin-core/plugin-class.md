@@ -161,12 +161,12 @@ public function posting_noun(): Posting_Noun {
   implement the marker `Flows\Releases_Reset_Imports` (`woodev/marketplace/flows/interface-releases-reset-imports.php`): the
   reset then closes the card's open import items. Do not declare it if a second send could collide with the first. Since
   2.1.45 it also leaves a waiting row of «Товары сайта» usable (no veil, a working checkbox, its own «Сбросить состояние»
-  button). Since 2.1.46 the reset also retires the card's `sync_state` rows, as «Снять связь» does. The send history stays: a
+  button). Since 2.1.46 the reset retires the `sync_state` rows of a link it takes to `unlinked` (since 2.1.49 not of a created card, which stays linked), as «Снять связь» does. The send history stays: a
   card without identifiers keeps its article, and the next export asks `Article_Keyed_Lifecycle::find_cards()` for it
   before creating it again.
-- **«Сбросить состояние» warns about stock too.** Since 2.1.46 its confirmations show the same text as «Снять связь» when
-  the card was created on the marketplace (`is_created`). Word your `Admin\Shared\Detach_Warning` so it suits both actions
-  (`woodev/marketplace/admin/shared/interface-detach-warning.php`).
+- **«Сбросить состояние» keeps a created card linked.** Since 2.1.49 a card that was created on the marketplace (`is_created`)
+  goes back to `created` with its article and identifiers, so the next export updates the same card; any other card goes to
+  `unlinked`. Its confirmations show no stock warning, so a `Detach_Warning` is worded for «Снять связь» alone.
 - **A long hint of a seller action field.** Declare it with `'help_collapsed' => true` on the `Seller_Action_Field`
   (`woodev/marketplace/admin/order/class-seller-action-field.php`, framework 2.1.45): the dialog folds it under «Подробнее»
   instead of printing it whole. An older framework ignores the key.

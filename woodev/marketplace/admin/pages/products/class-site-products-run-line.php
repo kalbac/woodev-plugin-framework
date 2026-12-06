@@ -255,7 +255,7 @@ final class Site_Products_Run_Line {
 			Site_Products_Bulk::SET_WAREHOUSE  => __( 'Остатки всех связанных товаров по фильтру будут отправляться на выбранный склад.', 'woodev-plugin-framework' ),
 			Site_Products_Bulk::ARCHIVE        => __( 'Остаток на %s станет нулевым, затем карточки уйдут в архив. Товары на сайте не меняются.', 'woodev-plugin-framework' ),
 			Site_Products_Bulk::DETACH         => __( 'Сайт забудет карточки всех товаров по фильтру. Карточки на %s не меняются.', 'woodev-plugin-framework' ),
-			Site_Products_Bulk::RESET          => __( 'Товары снова станут «Не связан». На %s ничего не меняется.', 'woodev-plugin-framework' ),
+			Site_Products_Bulk::RESET          => __( 'Сбросятся ожидание ответа и ошибка. Созданные карточки останутся связанными, остальные товары станут «Не связан». На %s ничего не меняется.', 'woodev-plugin-framework' ),
 			Site_Products_Bulk::RESET_PRICE    => __( 'У всех связанных товаров по фильтру своя цена будет удалена: цена снова считается по правилу аккаунта.', 'woodev-plugin-framework' ),
 			Site_Products_Bulk::PULL_PRICES    => __( 'Цены созданных карточек будут прочитаны с %s и записаны в товары сайта.', 'woodev-plugin-framework' ),
 		];

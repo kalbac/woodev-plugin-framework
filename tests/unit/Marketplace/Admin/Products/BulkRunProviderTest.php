@@ -252,19 +252,13 @@ final class BulkRunProviderTest extends Products_Test_Case {
 		$this->assertSame( Records_Definition::MAX_STRING_LENGTH, mb_strlen( $body['warnings'][0] ) );
 	}
 
-	public function test_the_matching_reset_warns_of_the_stock_without_planning_the_products(): void {
+	public function test_the_matching_reset_says_what_it_does_and_has_no_stock_warning(): void {
 		$result = $this->matching->preview_matching( $this->context(), Site_Products_Bulk::RESET, $this->query(), [] );
 		$body   = $this->through_preview( Site_Products_Bulk::RESET, $result );
 
+		$this->assertStringContainsString( 'Созданные карточки останутся связанными', $body['scope']['sentence'] );
 		$this->assertStringContainsString( 'На Тестмаркет ничего не меняется.', $body['scope']['sentence'] );
-		$this->assertCount( 1, $body['warnings'] );
-		$this->assertStringStartsWith( 'Остаток на Тестмаркет останется прежним', $body['warnings'][0] );
-
-		$this->matching = $this->matching_provider( str_repeat( 'ж', 600 ) );
-
-		$result = $this->matching->preview_matching( $this->context(), Site_Products_Bulk::RESET, $this->query(), [] );
-
-		$this->assertSame( [ str_repeat( 'ж', Records_Definition::MAX_STRING_LENGTH ) ], $this->through_preview( Site_Products_Bulk::RESET, $result )['warnings'] );
+		$this->assertSame( [], $body['warnings'] ?? [] );
 	}
 
 	public function test_the_apply_stores_a_run_with_the_filter_and_no_ids_and_queues_the_first_tick(): void {

@@ -1,6 +1,6 @@
 <?php
 /**
- * What the marketplace's cards go on doing after their link is taken off or their state is reset.
+ * What the marketplace's cards go on doing after their link is taken off.
  *
  * @package Woodev\Framework\Marketplace
  */
@@ -10,17 +10,15 @@ namespace Woodev\Framework\Marketplace\Admin\Shared;
 defined( 'ABSPATH' ) || exit;
 
 /**
- * An optional capability of the adapter. Every confirmation that takes a card's link off, and every confirmation of «Сбросить
- * состояние» of a card that was created on the marketplace, warns that the stock stays there and the card keeps selling
- * ({@see Detach_Warning_Text}). With this interface the adapter says it in its own words, for a marketplace where the sentence of
- * the framework is not exact; the words must suit both actions.
+ * An optional capability of the adapter. Every confirmation that takes a card's link off warns that the stock stays on the
+ * marketplace and the card keeps selling ({@see Detach_Warning_Text}). With this interface the adapter says it in its own words,
+ * for a marketplace where the sentence of the framework is not exact.
  *
  * @since 2.1.44
- * @since 2.1.46 Shown by the confirmations of a reset too.
  */
 interface Detach_Warning {
 	/**
-	 * Words the warning of taking a link off or resetting a card's state.
+	 * Words the warning of taking a link off.
 	 *
 	 * @since 2.1.44
 	 *

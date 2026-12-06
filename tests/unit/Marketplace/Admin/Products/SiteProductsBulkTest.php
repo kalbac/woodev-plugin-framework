@@ -168,7 +168,7 @@ final class SiteProductsBulkTest extends Products_Test_Case {
 
 	public function test_reset_returns_a_card_to_not_linked_and_skips_one_that_already_is(): void {
 		$sent = $this->add_product();
-		$this->add_link( $sent, Link_Record::STATE_CREATED );
+		$this->add_link( $sent, Link_Record::STATE_SUBMITTED );
 		$clean = $this->add_product();
 		$this->add_link( $clean, Link_Record::STATE_UNLINKED );
 
@@ -178,6 +178,19 @@ final class SiteProductsBulkTest extends Products_Test_Case {
 		$this->assertSame( 1, $result['skipped'] );
 		$this->assertSame( Link_Record::STATE_UNLINKED, $this->link_of( (int) $sent->get_id() )->card_state() );
 		$this->assertStringContainsString( 'и так «Не связан»', $result['groups'][0]['reason'] );
+	}
+
+	public function test_reset_keeps_a_created_card_linked(): void {
+		$waiting = $this->add_product();
+		$this->add_link( $waiting, Link_Record::STATE_SUBMITTED, [ 'offer_id' => 'A-1', 'is_created' => 1, 'remote_ids' => [ 'product_id' => 9 ] ] );
+
+		$result = $this->apply( Site_Products_Bulk::RESET, [ (int) $waiting->get_id() ] );
+
+		$link = $this->link_of( (int) $waiting->get_id() );
+		$this->assertSame( 1, $result['accepted'] );
+		$this->assertSame( Link_Record::STATE_CREATED, $link->card_state() );
+		$this->assertSame( (string) $waiting->get_sku(), $link->offer_id() );
+		$this->assertSame( 9, $link->remote_id( 'product_id' ) );
 	}
 
 	public function test_detach_forgets_a_card_but_not_one_that_is_being_submitted(): void {
