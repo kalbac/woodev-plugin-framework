@@ -9,8 +9,10 @@ on:
       - main
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # A push to main gets its own group, so a later merge never cancels the run that publishes a release
+  # (#2248). Only a superseded pull_request run is cancelled.
+  group: ${{ github.workflow }}-${{ github.event_name == 'push' && github.sha || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
 
@@ -432,12 +434,47 @@ jobs:
         with:
           fetch-depth: 0
 
+      # A re-run must finish a half-done release, not skip it: only an already published GitHub Release
+      # means there is nothing left to do. A tag without a release is reused when it sits on this commit (#2248).
+      - name: Check what is already published
+        id: tag
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="v${{ needs.version.outputs.current }}"
+          ZIP_NAME="woodev-plugin-framework-${{ needs.version.outputs.current }}.zip"
+          # Published = not a draft AND the ZIP is attached; a draft or a release missing the ZIP is resumed by the release action.
+          if RELEASE=$(gh release view "$TAG" --json isDraft,assets 2>&1); then
+            if echo "$RELEASE" | jq -e --arg zip "$ZIP_NAME" '.isDraft == false and any(.assets[]; .name == $zip and .state == "uploaded")' >/dev/null; then
+              echo "published=true" >> "$GITHUB_OUTPUT"
+              echo "Release $TAG is already published; nothing to publish."
+              exit 0
+            fi
+            echo "Release $TAG exists but is a draft or lacks the ZIP; resuming it."
+          elif ! echo "$RELEASE" | grep -qi "release not found"; then
+            echo "::error::Could not look up release $TAG: $RELEASE"
+            exit 1
+          fi
+          echo "published=false" >> "$GITHUB_OUTPUT"
+          if git ls-remote --exit-code --tags origin "refs/tags/${TAG}" >/dev/null; then
+            git fetch origin "refs/tags/${TAG}:refs/tags/${TAG}"
+            if [ "$(git rev-parse "${TAG}^{commit}")" != "$(git rev-parse HEAD)" ]; then
+              echo "::error::Tag $TAG exists on another commit and has no release; resolve it by hand."
+              exit 1
+            fi
+            echo "tag_exists=true" >> "$GITHUB_OUTPUT"
+            echo "Tag $TAG already exists on this commit; reusing it."
+          else
+            echo "tag_exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Install git-cliff
         uses: taiki-e/install-action@v2.90.11
         with:
           tool: git-cliff
 
       - name: Create and push tag
+        if: steps.tag.outputs.published != 'true' && steps.tag.outputs.tag_exists != 'true'
         run: |
           TAG="v${{ needs.version.outputs.current }}"
           git config user.name "github-actions[bot]"
@@ -446,18 +483,11 @@ jobs:
           git push origin "$TAG"
 
       - name: Generate release notes
+        if: steps.tag.outputs.published != 'true'
         run: git cliff --current --output RELEASE_NOTES.md
 
-      - name: Update CHANGELOG.md
-        run: |
-          git cliff --output CHANGELOG.md
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add CHANGELOG.md
-          git diff --cached --quiet || git commit -m "chore: update CHANGELOG.md for v${{ needs.version.outputs.current }}"
-          git push origin main
-
       - name: Build release ZIP
+        if: steps.tag.outputs.published != 'true'
         id: zip
         run: |
           VERSION="${{ needs.version.outputs.current }}"
@@ -471,6 +501,7 @@ jobs:
           echo "zip_name=${ZIP_NAME}" >> $GITHUB_OUTPUT
 
       - name: Publish GitHub Release
+        if: steps.tag.outputs.published != 'true'
         uses: softprops/action-gh-release@v3
         with:
           tag_name: v${{ needs.version.outputs.current }}
@@ -481,3 +512,28 @@ jobs:
           prerelease: ${{ contains(needs.version.outputs.current, '-') }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # Last on purpose: the release is already published, so a main that moved ahead during this run can
+      # no longer cost the version its tag and release (#2248). Rebuild on the fresh tip and retry.
+      - name: Update CHANGELOG.md
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          for attempt in 1 2 3 4 5; do
+            git fetch origin main
+            git reset --hard origin/main
+            git cliff --output CHANGELOG.md
+            git add CHANGELOG.md
+            if git diff --cached --quiet; then
+              echo "CHANGELOG.md is already up to date."
+              exit 0
+            fi
+            git commit -m "chore: update CHANGELOG.md for v${{ needs.version.outputs.current }}"
+            if git push origin HEAD:main; then
+              exit 0
+            fi
+            echo "Push rejected (attempt ${attempt}); main moved, retrying."
+            sleep $((attempt * 3))
+          done
+          echo "::error::Could not push CHANGELOG.md after 5 attempts; the release itself is published."
+          exit 1
