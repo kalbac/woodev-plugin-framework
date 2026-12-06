@@ -1461,6 +1461,18 @@ the marketplace carries `keeps_row_open`, so the row has no veil or progress mar
 the product's name, and a product or variation row gets its own «Сбросить состояние» button. A card still queued to be sent,
 and a running price or stock send, keep the busy row.
 
+**A reset keeps a created card linked (#2265, `2.1.49`).** «Сбросить состояние» used to send every row to `unlinked` and keep its
+article and identifiers, which no screen can read: the product said «Не связан», «Связать по артикулу» refused the row (it
+adopts only an idle row), the cards list counted the card as on the site and the tab offered «Экспортировать». Now
+`Wpdb_Link_Store::reset_state()` sends a row whose card was created there (`is_created`) back to `created`, with its ids and
+article, and only a row never created to `unlinked`; an archived row stays `archived` (skipped when it shows no error, «карточка в архиве, сбрасывать нечего»). «Снять связь» is the only way to cut a link. A created row
+with no error is skipped («карточка создана и связана, сбрасывать нечего»); an `unlinked` row that an older release left with
+`is_created` is repaired by the next reset. The `sync_state` rows of a kept link stay (the card is still there, a waiting stock
+still goes); `Export_Service::reset_links()` retires them, under the claim, only for the links `unlinked_by_reset()` names. The
+#2252 stock warning on the reset dialogs is gone: nothing is cut. Ozon (no `Releases_Reset_Imports`): the same state rule, no
+ledger or `sync_state` work. The next export queues the row from `created` with the same article and identifiers; whether that
+becomes an update is the adapter's call on them. A marketplace without `Releases_Reset_Imports` (Ozon) keeps the task's open item after a reset; `Poll_Task_Runner::apply_import()` now closes it (`skipped`) when the final answer comes for a link that waits for no task (`Wpdb_Link_Store::waits_for_no_task()`), without touching the link, so the row is not locked until the deadline.
+
 ## A marketplace with its own poll cadence (#2100, `2.1.36`)
 
 Card AF4 of the Avito design (§10). A task is polled every minute for ten minutes, then every five; a marketplace whose results

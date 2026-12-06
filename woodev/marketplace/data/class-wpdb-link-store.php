@@ -813,6 +813,20 @@ final class Wpdb_Link_Store implements Link_Store {
 	}
 
 	/**
+	 * Tells whether a link waits for no task at all: a reset or a detach took it back from its task. A newer task, a moved state
+	 * or a lost claim leave `last_task_id` set, so they do not count.
+	 *
+	 * @since 2.1.49
+	 *
+	 * @param int $link_id Link id.
+	 * @return bool
+	 * @throws Persistence_Exception When the database refused a read.
+	 */
+	public function waits_for_no_task( int $link_id ): bool {
+		return 1 === (int) $this->value( $this->db->prepare( 'SELECT COUNT(*) FROM %i WHERE link_id = %d AND last_task_id IS NULL', $this->table, $link_id ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Prepared here.
+	}
+
+	/**
 	 * Lists the rows a task owns.
 	 *
 	 * @param int      $task_id Task id.
@@ -1193,14 +1207,18 @@ final class Wpdb_Link_Store implements Link_Store {
 	}
 
 	/**
-	 * «Сбросить состояние» puts offer rows back to `unlinked` without touching the marketplace. The remote ids and the article
-	 * stay, so a later export updates the same card; the task fence and the error are cleared, so a poll still running for an old
-	 * task changes nothing.
+	 * «Сбросить состояние» clears what a card is waiting for, without touching the marketplace. A card that was created there
+	 * ({@see Link_Record::is_created()}) goes back to `created` with its article and remote ids, so every screen still reads it as
+	 * linked and the next export updates the same card. Any other row goes to `unlinked`: its article and identifiers stay, so a
+	 * later export looks the card up again. An archived card stays archived. Only
+	 * {@see self::detach()} takes a link away. Either way the task fence and the error are cleared, so a poll still running for an
+	 * old task changes nothing.
 	 *
 	 * With `$release`, it and the reset are one transaction: both land or neither does. It runs first, so a transaction lost with
 	 * the connection leaves the card as it was before the release rather than a `submitted` row no task item speaks for.
 	 *
 	 * @since 2.1.26 Added `$release`.
+	 * @since 2.1.49 A card that was created goes back to `created`, not to `unlinked`; an archived one stays archived.
 	 *
 	 * @param int           $account_id Account id.
 	 * @param int[]         $link_ids   Link ids.
@@ -1216,8 +1234,8 @@ final class Wpdb_Link_Store implements Link_Store {
 		}
 
 		$sql = $this->db->prepare(
-			'UPDATE %i SET card_state = %s, pending_offer_id = NULL, rename_error = NULL, rename_confirmed = 0, last_task_id = NULL, last_error_code = NULL, last_error_text = NULL, updated_at = %s WHERE account_id = %d AND kind = %s AND link_id IN (' . implode( ', ', array_fill( 0, count( $ids ), '%d' ) ) . ')', // phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- Only placeholders are concatenated.
-			array_merge( [ $this->table, Link_Record::STATE_UNLINKED, $this->format_time( $this->now() ), $account_id, Link_Record::KIND_OFFER ], $ids )
+			'UPDATE %i SET card_state = CASE WHEN card_state = %s THEN %s WHEN is_created = 1 THEN %s ELSE %s END, pending_offer_id = NULL, rename_error = NULL, rename_confirmed = 0, last_task_id = NULL, last_error_code = NULL, last_error_text = NULL, updated_at = %s WHERE account_id = %d AND kind = %s AND link_id IN (' . implode( ', ', array_fill( 0, count( $ids ), '%d' ) ) . ')', // phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- Only placeholders are concatenated.
+			array_merge( [ $this->table, Link_Record::STATE_ARCHIVED, Link_Record::STATE_ARCHIVED, Link_Record::STATE_CREATED, Link_Record::STATE_UNLINKED, $this->format_time( $this->now() ), $account_id, Link_Record::KIND_OFFER ], $ids )
 		);
 
 		if ( null === $release ) {
@@ -1238,6 +1256,38 @@ final class Wpdb_Link_Store implements Link_Store {
 			},
 			true
 		);
+	}
+
+	/**
+	 * Tells which of the links a reset would take to `unlinked`: the rows whose card was not created on the marketplace and that
+	 * are not archived. The rest keep their link ({@see self::reset_state()}).
+	 *
+	 * @since 2.1.49
+	 *
+	 * @param int   $account_id Account id.
+	 * @param int[] $link_ids   Link ids.
+	 * @return int[] Link ids.
+	 * @throws Persistence_Exception When the database refuses the read.
+	 */
+	public function unlinked_by_reset( int $account_id, array $link_ids ): array {
+		$ids = array_values( array_unique( array_filter( array_map( 'intval', $link_ids ) ) ) );
+
+		if ( [] === $ids ) {
+			return [];
+		}
+
+		$found = $this->db->get_col( // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Own table.
+			$this->db->prepare(
+				'SELECT link_id FROM %i WHERE account_id = %d AND kind = %s AND is_created = 0 AND card_state <> %s AND link_id IN (' . implode( ', ', array_fill( 0, count( $ids ), '%d' ) ) . ')', // phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- Only placeholders are concatenated.
+				array_merge( [ $this->table, $account_id, Link_Record::KIND_OFFER, Link_Record::STATE_ARCHIVED ], $ids )
+			)
+		);
+
+		if ( ! is_array( $found ) || '' !== (string) $this->db->last_error ) {
+			throw Persistence_Exception::database( 'the links a reset takes off', (string) $this->db->last_error ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
+		}
+
+		return array_map( 'intval', $found );
 	}
 
 	/**

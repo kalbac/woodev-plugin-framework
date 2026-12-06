@@ -348,7 +348,7 @@ final class Site_Products_Provider implements Records_Provider, Provides_Field_O
 		$row    = Site_Products_Bulk::RESET_ROW === $action;
 		$action = self::planned( $action );
 		$call   = $this->prepare( $context, $action, $ids, $payload );
-		$result = $this->bulk->preview( $call['account'], $action, $call['offers'], $call['editable'], $call['warehouse'], $call['category'], $this->card_warning() );
+		$result = $this->bulk->preview( $call['account'], $action, $call['offers'], $call['editable'], $call['warehouse'], $call['category'] );
 
 		return $row ? [ 'hide_counts' => true ] + $result : $result;
 	}
@@ -427,13 +427,10 @@ final class Site_Products_Provider implements Records_Provider, Provides_Field_O
 			/* translators: %s: «120 товаров». */
 			$out['confirm_label'] = sprintf( __( 'Архивировать %s', 'woodev-plugin-framework' ), $words );
 		} elseif ( Site_Products_Bulk::DETACH === $action ) {
+			// A warning of its own: the adapter's words may be long, and the sentence above has no room for them.
+			$out['warnings'] = [ mb_substr( Detach_Warning_Text::text( $this->config['detach_warning'], $name ), 0, Records_Definition::MAX_STRING_LENGTH ) ];
 			/* translators: %s: «120 товаров». */
 			$out['confirm_label'] = sprintf( __( 'Снять связь у %s', 'woodev-plugin-framework' ), $words );
-		}
-
-		// The products are not planned here, so whether any of them has a card is not known: the warning is always shown.
-		if ( in_array( $action, [ Site_Products_Bulk::DETACH, Site_Products_Bulk::RESET ], true ) ) {
-			$out['warnings'] = [ $this->card_warning() ];
 		}
 
 		return $out;
@@ -577,16 +574,6 @@ final class Site_Products_Provider implements Records_Provider, Provides_Field_O
 	 */
 	private static function planned( string $action ): string {
 		return Site_Products_Bulk::RESET_ROW === $action ? Site_Products_Bulk::RESET : $action;
-	}
-
-	/**
-	 * What keeps living on the marketplace after a card is taken off the site's books. A warning of its own: the adapter's words may
-	 * be long, and the sentence of a dialog has no room for them.
-	 *
-	 * @return string
-	 */
-	private function card_warning(): string {
-		return mb_substr( Detach_Warning_Text::text( $this->config['detach_warning'], $this->config['marketplace'] ), 0, Records_Definition::MAX_STRING_LENGTH );
 	}
 
 	/**

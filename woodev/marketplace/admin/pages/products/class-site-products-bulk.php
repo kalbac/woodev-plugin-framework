@@ -339,7 +339,6 @@ final class Site_Products_Bulk {
 	 * What the action would do. Writes nothing.
 	 *
 	 * @since 2.1.4
-	 * @since 2.1.46 Added `$card_warning`.
 	 *
 	 * @param Account        $account   Account.
 	 * @param string         $action    Action id.
@@ -347,10 +346,9 @@ final class Site_Products_Bulk {
 	 * @param array<int,int> $editable  Offer => the product whose edit right decides it.
 	 * @param int|null       $warehouse Warehouse for {@see self::SET_WAREHOUSE}; 0 for the account default.
 	 * @param int|null       $category  Category (`product_cat` term id) {@see self::LINK_BY_ARTICLE} is limited to; null for the whole shop.
-	 * @param string         $card_warning What {@see self::RESET} warns of when a card it resets was created on the marketplace; '' for nothing.
 	 * @return array<string,mixed> The preview answer of the records engine.
 	 */
-	public function preview( Account $account, string $action, array $offers, array $editable, ?int $warehouse = null, ?int $category = null, string $card_warning = '' ): array {
+	public function preview( Account $account, string $action, array $offers, array $editable, ?int $warehouse = null, ?int $category = null ): array {
 		$plan = $this->plan( $account, $action, $offers, $editable, $warehouse, $category );
 
 		if ( self::LINK_BY_ARTICLE === $action ) {
@@ -374,27 +372,7 @@ final class Site_Products_Bulk {
 			$result['warnings'] = [ $this->warning_sentence( $plan['warnings'] ) ];
 		}
 
-		if ( self::RESET === $action && '' !== $card_warning && self::any_created( $plan['targets'] ) ) {
-			$result['warnings'][] = $card_warning;
-		}
-
 		return $result;
-	}
-
-	/**
-	 * Tells whether any of the rows has a card that was created on the marketplace.
-	 *
-	 * @param Link_Record[] $records Rows.
-	 * @return bool
-	 */
-	private static function any_created( array $records ): bool {
-		foreach ( $records as $record ) {
-			if ( $record->is_created() ) {
-				return true;
-			}
-		}
-
-		return false;
 	}
 
 	/**
@@ -879,20 +857,32 @@ final class Site_Products_Bulk {
 	}
 
 	/**
-	 * Tells why a reset would change nothing: the card is `unlinked` and carries no stored error either. An `unlinked` card that still
-	 * shows the validation error of a blocked export is reset, because that clears the error column.
+	 * Tells why a reset would change nothing: a card that was never created is `unlinked`, a created one is `created`, an archived one
+	 * is `archived`, and none carries a stored error. An `unlinked` card that was created, or any card that still shows an error, is
+	 * reset: the first goes back to `created` ({@see Wpdb_Link_Store::reset_state()}), the others lose the error.
 	 *
 	 * @param Link_Record $record Link row.
 	 * @return string|null
 	 */
 	private function reason_not_to_reset( Link_Record $record ): ?string {
-		if ( Link_Record::STATE_UNLINKED !== $record->card_state() ) {
+		$state    = $record->card_state();
+		$unlinked = Link_Record::STATE_UNLINKED === $state && ! $record->is_created();
+
+		if ( ! $unlinked && ! in_array( $state, [ Link_Record::STATE_CREATED, Link_Record::STATE_ARCHIVED ], true ) ) {
 			return null;
 		}
 
 		$error = $this->links->last_error( (int) $record->link_id() );
 
-		return '' === trim( $error['text'] ) && '' === trim( $error['code'] ) ? __( 'состояние и так «Не связан», ошибок нет', 'woodev-plugin-framework' ) : null;
+		if ( '' !== trim( $error['text'] ) || '' !== trim( $error['code'] ) ) {
+			return null;
+		}
+
+		if ( $unlinked ) {
+			return __( 'состояние и так «Не связан», ошибок нет', 'woodev-plugin-framework' );
+		}
+
+		return Link_Record::STATE_ARCHIVED === $state ? __( 'карточка в архиве, сбрасывать нечего', 'woodev-plugin-framework' ) : __( 'карточка создана и связана, сбрасывать нечего', 'woodev-plugin-framework' );
 	}
 
 	/**
@@ -1153,7 +1143,7 @@ final class Site_Products_Bulk {
 	}
 
 	/**
-	 * Puts cards back to «Не связан». A reset the database refused changes nothing, so the merchant can run it again.
+	 * Clears what cards wait for: a card created on the marketplace stays linked, any other goes back to «Не связан». A reset the database refused changes nothing, so the merchant can run it again.
 	 *
 	 * @param Account       $account Account.
 	 * @param Link_Record[] $targets Rows.

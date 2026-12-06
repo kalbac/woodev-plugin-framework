@@ -26,8 +26,9 @@ defined( 'ABSPATH' ) || exit;
  *   {@see Export_Facts::is_exportable()} says, are skipped), finds or creates each offer row, validates it with the same inputs
  *   the job will build from, stores the report on a blocked link and queues the valid ones (`unlinked` → `queued`) in batches; a
  *   group the adapter names ({@see Export_Grouping}) is never split between two batches.
- * - {@see self::reset()}: «Сбросить состояние», the link back to `unlinked` without touching the marketplace; for a
- *   {@see Releases_Reset_Imports} marketplace its open import items are closed too.
+ * - {@see self::reset()}: «Сбросить состояние», what a card waits for is cleared without touching the marketplace: a card that was
+ *   created there stays linked (`created`), any other goes back to `unlinked`; for a {@see Releases_Reset_Imports} marketplace its
+ *   open import items are closed too.
  *
  * @since 2.1.0
  */
@@ -268,7 +269,8 @@ final class Export_Service {
 	}
 
 	/**
-	 * «Сбросить состояние»: puts the products' links back to `unlinked`; nothing is sent to the marketplace.
+	 * «Сбросить состояние»: clears what the products' cards wait for; nothing is sent to the marketplace. A card that was created
+	 * there stays linked, any other goes back to `unlinked` ({@see Wpdb_Link_Store::reset_state()}).
 	 *
 	 * @since 2.1.0
 	 *
@@ -294,11 +296,16 @@ final class Export_Service {
 	/**
 	 * «Сбросить состояние» for offer rows already known by their link id.
 	 *
-	 * For a {@see Releases_Reset_Imports} marketplace the open import items of the links are skipped, and, with a detacher, their
-	 * `sync_state` rows are retired ({@see Link_Detacher::reset()}), all in the transaction of the reset. The send history stays.
+	 * A card that was created on the marketplace goes back to `created` and keeps its link, so its `sync_state` rows stay: they
+	 * describe the card that is still there, and a stock or price waiting to be sent still goes. Any other card goes to `unlinked`.
+	 *
+	 * For a {@see Releases_Reset_Imports} marketplace the open import items of the links are skipped, and, with a detacher, the
+	 * `sync_state` rows of the links that go to `unlinked` are retired ({@see Link_Detacher::reset()}), all in the transaction of
+	 * the reset. The send history stays.
 	 *
 	 * @since 2.1.26
 	 * @since 2.1.46 Such a marketplace also retires the `sync_state` rows, under the account claim.
+	 * @since 2.1.49 Only the rows of the links that go to `unlinked`; a created card stays linked.
 	 *
 	 * @param Account $account  Account.
 	 * @param int[]   $link_ids Link ids.
@@ -327,7 +334,9 @@ final class Export_Service {
 			);
 		};
 
-		return null === $this->detacher ? $reset() : $this->detacher->reset( $account->id(), $link_ids, $reset );
+		$unlinking = null === $this->detacher ? [] : $this->links->unlinked_by_reset( $account->id(), $link_ids );
+
+		return [] === $unlinking ? $reset() : $this->detacher->reset( $account->id(), $unlinking, $reset );
 	}
 
 	/**
