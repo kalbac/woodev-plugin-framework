@@ -1,6 +1,14 @@
 # Changelog
 
 All notable changes to Woodev Plugin Framework are documented here.
+## [2.1.46] — 2026-12-06
+### Bug Fixes
+- **marketplace**: Show the Tab/Enter hint under scanned code on shipments (#2251)
+
+- **marketplace**: Reset warns of a created card's stock and clears its send queue (#2253)
+
+
+
 ## [2.1.45] — 2026-12-06
 ### Bug Fixes
 - **marketplace**: Waiting rows stay usable, table columns hold, one-object dialogs (#2240 part A) (#2244)
