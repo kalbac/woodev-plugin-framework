@@ -442,10 +442,18 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="v${{ needs.version.outputs.current }}"
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            echo "published=true" >> "$GITHUB_OUTPUT"
-            echo "Release $TAG is already published; nothing to release."
-            exit 0
+          ZIP_NAME="woodev-plugin-framework-${{ needs.version.outputs.current }}.zip"
+          # Published = not a draft AND the ZIP is attached; a draft or a release missing the ZIP is resumed by the release action.
+          if RELEASE=$(gh release view "$TAG" --json isDraft,assets 2>&1); then
+            if echo "$RELEASE" | jq -e --arg zip "$ZIP_NAME" '.isDraft == false and any(.assets[]; .name == $zip)' >/dev/null; then
+              echo "published=true" >> "$GITHUB_OUTPUT"
+              echo "Release $TAG is already published; nothing to publish."
+              exit 0
+            fi
+            echo "Release $TAG exists but is a draft or lacks the ZIP; resuming it."
+          elif ! echo "$RELEASE" | grep -qi "release not found"; then
+            echo "::error::Could not look up release $TAG: $RELEASE"
+            exit 1
           fi
           echo "published=false" >> "$GITHUB_OUTPUT"
           if git ls-remote --exit-code --tags origin "refs/tags/${TAG}" >/dev/null; then
@@ -461,7 +469,6 @@ jobs:
           fi
 
       - name: Install git-cliff
-        if: steps.tag.outputs.published != 'true'
         uses: taiki-e/install-action@v2.90.11
         with:
           tool: git-cliff
@@ -509,7 +516,6 @@ jobs:
       # Last on purpose: the release is already published, so a main that moved ahead during this run can
       # no longer cost the version its tag and release (#2248). Rebuild on the fresh tip and retry.
       - name: Update CHANGELOG.md
-        if: steps.tag.outputs.published != 'true'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
