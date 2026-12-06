@@ -3177,8 +3177,11 @@ if ( ! class_exists( 'Woodev_Payment_Gateway' ) ) :
 			// gets currency for the current order, that is about to be paid for
 			if ( $order_id ) {
 
-				$order    = wc_get_order( $order_id );
-				$currency = $order->get_currency();
+				$order = wc_get_order( $order_id );
+
+				if ( $order ) {
+					$currency = $order->get_currency();
+				}
 			}
 
 			return $currency;
