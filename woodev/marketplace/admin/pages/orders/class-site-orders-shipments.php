@@ -272,6 +272,9 @@ final class Site_Orders_Shipments {
 			'interaction'    => 'dialog',
 			'capability'     => $capability,
 			'confirm_label'  => __( 'Добавить', 'woodev-plugin-framework' ),
+			// One order has no counts to check first: its button is already off with the reason when no unit can join, and the report
+			// names the rest. Orders in bulk keep the check.
+			'skip_preview'   => self::ROW_ACTION === $id,
 			'scope_sentence' => sprintf(
 				self::ROW_ACTION === $id
 					/* translators: %s: the marketplace's word for a shipment in the accusative, «поставку». */
@@ -288,6 +291,8 @@ final class Site_Orders_Shipments {
 					'required'       => true,
 					'options_source' => true,
 					'searchable'     => true,
+					/* translators: %s: the marketplace's word for a shipment in the accusative, «поставку». */
+					'placeholder'    => sprintf( __( 'Выберите %s', 'woodev-plugin-framework' ), $this->noun->acc() ),
 				],
 				[
 					'id'    => self::FIELD_NAME,

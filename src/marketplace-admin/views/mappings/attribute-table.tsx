@@ -12,6 +12,7 @@ import type { AttributeRow, AttributeSource, DictionaryValue, Messages, Option }
 
 const SEARCH_DELAY_MS = 250;
 const MIN_SEARCH = 2;
+const SEARCH_FROM = 10;
 
 interface TableProps {
 	api: MappingsApi;
@@ -35,9 +36,47 @@ function sourceOptions( messages: Messages ): Option[] {
 }
 
 export function AttributeTable( { api, messages, categoryKey, productFields, wcAttributes, rows, onChange }: TableProps ) {
+	const [ term, setTerm ] = useState( '' );
 	const update = ( id: string, source: AttributeSource ) =>
 		onChange( rows.map( ( row ) => ( row.id === id ? { ...row, source } : row ) ) );
+	// A long list of characteristics is searched by name; the rows stay in the form, only the view is narrowed.
+	const searchable = rows.length > SEARCH_FROM && !! messages.attributeFilter;
+	const needle = term.trim().toLowerCase();
+	const shown = searchable && needle !== '' ? rows.filter( ( row ) => row.name.toLowerCase().includes( needle ) ) : rows;
 
+	return (
+		<>
+			{ searchable && (
+				<TextControl
+					__next40pxDefaultSize
+					__nextHasNoMarginBottom
+					type="search"
+					label={ messages.attributeFilter }
+					hideLabelFromVision
+					placeholder={ messages.attributeFilter }
+					value={ term }
+					onChange={ setTerm }
+				/>
+			) }
+			<AttributeRows
+				api={ api }
+				messages={ messages }
+				categoryKey={ categoryKey }
+				productFields={ productFields }
+				wcAttributes={ wcAttributes }
+				rows={ shown }
+				update={ update }
+			/>
+		</>
+	);
+}
+
+interface RowsProps extends Omit< TableProps, 'rows' | 'onChange' > {
+	rows: AttributeRow[];
+	update: ( id: string, source: AttributeSource ) => void;
+}
+
+function AttributeRows( { api, messages, categoryKey, productFields, wcAttributes, rows, update }: RowsProps ) {
 	return (
 		<table className="widefat striped">
 			<thead>
@@ -53,7 +92,12 @@ export function AttributeTable( { api, messages, categoryKey, productFields, wcA
 						<td>
 							{ row.name }
 							{ row.unit ? ` (${ row.unit })` : '' }
-							{ row.required && <em>{ ` — ${ messages.required }` }</em> }
+							{ row.required && (
+								<strong title={ messages.required } style={ { color: '#b32d2e', marginLeft: 4 } }>
+									<span aria-hidden="true">*</span>
+									<span className="screen-reader-text">{ ` ${ messages.required }` }</span>
+								</strong>
+							) }
 						</td>
 						<td>
 							<SelectControl __next40pxDefaultSize

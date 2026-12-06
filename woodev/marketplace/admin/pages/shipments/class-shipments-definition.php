@@ -366,6 +366,8 @@ final class Shipments_Definition {
 			'required'       => true,
 			'options_source' => true,
 			'searchable'     => true,
+			/* translators: %s: the marketplace's word for a shipment in the accusative, «поставку». */
+			'placeholder'    => sprintf( __( 'Выберите %s', 'woodev-plugin-framework' ), $noun->acc() ),
 		];
 	}
 

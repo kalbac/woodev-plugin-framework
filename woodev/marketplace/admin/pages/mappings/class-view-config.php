@@ -221,6 +221,7 @@ final class View_Config {
 			'columnSource'        => __( 'Откуда брать', 'woodev-plugin-framework' ),
 			'columnValue'         => __( 'Значение', 'woodev-plugin-framework' ),
 			'required'            => __( 'обязательная', 'woodev-plugin-framework' ),
+			'attributeFilter'     => __( 'Найти характеристику по названию', 'woodev-plugin-framework' ),
 			'sourceNone'          => __( 'Не заполнять', 'woodev-plugin-framework' ),
 			'sourceFixed'         => __( 'Одно значение для всех', 'woodev-plugin-framework' ),
 			'sourceAttribute'     => __( 'Атрибут товара', 'woodev-plugin-framework' ),

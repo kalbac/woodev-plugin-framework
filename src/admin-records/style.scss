@@ -148,6 +148,13 @@ $cell-padding: 8px;
 		color: wd.$ink;
 	}
 
+	// The refusal of a searched list, under its field: the size and colour of the field's help.
+	.woodev-records__field-error {
+		color: #b32d2e;
+		font-size: 12px;
+		margin: 4px 0 0;
+	}
+
 	// The switch of a boolean filter: its label is the plain 13px text of the delivery page's «Расширенные фильтры».
 	&__boolean {
 		align-items: center;
@@ -244,6 +251,12 @@ $cell-padding: 8px;
 	// The «На сайте» link of a card is a product name: two lines of it (see the clamp below) need a column wider than a status.
 	.woodev-records__col-on_site {
 		width: 26ch;
+	}
+
+	// The pickup point and date: «Не выбраны» never breaks; a long point may wrap, and the heading takes two lines at most.
+	.woodev-records__col-shipping {
+		min-width: 11ch;
+		width: 12ch;
 	}
 
 	// A sum, a price, a stock: one width. A column whose definition says `align: right` ends its numbers at the same edge.
@@ -552,9 +565,14 @@ $cell-padding: 8px;
 	// them has — and the columns that can break between words do: the state's second line, a heading of three words, a list of posting
 	// numbers and the «На сайте» link. Only the list wraps: it is the column the adapter names and so cannot sort (`Posting_Numbers`).
 	// A sortable posting column holds one number, which stays on its line — a browser would break «0108174923-0045-1» at a hyphen.
-	.woocommerce-table__table:has( .woodev-records__col-shipping ) .woodev-records__col-name,
 	.woocommerce-table__table:has( .woodev-records__col-on_site ) .woodev-records__col-name {
 		min-width: 20ch;
+	}
+
+	// The shipments table: its badges and the pickup point keep one line (they are wider than they were when they could wrap), so the
+	// name gives up three characters; a posting number («WB-GI-320723920») still fits whole.
+	.woocommerce-table__table:has( .woodev-records__col-shipping ) .woodev-records__col-name {
+		min-width: 17ch;
 	}
 
 	@container woodev-records-table (max-width: 999px) {
@@ -648,7 +666,7 @@ $cell-padding: 8px;
 		max-width: 100%;
 		min-height: 2.5em;
 		padding: 4px 13px;
-		white-space: normal;
+		white-space: nowrap;
 
 		&.has-tooltip {
 			cursor: help;
@@ -657,6 +675,7 @@ $cell-padding: 8px;
 		&.is-long {
 			max-width: 240px;
 			overflow-wrap: anywhere;
+			white-space: normal;
 		}
 
 		&.is-neutral {
@@ -780,9 +799,13 @@ $cell-padding: 8px;
 		gap: 8px;
 	}
 
-	// In the filter row they take its right end (the margin pushes them there; «Статус данных» before them does the same).
+	// In the filter row they take the free space's end; «Статус данных» follows them and closes the row, like the orders page's block.
 	.woodev-records__toolbar > .woodev-records__account-actions {
 		margin-left: auto;
+	}
+
+	.woodev-records__toolbar > .woodev-records__account-actions + .woodev-records__data-status {
+		margin-left: 0;
 	}
 
 	.woodev-records__state.is-empty &__account-actions {
