@@ -325,6 +325,21 @@ final class SiteProductsBulkTest extends Products_Test_Case {
 		$this->assertTrue( $result['queued'] );
 	}
 
+	public function test_a_card_being_updated_is_not_called_not_created_when_sending_prices_or_stock(): void {
+		$updating = $this->add_product( [ 'price' => '1500' ] );
+		$this->add_link( $updating, Link_Record::STATE_SUBMITTED, [ 'is_created' => 1 ] );
+		$new = $this->add_product( [ 'price' => '1500' ] );
+		$this->add_link( $new, Link_Record::STATE_SUBMITTED );
+
+		foreach ( [ Site_Products_Bulk::SEND_PRICE, Site_Products_Bulk::SEND_STOCK ] as $action ) {
+			$reasons = array_column( $this->preview( $action, [ (int) $updating->get_id() ] )['groups'], 'reason' );
+			$this->assertSame( [ 'карточка сейчас обновляется на маркетплейсе — дождитесь результата' ], $reasons, $action );
+
+			$reasons = array_column( $this->preview( $action, [ (int) $new->get_id() ] )['groups'], 'reason' );
+			$this->assertSame( [ 'карточка ещё не создана на маркетплейсе' ], $reasons, $action );
+		}
+	}
+
 	public function test_prices_are_not_sent_when_the_account_does_not_push_them(): void {
 		$product = $this->add_product();
 		$this->add_link( $product, Link_Record::STATE_CREATED );

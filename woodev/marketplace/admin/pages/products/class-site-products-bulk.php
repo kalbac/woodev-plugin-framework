@@ -896,6 +896,16 @@ final class Site_Products_Bulk {
 	}
 
 	/**
+	 * Says why a card that is not `created` takes no send: it is still being created, or an existing card is being updated.
+	 *
+	 * @param Link_Record $record Link row.
+	 * @return string
+	 */
+	private function not_created_reason( Link_Record $record ): string {
+		return $record->is_being_updated() ? __( 'карточка сейчас обновляется на маркетплейсе — дождитесь результата', 'woodev-plugin-framework' ) : __( 'карточка ещё не создана на маркетплейсе', 'woodev-plugin-framework' );
+	}
+
+	/**
 	 * Tells why the marketplace's price of a card would not be loaded, as far as the shop alone knows it: the card is not created,
 	 * or the price cannot be turned back into a shop price (a fixed own price, a price taken from a product field, an unreadable
 	 * rule). The link's price switch does not count: the pull is the merchant's explicit request (#1797).
@@ -906,7 +916,7 @@ final class Site_Products_Bulk {
 	 */
 	private function reason_not_to_pull( Account $account, Link_Record $record ): ?string {
 		if ( Link_Record::STATE_CREATED !== $record->card_state() ) {
-			return __( 'карточка ещё не создана на маркетплейсе', 'woodev-plugin-framework' );
+			return $this->not_created_reason( $record );
 		}
 
 		$product = $this->contexts->product( $record->wc_product_id() );
@@ -947,7 +957,7 @@ final class Site_Products_Bulk {
 		$is_stock = self::SEND_STOCK === $action;
 
 		if ( Link_Record::STATE_CREATED !== $record->card_state() ) {
-			return __( 'карточка ещё не создана на маркетплейсе', 'woodev-plugin-framework' );
+			return $this->not_created_reason( $record );
 		}
 
 		if ( ! ( $is_stock ? $record->sync_stock() : $record->sync_price() ) ) {
@@ -1334,7 +1344,7 @@ final class Site_Products_Bulk {
 
 		$reasons = [
 			Price_Intents::OFF         => __( 'синхронизация цен выключена', 'woodev-plugin-framework' ),
-			Price_Intents::NOT_CREATED => __( 'карточка ещё не создана на маркетплейсе', 'woodev-plugin-framework' ),
+			Price_Intents::NOT_CREATED => $this->not_created_reason( $record ),
 			Price_Intents::NO_PRICE    => __( 'у товара нет цены, которую можно отправить', 'woodev-plugin-framework' ),
 			Price_Intents::INVALID     => $this->unreadable_price(),
 		];
