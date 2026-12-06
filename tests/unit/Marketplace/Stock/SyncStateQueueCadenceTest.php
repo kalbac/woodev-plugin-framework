@@ -68,6 +68,25 @@ final class SyncStateQueueCadenceTest extends TestCase {
 	}
 
 	/**
+	 * A send that starts is no longer waiting for its deadline: the row says «sending», not «waits for its next try» (#2255).
+	 *
+	 * @return void
+	 */
+	public function test_taking_a_pair_into_a_send_clears_its_deadline(): void {
+		$until = gmdate( 'Y-m-d H:i:s', self::NOW + 600 );
+		$this->db->query( 'INSERT INTO ' . Sqlite_Schema::ACCOUNTS . " (account_id, claim_token, claim_until) VALUES (5, 'tok', '{$until}')" );
+		$this->db->query( 'UPDATE ' . Sqlite_Schema::SYNC_STATE . " SET next_attempt_at = '" . gmdate( 'Y-m-d H:i:s', self::NOW - 5 ) . "' WHERE link_id = 1" );
+
+		$queue = new Sync_State_Queue( $this->db, Sqlite_Schema::SYNC_STATE, Sqlite_Schema::ACCOUNTS, new Sync_Cadence( 0, 5 ), static function (): int {
+			return self::NOW;
+		} );
+		$key   = array( 'account_id' => 5, 'link_id' => 1, 'warehouse_id' => 9, 'kind' => Sync_State_Store::KIND_STOCK );
+
+		$this->assertNotNull( $queue->take( $key, 'tok' ) );
+		$this->assertSame( '1', (string) $this->db->get_var( 'SELECT COUNT(*) FROM ' . Sqlite_Schema::SYNC_STATE . ' WHERE link_id = 1 AND next_attempt_at IS NULL' ) );
+	}
+
+	/**
 	 * Donor parity: five counted failures park a pair.
 	 *
 	 * @return void

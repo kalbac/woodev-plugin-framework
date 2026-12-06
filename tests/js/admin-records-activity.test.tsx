@@ -365,6 +365,19 @@ describe( 'the busy row (#1937, the mechanism of «Заказы доставки
 		expect( exportButton( 'p1' ) ).toHaveAttribute( 'aria-disabled', 'true' );
 	} );
 
+	test( 'a send that waits for its next try keeps the row usable, a send that runs now still covers it (#2255)', async () => {
+		const retry = { state: 'waiting' as const, label: 'Отправка остатков', text: 'Ждёт отправки, маркетплейс сейчас не принимает данные — повторим автоматически', keeps_row_open: true };
+		const running = { state: 'running' as const, label: 'Отправка остатков', text: 'Отправляется' };
+		serve( { rows: [ row( 'p1', 'Кружка', locked( [ process( 'stock-1-22', retry ) ] ) ), row( 'p2', 'Футболка', locked( [ process( 'stock-2-22', running ) ] ) ) ] } );
+		await renderTable( withSelection() );
+
+		expect( marker( 'p1' ) ).toBeNull();
+		expect( rowCheckbox( 'p1' ) ).toBeEnabled();
+		expect( tableRow( 'p1' ).querySelector( '.woodev-records__row-waiting' ) ).toHaveTextContent( /^Отправка остатков: Ждёт отправки/ );
+		expect( rowCheckbox( 'p2' ) ).toBeDisabled();
+		expect( tableRow( 'p2' ).querySelector( '.woodev-records__row-busy-veil' ) ).toHaveTextContent( /^Отправка остатков…$/ );
+	} );
+
 	test( 'a send beside an open wait still makes the row busy', async () => {
 		const both = locked( [
 			process( 'import', { state: 'waiting', label: 'Карточка', keeps_row_open: true } ),

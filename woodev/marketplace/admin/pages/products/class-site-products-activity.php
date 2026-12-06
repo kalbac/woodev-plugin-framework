@@ -12,6 +12,7 @@ use Woodev\Framework\Marketplace\Admin\Shared\Sync_Reason_Text;
 use Woodev\Framework\Marketplace\Data\Bulk_Run_Store;
 use Woodev\Framework\Marketplace\Data\Link_Record;
 use Woodev\Framework\Marketplace\Diagnostics\Sync_Reason;
+use Woodev\Framework\Marketplace\Price\Price_Refusal;
 use Woodev\Framework\Marketplace\Ledger\Task_Ledger;
 use Woodev\Framework\Marketplace\Stock\Sync_State_Store;
 
@@ -29,6 +30,7 @@ defined( 'ABSPATH' ) || exit;
  * | the account row's claim | the account line; «Снять связь» takes the claim itself, so it is blocked while another holder has it |
  *
  * @since 2.1.4
+ * @since 2.1.47 With `waiting_rows_open`, a send that waits for its next try is a waiting process of a usable row, not «Отправляется».
  */
 final class Site_Products_Activity {
 	/**
@@ -85,6 +87,13 @@ final class Site_Products_Activity {
 	private $waiting_rows_open;
 
 	/**
+	 * The attempt caps of the adapter by send kind (`stock`, `price`): a send that failed that often is not tried again.
+	 *
+	 * @var array<string,int>
+	 */
+	private $max_attempts;
+
+	/**
 	 * Creates the reader.
 	 *
 	 * @since 2.1.4
@@ -97,8 +106,9 @@ final class Site_Products_Activity {
 	 * @param Bulk_Run_Store|null $runs     The bulk runs; the account line says nothing about them when null.
 	 * @param callable|null       $recover        `function ( int $account_id ): void` — the recovery check the line's read makes for a run in progress.
 	 * @param bool                $waiting_rows_open Whether the processes that only wait for the marketplace leave their row usable, since 2.1.45.
+	 * @param array<string,int>   $max_attempts `stock` and `price` attempt caps of the adapter, since 2.1.47; a kind without one never counts as exhausted.
 	 */
-	public function __construct( Task_Ledger $ledger, \wpdb $db, string $sync_table, string $accounts_table, ?callable $clock = null, ?Bulk_Run_Store $runs = null, ?callable $recover = null, bool $waiting_rows_open = false ) {
+	public function __construct( Task_Ledger $ledger, \wpdb $db, string $sync_table, string $accounts_table, ?callable $clock = null, ?Bulk_Run_Store $runs = null, ?callable $recover = null, bool $waiting_rows_open = false, array $max_attempts = [] ) {
 		$this->ledger         = $ledger;
 		$this->db             = $db;
 		$this->sync_table     = $sync_table;
@@ -107,6 +117,7 @@ final class Site_Products_Activity {
 		$this->runs           = $runs;
 		$this->recover        = $recover;
 		$this->waiting_rows_open = $waiting_rows_open;
+		$this->max_attempts      = $max_attempts;
 	}
 
 	/**
@@ -332,9 +343,17 @@ final class Site_Products_Activity {
 			$label = 'stock' === $send['kind'] ? __( 'Отправка остатков', 'woodev-plugin-framework' ) : __( 'Отправка цены', 'woodev-plugin-framework' );
 			$id    = $send['kind'] . '-' . $link_id . '-' . (int) $send['warehouse_id'];
 
-			if ( null !== $send['in_flight_rev'] ) {
+			// The queues clear the deadline when a send starts, so one that is set means the send waits for its next try (after a
+			// rate limit, say) and is not being sent now: its row stays usable. A held or refused price keeps its own reason, and a
+			// send that was tried as often as it may be is not tried again, whatever its deadline says.
+			$exhausted = $this->waiting_rows_open && $send['exhausted'];
+			$kept_open = $this->waiting_rows_open && ! $exhausted && $send['next_attempt_at'] > 0 && ( '' === $send['error_code'] || Price_Refusal::EXPIRED === $send['error_code'] );
+
+			if ( $kept_open ) {
+				$processes[] = $this->waiting( $this->process( $id, 'waiting', $label, __( 'Ждёт отправки, отправка отложена — повторим автоматически', 'woodev-plugin-framework' ) ) );
+			} elseif ( null !== $send['in_flight_rev'] && ! $exhausted ) {
 				$processes[] = $this->process( $id, 'running', $label, __( 'Отправляется', 'woodev-plugin-framework' ) );
-			} elseif ( '' !== trim( (string) $send['last_error'] ) ) {
+			} elseif ( $exhausted || '' !== trim( (string) $send['last_error'] ) ) {
 				$processes[] = $this->process( $id, 'failed', $label, self::failure_text( $send ) );
 			} else {
 				$processes[] = $this->process( $id, 'queued', $label, __( 'Ждёт отправки', 'woodev-plugin-framework' ) );
@@ -473,7 +492,7 @@ final class Site_Products_Activity {
 		$found = $this->db->get_results(
 			$this->db->prepare(
 				// A held price keeps the snapshot of an expired upload; nothing of it is being sent.
-				'SELECT link_id, kind, warehouse_id, CASE WHEN error_code = %s THEN NULL ELSE in_flight_rev END AS in_flight_rev, error_code, last_error FROM %i WHERE account_id = %d AND pending_payload IS NOT NULL AND (sent_payload IS NULL OR pending_payload <> sent_payload OR in_flight_rev IS NOT NULL) AND (pending_payload <> %s OR last_error IS NOT NULL) AND link_id IN (' . implode( ', ', array_fill( 0, count( $link_ids ), '%d' ) ) . ') ORDER BY link_id ASC, kind ASC, warehouse_id ASC', // phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- Only placeholders are concatenated.
+				'SELECT link_id, kind, warehouse_id, CASE WHEN error_code = %s THEN NULL ELSE in_flight_rev END AS in_flight_rev, error_code, last_error, next_attempt_at, attempts, pending_rev, in_flight_rev AS raw_in_flight_rev FROM %i WHERE account_id = %d AND pending_payload IS NOT NULL AND (sent_payload IS NULL OR pending_payload <> sent_payload OR in_flight_rev IS NOT NULL) AND (pending_payload <> %s OR last_error IS NOT NULL) AND link_id IN (' . implode( ', ', array_fill( 0, count( $link_ids ), '%d' ) ) . ') ORDER BY link_id ASC, kind ASC, warehouse_id ASC', // phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- Only placeholders are concatenated.
 				// A left warehouse's zero that has failed nothing is housekeeping, also while it waits for a switched-off warehouse.
 				array_merge( [ Sync_Reason::PRICE_GROUP_DIFFERS, $this->sync_table, $account_id, (string) wp_json_encode( Sync_State_Store::VACATE_PAYLOAD ) ], $link_ids )
 			),
@@ -488,6 +507,10 @@ final class Site_Products_Activity {
 				'in_flight_rev' => null === $row['in_flight_rev'] ? null : (int) $row['in_flight_rev'],
 				'error_code'    => (string) $row['error_code'],
 				'last_error'    => (string) $row['last_error'],
+				// Unix time of the next try, 0 when none is set.
+				'next_attempt_at' => empty( $row['next_attempt_at'] ) ? 0 : (int) strtotime( $row['next_attempt_at'] . ' UTC' ),
+				// Tried as often as the adapter allows: stock counts the attempts, a price only those of its current revision.
+				'exhausted'       => (int) $row['attempts'] >= ( $this->max_attempts[ (string) $row['kind'] ] ?? PHP_INT_MAX ) && ( 'stock' === (string) $row['kind'] || (int) $row['pending_rev'] <= (int) $row['raw_in_flight_rev'] ),
 			];
 		}
 
