@@ -222,4 +222,52 @@ class ActionInputTest extends TestCase {
 		$this->assertSame( [], Action_Input::validate( $action, [] ) );
 		$this->assertSame( 400, Action_Input::validate( $action, [ 'x' => 1 ] )->get_error_data()['status'] );
 	}
+
+	public function test_visible_when_requires_the_follow_up_field_only_for_the_matching_select_value(): void {
+		$raw = Action_Definitions::with_actions();
+		$raw['row_actions'][] = [
+			'id'             => 'add_to_supply',
+			'label'          => 'Добавить в поставку',
+			'effect'         => 'mutate',
+			'interaction'    => 'dialog',
+			'capability'     => 'manage_woocommerce',
+			'scope_sentence' => '',
+			'fields'         => [
+				[
+					'id'             => 'target',
+					'label'          => 'Поставка',
+					'type'           => 'select',
+					'required'       => true,
+					'options_source' => true,
+				],
+				[
+					'id'           => 'name',
+					'label'        => 'Название новой поставки',
+					'type'         => 'text',
+					'required'     => true,
+					'visible_when' => [
+						'field' => 'target',
+						'value' => 'new',
+					],
+				],
+			],
+		];
+
+		$action = Records_Definition::from_array( $raw )->get_action( 'add_to_supply' );
+
+		// Existing supply chosen: name is not required, and any stale name sent is dropped.
+		$this->assertSame(
+			[ 'target' => 'existing-1' ],
+			Action_Input::validate( $action, [ 'target' => 'existing-1', 'name' => 'ignored' ] )
+		);
+
+		// New supply chosen without name: 422 on `name`.
+		$this->assertFieldError( Action_Input::validate( $action, [ 'target' => 'new' ] ), 'name' );
+
+		// New supply chosen with name: accepted.
+		$this->assertSame(
+			[ 'target' => 'new', 'name' => 'Поставка 1' ],
+			Action_Input::validate( $action, [ 'target' => 'new', 'name' => 'Поставка 1' ] )
+		);
+	}
 }

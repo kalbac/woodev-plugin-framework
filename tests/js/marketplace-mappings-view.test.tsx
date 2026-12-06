@@ -1354,6 +1354,42 @@ describe( 'profile editor', () => {
 
 		await userEvent.click( within( price ).getByRole( 'checkbox', { name: 'Своё правило цены' } ) );
 		expect( within( price ).getByRole( 'combobox', { name: 'Какую цену брать' } ) ).toBeInTheDocument();
+		expect( within( price ).getByRole( 'textbox', { name: /Минимальная цена/ } ) ).toBeInTheDocument();
+	} );
+
+	test( 'hides VAT rate and minimum price when the marketplace does not use them, keeps currency, and omits hidden fields on save (#2266 items 6 & 8)', async () => {
+		const noVatNoMin = {
+			...STATE,
+			profile_form: {
+				...STATE.profile_form,
+				vat_rates: [],
+				has_min_price: false,
+			},
+		};
+		const calls = serve( {
+			'GET ': noVatNoMin,
+			'POST /profiles': { id: 9, notices: [] },
+		} );
+		openView();
+
+		await userEvent.click( await screen.findByRole( 'tab', { name: 'Профили' } ) );
+		await userEvent.click( await screen.findByRole( 'button', { name: 'Добавить профиль' } ) );
+
+		const price = await screen.findByRole( 'group', { name: 'Цена' } );
+		expect( within( price ).queryByRole( 'combobox', { name: 'Ставка НДС' } ) ).not.toBeInTheDocument();
+		expect( within( price ).getByRole( 'combobox', { name: 'Валюта цены' } ) ).toBeInTheDocument();
+
+		await userEvent.click( within( price ).getByRole( 'checkbox', { name: 'Своё правило цены' } ) );
+		expect( within( price ).getByRole( 'combobox', { name: 'Какую цену брать' } ) ).toBeInTheDocument();
+		expect( within( price ).queryByRole( 'textbox', { name: /Минимальная цена/ } ) ).not.toBeInTheDocument();
+
+		await userEvent.type( screen.getByLabelText( 'Название профиля' ), 'WB профиль' );
+		await userEvent.click( screen.getByRole( 'button', { name: 'Сохранить' } ) );
+
+		const saved = calls.find( ( call ) => call.method === 'POST' && call.path.endsWith( '/profiles' ) );
+		expect( saved ).toBeDefined();
+		expect( saved?.data ).not.toHaveProperty( 'vat_rate' );
+		expect( saved?.data ).not.toHaveProperty( 'price_min_percent' );
 	} );
 
 	test( 'a custom source field asks for its key in a row of its own under the source', async () => {

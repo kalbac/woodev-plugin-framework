@@ -1222,7 +1222,7 @@ final class Accounts_Sections implements Connection_Section_Provider, Table_Back
 			);
 		}
 
-		if ( null !== $pair->min_price() ) {
+		if ( null !== $pair->min_price() && ! $this->adapter->supports( Capability::NO_MIN_PRICE ) ) {
 			$parts[] = sprintf(
 				/* translators: %s: calculated minimum price, formatted. */
 				__( 'минимальная цена %s', 'woodev-plugin-framework' ),
@@ -1937,7 +1937,7 @@ final class Accounts_Sections implements Connection_Section_Provider, Table_Back
 				return self::setting_id( $key, $field );
 			};
 
-			$errors = array_merge( $errors, Shared_Fields::validate_price_rule( $stored, $values, $id_for ) );
+			$errors = array_merge( $errors, Shared_Fields::validate_price_rule( $stored, $values, $id_for, ! $this->adapter->supports( Capability::NO_MIN_PRICE ) ) );
 		}
 
 		return $errors;

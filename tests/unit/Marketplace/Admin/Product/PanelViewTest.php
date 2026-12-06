@@ -1154,4 +1154,62 @@ final class PanelViewTest extends TestCase {
 			'can_archive'  => true,
 		];
 	}
+
+	public function test_min_price_field_is_hidden_when_marketplace_has_none(): void {
+		$view = new Panel_View( new Screen_Names( 'fake', 'Fake' ), false, true, false, '', true, '', false );
+
+		ob_start();
+		$view->render_tab(
+			[
+				'blocks'       => [ $this->block() ],
+				'nonce'        => 'save-nonce',
+				'ops'          => [],
+				'product_id'   => 100,
+				'settings_url' => 'https://example.test/settings',
+				'mappings_url' => 'https://example.test/mappings',
+				'is_variable'  => false,
+			]
+		);
+		$html = (string) ob_get_clean();
+
+		$this->assertStringContainsString( 'Цена для Fake', $html );
+		$this->assertStringContainsString( 'Старая цена', $html );
+		$this->assertStringNotContainsString( 'Минимальная цена', $html );
+	}
+
+	public function test_identical_variation_link_notes_are_shown_once_on_the_product_not_on_each_row(): void {
+		$note                     = new \Woodev\Framework\Marketplace\Admin\Shared\Link_Note( 'Карточка создана, но Wildberries не показал её фото.' );
+		$block                    = $this->parent_block();
+		$block['rows'][0]['note'] = $note;
+		$block['rows'][1]['note'] = $note;
+
+		$html = $this->render_tab( [ $block ], [], false, [ 'is_variable' => true ] );
+
+		$this->assertSame( 1, substr_count( $html, $note->text() ), 'shown once on the product block' );
+		$this->assertStringNotContainsString( 'woodev-mp-variations__reason', $html, 'not repeated in variation rows' );
+	}
+
+	public function test_partial_or_different_variation_link_notes_stay_on_their_variation_rows(): void {
+		$note_a = new \Woodev\Framework\Marketplace\Admin\Shared\Link_Note( 'Замечание А.' );
+		$note_b = new \Woodev\Framework\Marketplace\Admin\Shared\Link_Note( 'Замечание Б.' );
+
+		$partial                    = $this->parent_block();
+		$partial['rows'][0]['note'] = $note_a;
+		$partial['rows'][1]['note'] = null;
+
+		$partial_html = $this->render_tab( [ $partial ], [], false, [ 'is_variable' => true ] );
+
+		$this->assertStringContainsString( 'woodev-mp-variations__reason', $partial_html );
+		$this->assertStringContainsString( $note_a->text(), $partial_html );
+
+		$differing                    = $this->parent_block();
+		$differing['rows'][0]['note'] = $note_a;
+		$differing['rows'][1]['note'] = $note_b;
+
+		$diff_html = $this->render_tab( [ $differing ], [], false, [ 'is_variable' => true ] );
+
+		$this->assertSame( 2, substr_count( $diff_html, 'woodev-mp-variations__reason' ) );
+		$this->assertStringContainsString( $note_a->text(), $diff_html );
+		$this->assertStringContainsString( $note_b->text(), $diff_html );
+	}
 }

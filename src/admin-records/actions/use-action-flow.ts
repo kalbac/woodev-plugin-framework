@@ -115,9 +115,16 @@ export function visibleFields( action: ActionDescriptor ): ActionDescriptor[ 'fi
 	return action.fields.filter( ( field ) => field.type !== 'hidden' );
 }
 
-/** A field a switch of the same dialog has turned off: not asked, not required, not sent. */
+/** A field a switch or select of the same dialog has turned off: not asked, not required, not sent. */
 export function isHidden( field: ActionDescriptor[ 'fields' ][ number ], payload: Payload ): boolean {
-	return field.hidden_when !== undefined && field.hidden_when !== '' && payload[ field.hidden_when ] === true;
+	if ( field.hidden_when !== undefined && field.hidden_when !== '' && payload[ field.hidden_when ] === true ) {
+		return true;
+	}
+	if ( field.visible_when !== undefined ) {
+		return payload[ field.visible_when.field ] !== field.visible_when.value;
+	}
+
+	return false;
 }
 
 /** Empty text and empty lists are left out, so the server's own "required" sentence is the one that answers. A hidden field is left out too. */
@@ -351,10 +358,13 @@ export function useActionFlow( ownership?: Ownership ): ActionFlow {
 			const errors = { ...flow.fieldErrors };
 			delete errors[ fieldId ];
 			const payload: Payload = { ...flow.payload, [ fieldId ]: value };
-			// Fields a switch has just hidden start empty when it is turned off again: the box they come back in is blank too.
+			// Fields hidden by a switch or another select value start empty when revealed again.
 			if ( value === true ) {
 				flow.action.fields.filter( ( field ) => field.hidden_when === fieldId ).forEach( ( field ) => delete payload[ field.id ] );
 			}
+			flow.action.fields
+				.filter( ( field ) => field.visible_when?.field === fieldId && value !== field.visible_when.value )
+				.forEach( ( field ) => delete payload[ field.id ] );
 			patch( {
 				payload,
 				fieldErrors: errors,

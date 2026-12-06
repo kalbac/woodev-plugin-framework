@@ -7,6 +7,9 @@
 
 namespace Woodev\Framework\Marketplace\Admin\Pages\Mappings;
 
+use Woodev\Framework\Marketplace\Capabilities\Capability;
+use Woodev\Framework\Marketplace\Capabilities\Marketplace_Adapter;
+
 defined( 'ABSPATH' ) || exit;
 
 /**
@@ -54,20 +57,61 @@ final class Profile_Choices {
 	private $titles;
 
 	/**
+	 * Whether the marketplace uses a minimum price floor.
+	 *
+	 * @var bool
+	 */
+	private $has_min_price;
+
+	/**
 	 * Creates the choices.
 	 *
 	 * @since 2.1.0
+	 * @since 2.1.49 Added `$has_min_price`.
 	 *
-	 * @param array<string,array<string,string>> $sources   Labels of the source kinds by setting.
-	 * @param array<string,string>               $defaults  Default kind per setting; every key of `$sources` needs one.
-	 * @param array<string,string>               $vat_rates VAT rates by value.
-	 * @param array<string,string>               $titles    Title of each source setting.
+	 * @param array<string,array<string,string>> $sources       Labels of the source kinds by setting.
+	 * @param array<string,string>               $defaults      Default kind per setting; every key of `$sources` needs one.
+	 * @param array<string,string>               $vat_rates     VAT rates by value; empty hides VAT on the profile form.
+	 * @param array<string,string>               $titles        Title of each source setting.
+	 * @param bool                               $has_min_price Whether the marketplace offers a minimum price field.
 	 */
-	public function __construct( array $sources, array $defaults, array $vat_rates, array $titles ) {
-		$this->sources   = $sources;
-		$this->defaults  = $defaults;
-		$this->vat_rates = $vat_rates;
-		$this->titles    = $titles;
+	public function __construct( array $sources, array $defaults, array $vat_rates, array $titles, bool $has_min_price = true ) {
+		$this->sources       = $sources;
+		$this->defaults      = $defaults;
+		$this->vat_rates     = $vat_rates;
+		$this->titles        = $titles;
+		$this->has_min_price = $has_min_price;
+	}
+
+	/**
+	 * Adapts these choices to what a marketplace supports: drops VAT rates when {@see Capability::NO_VAT_RATE} is declared
+	 * and disables the minimum price field when {@see Capability::NO_MIN_PRICE} is declared.
+	 *
+	 * @since 2.1.49
+	 *
+	 * @param Marketplace_Adapter $adapter Adapter.
+	 * @return self
+	 */
+	public function for_adapter( Marketplace_Adapter $adapter ): self {
+		$vat_rates     = $adapter->supports( Capability::NO_VAT_RATE ) ? [] : $this->vat_rates;
+		$has_min_price = $this->has_min_price && ! $adapter->supports( Capability::NO_MIN_PRICE );
+
+		if ( $vat_rates === $this->vat_rates && $has_min_price === $this->has_min_price ) {
+			return $this;
+		}
+
+		return new self( $this->sources, $this->defaults, $vat_rates, $this->titles, $has_min_price );
+	}
+
+	/**
+	 * Tells whether the marketplace uses a minimum price floor.
+	 *
+	 * @since 2.1.49
+	 *
+	 * @return bool
+	 */
+	public function has_min_price(): bool {
+		return $this->has_min_price;
 	}
 
 	/**

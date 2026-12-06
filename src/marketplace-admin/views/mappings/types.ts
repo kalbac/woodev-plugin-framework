@@ -56,6 +56,8 @@ export interface ProfileForm {
 	dimension_units: Option[];
 	/** Label of the marketplace's own currency rule; null when it has none. */
 	currency_field: string | null;
+	/** Whether the marketplace uses a minimum price floor; defaults to true when absent. */
+	has_min_price?: boolean;
 	price: Record< 'base' | 'markup_kind' | 'rounding' | 'old_price_rule', Option[] >;
 }
 

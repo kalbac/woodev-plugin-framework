@@ -46,14 +46,24 @@ final class Link_Form_Input {
 	private $pinned;
 
 	/**
+	 * Whether the marketplace uses a minimum price floor.
+	 *
+	 * @var bool
+	 */
+	private $min_price;
+
+	/**
 	 * Creates the input reader.
 	 *
 	 * @since 2.1.2
+	 * @since 2.1.49 Added `$min_price`.
 	 *
-	 * @param Pinned_Offer_Id $pinned The chosen articles.
+	 * @param Pinned_Offer_Id $pinned    The chosen articles.
+	 * @param bool            $min_price Whether the marketplace offers a minimum price field.
 	 */
-	public function __construct( Pinned_Offer_Id $pinned ) {
-		$this->pinned = $pinned;
+	public function __construct( Pinned_Offer_Id $pinned, bool $min_price = true ) {
+		$this->pinned    = $pinned;
+		$this->min_price = $min_price;
 	}
 
 	/**
@@ -113,7 +123,7 @@ final class Link_Form_Input {
 		}
 
 		if ( array_key_exists( 'price', $raw ) ) {
-			$parsed = self::price_override( $raw['price'] );
+			$parsed = $this->price_override( $raw['price'] );
 
 			if ( [] !== $parsed['errors'] ) {
 				$errors = array_merge( $errors, $parsed['errors'] );
@@ -134,7 +144,7 @@ final class Link_Form_Input {
 	 * @param mixed $raw `{ field: { kind, value } }`.
 	 * @return array{override:array<string,array{kind:string,value:string}>|null,errors:string[]}
 	 */
-	private static function price_override( $raw ): array {
+	private function price_override( $raw ): array {
 		if ( ! is_array( $raw ) ) {
 			return [
 				'override' => null,
@@ -146,6 +156,9 @@ final class Link_Form_Input {
 		$errors   = [];
 
 		foreach ( self::FIELDS as $name ) {
+			if ( ! $this->min_price && Price_Override::FIELD_MIN_PRICE === $name ) {
+				continue;
+			}
 			$field = $raw[ $name ] ?? [];
 			$kind  = is_array( $field ) && is_string( $field['kind'] ?? '' ) ? (string) ( $field['kind'] ?? '' ) : null;
 			$value = is_array( $field ) && is_string( $field['value'] ?? '' ) ? trim( (string) ( $field['value'] ?? '' ) ) : null;

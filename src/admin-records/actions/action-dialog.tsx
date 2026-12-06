@@ -168,7 +168,7 @@ function Footer( { flow, table, messages }: ActionDialogProps & { messages: Mess
 
 	return (
 		<>
-			<Button variant="tertiary" disabled={ stage === 'applying' } accessibleWhenDisabled onClick={ flow.close }>
+			<Button variant="tertiary" disabled={ stage === 'applying' } onClick={ flow.close }>
 				{ cancel }
 			</Button>
 			{ stage === 'failed' && (
@@ -177,7 +177,7 @@ function Footer( { flow, table, messages }: ActionDialogProps & { messages: Mess
 				</Button>
 			) }
 			{ forward === 'preview' && (
-				<Button variant="primary" disabled={ busy || incomplete } accessibleWhenDisabled onClick={ () => void flow.preview( table ) }>
+				<Button variant="primary" disabled={ busy || incomplete } onClick={ () => void flow.preview( table ) }>
 					{ action.preview_label || actionMessage( messages, ACTION_MESSAGE_KEYS.preview ) || confirmLabel }
 				</Button>
 			) }
@@ -186,7 +186,6 @@ function Footer( { flow, table, messages }: ActionDialogProps & { messages: Mess
 					variant="primary"
 					isDestructive={ action.tone === 'danger' }
 					disabled={ busy || incomplete || ( stage === 'previewed' && plan?.can_apply !== true ) }
-					accessibleWhenDisabled
 					isBusy={ stage === 'applying' }
 					onClick={ () => void flow.confirm( table ) }
 					onKeyDown={ ( event: KeyboardEvent ) => {

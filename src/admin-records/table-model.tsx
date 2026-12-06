@@ -183,25 +183,18 @@ function markerColumnIndex( definition: Definition ): number {
 }
 
 /**
- * A busy row's bar and veil (#1937): two elements in one of the row's cells, which `style.scss` turns into the bottom edge of the
- * whole row and a translucent veil over it (`tr:has( .woodev-records__row-busy )`) — the seam «Заказы доставки» uses, because
- * `TableCard` gives the `<tr>` no class. The veil carries the process label in the middle of the row, so the actions cell holds no
- * sentence and the row keeps its height; being a status region (`aria-live` polite), it is also what a screen reader hears.
+ * A busy row's bottom progress bar (#1937): rendered in a non-sticky cell so `tr:has( .woodev-records__row-busy )` runs
+ * along the whole row without covering any column's text (#2266 D8).
  */
-function BusyMarker( { label }: { label: string } ) {
-	return (
-		<>
-			<span className="woodev-records__row-busy-veil" role="status">
-				<span>{ label }</span>
-			</span>
-			<span className="woodev-records__row-busy" aria-hidden="true" />
-		</>
-	);
+function BusyBar() {
+	return <span className="woodev-records__row-busy" aria-hidden="true" />;
 }
 
 function dataCells( input: TableModelInput, row: AdminRecord, key: string, isChild: boolean ): TableCell[] {
 	const named = nameColumnIndex( input.definition );
-	const markerAt = isRowBusy( row ) ? markerColumnIndex( input.definition ) : -1;
+	const busy = isRowBusy( row );
+	const markerAt = busy ? markerColumnIndex( input.definition ) : -1;
+	const busyText = busy ? busyLabel( row ) : '';
 	const waiting = waitingLine( row );
 
 	return input.definition.columns.map( ( column, index ) => {
@@ -210,19 +203,30 @@ function dataCells( input: TableModelInput, row: AdminRecord, key: string, isChi
 				? input.renderActions( row, key )
 				: renderCell( column.cell_type, row.cells[ column.id ] );
 		let content: ReactNode = body;
-		if ( index === markerAt ) {
+		if ( index === named && busyText !== '' ) {
+			// A running process says what it is doing under the row's name, keeping the article and state readable (#2266 D8).
 			content = (
 				<>
-					<BusyMarker label={ busyLabel( row ) } />
-					{ body }
+					{ content }
+					<span className="woodev-records__row-busy-label" role="status">
+						{ busyText }
+					</span>
 				</>
 			);
 		} else if ( index === named && waiting !== '' ) {
 			// A row that only waits stays usable: it says so under its name, covering no column.
 			content = (
 				<>
-					{ body }
+					{ content }
 					<span className="woodev-records__row-waiting">{ waiting }</span>
+				</>
+			);
+		}
+		if ( index === markerAt ) {
+			content = (
+				<>
+					<BusyBar />
+					{ content }
 				</>
 			);
 		}

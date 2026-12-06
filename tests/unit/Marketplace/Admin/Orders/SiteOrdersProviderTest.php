@@ -663,7 +663,9 @@ final class SiteOrdersProviderTest extends Label_Test_Case {
 		$definition = $this->definition()->to_array();
 		$actions    = array_column( $definition['row_actions'], null, 'id' );
 
-		$this->assertSame( [ 'order', 'posting', 'status', 'date', 'customer', 'total', 'actions' ], array_column( $definition['columns'], 'id' ) );
+		$columns = array_column( $definition['columns'], null, 'id' );
+		$this->assertSame( [ 'order', 'posting', 'status', 'date', 'customer', 'total', 'actions' ], array_keys( $columns ) );
+		$this->assertSame( 'Действия', $columns['actions']['label'] );
 		$this->assertSame( [ 'open', 'label', 'cancel' ], array_column( $definition['row_actions'], 'id' ) );
 		$this->assertSame( [], $definition['bulk_actions'] );
 		$this->assertSame( [ 'date', 'order', 'posting', 'status', 'total' ], $definition['sorts']['keys'] );

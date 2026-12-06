@@ -290,4 +290,38 @@ final class SiteProductsModuleTest extends TestCase {
 
 		$this->assertSame( [ Site_Products_Bulk::ARCHIVE ], Site_Products_Module::withheld_actions( $adapter ) );
 	}
+
+	public function test_describe_product_names_variations_by_their_attributes_or_sku(): void {
+		$variation_with_attrs = Mockery::mock( \WC_Product_Variation::class );
+		$variation_with_attrs->shouldReceive( 'get_title' )->andReturn( 'Повязка спортивная' );
+
+		$variation_with_sku = Mockery::mock( \WC_Product_Variation::class );
+		$variation_with_sku->shouldReceive( 'get_title' )->andReturn( 'Брелок' );
+		$variation_with_sku->shouldReceive( 'get_attributes' )->andReturn( [] );
+		$variation_with_sku->shouldReceive( 'get_sku' )->andReturn( 'BR-01' );
+
+		$simple = Mockery::mock( \WC_Product::class );
+
+		Functions\when( 'wc_get_formatted_variation' )->alias(
+			static fn( $variation ) => $variation === $variation_with_attrs ? 'Цвет: Красный, Размер: M' : ''
+		);
+		Functions\when( 'wp_strip_all_tags' )->alias( static fn( $v ) => trim( strip_tags( (string) $v ) ) );
+		Functions\when( 'wc_get_product' )->alias(
+			static function ( int $id ) use ( $variation_with_attrs, $variation_with_sku, $simple ) {
+				if ( 101 === $id ) {
+					return $variation_with_attrs;
+				}
+				if ( 102 === $id ) {
+					return $variation_with_sku;
+				}
+
+				return $simple;
+			}
+		);
+		Functions\when( 'get_the_title' )->justReturn( 'Кружка &amp; Ложка' );
+
+		$this->assertSame( 'Повязка спортивная — Цвет: Красный, Размер: M', Site_Products_Module::describe_product( 101 ) );
+		$this->assertSame( 'Брелок (BR-01)', Site_Products_Module::describe_product( 102 ) );
+		$this->assertSame( 'Кружка & Ложка', Site_Products_Module::describe_product( 103 ) );
+	}
 }

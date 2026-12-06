@@ -150,7 +150,7 @@ final class Shipments_Definition {
 			],
 			[
 				'id'        => 'actions',
-				'label'     => '',
+				'label'     => __( 'Действия', 'woodev-plugin-framework' ),
 				'cell_type' => 'actions',
 			],
 		];
@@ -462,6 +462,7 @@ final class Shipments_Definition {
 			'action_options_more'     => __( 'Показать ещё', 'woodev-plugin-framework' ),
 			'action_options_error'    => __( 'Не удалось загрузить список.', 'woodev-plugin-framework' ),
 			'action_options_loading'  => __( 'Загружаем список…', 'woodev-plugin-framework' ),
+			'action_options_empty'    => __( 'Ничего не найдено', 'woodev-plugin-framework' ),
 			'action_scanned_hint'     => __( 'Tab записывается в код, Shift+Tab — выйти из поля. Enter код не отправляет: кнопку подтверждения нажимайте пробелом.', 'woodev-plugin-framework' ),
 			'activity_stale'          => __( 'Данные о ходе работы устарели: обновляем.', 'woodev-plugin-framework' ),
 			'activity_failed'         => __( 'Не удаётся получить ход работы. Попробуем ещё раз.', 'woodev-plugin-framework' ),

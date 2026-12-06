@@ -88,7 +88,7 @@ const PLAN = {
 	can_apply: true,
 };
 
-const COPY = { action_preview: 'Проверить', action_cancel: 'Отмена', action_choose: 'Выберите товар', action_options_more: 'Ещё товары' };
+const COPY = { action_preview: 'Проверить', action_cancel: 'Отмена', action_choose: 'Выберите товар', action_options_more: 'Ещё товары', action_options_empty: 'Ничего не найдено' };
 
 function definitionEnvelope( action: ActionDescriptor = LINK ) {
 	const base = fixtureDefinition();
@@ -360,7 +360,7 @@ describe( 'a searchable select field', () => {
 		fireEvent.change( input, { target: { value: 'Футб' } } );
 
 		// The pick is gone: the required field is empty again, so the forward button waits and nothing is sent.
-		expect( within( dialog ).getByRole( 'button', { name: 'Проверить' } ) ).toHaveAttribute( 'aria-disabled', 'true' );
+		expect( within( dialog ).getByRole( 'button', { name: 'Проверить' } ) ).toBeDisabled();
 		fireEvent.click( within( dialog ).getByRole( 'button', { name: 'Проверить' } ) );
 		expect( previews() ).toHaveLength( 0 );
 		expect( await within( dialog ).findByRole( 'listbox', { name: 'Товар сайта' } ) ).toBeInTheDocument();
@@ -457,12 +457,12 @@ describe( 'a switch that hides a required field', () => {
 
 		expect( within( dialog ).getByRole( 'checkbox', { name: 'Весь магазин' } ) ).not.toBeChecked();
 		const input = await within( dialog ).findByRole( 'searchbox', { name: 'Категория' } );
-		expect( within( dialog ).getByRole( 'button', { name: 'Проверить' } ) ).toHaveAttribute( 'aria-disabled', 'true' );
+		expect( within( dialog ).getByRole( 'button', { name: 'Проверить' } ) ).toBeDisabled();
 
 		fireEvent.focus( input );
 		fireEvent.click( await within( dialog ).findByRole( 'option', { name: 'Кружка синяя (#11)' } ) );
 
-		expect( within( dialog ).getByRole( 'button', { name: 'Проверить' } ) ).not.toHaveAttribute( 'aria-disabled', 'true' );
+		expect( within( dialog ).getByRole( 'button', { name: 'Проверить' } ) ).toBeEnabled();
 		fireEvent.click( within( dialog ).getByRole( 'button', { name: 'Проверить' } ) );
 		await waitFor( () => expect( previews() ).toHaveLength( 1 ) );
 		expect( previews()[ 0 ].data ).toMatchObject( { payload: { whole_shop: false, category: '11' } } );
@@ -490,10 +490,10 @@ describe( 'a switch that hides a required field', () => {
 
 		fireEvent.click( within( dialog ).getByRole( 'checkbox', { name: 'Весь магазин' } ) );
 
-		expect( within( dialog ).getByRole( 'button', { name: 'Проверить' } ) ).not.toHaveAttribute( 'aria-disabled', 'true' );
+		expect( within( dialog ).getByRole( 'button', { name: 'Проверить' } ) ).toBeEnabled();
 		// Switched off again, the category is asked again.
 		fireEvent.click( within( dialog ).getByRole( 'checkbox', { name: 'Весь магазин' } ) );
-		expect( within( dialog ).getByRole( 'button', { name: 'Проверить' } ) ).toHaveAttribute( 'aria-disabled', 'true' );
+		expect( within( dialog ).getByRole( 'button', { name: 'Проверить' } ) ).toBeDisabled();
 		await waitFor( () => expect( within( dialog ).queryByRole( 'status' ) ).not.toBeInTheDocument() ); // The list it reads again.
 	} );
 
@@ -502,13 +502,13 @@ describe( 'a switch that hides a required field', () => {
 		const input = await within( dialog ).findByRole( 'searchbox', { name: 'Категория' } );
 		fireEvent.focus( input );
 		fireEvent.click( await within( dialog ).findByRole( 'option', { name: 'Кружка синяя (#11)' } ) );
-		expect( within( dialog ).getByRole( 'button', { name: 'Проверить' } ) ).not.toHaveAttribute( 'aria-disabled', 'true' );
+		expect( within( dialog ).getByRole( 'button', { name: 'Проверить' } ) ).toBeEnabled();
 
 		fireEvent.click( within( dialog ).getByRole( 'checkbox', { name: 'Весь магазин' } ) );
 		fireEvent.click( within( dialog ).getByRole( 'checkbox', { name: 'Весь магазин' } ) );
 
 		expect( await within( dialog ).findByRole( 'searchbox', { name: 'Категория' } ) ).toHaveValue( '' );
-		expect( within( dialog ).getByRole( 'button', { name: 'Проверить' } ) ).toHaveAttribute( 'aria-disabled', 'true' );
+		expect( within( dialog ).getByRole( 'button', { name: 'Проверить' } ) ).toBeDisabled();
 		fireEvent.click( within( dialog ).getByRole( 'button', { name: 'Проверить' } ) );
 		expect( previews() ).toHaveLength( 0 );
 		await waitFor( () => expect( within( dialog ).queryByRole( 'status' ) ).not.toBeInTheDocument() );
@@ -545,5 +545,79 @@ describe( 'a searchable select field with no placeholder of its own', () => {
 		const dialog = await openDialog();
 
 		expect( await within( dialog ).findByText( 'Wildberries не отвечает.' ) ).toBeInTheDocument();
+	} );
+
+	test( 'a search with no match shows the empty-results sentence (#2266 D4)', async () => {
+		serveBare( () => Promise.resolve( { options: [], next_cursor: null } ) );
+		const dialog = await openDialog();
+		const input = await within( dialog ).findByRole( 'searchbox', { name: 'Товар сайта' } );
+
+		fireEvent.focus( input );
+		expect( await within( dialog ).findByText( 'Ничего не найдено' ) ).toBeInTheDocument();
+		expect( within( dialog ).queryByRole( 'listbox' ) ).not.toBeInTheDocument();
+	} );
+} );
+
+describe( 'a field visible only for one value of a select (#2266 D4)', () => {
+	const TARGET: ActionField = { ...PRODUCT, id: 'target', label: 'Поставка' };
+	const NEW_NAME: ActionField = {
+		id: 'name',
+		label: 'Название новой поставки',
+		type: 'text',
+		required: true,
+		options: [],
+		options_source: false,
+		visible_when: { field: 'target', value: 'new' },
+		help: '',
+	};
+	const ADD_SUPPLY: ActionDescriptor = { ...LINK, fields: [ TARGET, NEW_NAME ] };
+
+	beforeEach( () => {
+		fetchMock.mockImplementation( ( { path }: { path: string } ) => {
+			const route = decodeURIComponent( path ).split( '?' )[ 0 ];
+
+			if ( route.endsWith( '/definition' ) ) {
+				return Promise.resolve( definitionEnvelope( ADD_SUPPLY ) );
+			}
+			if ( route.endsWith( '/options' ) ) {
+				return Promise.resolve( {
+					options: [
+						{ value: 'new', label: 'Новая поставка' },
+						{ value: 'abc123', label: 'Существующая поставка' },
+					],
+					next_cursor: null,
+				} );
+			}
+			if ( route.endsWith( '/preview' ) ) {
+				return Promise.resolve( PLAN );
+			}
+
+			return Promise.resolve( fixtureList( [ fixtureRow( 'c1', 'Карточка 1', { actions: [ { id: 'link_to', enabled: true, reason: '' } ] } ) ] ) );
+		} );
+	} );
+
+	test( 'hides the follow-up name field until «Новая поставка» is picked, and hides + clears it again when an existing supply is picked', async () => {
+		const dialog = await openDialog();
+		const input = await within( dialog ).findByRole( 'searchbox', { name: 'Поставка' } );
+
+		expect( within( dialog ).queryByRole( 'textbox', { name: 'Название новой поставки' } ) ).not.toBeInTheDocument();
+
+		fireEvent.focus( input );
+		fireEvent.click( await within( dialog ).findByRole( 'option', { name: 'Новая поставка' } ) );
+
+		const nameInput = await within( dialog ).findByRole( 'textbox', { name: 'Название новой поставки' } );
+		expect( within( dialog ).getByRole( 'button', { name: 'Проверить' } ) ).toBeDisabled();
+		fireEvent.change( nameInput, { target: { value: 'Отгрузка 1' } } );
+		expect( within( dialog ).getByRole( 'button', { name: 'Проверить' } ) ).toBeEnabled();
+
+		// Switching to an existing supply hides the name input, clears its value, and lets preview proceed with target alone.
+		fireEvent.click( input );
+		fireEvent.click( await within( dialog ).findByRole( 'option', { name: 'Существующая поставка' } ) );
+		expect( within( dialog ).queryByRole( 'textbox', { name: 'Название новой поставки' } ) ).not.toBeInTheDocument();
+		expect( within( dialog ).getByRole( 'button', { name: 'Проверить' } ) ).toBeEnabled();
+
+		fireEvent.click( within( dialog ).getByRole( 'button', { name: 'Проверить' } ) );
+		await waitFor( () => expect( previews() ).toHaveLength( 1 ) );
+		expect( previews()[ 0 ].data.payload ).toEqual( { target: 'abc123' } );
 	} );
 } );

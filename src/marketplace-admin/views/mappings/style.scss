@@ -195,6 +195,20 @@
 	}
 }
 
+// The attribute mapping table: breathing room between the search box and the table, and between the attribute select and its
+// custom-name input (#2266 item 7).
+.woodev-attribute-table {
+	&__search {
+		margin-bottom: wd.$gap;
+	}
+
+	&__attribute {
+		display: flex;
+		flex-direction: column;
+		gap: wd.$gap-sm;
+	}
+}
+
 // The product check under a saved mapping.
 .woodev-mapping-check {
 	&__report {

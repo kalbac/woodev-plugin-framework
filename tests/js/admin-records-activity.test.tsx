@@ -300,20 +300,21 @@ describe( 'the busy row (#1937, the mechanism of «Заказы доставки
 		expect( marker( 'p2' ) ).toBeNull();
 	} );
 
-	test( 'a busy row shows its process label with an ellipsis in a veil; an idle row has no veil (operator, 23.11.2026)', async () => {
+	test( 'a busy row shows its process label with an ellipsis under its name (no veil over columns); an idle row has none (#2266 D8)', async () => {
 		const busy = locked( [ process( 'import', { label: 'Импортируется', completed: null, total: null, percent: null, text: '' } ) ] );
 		serve( { rows: [ row( 'p1', 'Кружка', busy ), row( 'p2', 'Футболка' ) ] } );
 		await renderTable( { extensions: { renderBulkActions: () => null } } );
 
-		const veil = tableRow( 'p1' ).querySelector( '.woodev-records__row-busy-veil' );
+		const label = tableRow( 'p1' ).querySelector( '.woodev-records__row-busy-label' );
 
-		expect( veil ).toHaveTextContent( /^Импортируется…$/ );
+		expect( label ).toHaveTextContent( /^Импортируется…$/ );
 		// A status region: aria-live polite, so a screen reader announces the label.
-		expect( veil ).toHaveAttribute( 'role', 'status' );
-		expect( tableRow( 'p2' ).querySelector( '.woodev-records__row-busy-veil' ) ).toBeNull();
+		expect( label ).toHaveAttribute( 'role', 'status' );
+		expect( tableRow( 'p1' ).querySelector( '.woodev-records__row-busy-veil' ) ).toBeNull();
+		expect( tableRow( 'p2' ).querySelector( '.woodev-records__row-busy-label' ) ).toBeNull();
 	} );
 
-	test( 'the veil names the FIRST process in flight and ignores a finished one; a label that already ends in an ellipsis gets no second', async () => {
+	test( 'the busy label names the FIRST process in flight and ignores a finished one; a label that already ends in an ellipsis gets no second', async () => {
 		const busy = locked( [
 			process( 'a', { state: 'completed', label: 'Готово' } ),
 			process( 'b', { label: 'Импортируется...' } ),
@@ -322,7 +323,7 @@ describe( 'the busy row (#1937, the mechanism of «Заказы доставки
 		serve( { rows: [ row( 'p1', 'Кружка', busy ) ] } );
 		await renderTable();
 
-		expect( tableRow( 'p1' ).querySelector( '.woodev-records__row-busy-veil' ) ).toHaveTextContent( /^Импортируется…$/ );
+		expect( tableRow( 'p1' ).querySelector( '.woodev-records__row-busy-label' ) ).toHaveTextContent( /^Импортируется…$/ );
 	} );
 
 	test( 'a busy row prints no visible sentence in its actions cell: the lock, the reasons and the processes are screen-reader-only', async () => {
@@ -365,7 +366,7 @@ describe( 'the busy row (#1937, the mechanism of «Заказы доставки
 		expect( exportButton( 'p1' ) ).toHaveAttribute( 'aria-disabled', 'true' );
 	} );
 
-	test( 'a send that waits for its next try keeps the row usable, a send that runs now still covers it (#2255)', async () => {
+	test( 'a send that waits for its next try keeps the row usable, a send that runs now locks it with its label under the name (#2255, #2266 D8)', async () => {
 		const retry = { state: 'waiting' as const, label: 'Отправка остатков', text: 'Ждёт отправки, маркетплейс сейчас не принимает данные — повторим автоматически', keeps_row_open: true };
 		const running = { state: 'running' as const, label: 'Отправка остатков', text: 'Отправляется' };
 		serve( { rows: [ row( 'p1', 'Кружка', locked( [ process( 'stock-1-22', retry ) ] ) ), row( 'p2', 'Футболка', locked( [ process( 'stock-2-22', running ) ] ) ) ] } );
@@ -375,7 +376,9 @@ describe( 'the busy row (#1937, the mechanism of «Заказы доставки
 		expect( rowCheckbox( 'p1' ) ).toBeEnabled();
 		expect( tableRow( 'p1' ).querySelector( '.woodev-records__row-waiting' ) ).toHaveTextContent( /^Отправка остатков: Ждёт отправки/ );
 		expect( rowCheckbox( 'p2' ) ).toBeDisabled();
-		expect( tableRow( 'p2' ).querySelector( '.woodev-records__row-busy-veil' ) ).toHaveTextContent( /^Отправка остатков…$/ );
+		expect( marker( 'p2' ) ).not.toBeNull();
+		expect( tableRow( 'p2' ).querySelector( '.woodev-records__row-busy-label' ) ).toHaveTextContent( /^Отправка остатков…$/ );
+		expect( tableRow( 'p2' ).querySelector( '.woodev-records__row-busy-veil' ) ).toBeNull();
 	} );
 
 	test( 'a send beside an open wait still makes the row busy', async () => {
@@ -387,7 +390,7 @@ describe( 'the busy row (#1937, the mechanism of «Заказы доставки
 		await renderTable( withSelection() );
 
 		expect( rowCheckbox( 'p1' ) ).toBeDisabled();
-		expect( tableRow( 'p1' ).querySelector( '.woodev-records__row-busy-veil' ) ).toHaveTextContent( /^Цены…$/ );
+		expect( tableRow( 'p1' ).querySelector( '.woodev-records__row-busy-label' ) ).toHaveTextContent( /^Цены…$/ );
 		expect( tableRow( 'p1' ).querySelector( '.woodev-records__row-waiting' ) ).toBeNull();
 	} );
 

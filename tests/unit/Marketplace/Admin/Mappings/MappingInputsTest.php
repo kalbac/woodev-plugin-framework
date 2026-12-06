@@ -375,4 +375,51 @@ final class MappingInputsTest extends TestCase {
 		$this->assertContains( 'price_min_percent', $keys );
 		$this->assertNotContains( 'profile_id', $keys );
 	}
+
+	/**
+	 * When an adapter declares NO_VAT_RATE and NO_MIN_PRICE, neither field is validated on save and values saved earlier do no harm (#2266 items 6 & 8).
+	 *
+	 * @return void
+	 */
+	public function test_hidden_vat_and_min_price_are_not_validated_and_earlier_values_do_no_harm(): void {
+		$adapter = \Mockery::mock( \Woodev\Framework\Marketplace\Capabilities\Marketplace_Adapter::class );
+		$adapter->shouldReceive( 'supports' )->andReturnUsing(
+			static function ( string $capability ): bool {
+				return in_array(
+					$capability,
+					[
+						\Woodev\Framework\Marketplace\Capabilities\Capability::NO_VAT_RATE,
+						\Woodev\Framework\Marketplace\Capabilities\Capability::NO_MIN_PRICE,
+					],
+					true
+				);
+			}
+		);
+
+		$choices = Profile_Choices::standard()->for_adapter( $adapter );
+
+		$this->assertSame( [], $choices->vat_rates() );
+		$this->assertFalse( $choices->has_min_price() );
+
+		$input = Profile_Input::from_request(
+			[
+				'name'              => 'WB',
+				'vat_rate'          => 'not-a-rate',
+				'price_override'    => true,
+				'price_markup_kind' => 'percent',
+				'price_markup'      => '15',
+				'price_min_percent' => '999',
+			],
+			$choices,
+			null,
+			[
+				'vat_rate'   => '0.2',
+				'price_rule' => [ 'min_percent' => '80' ],
+			]
+		);
+
+		$this->assertTrue( $input->is_valid() );
+		$this->assertArrayNotHasKey( 'vat_rate', $input->settings() );
+		$this->assertNull( $input->settings()['price_rule']['min_percent'] );
+	}
 }

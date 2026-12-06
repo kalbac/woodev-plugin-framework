@@ -78,6 +78,22 @@ final class Capability {
 	public const NO_WAREHOUSES = 'no_warehouses';
 
 	/**
+	 * The marketplace has no minimum price floor (Wildberries has none; Ozon does). No settings, profile or product form offers
+	 * «Минимальная цена, %», and a value saved earlier is ignored rather than validated or shown.
+	 *
+	 * @since 2.1.49
+	 */
+	public const NO_MIN_PRICE = 'no_min_price';
+
+	/**
+	 * The marketplace takes no VAT rate on product cards (Wildberries does not; Ozon does). No profile form offers «Ставка НДС»,
+	 * and a value saved earlier is ignored rather than validated or shown.
+	 *
+	 * @since 2.1.49
+	 */
+	public const NO_VAT_RATE = 'no_vat_rate';
+
+	/**
 	 * Tells whether a marketplace has a catalogue of cards.
 	 *
 	 * @since 2.1.23
@@ -108,6 +124,8 @@ final class Capability {
 			self::RENAME_SKU,
 			self::OVERSIZE_WAREHOUSE,
 			self::NO_WAREHOUSES,
+			self::NO_MIN_PRICE,
+			self::NO_VAT_RATE,
 		];
 	}
 }

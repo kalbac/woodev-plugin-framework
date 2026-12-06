@@ -141,6 +141,10 @@ final class Profile_Properties {
 	 * @return string The rate as the form names it («20%», «Без НДС»); empty when it is not set.
 	 */
 	private static function vat( array $settings, Profile_Choices $choices ): string {
+		if ( [] === $choices->vat_rates() ) {
+			return '';
+		}
+
 		if ( empty( $settings['vat_rate'] ) && '0' !== (string) ( $settings['vat_rate'] ?? '' ) ) {
 			return '';
 		}

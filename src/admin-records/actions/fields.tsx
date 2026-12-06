@@ -250,6 +250,11 @@ function SearchableField( props: FieldProps ) {
 					) ) }
 				</ul>
 			) }
+			{ open && ! disabled && source.status === 'ready' && options.length === 0 && actionMessage( messages, ACTION_MESSAGE_KEYS.optionsEmpty ) !== '' && (
+				<p role="status" className="woodev-records__listbox-empty">
+					{ actionMessage( messages, ACTION_MESSAGE_KEYS.optionsEmpty ) }
+				</p>
+			) }
 			{ source.status === 'loading' && (
 				<span role="status" aria-label={ actionMessage( messages, ACTION_MESSAGE_KEYS.optionsLoading ) }>
 					<Spinner />
@@ -432,14 +437,16 @@ export function FieldsForm( { fields, values, errors, ...rest }: FieldsFormProps
 
 	return (
 		<div className="woodev-records__fields" style={ STYLES.form }>
-			{ drawn.map( ( field ) =>
-				isHidden( field, values ) ? (
-					// The place stays, so the dialog does not jump when the switch is flipped.
-					<div key={ field.id } className="woodev-records__field-reserved" aria-hidden="true" />
-				) : (
-					<Folded key={ field.id } { ...rest } field={ field } value={ values[ field.id ] } error={ errors[ field.id ] ?? '' } />
-				)
-			) }
+			{ drawn.map( ( field ) => {
+				if ( isHidden( field, values ) ) {
+					// A switch-hidden field keeps its slot so flipping the switch does not jump; a conditional follow-up field (`visible_when`) simply hides.
+					return field.visible_when !== undefined ? null : (
+						<div key={ field.id } className="woodev-records__field-reserved" aria-hidden="true" />
+					);
+				}
+
+				return <Folded key={ field.id } { ...rest } field={ field } value={ values[ field.id ] } error={ errors[ field.id ] ?? '' } />;
+			} ) }
 		</div>
 	);
 }

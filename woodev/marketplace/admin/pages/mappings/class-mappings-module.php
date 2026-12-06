@@ -165,7 +165,7 @@ final class Mappings_Module {
 			Wpdb_Profile_Store::price_changed_action( $adapter->id() )
 		);
 		$choices  = apply_filters( 'woodev_' . $adapter->id() . '_profile_choices', Profile_Choices::standard() );
-		$choices  = $choices instanceof Profile_Choices ? $choices : Profile_Choices::standard();
+		$choices  = ( $choices instanceof Profile_Choices ? $choices : Profile_Choices::standard() )->for_adapter( $adapter );
 
 		$categories = new Category_Finder( $adapter->catalog_schema() );
 		$products   = new Mapping_Products( [ $mappings, 'terms_by_mapping' ] );

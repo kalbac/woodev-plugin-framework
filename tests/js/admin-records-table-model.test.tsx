@@ -145,17 +145,21 @@ describe( 'a row with a process in flight (#1937)', () => {
 		expect( marked( 1 ).filter( Boolean ) ).toHaveLength( 0 );
 	} );
 
-	test( 'the veil and the bar travel together in the busy row\'s one cell; the veil says the first process\'s label', () => {
+	test( 'the busy label sits under the row name (covering no other column) while the bar stays in the actions cell (#2266 D8)', () => {
 		const definition = photoFirst();
 		const busy = fixtureRow( 'busy', 'Футболка', { activity: running } );
 		const idle = fixtureRow( 'idle', 'Кружка' );
 		const lines = buildLines( { ...input( definition, ready( [] ) ), rows: [ busy, idle ], expanded: [] } );
-		const veils = ( at: number ) => drawn( lines[ at ].cells ).flatMap( ( cell ) => [ ...cell.querySelectorAll( '.woodev-records__row-busy-veil' ) ] );
+		const busyCells = drawn( lines[ 0 ].cells );
+		const idleCells = drawn( lines[ 1 ].cells );
+		const lead = 1;
+		const nameAt = lead + nameColumnIndex( definition );
+		const actionsAt = lead + definition.columns.findIndex( ( column ) => column.cell_type === 'actions' );
 
-		expect( veils( 0 ) ).toHaveLength( 1 );
-		expect( veils( 0 )[ 0 ] ).toHaveTextContent( 'Импорт…' );
-		expect( veils( 0 )[ 0 ].parentElement?.querySelector( '.woodev-records__row-busy' ) ).not.toBeNull();
-		expect( veils( 1 ) ).toHaveLength( 0 );
+		expect( busyCells[ nameAt ].querySelector( '.woodev-records__row-busy-label' ) ).toHaveTextContent( 'Импорт…' );
+		expect( busyCells[ actionsAt ].querySelector( '.woodev-records__row-busy' ) ).not.toBeNull();
+		expect( busyCells.flatMap( ( cell ) => [ ...cell.querySelectorAll( '.woodev-records__row-busy-veil' ) ] ) ).toHaveLength( 0 );
+		expect( idleCells.flatMap( ( cell ) => [ ...cell.querySelectorAll( '.woodev-records__row-busy-label' ) ] ) ).toHaveLength( 0 );
 	} );
 
 	test( 'a table with no actions column carries the bar in its last column', () => {

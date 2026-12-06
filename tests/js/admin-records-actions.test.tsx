@@ -426,7 +426,7 @@ describe( 'preview', () => {
 		const dialog = await openRowAction( 'p1', 'Выгрузить' );
 
 		const confirm = await within( dialog ).findByRole( 'button', { name: 'Выгрузить товар' } );
-		expect( confirm ).toHaveAttribute( 'aria-disabled', 'true' );
+		expect( confirm ).toBeDisabled();
 		fireEvent.click( confirm );
 		expect( applies() ).toHaveLength( 0 );
 	} );
@@ -578,8 +578,8 @@ describe( 'apply', () => {
 
 		await within( dialog ).findByText( 'Выполняем…' );
 		expect( applies() ).toHaveLength( 1 );
-		expect( within( dialog ).getByRole( 'button', { name: 'Выгрузить товар' } ) ).toHaveAttribute( 'aria-disabled', 'true' );
-		expect( within( dialog ).getByRole( 'button', { name: 'Отмена' } ) ).toHaveAttribute( 'aria-disabled', 'true' );
+		expect( within( dialog ).getByRole( 'button', { name: 'Выгрузить товар' } ) ).toBeDisabled();
+		expect( within( dialog ).getByRole( 'button', { name: 'Отмена' } ) ).toBeDisabled();
 		fireEvent.keyDown( dialog, { key: 'Escape', code: 'Escape' } );
 		fireEvent.click( within( dialog ).getByRole( 'button', { name: 'Отмена' } ) );
 		expect( screen.getByRole( 'dialog' ) ).toBeInTheDocument();
@@ -774,7 +774,7 @@ describe( 'input fields', () => {
 		fireEvent.click( toolbarButton( 'Выгрузить выбранные' ) );
 		const dialog = await screen.findByRole( 'dialog' );
 		// The warehouse is required: the forward button waits until one is chosen, then the server may still refuse it.
-		expect( await within( dialog ).findByRole( 'button', { name: 'Показать, что изменится' } ) ).toHaveAttribute( 'aria-disabled', 'true' );
+		expect( await within( dialog ).findByRole( 'button', { name: 'Показать, что изменится' } ) ).toBeDisabled();
 		await within( dialog ).findByRole( 'option', { name: 'Москва' } );
 		fireEvent.change( within( dialog ).getByRole( 'combobox', { name: 'Склад' } ), { target: { value: 'w1' } } );
 		fireEvent.click( within( dialog ).getByRole( 'button', { name: 'Показать, что изменится' } ) );
