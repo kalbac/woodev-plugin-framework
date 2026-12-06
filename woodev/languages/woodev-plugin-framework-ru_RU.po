@@ -14739,3 +14739,15 @@ msgstr ""
 #: marketplace/admin/pages/shipments/class-shipments-definition.php:452
 msgid "Выберите %s"
 msgstr ""
+
+#: marketplace/admin/pages/products/class-site-products-bulk.php:880
+msgid "карточка создана и связана, сбрасывать нечего"
+msgstr ""
+
+#: marketplace/admin/pages/products/class-site-products-definition.php:148
+msgid "Сбросятся ожидание ответа маркетплейса и ошибка. Созданная карточка остаётся связанной с товаром, остальные товары станут «Не связан». На маркетплейсе ничего не меняется. Забыть карточку можно только через «Снять связь»."
+msgstr ""
+
+#: marketplace/admin/pages/products/class-site-products-run-line.php:258
+msgid "Сбросятся ожидание ответа и ошибка. Созданные карточки останутся связанными, остальные товары станут «Не связан». На %s ничего не меняется."
+msgstr ""
