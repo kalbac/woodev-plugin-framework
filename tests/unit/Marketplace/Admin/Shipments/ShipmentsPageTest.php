@@ -180,6 +180,28 @@ final class ShipmentsPageTest extends Shipments_Test_Case {
 	}
 
 	/**
+	 * The marketplace's own status is a second line under the badge only when it says more than the badge.
+	 *
+	 * @return void
+	 */
+	public function test_the_state_cell_never_repeats_its_badge(): void {
+		$this->stocked();
+		$this->marketplace->shipments['S-1']['status'] = 'открыта';
+		$this->marketplace->shipments['S-2']['open']   = false;
+		$this->marketplace->shipments['S-2']['status'] = 'Принята Wildberries';
+		$this->refresh();
+
+		$cells = [];
+		foreach ( $this->list_body()['rows'] as $row ) {
+			$cells[ $row['cells']['name'][0]['value'] ?? $row['id'] ] = $row['cells']['state'];
+		}
+		$states = array_values( array_map( 'count', $cells ) );
+		sort( $states );
+
+		$this->assertSame( [ 1, 2 ], $states, 'The repeat is dropped; the different status stays.' );
+	}
+
+	/**
 	 * A movable unit goes into another open shipment; one the marketplace does not let move has no button.
 	 *
 	 * @return void
