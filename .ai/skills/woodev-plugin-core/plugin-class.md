@@ -161,9 +161,9 @@ public function posting_noun(): Posting_Noun {
   implement the marker `Flows\Releases_Reset_Imports` (`woodev/marketplace/flows/interface-releases-reset-imports.php`): the
   reset then closes the card's open import items. Do not declare it if a second send could collide with the first. Since
   2.1.45 it also leaves a waiting row of «Товары сайта» usable (no veil, a working checkbox, its own «Сбросить состояние»
-  button). Since 2.1.46 the reset also ends the card's send history and `sync_state` rows, as «Снять связь» does. So the next
-  export no longer asks `Article_Keyed_Lifecycle::find_cards()` about a reset card without identifiers: your `submit()` must
-  cope with a card an earlier request may have created.
+  button). Since 2.1.46 the reset also retires the card's `sync_state` rows, as «Снять связь» does. The send history stays: a
+  card without identifiers keeps its article, and the next export asks `Article_Keyed_Lifecycle::find_cards()` for it
+  before creating it again.
 - **«Сбросить состояние» warns about stock too.** Since 2.1.46 its confirmations show the same text as «Снять связь» when
   the card was created on the marketplace (`is_created`). Word your `Admin\Shared\Detach_Warning` so it suits both actions
   (`woodev/marketplace/admin/shared/interface-detach-warning.php`).

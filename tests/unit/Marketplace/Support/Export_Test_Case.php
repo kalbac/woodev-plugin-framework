@@ -344,7 +344,7 @@ abstract class Export_Test_Case extends Sync_Test_Case {
 	protected function service(): Export_Service {
 		$released = $this->lifecycle instanceof Releases_Reset_Imports ? $this->ledger() : null;
 
-		return new Export_Service( $this->links(), $this->contexts(), $this->export_scheduler(), $this->facts, $this->validator(), new Link_Detacher( $this->links(), $this->queue(), $this->ledger(), $this->accounts() ), $released );
+		return new Export_Service( $this->links(), $this->contexts(), $this->export_scheduler(), $this->facts, $this->validator(), $released, new Link_Detacher( $this->links(), $this->queue(), $this->ledger(), $this->accounts() ) );
 	}
 
 	/**

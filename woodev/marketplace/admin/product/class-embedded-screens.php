@@ -270,7 +270,6 @@ final class Embedded_Screens {
 			: null;
 
 		$read_only_article = $adapter instanceof Read_Only_Article ? $adapter->read_only_article_text() : '';
-		$detacher          = new Link_Detacher( $links, $queue, $ledger, $accounts );
 
 		return new Product_Tab(
 			$guard,
@@ -280,10 +279,10 @@ final class Embedded_Screens {
 			new Panel_View( $names, $facts->supports_oversize(), null !== $adapter->price_pusher(), null !== $renames, $read_only_article, $model->has_warehouses(), Detach_Warning_Text::own( $adapter ) ),
 			new Link_Settings_Writer( $links, $intents, $mappings, $warehouses, $stock, $pinned, $renames, '' !== $read_only_article ),
 			new Link_Form_Input( $pinned ),
-			new Export_Service( $links, $contexts, new Export_Scheduler( $job_names ), $adapter->export_facts(), $validator, $detacher ),
+			new Export_Service( $links, $contexts, new Export_Scheduler( $job_names ), $adapter->export_facts(), $validator ),
 			new Link_Scheduler( $job_names ),
 			$license,
-			$detacher,
+			new Link_Detacher( $links, $queue, $ledger, $accounts ),
 			$stock,
 			$names,
 			[

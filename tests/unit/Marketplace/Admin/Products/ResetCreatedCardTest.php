@@ -137,7 +137,7 @@ final class ResetCreatedCardTest extends Products_Test_Case {
 	 * @param string $path Path.
 	 * @return void
 	 */
-	public function test_a_reset_of_a_releasing_marketplace_ends_the_send_history_and_the_sync_rows( string $path ): void {
+	public function test_a_reset_of_a_releasing_marketplace_ends_the_sync_rows_and_keeps_the_send_history( string $path ): void {
 		$this->lifecycle = new Scripted_Releasing_Lifecycle();
 
 		$id      = $this->sent_card();
@@ -150,7 +150,7 @@ final class ResetCreatedCardTest extends Products_Test_Case {
 		$this->assertSame( 'NB-1', $link->offer_id(), 'A reset keeps the article.' );
 		$this->assertSame( [ 'card_ref' => 9001 ], $link->remote_ids(), 'And the identifiers.' );
 		$this->assertTrue( $link->is_created() );
-		$this->assertNull( $this->ledger()->sent_offer_id( $link_id ) );
+		$this->assertSame( 'NB-1', $this->ledger()->sent_offer_id( $link_id ), 'An earlier request still counts.' );
 		$this->assertNull( $this->sync_row( $link_id, self::WAREHOUSE, Sync_State_Store::KIND_STOCK ) );
 		$this->assertNull( $this->sync_row( $link_id, 0, Sync_State_Store::KIND_PRICE ) );
 		$this->assertSame( [], $this->processes_of( $id ), 'No badge stays on an unlinked row.' );
@@ -213,12 +213,44 @@ final class ResetCreatedCardTest extends Products_Test_Case {
 
 		$this->assertSame( 0, $this->reset_by( 'ticked', $id )['accepted'] );
 		$this->assertSame( Link_Record::STATE_CREATED, $this->link_of( $id )->card_state() );
-		$this->assertSame( 'NB-1', $this->ledger()->sent_offer_id( $link_id ) );
+		$this->assertNotNull( $this->sync_row( $link_id, 0, Sync_State_Store::KIND_PRICE ) );
 
 		$this->db->fail_query = null;
 
 		$this->assertSame( 1, $this->reset_by( 'ticked', $id )['accepted'] );
-		$this->assertNull( $this->ledger()->sent_offer_id( $link_id ) );
+		$this->assertNull( $this->sync_row( $link_id, 0, Sync_State_Store::KIND_PRICE ) );
+	}
+
+	/**
+	 * A first create that is slow to answer may still make the card: the next export looks it up before it creates another.
+	 *
+	 * @return void
+	 */
+	public function test_the_export_after_a_reset_of_a_waiting_first_create_finds_its_card(): void {
+		$this->lifecycle            = new Scripted_Releasing_Lifecycle();
+		$this->gateway->task_number = '';
+
+		$id = (int) $this->add_product( [ 'sku' => 'NB-1' ] )->get_id();
+		$this->service()->enqueue( $this->account_now(), [ $id ] );
+		$link_id = (int) $this->link_of( $id )->link_id();
+		$this->export_runner()->run( $this->account_id, [ $link_id ], 0 );
+
+		$this->assertSame( Link_Record::STATE_SUBMITTED, $this->link_of( $id )->card_state() );
+		$this->assertSame( [], $this->link_of( $id )->remote_ids() );
+		$this->assertSame( 1, $this->bulk()->apply( $this->account_now(), Site_Products_Bulk::RESET, [ $id ], [ $id => $id ] )['accepted'] );
+
+		$this->skus[ $id ]         = 'NB-2';
+		$this->lifecycle->existing = [ 'NB-1' => [ 'card_ref' => 'c-1' ] ];
+		$this->lifecycle->reads    = [];
+		$this->service()->enqueue( $this->account_now(), [ $id ] );
+		$this->export_runner()->run( $this->account_id, [ $link_id ], 0 );
+
+		$link = $this->link_of( $id );
+		$this->assertSame( [ [ 'find', [ 'NB-1' ] ] ], $this->lifecycle->reads );
+		$this->assertCount( 1, $this->gateway->submitted, 'No second create.' );
+		$this->assertSame( 'NB-1', $link->offer_id() );
+		$this->assertSame( 'c-1', $link->remote_id( 'card_ref' ) );
+		$this->assertSame( Link_Record::STATE_OFFER_VALIDATED, $link->card_state() );
 	}
 
 	/**

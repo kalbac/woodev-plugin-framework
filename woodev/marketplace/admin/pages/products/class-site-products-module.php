@@ -486,7 +486,7 @@ final class Site_Products_Module {
 		$detacher = new Link_Detacher( $links, $queue, $ledger, $accounts );
 
 		return new Site_Products_Bulk(
-			new Export_Service( $links, $contexts, new Export_Scheduler( $job_names ), $adapter->export_facts(), new Export_Validator( $adapter->export_rules() ), $detacher, $released ),
+			new Export_Service( $links, $contexts, new Export_Scheduler( $job_names ), $adapter->export_facts(), new Export_Validator( $adapter->export_rules() ), $released, $detacher ),
 			$links,
 			new Stock_Intents( [ $accounts, 'get' ], $links, $store, $queue, $adapter->stock_policy(), Stock_Model::of( $adapter ) ),
 			new Price_Intents( $accounts, $adapter->id(), $links, $contexts, $store, $log ),
