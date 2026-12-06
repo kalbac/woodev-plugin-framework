@@ -18,6 +18,7 @@ use Woodev\Framework\Marketplace\Jobs\Poll_Task_Runner;
 use Woodev\Framework\Marketplace\Jobs\Remote_Error;
 use Woodev\Framework\Marketplace\Ledger\Async_Task;
 use Woodev\Framework\Marketplace\Ledger\Task_Ledger;
+use Woodev\Tests\Unit\Marketplace\Data\Support\Sqlite_Tables;
 use Woodev\Tests\Unit\Marketplace\Support\Export_Test_Case;
 use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace\Fake_Remote_Exception;
 
@@ -174,6 +175,45 @@ final class PollTaskRunnerTest extends Export_Test_Case {
 
 		$this->assertSame( [], $this->seeded );
 		$this->assertSame( Link_Record::STATE_UNLINKED, $this->link_of( $link->wc_product_id() )->card_state() );
+	}
+
+	/**
+	 * A marketplace that keeps its open items after a reset: the answer for the abandoned task changes nothing of the link, but
+	 * its item closes, or the row stays locked until the task's deadline (#2265).
+	 *
+	 * @return void
+	 */
+	public function test_the_final_answer_for_a_reset_link_settles_its_abandoned_item_and_changes_nothing_else(): void {
+		$link = $this->sent( 'NB-1' );
+		$id   = (int) $link->link_id();
+		$this->db->query( 'UPDATE ' . Sqlite_Tables::table( 'links' ) . ' SET is_created = 1 WHERE link_id = ' . $id );
+		$this->assertSame( 1, $this->links()->reset_state( $this->account_id, [ $id ] ) );
+		$this->assertSame( Task_Ledger::ITEM_PENDING, $this->ledger()->items( $this->task_id )[ $id ]['status'] );
+
+		$this->import_ok( 'NB-1', 'c-1' );
+		$this->poll();
+
+		$after = $this->link_of( $link->wc_product_id() );
+		$this->assertSame( Link_Record::STATE_CREATED, $after->card_state() );
+		$this->assertSame( [], $after->remote_ids(), 'The late answer writes no identifier into the link.' );
+		$this->assertSame( Task_Ledger::ITEM_SKIPPED, $this->ledger()->items( $this->task_id )[ $id ]['status'] );
+	}
+
+	/**
+	 * Every other reason the write is refused keeps the item open: a newer task owns the link.
+	 *
+	 * @return void
+	 */
+	public function test_an_item_stays_open_while_a_newer_task_owns_the_link(): void {
+		$link = $this->sent( 'NB-1' );
+		$id   = (int) $link->link_id();
+		$this->db->query( 'UPDATE ' . Sqlite_Tables::table( 'links' ) . ' SET last_task_id = ' . ( $this->task_id + 100 ) . ' WHERE link_id = ' . $id );
+
+		$this->import_ok( 'NB-1', 'c-1' );
+		$this->poll();
+
+		$this->assertSame( Task_Ledger::ITEM_PENDING, $this->ledger()->items( $this->task_id )[ $id ]['status'] );
+		$this->assertSame( Link_Record::STATE_SUBMITTED, $this->link_of( $link->wc_product_id() )->card_state() );
 	}
 
 	/**

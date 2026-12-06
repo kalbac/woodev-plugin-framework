@@ -145,7 +145,7 @@ final class Site_Products_Definition {
 			'interaction'    => 'dialog',
 			'scope'          => 'selection',
 			'capability'     => self::EDIT,
-			'scope_sentence' => __( 'Сбросятся ожидание ответа маркетплейса и ошибка. Созданная карточка остаётся связанной с товаром, остальные товары станут «Не связан». На маркетплейсе ничего не меняется. Забыть карточку можно только через «Снять связь».', 'woodev-plugin-framework' ),
+			'scope_sentence' => __( 'Сбросятся ожидание ответа маркетплейса и ошибка. Если карточка уже создана, товар останется связанным с ней; иначе станет «Не связан». На маркетплейсе ничего не меняется. Забыть карточку можно только через «Снять связь».', 'woodev-plugin-framework' ),
 		];
 	}
 
@@ -320,7 +320,7 @@ final class Site_Products_Definition {
 				self::action( Site_Products_Bulk::DETACH, self::label_of( Site_Products_Bulk::DETACH ), mb_substr( __( 'Сайт забудет карточку: товар можно будет выгрузить заново или связать с другой карточкой. Карточка на маркетплейсе не меняется.', 'woodev-plugin-framework' ) . ' ' . $detach_warning, 0, Records_Definition::MAX_STRING_LENGTH ), $links ),
 				[ 'tone' => 'danger' ]
 			),
-			self::action( Site_Products_Bulk::RESET, self::label_of( Site_Products_Bulk::RESET ), __( 'Сбросятся ожидание ответа маркетплейса и ошибка. Созданная карточка остаётся связанной с товаром, остальные товары станут «Не связан». На маркетплейсе ничего не меняется. Забыть карточку можно только через «Снять связь».', 'woodev-plugin-framework' ), $links ),
+			self::action( Site_Products_Bulk::RESET, self::label_of( Site_Products_Bulk::RESET ), __( 'Сбросятся ожидание ответа маркетплейса и ошибка. Товар с уже созданной карточкой останется в «Создан» или вернётся в него, остальные станут «Не связан». На маркетплейсе ничего не меняется. Забыть карточку можно только через «Снять связь».', 'woodev-plugin-framework' ), $links ),
 			self::action( Site_Products_Bulk::RESET_PRICE, self::label_of( Site_Products_Bulk::RESET_PRICE ), __( 'У товаров своя цена для маркетплейса будет удалена: цена снова считается по правилу аккаунта. Цены на сайте не меняются.', 'woodev-plugin-framework' ), $links ),
 		];
 

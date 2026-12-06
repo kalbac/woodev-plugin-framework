@@ -256,7 +256,7 @@ final class BulkRunProviderTest extends Products_Test_Case {
 		$result = $this->matching->preview_matching( $this->context(), Site_Products_Bulk::RESET, $this->query(), [] );
 		$body   = $this->through_preview( Site_Products_Bulk::RESET, $result );
 
-		$this->assertStringContainsString( 'Созданные карточки останутся связанными', $body['scope']['sentence'] );
+		$this->assertStringContainsString( 'Товары с уже созданной карточкой останутся в «Создан» или вернутся в него', $body['scope']['sentence'] );
 		$this->assertStringContainsString( 'На Тестмаркет ничего не меняется.', $body['scope']['sentence'] );
 		$this->assertSame( [], $body['warnings'] ?? [] );
 	}

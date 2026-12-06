@@ -620,6 +620,10 @@ final class Poll_Task_Runner {
 
 			if ( $this->links->advance( $link_id, $task_id, $outcome->link_state(), $columns, $fence, $from_state ) ) {
 				$this->ledger->settle_item( $task_id, $link_id, $outcome->item_status(), $outcome->errors() );
+			} elseif ( $this->links->waits_for_no_task( $link_id ) ) {
+				// A reset or a detach took the link from this task: the answer changes nothing of the link, but the abandoned item must close,
+				// or a marketplace that keeps its open items after a reset (no Releases_Reset_Imports) locks the row until the deadline.
+				$this->ledger->settle_item( $task_id, $link_id, Task_Ledger::ITEM_SKIPPED );
 			}
 		}
 	}

@@ -50,7 +50,7 @@ final class ResetCreatedCardTest extends Products_Test_Case {
 			'an export that waits'        => [ Link_Record::STATE_SUBMITTED, false, Link_Record::STATE_UNLINKED ],
 			'an export that failed'       => [ Link_Record::STATE_FAILED, false, Link_Record::STATE_UNLINKED ],
 			'imported with errors'        => [ Link_Record::STATE_IMPORTED_WITH_ERRORS, false, Link_Record::STATE_UNLINKED ],
-			'an archived card'            => [ Link_Record::STATE_ARCHIVED, true, Link_Record::STATE_UNLINKED ],
+			'an archived card'            => [ Link_Record::STATE_ARCHIVED, true, Link_Record::STATE_ARCHIVED ],
 		];
 	}
 
@@ -93,7 +93,6 @@ final class ResetCreatedCardTest extends Products_Test_Case {
 		foreach ( [ Site_Products_Bulk::RESET_ROW, Site_Products_Bulk::RESET ] as $action ) {
 			$preview = $this->provider()->preview( $this->context(), $action, [ $this->row_id( $id ) ], [] );
 
-			$this->assertSame( 1, $preview['eligible'], $action );
 			$this->assertArrayNotHasKey( 'warnings', $preview, $action );
 		}
 	}
@@ -108,6 +107,32 @@ final class ResetCreatedCardTest extends Products_Test_Case {
 		$this->assertSame( 0, $result['accepted'] );
 		$this->assertStringContainsString( 'создана и связана', $result['groups'][0]['reason'] );
 		$this->assertSame( Link_Record::STATE_CREATED, $this->link_of( $id )->card_state() );
+	}
+
+	public function test_an_archived_card_without_an_error_is_left_alone(): void {
+		$id = $this->linked( Link_Record::STATE_ARCHIVED, true );
+
+		$result = $this->provider()->apply( $this->context(), Site_Products_Bulk::RESET, [ $this->row_id( $id ) ], [] );
+
+		$this->assertSame( 0, $result['accepted'] );
+		$this->assertStringContainsString( 'в архиве', $result['groups'][0]['reason'] );
+		$this->assertSame( Link_Record::STATE_ARCHIVED, $this->link_of( $id )->card_state() );
+	}
+
+	public function test_an_archived_card_with_an_error_loses_the_error_stays_archived_and_a_second_reset_changes_nothing(): void {
+		$id = $this->linked( Link_Record::STATE_ARCHIVED, true );
+		$this->waiting_for( $id, 7, 'Отказ маркетплейса.' );
+		$link_id = (int) $this->link_of( $id )->link_id();
+
+		$this->assertSame( 1, $this->reset_by( 'ticked', $id )['accepted'] );
+
+		$link = $this->link_of( $id );
+		$this->assertSame( Link_Record::STATE_ARCHIVED, $link->card_state() );
+		$this->assertSame( [ 'card_ref' => 9001 ], $link->remote_ids() );
+		$this->assertSame( '', $this->links()->last_error( $link_id )['text'] );
+
+		$this->assertSame( 0, $this->reset_by( 'ticked', $id )['accepted'], 'Nothing left to reset.' );
+		$this->assertSame( Link_Record::STATE_ARCHIVED, $this->link_of( $id )->card_state() );
 	}
 
 	public function test_a_created_card_that_shows_an_error_is_reset_and_stays_linked(): void {
@@ -179,7 +204,7 @@ final class ResetCreatedCardTest extends Products_Test_Case {
 	public function test_a_reset_of_a_releasing_marketplace_ends_the_sync_rows_of_a_link_it_unlinks( string $path ): void {
 		$this->lifecycle = new Scripted_Releasing_Lifecycle();
 
-		$id      = $this->sent_card( Link_Record::STATE_ARCHIVED, true );
+		$id      = $this->sent_card( Link_Record::STATE_SUBMITTED, false );
 		$link_id = (int) $this->link_of( $id )->link_id();
 
 		$this->assertSame( 1, $this->reset_by( $path, $id )['accepted'] );
@@ -201,7 +226,7 @@ final class ResetCreatedCardTest extends Products_Test_Case {
 	public function test_a_reset_that_unlinks_waits_for_the_sender_of_a_releasing_marketplace( string $path ): void {
 		$this->lifecycle = new Scripted_Releasing_Lifecycle();
 
-		$id      = $this->sent_card( Link_Record::STATE_ARCHIVED, true );
+		$id      = $this->sent_card( Link_Record::STATE_SUBMITTED, false );
 		$link_id = (int) $this->link_of( $id )->link_id();
 
 		$this->assertNotNull( $this->accounts()->claim( $this->account_id, 120 ) );
@@ -212,7 +237,7 @@ final class ResetCreatedCardTest extends Products_Test_Case {
 		$this->assertSame( 1, $result['failed'] );
 		$this->assertSame( self::BUSY, $result['groups'][0]['reason'] );
 		$this->assertSame( 'matching' === $path, $result['busy'] ?? false, 'A run tries its part again.' );
-		$this->assertSame( Link_Record::STATE_ARCHIVED, $this->link_of( $id )->card_state() );
+		$this->assertSame( Link_Record::STATE_SUBMITTED, $this->link_of( $id )->card_state() );
 		$this->assertSame( 'NB-1', $this->ledger()->sent_offer_id( $link_id ) );
 		$this->assertNotNull( $this->sync_row( $link_id, 0, Sync_State_Store::KIND_PRICE ) );
 	}
@@ -220,7 +245,7 @@ final class ResetCreatedCardTest extends Products_Test_Case {
 	public function test_a_cleanup_the_database_refuses_resets_nothing_and_can_be_retried(): void {
 		$this->lifecycle = new Scripted_Releasing_Lifecycle();
 
-		$id      = $this->sent_card( Link_Record::STATE_ARCHIVED, true );
+		$id      = $this->sent_card( Link_Record::STATE_SUBMITTED, false );
 		$link_id = (int) $this->link_of( $id )->link_id();
 
 		$this->db->fail_query = static function ( string $query ): bool {
@@ -228,7 +253,7 @@ final class ResetCreatedCardTest extends Products_Test_Case {
 		};
 
 		$this->assertSame( 0, $this->reset_by( 'ticked', $id )['accepted'] );
-		$this->assertSame( Link_Record::STATE_ARCHIVED, $this->link_of( $id )->card_state() );
+		$this->assertSame( Link_Record::STATE_SUBMITTED, $this->link_of( $id )->card_state() );
 		$this->assertNotNull( $this->sync_row( $link_id, 0, Sync_State_Store::KIND_PRICE ) );
 
 		$this->db->fail_query = null;

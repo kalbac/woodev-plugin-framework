@@ -165,7 +165,7 @@ public function posting_noun(): Posting_Noun {
   card without identifiers keeps its article, and the next export asks `Article_Keyed_Lifecycle::find_cards()` for it
   before creating it again.
 - **«Сбросить состояние» keeps a created card linked.** Since 2.1.49 a card that was created on the marketplace (`is_created`)
-  goes back to `created` with its article and identifiers, so the next export updates the same card; any other card goes to
+  goes back to `created` with its article and identifiers, so the next export updates the same card; an archived card stays archived; any other card goes to
   `unlinked`. Its confirmations show no stock warning, so a `Detach_Warning` is worded for «Снять связь» alone.
 - **A long hint of a seller action field.** Declare it with `'help_collapsed' => true` on the `Seller_Action_Field`
   (`woodev/marketplace/admin/order/class-seller-action-field.php`, framework 2.1.45): the dialog folds it under «Подробнее»

@@ -857,17 +857,18 @@ final class Site_Products_Bulk {
 	}
 
 	/**
-	 * Tells why a reset would change nothing: a card that was never created is `unlinked` and carries no stored error either, or a
-	 * created card is `created` and carries none. An `unlinked` card that was created, or one that still shows the error of a blocked
-	 * export, is reset: the first goes back to `created` ({@see Wpdb_Link_Store::reset_state()}), the second loses the error.
+	 * Tells why a reset would change nothing: a card that was never created is `unlinked`, a created one is `created`, an archived one
+	 * is `archived`, and none carries a stored error. An `unlinked` card that was created, or any card that still shows an error, is
+	 * reset: the first goes back to `created` ({@see Wpdb_Link_Store::reset_state()}), the others lose the error.
 	 *
 	 * @param Link_Record $record Link row.
 	 * @return string|null
 	 */
 	private function reason_not_to_reset( Link_Record $record ): ?string {
-		$unlinked = Link_Record::STATE_UNLINKED === $record->card_state() && ! $record->is_created();
+		$state    = $record->card_state();
+		$unlinked = Link_Record::STATE_UNLINKED === $state && ! $record->is_created();
 
-		if ( ! $unlinked && Link_Record::STATE_CREATED !== $record->card_state() ) {
+		if ( ! $unlinked && ! in_array( $state, [ Link_Record::STATE_CREATED, Link_Record::STATE_ARCHIVED ], true ) ) {
 			return null;
 		}
 
@@ -877,7 +878,11 @@ final class Site_Products_Bulk {
 			return null;
 		}
 
-		return $unlinked ? __( 'состояние и так «Не связан», ошибок нет', 'woodev-plugin-framework' ) : __( 'карточка создана и связана, сбрасывать нечего', 'woodev-plugin-framework' );
+		if ( $unlinked ) {
+			return __( 'состояние и так «Не связан», ошибок нет', 'woodev-plugin-framework' );
+		}
+
+		return Link_Record::STATE_ARCHIVED === $state ? __( 'карточка в архиве, сбрасывать нечего', 'woodev-plugin-framework' ) : __( 'карточка создана и связана, сбрасывать нечего', 'woodev-plugin-framework' );
 	}
 
 	/**
