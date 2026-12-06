@@ -1,6 +1,20 @@
 # Changelog
 
 All notable changes to Woodev Plugin Framework are documented here.
+## [2.1.48] — 2026-12-06
+### Bug Fixes
+- **marketplace**: A card being updated is not reported as not created (#2262) (#2263)
+
+
+### CI/CD
+- A release run on main is not cancelled by a later push (#2261)
+
+
+### Build
+- **deps**: Bump taiki-e/install-action from 2.90.11 to 2.90.12 (#2217)
+
+
+
 ## [2.1.47] — 2026-12-06
 ### Bug Fixes
 - **marketplace**: A send waiting for its next try leaves its row usable (#2255) (#2257)
