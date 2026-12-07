@@ -398,6 +398,18 @@ final class Site_Orders_Seller {
 			$entries[] = [ 'skipped', $skip['reason'], self::example( $skip['order'], $skip['unit'] ) ];
 		}
 
+		return self::report_groups( $entries );
+	}
+
+	/**
+	 * Groups a table action's reasons with bounded examples, shared by seller actions and label requests.
+	 *
+	 * @since 2.1.50
+	 *
+	 * @param array<int,array{0:string,1:string,2:string}> $entries Kind, reason and posting or goods description.
+	 * @return array<int,array<string,mixed>>
+	 */
+	public static function report_groups( array $entries ): array {
 		$groups = [];
 
 		foreach ( $entries as list( $kind, $reason, $example ) ) {

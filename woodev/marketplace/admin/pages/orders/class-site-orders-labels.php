@@ -21,7 +21,7 @@ defined( 'ABSPATH' ) || exit;
  * Only the recent past is read, and only the documents and tasks that name one of the asked posting numbers: a busy account's own
  * newest rows say nothing about the page on screen. A document is kept {@see Wpdb_Label_Store::KEEP_DAYS} days and a task that is
  * still open after a day is expired, so older rows are either gone or not news. The read is bounded ({@see self::LIMIT} rows of each)
- * and never calls the marketplace.
+ * and never calls the marketplace. An exact-set download can walk older batches of documents until its set is found.
  *
  * The state of a posting number is `document_id` (the newest ready document that covers it, 0 for none), `open_task` (the id of the
  * label task that is being made now, 0 for none) and `failure` (what the merchant is told when the newest task for it ended without
@@ -137,7 +137,40 @@ final class Site_Orders_Labels {
 			}
 		}
 
-		$seen = [];
+		return $this->with_tasks( $account_id, $keys, $states );
+	}
+
+	/**
+	 * Open label tasks by posting number, without reading any stored documents.
+	 *
+	 * @since 2.1.50
+	 *
+	 * @param int      $account_id Account.
+	 * @param string[] $keys       Posting numbers.
+	 * @return array<string,int> Local task id; 0 when the newest task is not open.
+	 */
+	public function open_tasks( int $account_id, array $keys ): array {
+		$states = $this->with_tasks( $account_id, $keys, array_fill_keys( $keys, self::none() ) );
+
+		return array_map(
+			static function ( array $state ): int {
+				return $state['open_task'];
+			},
+			$states
+		);
+	}
+
+	/**
+	 * Adds each posting's newest task to the states already read.
+	 *
+	 * @param int                                                               $account_id Account.
+	 * @param string[]                                                          $keys       Posting numbers.
+	 * @param array<string,array{document_id:int,open_task:int,failure:string}> $states State before tasks.
+	 * @return array<string,array{document_id:int,open_task:int,failure:string}>
+	 */
+	private function with_tasks( int $account_id, array $keys, array $states ): array {
+		$wanted = array_flip( $keys );
+		$seen   = [];
 
 		foreach ( $this->recent_tasks( $account_id, $keys ) as $task ) {
 			foreach ( array_intersect_key( array_flip( $task['keys'] ), $wanted ) as $key => $unused ) {
@@ -157,17 +190,31 @@ final class Site_Orders_Labels {
 	 * The newest ready document that covers every one of the posting numbers.
 	 *
 	 * @since 2.1.5
+	 * @since 2.1.50 Can require an exact set for a bulk download.
 	 *
 	 * @param int      $account_id Account.
 	 * @param string[] $keys       Posting numbers.
+	 * @param bool     $exact      Require precisely this set (since 2.1.50); row actions may use a document covering more orders.
 	 * @return int Document id; 0 when there is none.
 	 */
-	public function covering( int $account_id, array $keys ): int {
-		foreach ( $this->recent_documents( $account_id, $keys ) as $document ) {
-			if ( [] === array_diff( $keys, $document['keys'] ) ) {
-				return $document['id'];
+	public function covering( int $account_id, array $keys, bool $exact = false ): int {
+		$before = 0;
+
+		do {
+			$documents = $this->recent_documents( $account_id, $keys, $exact, $before );
+
+			foreach ( $documents as $document ) {
+				$covers = [] === array_diff( $keys, $document['keys'] );
+				$same   = [] === array_diff( $document['keys'], $keys );
+				$before = $document['id'];
+
+				if ( $covers && ( ! $exact || $same ) ) {
+					return $document['id'];
+				}
 			}
-		}
+
+			$more = $exact && count( $documents ) === self::LIMIT;
+		} while ( $more );
 
 		return 0;
 	}
@@ -248,25 +295,30 @@ final class Site_Orders_Labels {
 	}
 
 	/**
-	 * Ready documents of the account that name any of the posting numbers and are in the format it asks for now, newest first.
+	 * Ready documents in the account's current format, newest first. An exact-set lookup requires every key in SQL, so newer
+	 * single labels cannot bury its document. If full supersets fill the batch, covering() continues before its last id.
 	 *
 	 * @param int      $account_id Account.
 	 * @param string[] $keys       Posting numbers.
+	 * @param bool     $all        Require every key, instead of any key.
+	 * @param int      $before     Read older documents; 0 starts at the newest.
 	 * @return array<int,array{id:int,keys:string[]}>
 	 */
-	private function recent_documents( int $account_id, array $keys ): array {
+	private function recent_documents( int $account_id, array $keys, bool $all = false, int $before = 0 ): array {
 		if ( [] === $keys ) {
 			return [];
 		}
 
-		$names  = $this->naming( 'external_keys', $keys );
+		$names  = $this->naming( 'external_keys', $keys, $all );
 		$suffix = null === $this->format_of ? '' : Wpdb_Label_Store::format_suffix( (string) call_user_func( $this->format_of, $account_id ) );
+		$older  = $before > 0 ? ' AND document_id < %d' : '';
 		$rows   = $this->db->get_results(
 			$this->db->prepare(
-				'SELECT document_id, external_keys FROM %i WHERE account_id = %d AND created_at >= %s AND content_type LIKE %s AND (' . $names['sql'] . ') ORDER BY document_id DESC LIMIT %d', // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- Placeholders only.
+				'SELECT document_id, external_keys FROM %i WHERE account_id = %d AND created_at >= %s AND content_type LIKE %s AND (' . $names['sql'] . ')' . $older . ' ORDER BY document_id DESC LIMIT %d', // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- Placeholders only.
 				...array_merge(
 					[ $this->documents, $account_id, $this->stamp( $this->now() - Wpdb_Label_Store::KEEP_DAYS * DAY_IN_SECONDS ), '%' . $this->db->esc_like( $suffix ) ],
 					$names['args'],
+					$before > 0 ? [ $before ] : [],
 					[ self::LIMIT ]
 				)
 			), // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Own table, read fresh.
@@ -331,9 +383,10 @@ final class Site_Orders_Labels {
 	 *
 	 * @param string   $column The column that holds the JSON.
 	 * @param string[] $keys   Posting numbers, not empty.
+	 * @param bool     $all    Require all keys rather than any one of them.
 	 * @return array{sql:string,args:string[]}
 	 */
-	private function naming( string $column, array $keys ): array {
+	private function naming( string $column, array $keys, bool $all = false ): array {
 		$args = [];
 
 		foreach ( $keys as $key ) {
@@ -341,7 +394,7 @@ final class Site_Orders_Labels {
 		}
 
 		return [
-			'sql'  => implode( ' OR ', array_fill( 0, count( $args ), $column . ' LIKE %s' ) ),
+			'sql'  => implode( $all ? ' AND ' : ' OR ', array_fill( 0, count( $args ), $column . ' LIKE %s' ) ),
 			'args' => $args,
 		];
 	}

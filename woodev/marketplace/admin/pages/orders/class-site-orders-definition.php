@@ -32,6 +32,13 @@ final class Site_Orders_Definition {
 	public const LABEL = 'label';
 
 	/**
+	 * One label document for the ticked orders of the selected account.
+	 *
+	 * @since 2.1.50
+	 */
+	public const BULK_LABEL = 'bulk-label';
+
+	/**
 	 * Row action: cancel the posting on the marketplace, with a reason.
 	 */
 	public const CANCEL = 'cancel';
@@ -59,8 +66,22 @@ final class Site_Orders_Definition {
 	 * @return array<string,mixed>
 	 */
 	public static function build( array $accounts, array $statuses, array $offered, ?Posting_Noun $noun = null, ?Site_Orders_Seller $seller = null, ?string $cancel_warning = null, bool $units = false, array $schemes = [], bool $sort_posting = true ): array {
-		$noun         = $noun ?? Posting_Noun::shipment();
-		$bulk         = null === $seller ? [] : $seller->bulk_definitions( self::EDIT );
+		$noun = $noun ?? Posting_Noun::shipment();
+		$bulk = null === $seller ? [] : $seller->bulk_definitions( self::EDIT );
+
+		if ( in_array( self::LABEL, $offered, true ) ) {
+			$bulk[] = [
+				'id'             => self::BULK_LABEL,
+				'label'          => __( 'Этикетки', 'woodev-plugin-framework' ),
+				'effect'         => 'mutate',
+				'interaction'    => 'download',
+				'scope'          => 'selection',
+				'capability'     => self::EDIT,
+				'confirm_label'  => __( 'Подготовить этикетки', 'woodev-plugin-framework' ),
+				'scope_sentence' => __( 'Этикетки выбранных заказов этого аккаунта будут в одном файле. Недоступные заказы будут пропущены: причины перечислены ниже. Для другого аккаунта подготовьте отдельный файл.', 'woodev-plugin-framework' ),
+			];
+		}
+
 		$row_actions  = self::with_seller_actions( self::row_actions( $offered, $noun, $cancel_warning ), $seller );
 		$unit_actions = $units && null !== $seller ? $seller->unit_definitions( self::EDIT ) : [];
 

@@ -12,6 +12,8 @@
 
 **Earlier sessions:** `SESSION-LOG.md` (index) and `sessions/sNN.md` hold the per-session state of every earlier session.
 
+**#2273 / PR #2275:** Bulk labels R1 fixes preparing-order exclusions and batched checks; review/CI before merge.
+
 ✅ **Fixtures carry real download ids `9001`-`9005`** (#910), so `LicenseCommandEndpointTest` drives
 the real signed-envelope route. The admin license REST route refuses an ambiguous id (#907) but
 **NOT** an id without a store product — registration retains such an engine, deliberately; the

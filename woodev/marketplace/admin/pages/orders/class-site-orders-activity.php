@@ -81,7 +81,7 @@ final class Site_Orders_Activity {
 		return [
 			'locked'          => false,
 			'reason'          => $preparing ? __( 'Этикетки для этого заказа уже готовятся — дождитесь результата.', 'woodev-plugin-framework' ) : '',
-			'blocked_actions' => $preparing ? [ Site_Orders_Definition::LABEL ] : [],
+			'blocked_actions' => $preparing ? [ Site_Orders_Definition::LABEL, Site_Orders_Definition::BULK_LABEL ] : [],
 			'processes'       => $processes,
 			'observed_at'     => $now,
 		];
