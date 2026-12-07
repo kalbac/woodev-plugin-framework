@@ -206,6 +206,25 @@ final class SiteProductsRowsCellsTest extends TestCase {
 	}
 
 	/**
+	 * A long pair takes a second line at « / » only (#2274): a shop whose thousands separator is a plain space still gets prices
+	 * that never break inside.
+	 *
+	 * @return void
+	 */
+	public function test_a_price_pair_breaks_only_at_the_slash(): void {
+		Functions\when( 'wc_price' )->alias(
+			static function ( $amount ): string {
+				return '<span class="amount"><bdi>' . number_format( (float) $amount, 0, ',', ' ' ) . '&nbsp;<span>&#8381;</span></bdi></span>';
+			}
+		);
+
+		$price = $this->cells( [ 'site_price' => '12990', 'remote_price' => '13490' ] )['price'];
+
+		$this->assertSame( "12\u{a0}990\u{a0}₽ / 13\u{a0}490\u{a0}₽", $price );
+		$this->assertSame( [ "12\u{a0}990\u{a0}₽", '/', "13\u{a0}490\u{a0}₽" ], explode( ' ', $price ), 'The two spaces around the slash are the only places to wrap.' );
+	}
+
+	/**
 	 * The state cell of a variable product with the given variation groups, one variation per entry.
 	 *
 	 * @param string[]          $groups Group of each variation; a variation of the group `error` carries an error text.

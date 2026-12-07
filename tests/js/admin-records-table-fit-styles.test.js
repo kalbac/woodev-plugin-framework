@@ -113,6 +113,17 @@ describe( 'the columns of the products and mappings tables', () => {
 		expect( numbers ).toMatch( /width: 12ch;/ );
 	} );
 
+	test( 'a price stays on one line, and wraps (at « / », PHP writes no-break spaces inside a price) only in a 784px card (#2274)', () => {
+		expect( block( scss, '.woodev-records__col-order,' ) ).toMatch( /white-space: nowrap;/ );
+		const start = scss.indexOf( '.woodev-records__col-order,' );
+
+		expect( scss.slice( start, scss.indexOf( '{', start ) ) ).toContain( '.woodev-records__col-price' );
+
+		const narrow = block( scss, '@container woodev-records-table (max-width: 850px)' );
+
+		expect( block( narrow, '.woodev-records__col-price {' ) ).toMatch( /white-space: normal;/ );
+	} );
+
 	test( 'the name column has a 10ch floor and no width', () => {
 		const name = block( scss, '.woodev-records__col-name {\n\t\tmin-width' );
 
