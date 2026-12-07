@@ -1034,46 +1034,63 @@ final class Site_Orders_Provider implements Records_Provider, Provides_Field_Opt
 	/**
 	 * Resolves the labels that can share one file, with the same refusal sentences as a row request.
 	 *
-	 * A ready file is a read. Without one for this exact set, every order is checked before requesting a new file, even when
-	 * it already has a single label: those separate documents cannot be substituted for a combined one.
+	 * Preparing orders are excluded before the exact document lookup. A ready file for the remainder is a read. Without one,
+	 * every remaining order is checked before requesting a new file, even when it already has a single label.
 	 *
 	 * @param array{account:Account,targets:array<int,array<string,mixed>>} $call Resolved call.
-	 * @return array{keys:string[],groups:array<int,array<string,mixed>>}
+	 * @return array{keys:string[],document:int,groups:array<int,array<string,mixed>>}
 	 */
 	private function bulk_label_selection( array $call ): array {
-		$account  = $call['account'];
-		$keys     = array_column( $call['targets'], 'external_key' );
-		$states   = $this->labels->states( $account->id(), $keys );
-		$document = $this->labels->covering( $account->id(), $keys, true );
-		$eligible = [];
-		$groups   = [];
+		$account   = $call['account'];
+		$tasks     = $this->labels->open_tasks( $account->id(), array_column( $call['targets'], 'external_key' ) );
+		$remaining = [];
+		$groups    = [];
 
 		foreach ( $call['targets'] as $target ) {
-			$key    = $target['external_key'];
-			$reason = '';
+			$key = $target['external_key'];
 
-			if ( $states[ $key ]['open_task'] > 0 ) {
-				$reason = __( 'Этикетки для этого заказа уже готовятся — дождитесь результата.', 'woodev-plugin-framework' );
-			} elseif ( $document < 1 ) {
-				$this->require_write( $account );
-				$reason = $this->label_unavailable(
-					[
-						'account' => $account,
-						'targets' => [ $target ],
-					]
-				);
-			}
-
-			if ( '' === $reason ) {
-				$eligible[] = $key;
+			if ( $tasks[ $key ] > 0 ) {
+				$groups[] = [ 'skipped', __( 'Этикетки для этого заказа уже готовятся — дождитесь результата.', 'woodev-plugin-framework' ), $key ];
 			} else {
-				$groups[] = [ 'skipped', $reason, $key ];
+				$remaining[] = $target;
 			}
 		}
 
+		$keys     = array_column( $remaining, 'external_key' );
+		$document = $this->labels->covering( $account->id(), $keys, true );
+
+		if ( [] !== $keys && $document < 1 ) {
+			$this->require_write( $account );
+			$orders   = $this->orders_of_call(
+				[
+					'account' => $account,
+					'targets' => $remaining,
+				]
+			);
+			$eligible = [];
+
+			foreach ( $remaining as $index => $target ) {
+				$reason = $this->gate->label_reason( $orders[ $index ], $target['status_raw'], $target['is_terminal'] );
+				$key    = $target['external_key'];
+
+				if ( '' === $reason ) {
+					$eligible[] = $key;
+				} else {
+					$groups[] = [ 'skipped', $reason, $key ];
+				}
+			}
+
+			if ( $eligible !== $keys ) {
+				$document = $this->labels->covering( $account->id(), $eligible, true );
+			}
+
+			$keys = $eligible;
+		}
+
 		return [
-			'keys'   => $eligible,
-			'groups' => Site_Orders_Seller::report_groups( $groups ),
+			'keys'     => $keys,
+			'document' => $document,
+			'groups'   => Site_Orders_Seller::report_groups( $groups ),
 		];
 	}
 
@@ -1114,10 +1131,10 @@ final class Site_Orders_Provider implements Records_Provider, Provides_Field_Opt
 		];
 
 		if ( [] === $keys ) {
-			return $result;
+			return $result + [ 'rows' => $this->build_rows( $account, $call['targets'] ) ];
 		}
 
-		$document = $this->labels->covering( $account->id(), $keys, true );
+		$document = $selection['document'];
 
 		if ( $document < 1 ) {
 			try {

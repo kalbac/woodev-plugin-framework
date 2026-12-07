@@ -59,6 +59,8 @@ use Woodev\Framework\Marketplace\Admin\Shared\Posting_Label_Refusal;
 use Woodev\Framework\Marketplace\Data\Wpdb_Seller_Action_Store;
 use Woodev\Framework\Marketplace\Flows\Label_Answer;
 use Woodev\Framework\Marketplace\Flows\Label_File;
+use Woodev\Framework\Marketplace\Flows\Label_Service;
+use Woodev\Framework\Marketplace\Data\Wpdb_Label_Store;
 use Woodev\Framework\Marketplace\Jobs\Posting_Poll_Times;
 use Woodev\Framework\Marketplace\Ledger\Async_Task;
 use Woodev\Framework\Marketplace\Settings\Effective_Settings;
@@ -69,6 +71,7 @@ use Woodev\Tests\Unit\Marketplace\Admin\Support\Fake_Seller_Adapter;
 use Woodev\Tests\Unit\Marketplace\Data\Support\Sqlite_Tables;
 use Woodev\Tests\Unit\Marketplace\Flows\Label_Test_Case;
 use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace\Fake_Immediate_Label_Provider;
+use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace\Fake_Formatted_Task_Label_Provider;
 use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace\Fake_Order_Meta;
 use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace_Adapter;
 
@@ -120,6 +123,12 @@ final class SiteOrdersProviderTest extends Label_Test_Case {
 	 * @var array<int,\Mockery\MockInterface>
 	 */
 	private $wc_orders = [];
+
+	/** @var int WooCommerce reads of a single order. */
+	private $single_order_reads = 0;
+
+	/** @var int WooCommerce reads of a set of orders. */
+	private $bulk_order_reads = 0;
 
 	/**
 	 * Order notes by order id.
@@ -288,6 +297,8 @@ final class SiteOrdersProviderTest extends Label_Test_Case {
 		);
 		Functions\when( 'wc_get_order' )->alias(
 			function ( $id ) {
+				++$this->single_order_reads;
+
 				return $this->wc_orders[ (int) $id ] ?? false;
 			}
 		);
@@ -295,6 +306,8 @@ final class SiteOrdersProviderTest extends Label_Test_Case {
 		// `limit` orders of the store come back — which is what hid the rows of an account whose orders are not the newest ones (#1928).
 		Functions\when( 'wc_get_orders' )->alias(
 			function ( array $args ) {
+				++$this->bulk_order_reads;
+
 				$orders = $this->wc_orders;
 
 				krsort( $orders );
@@ -471,9 +484,10 @@ final class SiteOrdersProviderTest extends Label_Test_Case {
 	}
 
 	/**
+	 * @param callable|null $format_of Selected account-format callback.
 	 * @return Site_Orders_Labels
 	 */
-	private function labels_part(): Site_Orders_Labels {
+	private function labels_part( ?callable $format_of = null ): Site_Orders_Labels {
 		$jobs = $this->jobs();
 
 		return new Site_Orders_Labels(
@@ -484,7 +498,8 @@ final class SiteOrdersProviderTest extends Label_Test_Case {
 				return $this->label_url( $document_id );
 			},
 			[ $jobs, 'request' ],
-			$this->clock()
+			$this->clock(),
+			$format_of
 		);
 	}
 
@@ -1217,6 +1232,22 @@ final class SiteOrdersProviderTest extends Label_Test_Case {
 		return Action_Response::apply( $this->definition(), $this->definition()->get_action( 'bulk-label' ), $this->provider()->apply( $this->context(), 'bulk-label', $ids, [] ) );
 	}
 
+	/**
+	 * Reads of stored label documents, excluding task and content-type reads.
+	 *
+	 * @return string[]
+	 */
+	private function document_reads(): array {
+		return array_values(
+			array_filter(
+				$this->db->statements,
+				static function ( string $sql ): bool {
+					return 0 === strpos( $sql, 'SELECT document_id, external_keys ' );
+				}
+			)
+		);
+	}
+
 	public function test_bulk_labels_request_one_task_and_both_rows_wait_then_download_one_file(): void {
 		$this->stock( false );
 		$single = $this->document( [ 'P-104' ] );
@@ -1261,7 +1292,9 @@ final class SiteOrdersProviderTest extends Label_Test_Case {
 		$this->assertSame( $this->label_url( 4 ), $body['download']['url'] );
 		$this->assertSame( [ [ 'labels_now', [ 'P-104', 'P-101' ] ] ], $provider->calls );
 		$this->assertSame( [ 'P-104', 'P-101' ], $this->labels->document( 4 )['external_keys'] );
+		$this->db->statements = [];
 		$this->assertSame( $body['download'], $this->bulk_labels( [ 101, 104 ] )['download'] );
+		$this->assertCount( 2, $this->document_reads(), 'One exact selection lookup and one fresh row-state read; apply reuses the selection document.' );
 		$this->assertCount( 1, $provider->calls );
 		$this->assertSame( [], $this->scheduler->actions );
 	}
@@ -1294,6 +1327,54 @@ final class SiteOrdersProviderTest extends Label_Test_Case {
 		$this->assertSame( [ 'P-102' ], $body['groups'][0]['examples'] );
 		$this->assertSame( 'Отправление завершено — этикетка не нужна.', $body['groups'][0]['reason'] );
 		$this->assertSame( [ [ 'request', [ 'P-104' ] ] ], $this->provider_calls() );
+	}
+
+	public function test_a_stored_pair_does_not_allow_requesting_a_delivered_order_after_its_preparing_partner_is_skipped(): void {
+		$this->stock( false );
+		$this->document( [ 'P-101', 'P-102' ] );
+		$this->task( [ 'P-102' ] );
+		$this->db->update( Sqlite_Tables::table( 'postings' ), [ 'is_terminal' => 1, 'status_raw' => 'delivered' ], [ 'wc_order_id' => 101 ] );
+
+		$body = $this->bulk_labels( [ 101, 102 ] );
+
+		$this->assertSame( [ 0, 2 ], [ $body['accepted'], $body['skipped'] ] );
+		$this->assertSame( [], $this->provider_calls() );
+		$this->assertCount( 2, $body['rows'], 'Even an entirely refused apply returns fresh rows.' );
+		$this->assertContains( 'Отправление завершено — этикетка не нужна.', array_column( $body['groups'], 'reason' ) );
+	}
+
+	public function test_a_stored_pair_does_not_bypass_the_write_gate_after_its_preparing_partner_is_skipped(): void {
+		$this->stock( false );
+		$this->document( [ 'P-101', 'P-104' ] );
+		$this->task( [ 'P-104' ] );
+		$this->write_gate = static function (): string {
+			return 'Ключ доступен только для чтения.';
+		};
+
+		try {
+			$this->bulk_labels( [ 101, 104 ] );
+			$this->fail( 'The pair cannot be substituted for an exact document of the remaining order.' );
+		} catch ( Action_State_Exception $e ) {
+			$this->assertSame( 'Ключ доступен только для чтения.', $e->getMessage() );
+		}
+
+		$this->assertSame( [], $this->provider_calls() );
+	}
+
+	public function test_an_exact_document_of_the_non_preparing_orders_is_still_a_read(): void {
+		$this->stock( false );
+		$document = $this->document( [ 'P-101' ] );
+		$this->document( [ 'P-101', 'P-104' ] );
+		$this->task( [ 'P-104' ] );
+		$this->write_gate = static function (): string {
+			return 'Ключ доступен только для чтения.';
+		};
+
+		$body = $this->bulk_labels( [ 101, 104 ] );
+
+		$this->assertSame( [ 1, 1 ], [ $body['accepted'], $body['skipped'] ] );
+		$this->assertSame( $this->label_url( $document ), $body['download']['url'] );
+		$this->assertSame( [], $this->provider_calls() );
 	}
 
 	public function test_bulk_selection_of_one_order_downloads_its_existing_single_label(): void {
@@ -1354,6 +1435,19 @@ final class SiteOrdersProviderTest extends Label_Test_Case {
 		$this->assertCount( 2, $this->db->statements, 'The second bounded read continues before the last id of the first batch.' );
 	}
 
+	public function test_an_exact_lookup_only_returns_the_accounts_selected_label_format(): void {
+		$keys = [ 'P-101', 'P-104' ];
+		$provider = new Fake_Formatted_Task_Label_Provider( $this->file_answer() );
+		$format_of = Label_Service::format_lookup( $provider, [ $this->accounts(), 'get' ] );
+		$labels = $this->labels_part( $format_of );
+		$document = $this->labels->add_document( $this->account_id, null, $keys, 'application/pdf' . Wpdb_Label_Store::format_suffix( $provider->format ), self::PDF );
+		$this->labels->add_document( $this->account_id, null, $keys, 'application/pdf' . Wpdb_Label_Store::format_suffix( 'pdf-a4' ), self::PDF );
+
+		$this->assertSame( $document, $labels->covering( $this->account_id, $keys, true ), 'The newer document in another format is ignored.' );
+		$provider->format = 'png-40x30';
+		$this->assertSame( 0, $labels->covering( $this->account_id, $keys, true ), 'No format-mismatched document is handed over.' );
+	}
+
 	public function test_bulk_labels_preserve_licence_limits_and_every_orders_authorisation(): void {
 		$this->stock( false );
 		$ids = [ $this->row_id( 104 ), $this->row_id( 101 ) ];
@@ -1396,10 +1490,34 @@ final class SiteOrdersProviderTest extends Label_Test_Case {
 			$keys[]   = $key;
 		}
 
+		$gate_calls = 0;
+		$this->write_gate = static function () use ( &$gate_calls ): bool {
+			++$gate_calls;
+
+			return true;
+		};
+		$ids = array_map( [ $this, 'row_id' ], $orders );
+		$this->db->statements = [];
+		$plan = $this->provider()->preview( $this->context(), 'bulk-label', $ids, [] );
+
+		$this->assertSame( 100, $plan['eligible'] );
+		$this->assertSame( 1, $this->bulk_order_reads );
+		$this->assertSame( 0, $this->single_order_reads );
+		$this->assertSame( 1, $gate_calls );
+		$this->assertCount( 1, $this->document_reads(), 'Reading open tasks must not scan documents; only the exact-set lookup reads them.' );
+		$this->assertStringNotContainsString( ' OR ', $this->document_reads()[0] );
+
+		$this->bulk_order_reads = 0;
+		$this->db->statements = [];
+		$gate_calls = 0;
 		$body = $this->bulk_labels( $orders );
 
 		$this->assertSame( 'queued', $body['status'] );
 		$this->assertSame( 100, $body['accepted'] );
+		$this->assertSame( 2, $this->bulk_order_reads, 'One validation read and one read for fresh result rows.' );
+		$this->assertSame( 0, $this->single_order_reads );
+		$this->assertSame( 2, $gate_calls, 'One write check and one account-state projection for fresh rows, rather than one check per order.' );
+		$this->assertCount( 3, $this->document_reads(), 'Selection, post-request lookup and result-row projection; no duplicate apply lookup.' );
 		$this->assertSame( [ [ 'request', $keys ] ], $this->provider_calls() );
 		$this->assertSame( $keys, $this->labels->task( 1 )['result']['external_keys'] );
 	}

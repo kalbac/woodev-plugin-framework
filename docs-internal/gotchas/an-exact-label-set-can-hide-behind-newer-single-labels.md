@@ -27,6 +27,19 @@ keep the covering-document behavior with the default `false`.
 The regression tests find a 100-key set behind 400 newer single labels in **one query**, and find an exact set behind 305
 newer supersets in **two queries**. The query count is per batch, never per selected order.
 
+## The document must match the remaining selection
+
+An exact document for the original selection says nothing about a smaller selection after preparing orders are excluded.
+For example, a stored pair covers one delivered order and one preparing order: skipping the preparing one invalidates the
+pair as a bulk download. Reusing the pair's existence to bypass write/readiness checks would send a new remote request for
+the delivered order, or for an account whose key cannot write (PR #2275, critic fix round 1).
+
+❌ Look up the original set, skip preparing orders, then request the remainder without rechecking it.
+
+✅ Exclude preparing orders first with `open_tasks()`, then look up that exact remaining set. A matching document is a
+read; otherwise check the write gate once and validate all remaining orders from one bulk load. Request only the keys
+that passed, and carry the selected document id into apply instead of querying it again.
+
 ## Related
 
 - [../gotcha-index/perf.md](../gotcha-index/perf.md) — query and payload traps

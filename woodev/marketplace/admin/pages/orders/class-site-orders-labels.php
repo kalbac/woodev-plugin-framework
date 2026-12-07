@@ -137,7 +137,40 @@ final class Site_Orders_Labels {
 			}
 		}
 
-		$seen = [];
+		return $this->with_tasks( $account_id, $keys, $states );
+	}
+
+	/**
+	 * Open label tasks by posting number, without reading any stored documents.
+	 *
+	 * @since 2.1.50
+	 *
+	 * @param int      $account_id Account.
+	 * @param string[] $keys       Posting numbers.
+	 * @return array<string,int> Local task id; 0 when the newest task is not open.
+	 */
+	public function open_tasks( int $account_id, array $keys ): array {
+		$states = $this->with_tasks( $account_id, $keys, array_fill_keys( $keys, self::none() ) );
+
+		return array_map(
+			static function ( array $state ): int {
+				return $state['open_task'];
+			},
+			$states
+		);
+	}
+
+	/**
+	 * Adds each posting's newest task to the states already read.
+	 *
+	 * @param int                                                               $account_id Account.
+	 * @param string[]                                                          $keys       Posting numbers.
+	 * @param array<string,array{document_id:int,open_task:int,failure:string}> $states State before tasks.
+	 * @return array<string,array{document_id:int,open_task:int,failure:string}>
+	 */
+	private function with_tasks( int $account_id, array $keys, array $states ): array {
+		$wanted = array_flip( $keys );
+		$seen   = [];
 
 		foreach ( $this->recent_tasks( $account_id, $keys ) as $task ) {
 			foreach ( array_intersect_key( array_flip( $task['keys'] ), $wanted ) as $key => $unused ) {
@@ -278,13 +311,14 @@ final class Site_Orders_Labels {
 
 		$names  = $this->naming( 'external_keys', $keys, $all );
 		$suffix = null === $this->format_of ? '' : Wpdb_Label_Store::format_suffix( (string) call_user_func( $this->format_of, $account_id ) );
-		$older  = $before > 0 ? $this->db->prepare( ' AND document_id < %d', $before ) : '';
+		$older  = $before > 0 ? ' AND document_id < %d' : '';
 		$rows   = $this->db->get_results(
 			$this->db->prepare(
 				'SELECT document_id, external_keys FROM %i WHERE account_id = %d AND created_at >= %s AND content_type LIKE %s AND (' . $names['sql'] . ')' . $older . ' ORDER BY document_id DESC LIMIT %d', // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- Placeholders only.
 				...array_merge(
 					[ $this->documents, $account_id, $this->stamp( $this->now() - Wpdb_Label_Store::KEEP_DAYS * DAY_IN_SECONDS ), '%' . $this->db->esc_like( $suffix ) ],
 					$names['args'],
+					$before > 0 ? [ $before ] : [],
 					[ self::LIMIT ]
 				)
 			), // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Own table, read fresh.
