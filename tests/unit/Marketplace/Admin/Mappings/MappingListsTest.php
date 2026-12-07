@@ -158,7 +158,11 @@ final class MappingListsTest extends TestCase {
 		$this->assertSame( 'На этой странице хранятся профили выгрузки — общие правила для габаритов, веса, НДС и цены. Профиль настраивается один раз и выбирается в нужных сопоставлениях.', $profiles['messages']['description'] );
 		$this->assertSame( [ 'name', 'category', 'shop', 'profile', 'attributes', 'products', 'actions' ], array_column( $mappings['columns'], 'id' ) );
 		$this->assertSame( [ 'name', 'properties', 'used_in', 'actions' ], array_column( $profiles['columns'], 'id' ) );
-		$this->assertSame( 'Действия', array_pop( $mappings['columns'] )['label'] );
+		foreach ( [ $mappings, $profiles ] as $definition ) {
+			$actions = end( $definition['columns'] );
+			$this->assertSame( 'Действия', $actions['label'] );
+			$this->assertFalse( $actions['required'], 'actions are offered in the column menu' );
+		}
 		$this->assertSame( [ 'edit', 'delete' ], array_column( $mappings['row_actions'], 'id' ) );
 		$this->assertSame( [ 'edit', 'trash' ], array_column( $mappings['row_actions'], 'icon' ) );
 		$this->assertNotSame( '', $mappings['columns'][4]['help'], 'the «Атрибуты» heading explains itself' );
