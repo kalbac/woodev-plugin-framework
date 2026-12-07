@@ -228,8 +228,9 @@ final class Action_Response {
 	}
 
 	/**
-	 * The status follows from the counts: nothing skipped or failed is done, something taken
-	 * with something refused is partial, nothing taken is failed; background work is queued.
+	 * The status follows from the counts: nothing failed is done — the rows the plan warned
+	 * about stay listed below the sentence, «partial» is only for real refusals — something
+	 * taken with something failed is partial, nothing taken is failed; background work is queued.
 	 *
 	 * @param array<string,int> $counts Apply counts.
 	 * @param bool              $queued Whether the provider queued the work.
@@ -239,7 +240,7 @@ final class Action_Response {
 		if ( $queued ) {
 			return self::STATUS_QUEUED;
 		}
-		if ( 0 === $counts['skipped'] + $counts['failed'] ) {
+		if ( 0 === $counts['failed'] && ( 0 === $counts['skipped'] || 0 < $counts['accepted'] ) ) {
 			return self::STATUS_DONE;
 		}
 

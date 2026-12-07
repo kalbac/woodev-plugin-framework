@@ -2213,7 +2213,7 @@ final class SiteOrdersProviderTest extends Label_Test_Case {
 		$this->assertSame( [ 3, 1, 2 ], [ $plan['requested'], $plan['eligible'], $plan['skipped'] ] );
 		$this->assertCount( 2, $this->seller->calls );
 		$this->assertSame( [ 'u-2' ], Fake_Seller_Adapter::unit_ids( $this->seller->calls[1] ), 'The accepted units are not sent again.' );
-		$this->assertSame( [ 'partial', 1, 2, 0 ], [ $body['status'], $body['accepted'], $body['skipped'], $body['failed'] ] );
+		$this->assertSame( [ 'done', 1, 2, 0 ], [ $body['status'], $body['accepted'], $body['skipped'], $body['failed'] ], 'Nothing failed: the units already sent are listed below as skipped, not a failure.' );
 		$this->assertSame( 'Это действие уже отправлено для этой позиции. Дождитесь, пока заказ обновится.', $body['groups'][0]['reason'] );
 		$this->assertSame( [ '№ 101: Футболка, M', '№ 104: Худи, L' ], $body['groups'][0]['examples'] );
 		$this->assertCount( 2, $this->notes[101], 'One note per sending: nothing was repeated.' );

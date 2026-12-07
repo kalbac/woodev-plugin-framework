@@ -52,8 +52,9 @@ class ActionResponseTest extends TestCase {
 		return [
 			'all accepted'                 => [ [ 'accepted' => 4 ], 'done' ],
 			'nothing requested nothing done' => [ [ 'requested' => 0, 'accepted' => 0 ], 'done' ],
-			'some skipped'                 => [ [ 'accepted' => 3, 'skipped' => 1 ], 'partial' ],
+			'some skipped none failed'     => [ [ 'accepted' => 3, 'skipped' => 1 ], 'done' ],
 			'some failed'                  => [ [ 'accepted' => 2, 'failed' => 2 ], 'partial' ],
+			'failed and skipped'           => [ [ 'accepted' => 1, 'skipped' => 1, 'failed' => 2 ], 'partial' ],
 			'all skipped'                  => [ [ 'accepted' => 0, 'skipped' => 4 ], 'failed' ],
 			'queued'                       => [ [ 'accepted' => 4, 'queued' => true ], 'queued' ],
 			'queued with a skip'           => [ [ 'accepted' => 3, 'skipped' => 1, 'queued' => true ], 'queued' ],
