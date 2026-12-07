@@ -1,6 +1,14 @@
 # Changelog
 
 All notable changes to Woodev Plugin Framework are documented here.
+## [2.1.52] — 2026-12-07
+### Bug Fixes
+- **records**: An apply with nothing failed is done, not partial (#2285)
+
+- **marketplace**: Clean column menus and expose actions (#2283)
+
+
+
 ## [2.1.51] — 2026-12-07
 ### Bug Fixes
 - **marketplace**: One order's label is its own document, skipped orders named by number (#2278) (#2279)
