@@ -1,6 +1,20 @@
 # Changelog
 
 All notable changes to Woodev Plugin Framework are documented here.
+## [2.1.49] — 2026-12-07
+### Bug Fixes
+- **marketplace**: Reset keeps a created card linked (#2265) (#2268)
+
+- **payment-gateway**: Pay page of a missing order falls back to the shop currency (#2271)
+
+- **marketplace**: 1024px table fit, dialogs, optional price/VAT fields, and admin UI polish (#2266) (#2269)
+
+
+### CI/CD
+- **triage**: Switch PR Triage from pull_request_target to pull_request (#2267)
+
+
+
 ## [2.1.48] — 2026-12-06
 ### Bug Fixes
 - **marketplace**: A card being updated is not reported as not created (#2262) (#2263)
