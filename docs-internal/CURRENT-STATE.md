@@ -12,6 +12,8 @@
 
 **Earlier sessions:** `SESSION-LOG.md` (index) and `sessions/sNN.md` hold the per-session state of every earlier session.
 
+**#2273:** Bulk labels on `kalbac/feat-2273-bulk-labels`; implementation and browser acceptance complete, pending review/CI.
+
 ✅ **Fixtures carry real download ids `9001`-`9005`** (#910), so `LicenseCommandEndpointTest` drives
 the real signed-envelope route. The admin license REST route refuses an ambiguous id (#907) but
 **NOT** an id without a store product — registration retains such an engine, deliberately; the

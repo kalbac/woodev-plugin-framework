@@ -8,6 +8,8 @@
 - [perf/meta-query] **An OR of `EXISTS` meta clauses joins the meta table ONCE PER KEY with the key only in `WHERE` — `~d^N` rows. Orders page: 11.7 s / 10 k orders at 4 carriers.** → [an-or-of-exists-meta-clauses-joins-the-meta-table-once-per-key-unpredicated](../gotchas/an-or-of-exists-meta-clauses-joins-the-meta-table-once-per-key-unpredicated.md) (s140)
 - [perf/id-query] **Pushing the period into the orders id query wins 20× for a 1-week window and LOSES 26–36 % on the unfiltered page and on windows past a few % of the store — narrow only behind a probe.** → [narrowing-the-id-query-by-a-date-window-only-pays-below-a-few-percent-of-the-store](../gotchas/narrowing-the-id-query-by-a-date-window-only-pays-below-a-few-percent-of-the-store.md) (s141)
 
+- [perf/labels] **An exact label set can hide behind 300 newer single labels; require all keys in SQL and continue older batches past supersets.** → [an-exact-label-set-can-hide-behind-newer-single-labels](../gotchas/an-exact-label-set-can-hide-behind-newer-single-labels.md) (#2273)
+
 ## Related
 
 - [../GOTCHAS.md](../GOTCHAS.md) — the topic map

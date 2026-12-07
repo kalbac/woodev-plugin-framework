@@ -422,7 +422,11 @@ final class Site_Orders_Provider implements Records_Provider, Provides_Field_Opt
 			return $this->shipments->preview( $call['account'], $this->orders_of_call( $call ), $payload, $action );
 		}
 
-		// A cancellation and a label request concern one order: there is no selection to count.
+		if ( Site_Orders_Definition::BULK_LABEL === $action ) {
+			return $this->bulk_label_plan( $call );
+		}
+
+		// A cancellation and a row label request concern one order.
 		if ( Site_Orders_Definition::CANCEL === $action ) {
 			return $this->cancel_plan( $call ) + [ 'hide_counts' => true ];
 		}
@@ -460,6 +464,10 @@ final class Site_Orders_Provider implements Records_Provider, Provides_Field_Opt
 			$result = $this->shipments->apply( $call['account'], $this->orders_of_call( $call ), $payload, $action );
 
 			return $result + [ 'rows' => $this->build_rows( $call['account'], $call['targets'] ) ];
+		}
+
+		if ( Site_Orders_Definition::BULK_LABEL === $action ) {
+			return $this->bulk_label_apply( $call );
 		}
 
 		if ( Site_Orders_Definition::CANCEL === $action ) {
@@ -698,7 +706,10 @@ final class Site_Orders_Provider implements Records_Provider, Provides_Field_Opt
 	 * @throws Action_State_Exception When the action is not one this table runs, the account is gone or the order is not available.
 	 */
 	private function prepare( array $context, string $action, array $ids ): array {
-		$known = in_array( $action, $this->offered(), true ) || $this->is_seller_action( $action ) || $this->is_shipment_action( $action );
+		$known = ( Site_Orders_Definition::BULK_LABEL === $action && null !== $this->labels )
+			|| in_array( $action, $this->offered(), true )
+			|| $this->is_seller_action( $action )
+			|| $this->is_shipment_action( $action );
 
 		if ( ! $known || Site_Orders_Definition::OPEN === $action ) {
 			throw new Action_State_Exception( __( 'Это действие недоступно для заказов этого маркетплейса.', 'woodev-plugin-framework' ) );
@@ -1021,6 +1032,115 @@ final class Site_Orders_Provider implements Records_Provider, Provides_Field_Opt
 	}
 
 	/**
+	 * Resolves the labels that can share one file, with the same refusal sentences as a row request.
+	 *
+	 * A ready file is a read. Without one for this exact set, every order is checked before requesting a new file, even when
+	 * it already has a single label: those separate documents cannot be substituted for a combined one.
+	 *
+	 * @param array{account:Account,targets:array<int,array<string,mixed>>} $call Resolved call.
+	 * @return array{keys:string[],groups:array<int,array<string,mixed>>}
+	 */
+	private function bulk_label_selection( array $call ): array {
+		$account  = $call['account'];
+		$keys     = array_column( $call['targets'], 'external_key' );
+		$states   = $this->labels->states( $account->id(), $keys );
+		$document = $this->labels->covering( $account->id(), $keys, true );
+		$eligible = [];
+		$groups   = [];
+
+		foreach ( $call['targets'] as $target ) {
+			$key    = $target['external_key'];
+			$reason = '';
+
+			if ( $states[ $key ]['open_task'] > 0 ) {
+				$reason = __( 'Этикетки для этого заказа уже готовятся — дождитесь результата.', 'woodev-plugin-framework' );
+			} elseif ( $document < 1 ) {
+				$this->require_write( $account );
+				$reason = $this->label_unavailable(
+					[
+						'account' => $account,
+						'targets' => [ $target ],
+					]
+				);
+			}
+
+			if ( '' === $reason ) {
+				$eligible[] = $key;
+			} else {
+				$groups[] = [ 'skipped', $reason, $key ];
+			}
+		}
+
+		return [
+			'keys'   => $eligible,
+			'groups' => Site_Orders_Seller::report_groups( $groups ),
+		];
+	}
+
+	/**
+	 * Plans one file for the eligible ticked orders, like the other bulk actions skipping unavailable orders.
+	 *
+	 * @param array{account:Account,targets:array<int,array<string,mixed>>} $call Resolved call.
+	 * @return array<string,mixed>
+	 */
+	private function bulk_label_plan( array $call ): array {
+		$selection = $this->bulk_label_selection( $call );
+
+		return [
+			'requested' => count( $call['targets'] ),
+			'eligible'  => count( $selection['keys'] ),
+			'skipped'   => count( $call['targets'] ) - count( $selection['keys'] ),
+			'groups'    => $selection['groups'],
+		];
+	}
+
+	/**
+	 * Downloads the exact set, or requests it through the same service and scheduler as a row action.
+	 *
+	 * @param array{account:Account,targets:array<int,array<string,mixed>>} $call Resolved call.
+	 * @return array<string,mixed>
+	 * @throws Action_State_Exception When the licence or the marketplace refuses the request.
+	 */
+	private function bulk_label_apply( array $call ): array {
+		$selection = $this->bulk_label_selection( $call );
+		$keys      = $selection['keys'];
+		$account   = $call['account'];
+		$result    = [
+			'requested' => count( $call['targets'] ),
+			'accepted'  => count( $keys ),
+			'skipped'   => count( $call['targets'] ) - count( $keys ),
+			'failed'    => 0,
+			'groups'    => $selection['groups'],
+		];
+
+		if ( [] === $keys ) {
+			return $result;
+		}
+
+		$document = $this->labels->covering( $account->id(), $keys, true );
+
+		if ( $document < 1 ) {
+			try {
+				$this->labels->request( $account, $keys );
+			} catch ( Label_Exception $e ) {
+				throw new Action_State_Exception( $e->getMessage() );
+			} catch ( \Throwable $e ) {
+				throw $this->unexpected( 'Asking for labels failed', $e );
+			}
+
+			$document = $this->labels->covering( $account->id(), $keys, true );
+		}
+
+		$result['rows'] = $this->build_rows( $account, $call['targets'] );
+
+		if ( $document > 0 ) {
+			return $result + $this->download_result( $document );
+		}
+
+		return $result + [ 'queued' => true ];
+	}
+
+	/**
 	 * The result that hands a stored label document over.
 	 *
 	 * @param int $document_id Document id.
@@ -1137,7 +1257,7 @@ final class Site_Orders_Provider implements Records_Provider, Provides_Field_Opt
 				$refusal,
 				( $states[ $item['external_key'] ]['document_id'] ?? 0 ) > 0,
 				$this->extra_states( $account, $order ),
-				null !== $this->shipments || ( null !== $this->seller && $this->seller->has_bulk() ),
+				null !== $this->labels || null !== $this->shipments || ( null !== $this->seller && $this->seller->has_bulk() ),
 				null !== $this->units && $this->units->has_units( $order )
 			);
 		}
