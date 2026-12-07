@@ -38,10 +38,11 @@ final class Shared_Fields {
 	];
 
 	/**
-	 * Names of the price-rule fields an adapter's screen shows: a rule with a price pusher has all six, one that only reads prices
-	 * has the first three.
+	 * Names of the price-rule fields an adapter's screen shows: a rule with a price pusher has all six (five when the adapter
+	 * declares {@see Capability::NO_MIN_PRICE}), one that only reads prices has the first three.
 	 *
 	 * @since 2.1.5
+	 * @since 2.1.49 Omits `price_min_percent` when the adapter reports {@see Capability::NO_MIN_PRICE}.
 	 *
 	 * @param Marketplace_Adapter $adapter Adapter.
 	 * @return string[] Field names, in screen order.
@@ -49,7 +50,15 @@ final class Shared_Fields {
 	public static function price_rule_field_names( Marketplace_Adapter $adapter ): array {
 		$names = array_keys( self::PRICE_RULE_FIELDS );
 
-		return null === $adapter->price_pusher() ? array_slice( $names, 0, 3 ) : $names;
+		if ( null === $adapter->price_pusher() ) {
+			return array_slice( $names, 0, 3 );
+		}
+
+		if ( $adapter->supports( Capability::NO_MIN_PRICE ) ) {
+			return array_values( array_diff( $names, [ 'price_min_percent' ] ) );
+		}
+
+		return $names;
 	}
 
 	/**
@@ -174,17 +183,19 @@ final class Shared_Fields {
 			$setting_extra
 		);
 
-		Field_Kit::add_text(
-			$handler,
-			$id_for( 'price_min_percent' ),
-			// The default (empty: no minimum price is sent) is said in the label: a grey number in the box read as a value.
-			__( 'Минимальная цена, % (по умолчанию не отправляется)', 'woodev-plugin-framework' ),
-			'',
-			/* translators: %s: marketplace name. */
-			sprintf( __( 'Процент от цены, ниже которого %s не опустит цену в акциях. Пусто — минимальная цена не отправляется.', 'woodev-plugin-framework' ), $marketplace ),
-			'',
-			$setting_extra
-		);
+		if ( ! $adapter->supports( Capability::NO_MIN_PRICE ) ) {
+			Field_Kit::add_text(
+				$handler,
+				$id_for( 'price_min_percent' ),
+				// The default (empty: no minimum price is sent) is said in the label: a grey number in the box read as a value.
+				__( 'Минимальная цена, % (по умолчанию не отправляется)', 'woodev-plugin-framework' ),
+				'',
+				/* translators: %s: marketplace name. */
+				sprintf( __( 'Процент от цены, ниже которого %s не опустит цену в акциях. Пусто — минимальная цена не отправляется.', 'woodev-plugin-framework' ), $marketplace ),
+				'',
+				$setting_extra
+			);
+		}
 	}
 
 	/**
@@ -242,17 +253,27 @@ final class Shared_Fields {
 	 * Checks the price-rule fields together through `Price_Rule::from_array()`.
 	 *
 	 * @since 2.1.5
+	 * @since 2.1.49 Added `$with_min_price` so hidden minimum-price fields are neither validated nor failed by stored values.
 	 *
-	 * @param array<string,mixed> $stored Rule stored so far (may be empty); missing keys come from the built-in defaults.
-	 * @param array<string,mixed> $values Submitted `setting id => value` map.
-	 * @param callable            $id_for `function ( string $field ): string`.
+	 * @param array<string,mixed> $stored         Rule stored so far (may be empty); missing keys come from the built-in defaults.
+	 * @param array<string,mixed> $values         Submitted `setting id => value` map.
+	 * @param callable            $id_for         `function ( string $field ): string`.
+	 * @param bool                $with_min_price Whether the marketplace uses a minimum price floor.
 	 * @return array<string,string> `setting id => message`; empty when nothing was submitted or the rule is valid.
 	 */
-	public static function validate_price_rule( array $stored, array $values, callable $id_for ): array {
+	public static function validate_price_rule( array $stored, array $values, callable $id_for, bool $with_min_price = true ): array {
 		$merged  = array_merge( Effective_Settings::builtin_defaults(), $stored );
 		$touched = false;
 
+		if ( ! $with_min_price ) {
+			$merged['min_percent'] = null;
+		}
+
 		foreach ( self::PRICE_RULE_FIELDS as $field => $rule_key ) {
+			if ( ! $with_min_price && 'min_percent' === $rule_key ) {
+				continue;
+			}
+
 			$id = $id_for( $field );
 
 			if ( array_key_exists( $id, $values ) ) {

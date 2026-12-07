@@ -518,11 +518,7 @@ final class Site_Products_Module {
 				'can_edit'        => static function ( int $product_id ): bool {
 					return current_user_can( 'edit_product', $product_id );
 				},
-				'describe'        => static function ( int $product_id ): string {
-					$title = get_the_title( $product_id );
-
-					return '' === $title ? '#' . $product_id : html_entity_decode( $title, ENT_QUOTES, 'UTF-8' );
-				},
+				'describe'        => [ self::class, 'describe_product' ],
 				'fix_urls'        => [
 					Validation_Report::FIX_MAPPING    => $mappings_url,
 					Validation_Report::FIX_PROFILE    => $mappings_url,
@@ -532,6 +528,78 @@ final class Site_Products_Module {
 			],
 			Stock_Model::of( $adapter )
 		);
+	}
+
+	/**
+	 * Names a product or variation for bulk action dialog examples: a variation carries its attribute summary (or SKU / id when
+	 * it has none) alongside the parent title so a variable product never lists the bare title once per variation (#2266 D6).
+	 *
+	 * @since 2.1.49
+	 *
+	 * @param int $product_id Product or variation id.
+	 * @return string
+	 */
+	public static function describe_product( int $product_id ): string {
+		$product = function_exists( 'wc_get_product' ) ? wc_get_product( $product_id ) : null;
+
+		if ( $product instanceof \WC_Product_Variation ) {
+			$base = html_entity_decode( (string) $product->get_title(), ENT_QUOTES, 'UTF-8' );
+
+			if ( '' === $base ) {
+				$parent_id = (int) $product->get_parent_id();
+				$base      = $parent_id > 0 ? html_entity_decode( (string) get_the_title( $parent_id ), ENT_QUOTES, 'UTF-8' ) : '';
+			}
+
+			$label = self::variation_summary( $product );
+
+			if ( '' !== $label ) {
+				return '' !== $base ? $base . ' — ' . $label : $label;
+			}
+
+			$sku = trim( (string) $product->get_sku() );
+
+			if ( '' !== $sku ) {
+				return '' !== $base ? $base . ' (' . $sku . ')' : $sku;
+			}
+
+			return '' !== $base ? $base . ' (#' . $product_id . ')' : '#' . $product_id;
+		}
+
+		$title = (string) get_the_title( $product_id );
+
+		return '' === $title ? '#' . $product_id : html_entity_decode( $title, ENT_QUOTES, 'UTF-8' );
+	}
+
+	/**
+	 * Formats a variation's distinguishing attributes as plain text.
+	 *
+	 * @param \WC_Product_Variation $variation Variation.
+	 * @return string Empty when the variation has no attribute values.
+	 */
+	private static function variation_summary( \WC_Product_Variation $variation ): string {
+		$formatted = function_exists( 'wc_get_formatted_variation' ) ? trim( wp_strip_all_tags( (string) wc_get_formatted_variation( $variation, true, false ) ) ) : '';
+
+		if ( '' !== $formatted ) {
+			return html_entity_decode( $formatted, ENT_QUOTES, 'UTF-8' );
+		}
+
+		$summary = method_exists( $variation, 'get_attribute_summary' ) ? trim( wp_strip_all_tags( (string) $variation->get_attribute_summary() ) ) : '';
+
+		if ( '' !== $summary ) {
+			return html_entity_decode( $summary, ENT_QUOTES, 'UTF-8' );
+		}
+
+		$values = [];
+
+		foreach ( (array) $variation->get_attributes() as $value ) {
+			$text = trim( (string) $value );
+
+			if ( '' !== $text ) {
+				$values[] = html_entity_decode( $text, ENT_QUOTES, 'UTF-8' );
+			}
+		}
+
+		return implode( ', ', $values );
 	}
 
 	/**
@@ -588,7 +656,8 @@ final class Site_Products_Module {
 			$adapter->price_source(),
 			null,
 			null,
-			$ledger
+			$ledger,
+			! $adapter->supports( Capability::NO_MIN_PRICE )
 		);
 	}
 

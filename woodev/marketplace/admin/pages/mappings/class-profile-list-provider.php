@@ -31,17 +31,27 @@ final class Profile_List_Provider extends List_Provider {
 	private $profiles;
 
 	/**
+	 * Whether the marketplace offers a VAT rate field on profiles.
+	 *
+	 * @var bool
+	 */
+	private $has_vat_rate;
+
+	/**
 	 * Creates the provider.
 	 *
 	 * @since 2.1.13
+	 * @since 2.1.49 Added `$has_vat_rate`.
 	 *
-	 * @param string         $page_url Address of the page.
-	 * @param Profile_Editor $profiles Profiles.
+	 * @param string         $page_url     Address of the page.
+	 * @param Profile_Editor $profiles     Profiles.
+	 * @param bool           $has_vat_rate Whether the marketplace offers a VAT rate field on profiles.
 	 */
-	public function __construct( string $page_url, Profile_Editor $profiles ) {
+	public function __construct( string $page_url, Profile_Editor $profiles, bool $has_vat_rate = true ) {
 		parent::__construct( $page_url );
 
-		$this->profiles = $profiles;
+		$this->profiles     = $profiles;
+		$this->has_vat_rate = $has_vat_rate;
 	}
 
 	/**
@@ -60,7 +70,7 @@ final class Profile_List_Provider extends List_Provider {
 	 * @return array<string,mixed>
 	 */
 	public function get_definition( array $context ): array {
-		return Profile_List_Definition::build();
+		return Profile_List_Definition::build( $this->has_vat_rate );
 	}
 
 	/**

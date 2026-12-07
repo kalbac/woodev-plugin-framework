@@ -47,16 +47,18 @@ export function AttributeTable( { api, messages, categoryKey, productFields, wcA
 	return (
 		<>
 			{ searchable && (
-				<TextControl
-					__next40pxDefaultSize
-					__nextHasNoMarginBottom
-					type="search"
-					label={ messages.attributeFilter }
-					hideLabelFromVision
-					placeholder={ messages.attributeFilter }
-					value={ term }
-					onChange={ setTerm }
-				/>
+				<div className="woodev-attribute-table__search">
+					<TextControl
+						__next40pxDefaultSize
+						__nextHasNoMarginBottom
+						type="search"
+						label={ messages.attributeFilter }
+						hideLabelFromVision
+						placeholder={ messages.attributeFilter }
+						value={ term }
+						onChange={ setTerm }
+					/>
+				</div>
 			) }
 			{ searchable && needle !== '' && shown.length === 0 && <p className="description">{ messages.noResults }</p> }
 			<AttributeRows
@@ -221,7 +223,7 @@ function AttributeInput( { messages, label, wcAttributes, source, onChange }: At
 	const [ custom, setCustom ] = useState( source.key !== '' && ! listed );
 
 	return (
-		<div>
+		<div className="woodev-attribute-table__attribute">
 			<SelectControl __next40pxDefaultSize
 				__nextHasNoMarginBottom
 				label={ label }

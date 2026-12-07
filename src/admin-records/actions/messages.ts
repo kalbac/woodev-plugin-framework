@@ -56,6 +56,8 @@ export const ACTION_MESSAGE_KEYS = {
 	optionsError: 'action_options_error',
 	/** The options of a field are being read. */
 	optionsLoading: 'action_options_loading',
+	/** A searchable field's search returned no matching options. */
+	optionsEmpty: 'action_options_empty',
 	/** How the keys behave in a field a barcode scanner fills, shown under it. */
 	scannedHint: 'action_scanned_hint',
 	/** The line that opens a field's folded help. */

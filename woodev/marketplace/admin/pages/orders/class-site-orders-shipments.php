@@ -295,12 +295,15 @@ final class Site_Orders_Shipments {
 					'placeholder'    => sprintf( __( 'Выберите %s', 'woodev-plugin-framework' ), $this->noun->acc() ),
 				],
 				[
-					'id'    => self::FIELD_NAME,
+					'id'           => self::FIELD_NAME,
 					/* translators: %s: the marketplace's word for a shipment in the genitive, «поставки». */
-					'label' => sprintf( __( 'Название новой %s', 'woodev-plugin-framework' ), $this->noun->of_one() ),
-					'type'  => 'text',
-					/* translators: %s: the marketplace's word for a shipment, «поставка». */
-					'help'  => sprintf( __( 'Заполните, если выбрана новая %s.', 'woodev-plugin-framework' ), $this->noun->one() ),
+					'label'        => sprintf( __( 'Название новой %s', 'woodev-plugin-framework' ), $this->noun->of_one() ),
+					'type'         => 'text',
+					'required'     => true,
+					'visible_when' => [
+						'field' => self::FIELD_TARGET,
+						'value' => self::NEW_SHIPMENT,
+					],
 				],
 			],
 		];

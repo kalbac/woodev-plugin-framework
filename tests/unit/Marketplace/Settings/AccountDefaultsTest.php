@@ -32,6 +32,7 @@ use Woodev\Framework\Marketplace\Settings\Defaults_Section;
 use Woodev\Framework\Marketplace\Settings\Effective_Settings;
 use Woodev\Framework\Marketplace\Settings\Settings_Handler;
 use Woodev\Framework\Marketplace\Settings\Settings_Tab;
+use Woodev\Framework\Marketplace\Settings\Shared_Fields;
 use Woodev\Framework\Marketplace\Settings\Warehouse_Options;
 use Woodev\Framework\Settings\Field_Schema;
 use Woodev\Framework\Settings\Settings_Section;
@@ -856,6 +857,61 @@ final class AccountDefaultsTest extends TestCase {
 		$this->assertSame( [ true, true ], array_map( static function ( $s ) { return $s->is_account_tab(); }, $sections ) );
 		$this->assertSame( [ true, true ], array_map( static function ( $s ) { return $s->is_stacked(); }, $sections ), 'an account tab never becomes a page sub-tab' );
 		$this->assertSame( [], array_intersect( $sections[0]->get_setting_ids(), $sections[1]->get_setting_ids() ), 'two accounts, two separate blocks' );
+	}
+
+	public function test_no_min_price_capability_hides_and_skips_validation_of_min_percent(): void {
+		[ $adapter, $store ] = $this->adapter_and_store( [ Capability::NO_MIN_PRICE ] );
+		$defaults            = new Defaults_Section( $adapter, $store, self::PLUGIN );
+		$accounts            = $this->accounts_sections( $adapter, $store );
+
+		$this->assertNotContains( 'price_min_percent', Shared_Fields::price_rule_field_names( $adapter ) );
+		$this->assertFalse( $defaults->handles( 'defaults_price_min_percent' ) );
+		$this->assertNotContains( 'defaults_price_min_percent', $defaults->sections()[0]->get_setting_ids() );
+
+		$this->options[ Effective_Settings::option_name( Sqlite_Tables::MARKETPLACE_ID ) ] = [ 'min_percent' => 'invalid' ];
+		$this->assertSame(
+			[],
+			$defaults->validate(
+				[
+					'defaults_price_markup_kind' => 'percent',
+					'defaults_price_markup'      => '10',
+					'defaults_price_min_percent' => '999',
+				]
+			),
+			'hidden min_percent is ignored and an earlier stored value does no harm'
+		);
+
+		$id = $store->save(
+			new Account(
+				0,
+				Sqlite_Tables::MARKETPLACE_ID,
+				'WB',
+				true,
+				[ 'merchant_uid' => '1', 'access_token' => 't1' ],
+				null,
+				[
+					'price_rule' => [
+						'base'           => 'active',
+						'markup_kind'    => 'percent',
+						'markup'         => '10',
+						'rounding'       => 'none',
+						'old_price_rule' => 'on_sale',
+						'min_percent'    => '999',
+					],
+				]
+			)
+		);
+		$section = $accounts->parameter_sections()[0];
+		$this->assertNotContains( 'account_' . $id . '_price_min_percent', $section->get_setting_ids() );
+
+		// Validating AND saving a visible account price field must succeed even when a malformed stale min_percent is stored.
+		$markup_id = 'account_' . $id . '_price_markup';
+		$this->assertSame( [], $accounts->validate( [ $markup_id => '25' ] ) );
+		$accounts->write( $markup_id, '25' );
+
+		$saved = $store->get( $id );
+		$this->assertSame( '25', $saved->setting( 'price_rule' )['markup'] );
+		$this->assertNull( $saved->setting( 'price_rule' )['min_percent'] );
 	}
 
 	public function test_one_account_is_one_parameters_section_the_client_draws_without_tabs(): void {

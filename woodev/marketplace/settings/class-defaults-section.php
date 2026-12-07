@@ -296,7 +296,7 @@ final class Defaults_Section implements Settings_Section_Provider, Table_Backed_
 	public function validate( array $values ): array {
 		$stored = Effective_Settings::for_adapter( $this->adapter->id() )->defaults();
 
-		return Shared_Fields::validate_price_rule( $stored, $values, [ self::class, 'setting_id' ] );
+		return Shared_Fields::validate_price_rule( $stored, $values, [ self::class, 'setting_id' ], ! $this->adapter->supports( Capability::NO_MIN_PRICE ) );
 	}
 
 	/**

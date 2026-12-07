@@ -69,6 +69,7 @@ final class View_Config {
 				]
 			),
 			'currency_field' => null === $price_source ? null : $price_source->label(),
+			'has_min_price'  => $choices->has_min_price(),
 			'price'          => self::price_options(),
 		];
 	}

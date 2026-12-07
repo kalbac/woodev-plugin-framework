@@ -93,7 +93,7 @@ final class Mappings_Module {
 		$page_url = admin_url( 'admin.php?page=wc-admin&path=' . rawurlencode( $parts['path'] ) );
 		$registry = Records_Registry::instance();
 		$mappings = new Mapping_List_Provider( $page_url, $parts['mappings'], $parts['profiles'], $plugin->get_marketplace_adapter()->settings_descriptor()->marketplace_name() );
-		$profiles = new Profile_List_Provider( $page_url, $parts['profiles'] );
+		$profiles = new Profile_List_Provider( $page_url, $parts['profiles'], [] !== $parts['choices']->vat_rates() );
 
 		return $registry->register( $plugin->get_id(), $mappings, $parts['capability'] )
 			&& $registry->register( $plugin->get_id(), $profiles, $parts['capability'] );
@@ -165,7 +165,7 @@ final class Mappings_Module {
 			Wpdb_Profile_Store::price_changed_action( $adapter->id() )
 		);
 		$choices  = apply_filters( 'woodev_' . $adapter->id() . '_profile_choices', Profile_Choices::standard() );
-		$choices  = $choices instanceof Profile_Choices ? $choices : Profile_Choices::standard();
+		$choices  = ( $choices instanceof Profile_Choices ? $choices : Profile_Choices::standard() )->for_adapter( $adapter );
 
 		$categories = new Category_Finder( $adapter->catalog_schema() );
 		$products   = new Mapping_Products( [ $mappings, 'terms_by_mapping' ] );

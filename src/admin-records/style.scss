@@ -13,17 +13,23 @@ $cell-padding: 8px;
 
 .woodev-records {
 	// A row with a process in flight: the bar along its bottom edge, the same mechanism as «Заказы доставки» (#1937).
+	// No veil over the row (#2266 D8): the running label sits under the row's name, so the article and state stay readable.
 	@include row-busy.mark( '.woodev-records__row-busy' );
-	@include row-busy.veil( '.woodev-records__row-busy-veil' );
 
-	// What a usable row waits for (F1, #2240): a quiet line under its name, in place of a veil over the columns.
-	&__row-waiting {
+	// What a usable row waits for (F1, #2240), and what a busy row is doing (#2266 D8): a line under its name, covering no column.
+	&__row-waiting,
+	&__row-busy-label {
 		display: block;
 		color: #646970;
 		font-size: 12px;
 		font-weight: 400;
 		line-height: 1.4;
 		white-space: normal;
+	}
+
+	&__row-busy-label {
+		color: wd.$accent-ink;
+		font-weight: 500;
 	}
 
 	// The filter labels of «Заказы доставки» (WooCommerce's `.woocommerce-filters-label`: 13px, normal weight, #3c434a) and the
@@ -568,42 +574,6 @@ $cell-padding: 8px;
 		min-width: 17ch;
 	}
 
-	@container woodev-records-table (max-width: 999px) {
-
-		.woocommerce-table__table:has( .woodev-records__col-shipping ) .woodev-records__col-state,
-		.woocommerce-table__header.woodev-records__col-shipping,
-		.woocommerce-table__header.woodev-records__col-shipping .components-button,
-		.woocommerce-table__table:has( th.woodev-records__col-posting:not( .is-sortable ) ) .woodev-records__col-posting {
-			white-space: normal;
-		}
-
-		.woodev-records__col-on_site {
-			width: 18ch;
-		}
-
-		// A card's name — a link where the marketplace gives its card an address — takes a third line before it ends in «…»: two would
-		// not tell one long name from another here.
-		.woocommerce-table__table:has( .woodev-records__col-on_site ) .woodev-records__col-name .woodev-records__text:not( .is-full ),
-		.woocommerce-table__table:has( .woodev-records__col-on_site ) .woodev-records__col-name .woodev-records__link {
-			-webkit-line-clamp: 3;
-			line-clamp: 3;
-		}
-	}
-
-	// A card of 850px or less (a 1024px window with the WordPress menu expanded is 784px): the remote cards' name column gives up four
-	// characters so «Не связан · 4» keeps its line, and a status badge of the orders table («Ожидает сборки») wraps again, which a
-	// table with a scheme column cannot afford on one line (#2256). At 908px (the menu collapsed) both keep their room.
-	@container woodev-records-table (max-width: 850px) {
-
-		.woocommerce-table__table:has( .woodev-records__col-on_site ) .woodev-records__col-name {
-			min-width: 16ch;
-		}
-
-		.woodev-records__col-status .woodev-records__badge.is-short {
-			white-space: normal;
-		}
-	}
-
 	// The photo: a small square in a 52px column, pinned beside the checkbox.
 	.woodev-records__col-image {
 		box-sizing: border-box;
@@ -803,6 +773,104 @@ $cell-padding: 8px;
 		border-left: 1px solid rgba( 0, 0, 0, 0.18 );
 	}
 
+	// Container queries sit after the base badge and button rules so narrow-card overrides win by cascade order (#2240, #2266).
+	@container woodev-records-table (max-width: 999px) {
+
+		.woocommerce-table__table:has( .woodev-records__col-shipping ) .woodev-records__col-state,
+		.woocommerce-table__header.woodev-records__col-shipping,
+		.woocommerce-table__header.woodev-records__col-shipping .components-button,
+		.woocommerce-table__table:has( th.woodev-records__col-posting:not( .is-sortable ) ) .woodev-records__col-posting {
+			white-space: normal;
+		}
+
+		// Shipments with five row buttons trim cell padding to 6px and name floor to 15ch at 908px (1024px, menu collapsed) so the
+		// fifth button never pushes the table past its card (#2266). Other tables stay untouched at 908px.
+		.woocommerce-table__table:has( .woodev-records__col-shipping ) {
+			.woodev-records__col-name {
+				min-width: 15ch;
+			}
+
+			.woocommerce-table__header:not( .woodev-records__col-select, .woodev-records__col-expand ),
+			.woocommerce-table__item:not( .woodev-records__col-select, .woodev-records__col-expand ) {
+				padding-left: 6px;
+				padding-right: 6px;
+			}
+		}
+
+		.woodev-records__col-on_site {
+			width: 18ch;
+		}
+
+		// A card's name — a link where the marketplace gives its card an address — takes a third line before it ends in «…»: two would
+		// not tell one long name from another here.
+		.woocommerce-table__table:has( .woodev-records__col-on_site ) .woodev-records__col-name .woodev-records__text:not( .is-full ),
+		.woocommerce-table__table:has( .woodev-records__col-on_site ) .woodev-records__col-name .woodev-records__link {
+			-webkit-line-clamp: 3;
+			line-clamp: 3;
+		}
+	}
+
+	// A card of 850px or less (a 1024px window with the WordPress menu expanded is 784px): compact cell padding (3px), badge
+	// padding (8px) and row icon buttons (2.05em), and wrap non-state badges (orders status, shipments missing) so shipments (five
+	// buttons), orders (with the scheme column and up to seven row buttons) and products (with a failed price badge) all show every
+	// action without sideways scrolling (#2256, #2266). Short counted state badges («Отправлен · 4», «Создан · 4») keep one line.
+	// At 908px and 1440px none of these fire.
+	@container woodev-records-table (max-width: 850px) {
+
+		.woocommerce-table__table:has( .woodev-records__col-actions ) {
+			.woocommerce-table__header:not( .woodev-records__col-select, .woodev-records__col-expand, .woodev-records__col-image ),
+			.woocommerce-table__item:not( .woodev-records__col-select, .woodev-records__col-expand, .woodev-records__col-image ) {
+				padding-left: 3px;
+				padding-right: 3px;
+			}
+		}
+
+		.woocommerce-table__header.is-left-aligned.is-sortable {
+			padding-left: 3px;
+		}
+
+		.woocommerce-table__table:has( .woodev-records__col-on_site ) .woodev-records__col-name {
+			min-width: 16ch;
+		}
+
+		.woocommerce-table__table:has( .woodev-records__col-shipping ) .woodev-records__col-name {
+			min-width: 16ch;
+
+			.woodev-records__text,
+			.woodev-records__stack .woodev-records__text.is-full {
+				overflow-wrap: break-word;
+			}
+		}
+
+		.woodev-records__col-shipping {
+			min-width: 0;
+			width: 9ch;
+		}
+
+		.woocommerce-table__table .woodev-records__badge {
+			padding-left: 8px;
+			padding-right: 8px;
+		}
+
+		.woodev-records__col-status .woodev-records__badge.is-short,
+		.woodev-records__col-missing .woodev-records__badge.is-short {
+			white-space: normal;
+		}
+
+		.woodev-records__icon-button.components-button.has-icon {
+			height: 2.05em;
+			min-width: 2.05em;
+			width: 2.05em;
+
+			.dashicons {
+				font-size: 16px;
+				height: 16px;
+				line-height: 16px;
+				width: 16px;
+			}
+		}
+	}
+
 	// The account-wide buttons: the right end of the filter row; in the empty table the same button sits under the sentence.
 	&__account-actions {
 		align-items: center;
@@ -811,18 +879,19 @@ $cell-padding: 8px;
 		gap: 8px;
 	}
 
-	// In the filter row they take the free space's end; «Статус данных» follows them and closes the row, like the orders page's block.
-	.woodev-records__toolbar > .woodev-records__account-actions {
+	// When filters stand to the left, account buttons sit at the right end of the free space with «Статус данных» right beside
+	// them. When the row has no filters on the left (e.g. «Поставки»), the buttons go to the left edge and «Статус данных» keeps
+	// its own `margin-left: auto` on the right (#2266).
+	.woodev-records__toolbar > .woodev-records__account-actions:not( :first-child ) {
 		margin-left: auto;
 	}
 
-	.woodev-records__toolbar > .woodev-records__account-actions + .woodev-records__data-status {
+	.woodev-records__toolbar > .woodev-records__account-actions:not( :first-child ) + .woodev-records__data-status {
 		margin-left: 0;
 	}
 
 	.woodev-records__state.is-empty &__account-actions {
 		justify-content: center;
-		margin-top: 12px;
 	}
 
 	// «Выбрано: 3» beside the bulk group. Its place is kept while nothing is ticked (the element is always drawn, empty), so the
@@ -883,6 +952,12 @@ $cell-padding: 8px;
 
 		p {
 			margin: 0;
+		}
+
+		// Breathing room between the empty sentence and the primary CTA («Создать первый профиль», «Обновить список») (#2266).
+		> p + .components-button,
+		> p + .woodev-records__account-actions {
+			margin-top: 16px;
 		}
 	}
 
@@ -1090,4 +1165,15 @@ $cell-padding: 8px;
 			background: #f0f6fc;
 		}
 	}
+}
+
+.woodev-records__listbox-empty {
+	background: #fff;
+	border: 1px solid wd.$border;
+	border-radius: 0 0 wd.$radius-sm wd.$radius-sm;
+	border-top: 0;
+	color: wd.$muted;
+	font-size: 13px;
+	margin: -1px 0 0;
+	padding: 8px 12px;
 }

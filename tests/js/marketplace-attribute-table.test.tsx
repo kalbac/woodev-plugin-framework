@@ -69,5 +69,15 @@ describe( 'the attribute table', () => {
 
 		fireEvent.change( search, { target: { value: '' } } );
 		expect( screen.getByText( 'Характеристика 5' ) ).toBeInTheDocument();
+		expect( search.closest( '.woodev-attribute-table__search' ) ).not.toBeNull();
+	} );
+
+	test( 'wraps custom attribute select and input together so spacing keeps them apart (#2266 item 7)', () => {
+		const list = rows( 1 );
+		list[ 0 ].source = { source: 'wc_attribute', value: '', key: 'Цвет', dictionary_value_id: '' };
+		const { container } = table( list );
+
+		expect( container.querySelector( '.woodev-attribute-table__attribute' ) ).not.toBeNull();
+		expect( screen.getByDisplayValue( 'Цвет' ).closest( '.woodev-attribute-table__attribute' ) ).not.toBeNull();
 	} );
 } );

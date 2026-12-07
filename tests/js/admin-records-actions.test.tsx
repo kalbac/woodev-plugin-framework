@@ -426,7 +426,7 @@ describe( 'preview', () => {
 		const dialog = await openRowAction( 'p1', 'Выгрузить' );
 
 		const confirm = await within( dialog ).findByRole( 'button', { name: 'Выгрузить товар' } );
-		expect( confirm ).toHaveAttribute( 'aria-disabled', 'true' );
+		expect( confirm ).toBeDisabled();
 		fireEvent.click( confirm );
 		expect( applies() ).toHaveLength( 0 );
 	} );
@@ -572,21 +572,34 @@ describe( 'apply', () => {
 
 		const dialog = await openRowAction( 'p1', 'Выгрузить' );
 		const confirm = await within( dialog ).findByRole( 'button', { name: 'Выгрузить товар' } );
+		confirm.focus();
 		fireEvent.click( confirm );
 		fireEvent.click( confirm );
 		fireEvent.click( confirm );
 
 		await within( dialog ).findByText( 'Выполняем…' );
 		expect( applies() ).toHaveLength( 1 );
-		expect( within( dialog ).getByRole( 'button', { name: 'Выгрузить товар' } ) ).toHaveAttribute( 'aria-disabled', 'true' );
-		expect( within( dialog ).getByRole( 'button', { name: 'Отмена' } ) ).toHaveAttribute( 'aria-disabled', 'true' );
+		// During apply the buttons stay focusable (`aria-disabled="true"` without native `disabled`) so keyboard focus
+		// stays inside the dialog instead of falling out to `document.body` (#2266).
+		const busyConfirm = within( dialog ).getByRole( 'button', { name: 'Выгрузить товар' } );
+		const busyCancel = within( dialog ).getByRole( 'button', { name: 'Отмена' } );
+		expect( busyConfirm ).toHaveAttribute( 'aria-disabled', 'true' );
+		expect( busyConfirm ).not.toHaveAttribute( 'disabled' );
+		expect( busyCancel ).toHaveAttribute( 'aria-disabled', 'true' );
+		expect( busyCancel ).not.toHaveAttribute( 'disabled' );
+		expect( document.activeElement ).toBe( busyConfirm );
+		expect( dialog.contains( document.activeElement ) ).toBe( true );
 		fireEvent.keyDown( dialog, { key: 'Escape', code: 'Escape' } );
-		fireEvent.click( within( dialog ).getByRole( 'button', { name: 'Отмена' } ) );
+		fireEvent.click( busyCancel );
 		expect( screen.getByRole( 'dialog' ) ).toBeInTheDocument();
 
 		await act( async () => pending.resolve( outcome() ) );
 		await within( dialog ).findByText( 'Готово.' );
 		expect( applies() ).toHaveLength( 1 );
+		// When the terminal «Закрыть» button replaces the apply buttons, focus lands on it inside the dialog.
+		const closeBtn = footerButton( dialog, 'Закрыть' );
+		expect( document.activeElement ).toBe( closeBtn );
+		expect( dialog.contains( document.activeElement ) ).toBe( true );
 	} );
 
 	test( 'a remount of the tree (strict mode) does not send the apply twice', async () => {
@@ -774,7 +787,7 @@ describe( 'input fields', () => {
 		fireEvent.click( toolbarButton( 'Выгрузить выбранные' ) );
 		const dialog = await screen.findByRole( 'dialog' );
 		// The warehouse is required: the forward button waits until one is chosen, then the server may still refuse it.
-		expect( await within( dialog ).findByRole( 'button', { name: 'Показать, что изменится' } ) ).toHaveAttribute( 'aria-disabled', 'true' );
+		expect( await within( dialog ).findByRole( 'button', { name: 'Показать, что изменится' } ) ).toBeDisabled();
 		await within( dialog ).findByRole( 'option', { name: 'Москва' } );
 		fireEvent.change( within( dialog ).getByRole( 'combobox', { name: 'Склад' } ), { target: { value: 'w1' } } );
 		fireEvent.click( within( dialog ).getByRole( 'button', { name: 'Показать, что изменится' } ) );

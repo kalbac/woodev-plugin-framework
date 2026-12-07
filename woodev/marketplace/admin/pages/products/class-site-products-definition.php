@@ -527,6 +527,7 @@ final class Site_Products_Definition {
 			'action_options_more'   => __( 'Показать ещё', 'woodev-plugin-framework' ),
 			'action_options_error'  => __( 'Не удалось загрузить список.', 'woodev-plugin-framework' ),
 			'action_options_loading' => __( 'Загружаем список…', 'woodev-plugin-framework' ),
+			'action_options_empty'   => __( 'Ничего не найдено', 'woodev-plugin-framework' ),
 		];
 	}
 }

@@ -317,6 +317,10 @@ final class Profile_Input {
 	 * @return void
 	 */
 	private function read_vat( array $body, array $stored ): void {
+		if ( [] === $this->choices->vat_rates() ) {
+			return;
+		}
+
 		$vat = self::scalar( $body, 'vat_rate', '' );
 
 		if ( '' === $vat ) {
@@ -428,11 +432,11 @@ final class Profile_Input {
 					'markup'         => str_replace( ',', '.', self::scalar( $body, 'price_markup', '0' ) ),
 					'rounding'       => self::scalar( $body, 'price_rounding', Price_Rule::ROUND_NONE ),
 					'old_price_rule' => self::scalar( $body, 'price_old_price_rule', Price_Rule::OLD_PRICE_ON_SALE ),
-					'min_percent'    => self::decimal( $body, 'price_min_percent' ),
+					'min_percent'    => $this->choices->has_min_price() ? self::decimal( $body, 'price_min_percent' ) : null,
 				]
 			);
 		} catch ( \InvalidArgumentException $e ) {
-			$this->errors[] = Mapping_Messages::price_rule_invalid();
+			$this->errors[] = Mapping_Messages::price_rule_invalid( $this->choices->has_min_price() );
 
 			return;
 		}

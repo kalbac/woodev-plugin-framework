@@ -45,17 +45,19 @@ final class Export_Price_Policy {
 	 * Resolves the stored rule of a profile or, without one, of the account.
 	 *
 	 * @since 2.1.0
+	 * @since 2.1.49 Added `$has_min_price`; when false, any stored `min_percent` is ignored before parsing.
 	 *
-	 * @param Account $account Account.
-	 * @param Profile $profile Profile.
+	 * @param Account $account       Account.
+	 * @param Profile $profile       Profile.
+	 * @param bool    $has_min_price Whether the marketplace uses a minimum price floor.
 	 * @return Price_Rule
 	 * @throws \InvalidArgumentException When the stored rule cannot be read.
 	 */
-	public static function rule( Account $account, Profile $profile ): Price_Rule {
+	public static function rule( Account $account, Profile $profile, bool $has_min_price = true ): Price_Rule {
 		$stored = $profile->setting( 'price_rule' );
 		$stored = is_array( $stored ) && [] !== $stored ? $stored : Effective_Settings::for_adapter( $account->adapter_id() )->price_rule( $account );
 
-		return Price_Rule::from_array( self::normalised( is_array( $stored ) ? $stored : [] ) );
+		return Price_Rule::from_array( self::normalised( is_array( $stored ) ? $stored : [], $has_min_price ) );
 	}
 
 	/**
@@ -97,24 +99,29 @@ final class Export_Price_Policy {
 	 * Calculates the price triple of a product, in the cabinet currency.
 	 *
 	 * @since 2.1.0
+	 * @since 2.1.49 Added `$has_min_price`; when false, stored `min_percent` and link `min_price` overrides are ignored.
 	 *
-	 * @param \WC_Product              $product  Product or variation.
-	 * @param Price_Rule               $rule     Rule in force.
-	 * @param array<string,mixed>|null $override The link's `price_rule_override`, or null.
-	 * @param Price_Currency           $currency Currency terms of the product.
+	 * @param \WC_Product              $product       Product or variation.
+	 * @param Price_Rule               $rule          Rule in force.
+	 * @param array<string,mixed>|null $override      The link's `price_rule_override`, or null.
+	 * @param Price_Currency           $currency      Currency terms of the product.
+	 * @param bool                     $has_min_price Whether the marketplace uses a minimum price floor.
 	 * @return Price_Pair
 	 * @throws \InvalidArgumentException When the product has no usable price or the override is malformed.
 	 */
-	public static function pair( \WC_Product $product, Price_Rule $rule, ?array $override, Price_Currency $currency ): Price_Pair {
+	public static function pair( \WC_Product $product, Price_Rule $rule, ?array $override, Price_Currency $currency, bool $has_min_price = true ): Price_Pair {
 		$target    = $currency->target();
-		$override  = Price_Override::from_array( $override, true );
+		$rule      = $has_min_price || null === $rule->min_percent()
+			? $rule
+			: new Price_Rule( $rule->base(), $rule->markup_kind(), $rule->markup(), $rule->rounding(), $rule->old_price_rule(), null );
+		$override  = Price_Override::from_array( self::normalised_override( $override, $has_min_price ), true );
 		$regular   = $currency->is_one_way() || '' === (string) $product->get_regular_price() ? null : $currency->from_shop( (string) $product->get_regular_price() );
 		$active    = $currency->field_price() ?? $currency->from_shop( (string) $product->get_price() );
 		$effective = self::effective_rule( $rule, $override );
 		$pair      = Price_Calculator::calculate( $active, $regular, $effective );
 		$sell      = self::overridden( $override->field_of( Price_Override::FIELD_PRICE ), $pair->price(), $target );
 		$old       = self::old_price( $override->field_of( Price_Override::FIELD_OLD_PRICE ), $pair, $regular, $sell, $target );
-		$min       = self::min_price( $override->field_of( Price_Override::FIELD_MIN_PRICE ), $effective, $sell, $target );
+		$min       = $has_min_price ? self::min_price( $override->field_of( Price_Override::FIELD_MIN_PRICE ), $effective, $sell, $target ) : null;
 
 		return new Price_Pair( $sell, $old, $min );
 	}
@@ -134,18 +141,20 @@ final class Export_Price_Policy {
 	 * inverted, sale cleared, whatever the rule's base.
 	 *
 	 * @since 2.1.0
+	 * @since 2.1.49 Added `$has_min_price`; when false, any stored link `min_price` override is ignored before parsing.
 	 *
-	 * @param Money                    $price     Selling price on the marketplace, in the cabinet currency.
-	 * @param Money|null               $old_price Old price on the marketplace; null or zero = none.
-	 * @param Price_Rule               $rule      Rule in force.
-	 * @param array<string,mixed>|null $override  The link's override.
-	 * @param Price_Currency           $currency  Currency terms (the same ones {@see self::pair()} used).
+	 * @param Money                    $price         Selling price on the marketplace, in the cabinet currency.
+	 * @param Money|null               $old_price     Old price on the marketplace; null or zero = none.
+	 * @param Price_Rule               $rule          Rule in force.
+	 * @param array<string,mixed>|null $override      The link's override.
+	 * @param Price_Currency           $currency      Currency terms (the same ones {@see self::pair()} used).
+	 * @param bool                     $has_min_price Whether the marketplace uses a minimum price floor.
 	 * @return array{regular:Money|null,sale:Money|null}|null Prices in the shop currency; a null `regular` means «leave the shop's
 	 *                                                        regular price alone».
 	 * @throws \InvalidArgumentException When the override is malformed.
 	 */
-	public static function invert( Money $price, ?Money $old_price, Price_Rule $rule, ?array $override, Price_Currency $currency ): ?array {
-		$override = Price_Override::from_array( $override, true );
+	public static function invert( Money $price, ?Money $old_price, Price_Rule $rule, ?array $override, Price_Currency $currency, bool $has_min_price = true ): ?array {
+		$override = Price_Override::from_array( self::normalised_override( $override, $has_min_price ), true );
 
 		if ( $override->has_fixed_price() || $currency->is_one_way() ) {
 			return null;
@@ -189,14 +198,17 @@ final class Export_Price_Policy {
 	}
 
 	/**
-	 * Converts the migrated `markup: { kind, value }` shape into the `Price_Rule::from_array()` keys.
+	 * Converts the migrated `markup: { kind, value }` shape into the `Price_Rule::from_array()` keys and drops `min_percent`
+	 * when the marketplace does not use a minimum price floor.
 	 *
 	 * @since 2.1.0
+	 * @since 2.1.49 Added `$has_min_price`.
 	 *
-	 * @param array<string,mixed> $stored Stored rule.
+	 * @param array<string,mixed> $stored        Stored rule.
+	 * @param bool                $has_min_price Whether the marketplace uses a minimum price floor.
 	 * @return array<string,mixed>
 	 */
-	public static function normalised( array $stored ): array {
+	public static function normalised( array $stored, bool $has_min_price = true ): array {
 		$markup = $stored['markup'] ?? null;
 
 		if ( is_array( $markup ) ) {
@@ -205,7 +217,30 @@ final class Export_Price_Policy {
 			$stored['markup']      = (string) ( $markup['value'] ?? '0' );
 		}
 
+		if ( ! $has_min_price ) {
+			unset( $stored['min_percent'] );
+		}
+
 		return $stored;
+	}
+
+	/**
+	 * Drops a stored link `min_price` override when the marketplace does not use a minimum price floor.
+	 *
+	 * @since 2.1.49
+	 *
+	 * @param array<string,mixed>|null $override      Stored link override.
+	 * @param bool                     $has_min_price Whether the marketplace uses a minimum price floor.
+	 * @return array<string,mixed>|null
+	 */
+	public static function normalised_override( ?array $override, bool $has_min_price = true ): ?array {
+		if ( ! $has_min_price && is_array( $override ) ) {
+			unset( $override[ Price_Override::FIELD_MIN_PRICE ] );
+
+			return [] === $override ? null : $override;
+		}
+
+		return $override;
 	}
 
 	/**

@@ -98,6 +98,27 @@ final class LinkFormInputTest extends TestCase {
 		$this->assertSame( [], $parsed['values'] );
 	}
 
+	public function test_min_price_is_ignored_when_marketplace_has_none(): void {
+		$input  = new Link_Form_Input( new Pinned_Offer_Id( 'fake', new Fake_Article_Policy() ), false );
+		$parsed = $input->parse(
+			[
+				'price' => [
+					'price'     => [
+						'kind'  => 'fixed',
+						'value' => '1500',
+					],
+					'min_price' => [
+						'kind'  => 'percent',
+						'value' => '999',
+					],
+				],
+			]
+		);
+
+		$this->assertSame( [], $parsed['errors'] );
+		$this->assertSame( [ 'price' ], array_keys( $parsed['values']['price_override'] ) );
+	}
+
 	/**
 	 * Builds the reader.
 	 *

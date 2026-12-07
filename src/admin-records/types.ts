@@ -96,6 +96,8 @@ export interface ActionField {
 	toggle?: boolean;
 	/** The id of a boolean field of the same action; while that one is on, this field is not asked (it is not required and is not sent). */
 	hidden_when?: string;
+	/** Shown (and required / sent) only when the named select field of the same action holds this value (since 2.1.49). */
+	visible_when?: { field: string; value: string };
 	/** A text field a barcode scanner fills: Tab stays in the value and no Enter of the scanner may run the action. */
 	scanned_code?: boolean;
 	help: string;

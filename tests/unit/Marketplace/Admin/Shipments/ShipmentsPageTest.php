@@ -41,6 +41,7 @@ final class ShipmentsPageTest extends Shipments_Test_Case {
 		$bulk       = array_column( $definition['bulk_actions'], 'label', 'id' );
 
 		$this->assertSame( 'Поставка', $columns['name'] );
+		$this->assertSame( 'Действия', $columns['actions'] );
 		$this->assertSame( 'Создать поставку', $bulk['create'] );
 		$this->assertSame( [ 'shipping', 'cargo', 'doc-qr', 'handover', 'move' ], array_column( $definition['row_actions'], 'id' ) );
 		$this->assertSame( [ 'create', 'refresh', 'bulk-move' ], array_column( $definition['bulk_actions'], 'id' ) );

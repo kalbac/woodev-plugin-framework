@@ -521,6 +521,7 @@ final class Remote_Cards_Definition {
 				'action_planning'        => __( 'Проверяем…', 'woodev-plugin-framework' ),
 				'action_recovery'        => __( 'Ответа нет: действие могло выполниться. Мы обновили таблицу — проверьте её.', 'woodev-plugin-framework' ),
 				'action_options_loading' => __( 'Ищем товары…', 'woodev-plugin-framework' ),
+				'action_options_empty'   => __( 'Ничего не найдено', 'woodev-plugin-framework' ),
 				'activity_stale'         => __( 'Данные устарели: обновляем.', 'woodev-plugin-framework' ),
 				'activity_failed'        => __( 'Не удаётся узнать, загружается ли список. Попробуем ещё раз.', 'woodev-plugin-framework' ),
 			]

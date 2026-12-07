@@ -16,6 +16,7 @@ use Woodev\Framework\Marketplace\Capabilities\Marketplace_Adapter;
 use Woodev\Framework\Marketplace\Data\Wpdb_Account_Store;
 use Woodev\Framework\Marketplace\Deletion\Account_Deletion_Controller;
 use Woodev\Framework\Marketplace\Deletion\Account_Deletion_Progress;
+use Woodev\Framework\Marketplace\Flows\Export_Price_Policy;
 use Woodev\Framework\Marketplace\Jobs\Job_Names;
 use Woodev\Framework\Marketplace\Jobs\Part_Check;
 use Woodev\Framework\Marketplace\Jobs\Posting_Jobs;
@@ -1195,8 +1196,15 @@ final class Accounts_Sections implements Connection_Section_Provider, Table_Back
 		$currency = trim( (string) $account->setting( 'currency', '' ) );
 		$currency = '' !== $currency ? $currency : 'RUB';
 
+		$has_min_price = ! $this->adapter->supports( Capability::NO_MIN_PRICE );
+
 		try {
-			$rule = Price_Rule::from_array( array_merge( self::default_price_rule_array(), $this->resolver()->price_rule( $account ) ) );
+			$rule = Price_Rule::from_array(
+				array_merge(
+					self::default_price_rule_array(),
+					Export_Price_Policy::normalised( $this->resolver()->price_rule( $account ), $has_min_price )
+				)
+			);
 			$pair = Price_Calculator::calculate(
 				Money::from_string( '1000', $currency ),
 				Money::from_string( '1200', $currency ),
@@ -1222,7 +1230,7 @@ final class Accounts_Sections implements Connection_Section_Provider, Table_Back
 			);
 		}
 
-		if ( null !== $pair->min_price() ) {
+		if ( null !== $pair->min_price() && ! $this->adapter->supports( Capability::NO_MIN_PRICE ) ) {
 			$parts[] = sprintf(
 				/* translators: %s: calculated minimum price, formatted. */
 				__( 'минимальная цена %s', 'woodev-plugin-framework' ),
@@ -1475,13 +1483,19 @@ final class Accounts_Sections implements Connection_Section_Provider, Table_Back
 		}
 
 		if ( isset( Shared_Fields::PRICE_RULE_FIELDS[ $field ] ) ) {
+			$has_min_price = ! $this->adapter->supports( Capability::NO_MIN_PRICE );
+
+			if ( ! $has_min_price && 'price_min_percent' === $field ) {
+				return;
+			}
+
 			$rule_key = Shared_Fields::PRICE_RULE_FIELDS[ $field ];
 			$defaults = self::default_price_rule_array();
 			$updated  = $this->store->update_settings(
 				$id,
-				static function ( array $current ) use ( $rule_key, $text, $defaults ): array {
+				static function ( array $current ) use ( $rule_key, $text, $defaults, $has_min_price ): array {
 					$stored            = isset( $current['price_rule'] ) && is_array( $current['price_rule'] ) ? $current['price_rule'] : [];
-					$rule              = array_merge( $defaults, $stored );
+					$rule              = array_merge( $defaults, Export_Price_Policy::normalised( $stored, $has_min_price ) );
 					$rule[ $rule_key ] = '' === $text && 'min_percent' === $rule_key ? null : $text;
 					Price_Rule::from_array( $rule );
 					$current['price_rule'] = $rule;
@@ -1937,7 +1951,7 @@ final class Accounts_Sections implements Connection_Section_Provider, Table_Back
 				return self::setting_id( $key, $field );
 			};
 
-			$errors = array_merge( $errors, Shared_Fields::validate_price_rule( $stored, $values, $id_for ) );
+			$errors = array_merge( $errors, Shared_Fields::validate_price_rule( $stored, $values, $id_for, ! $this->adapter->supports( Capability::NO_MIN_PRICE ) ) );
 		}
 
 		return $errors;

@@ -123,7 +123,7 @@ describe( 'the columns of the products and mappings tables', () => {
 
 describe( 'what makes a column rigid may wrap (#1945, #1930)', () => {
 	test( 'a long status wraps; only a short counted state (`is-short`, 16 characters or fewer) keeps one line (#1945, #1930, WB #64)', () => {
-		const badge = block( scss, '.woodev-records__badge {' );
+		const badge = block( scss, '\t.woodev-records__badge {' );
 
 		expect( badge ).toMatch( /white-space: normal;/ );
 		expect( block( scss, '&.is-short {' ) ).toMatch( /white-space: nowrap;/ );
@@ -132,13 +132,34 @@ describe( 'what makes a column rigid may wrap (#1945, #1930)', () => {
 		expect( badge ).toMatch( /min-height: 2\.5em;/ );
 	} );
 
-	test( 'a card of 850px or less: the remote cards name floor drops to 16ch and a status badge wraps again (#2256)', () => {
+	test( 'a card of 850px or less: compacts padding, badges and icon buttons so shipments, orders and products fit 784px without clipping (#2256, #2266)', () => {
+		const medium = block( scss, '@container woodev-records-table (max-width: 999px) {' );
 		const narrow = block( scss, '@container woodev-records-table (max-width: 850px) {' );
 
+		expect( medium ).toMatch( /col-shipping[\s\S]*min-width: 15ch;[\s\S]*padding-left: 6px;\s*padding-right: 6px;/ );
+		expect( narrow ).toMatch( /padding-left: 3px;\s*padding-right: 3px;/ );
 		expect( block( narrow, '.woodev-records__col-on_site ) .woodev-records__col-name {' ) ).toMatch( /min-width: 16ch;/ );
-		expect( block( narrow, '.woodev-records__col-status .woodev-records__badge.is-short {' ) ).toMatch( /white-space: normal;/ );
+		const shipmentsName = block( narrow, '.woodev-records__col-shipping ) .woodev-records__col-name {' );
+		expect( shipmentsName ).toMatch( /min-width: 16ch;/ );
+		expect( shipmentsName ).toMatch( /overflow-wrap: break-word;/ );
+		expect( block( narrow, '.woodev-records__col-shipping {' ) ).toMatch( /min-width: 0;\s*width: 9ch;/ );
+		expect( block( narrow, '.woodev-records__col-status .woodev-records__badge.is-short,\n\t\t.woodev-records__col-missing .woodev-records__badge.is-short {' ) ).toMatch( /white-space: normal;/ );
+		// Short counted state badges («Отправлен · 4», «Создан · 4») are NEVER unwrapped in col-state (WB #64).
+		expect( narrow ).not.toMatch( /\.woodev-records__col-state\s+\.woodev-records__badge/ );
+		expect( block( narrow, '.woodev-records__icon-button.components-button.has-icon {' ) ).toMatch( /width: 2\.05em;/ );
+		// Container overrides must come AFTER the base icon-button rule so cascade order lets them win.
+		expect( scss.indexOf( '@container woodev-records-table (max-width: 850px)' ) ).toBeGreaterThan(
+			scss.indexOf( '\t.woodev-records__icon-button.components-button.has-icon {' )
+		);
 		// A wider card keeps the 20ch floor.
 		expect( block( scss, '.woocommerce-table__table:has( .woodev-records__col-on_site ) .woodev-records__col-name {' ) ).toMatch( /min-width: 20ch;/ );
+	} );
+
+	test( 'account buttons sit on the left when the filter toolbar has no leading filters, and empty state CTA keeps vertical spacing (#2266)', () => {
+		expect( scss ).toMatch( /\.woodev-records__toolbar > \.woodev-records__account-actions:not\( :first-child \) \{\s*margin-left: auto;/ );
+		expect( scss ).toMatch( /\.woodev-records__toolbar > \.woodev-records__account-actions:not\( :first-child \) \+ \.woodev-records__data-status \{\s*margin-left: 0;/ );
+		const emptyState = block( scss, '&__state.is-empty {' );
+		expect( emptyState ).toMatch( /> p \+ \.components-button,\s*> p \+ \.woodev-records__account-actions \{\s*margin-top: 16px;/ );
 	} );
 
 	test( 'the date column is 10ch and not nowrap (the date and its time are the nowrap halves)', () => {
@@ -221,11 +242,23 @@ describe( 'the busy-row veil (operator, 23.11.2026)', () => {
 		expect( veil ).not.toMatch( /min-width|width:/ );
 	} );
 
-	test( 'the records table includes it, and «Заказы доставки» does not', () => {
+	test( 'the records table uses the bottom bar and name-cell label without a veil over the columns (#2266 D8)', () => {
 		const orders = fs.readFileSync( path.join( __dirname, '../../src/shipping-orders-page/style.scss' ), 'utf8' );
 
-		expect( scss ).toMatch( /row-busy\.veil\( '\.woodev-records__row-busy-veil' \)/ );
+		expect( scss ).not.toMatch( /row-busy\.veil/ );
+		expect( scss ).toContain( '&__row-busy-label' );
 		expect( orders ).not.toMatch( /veil/ );
+	} );
+
+	test( 'a disabled primary button in a dialog footer renders muted instead of solid accent blue (#2266 D3)', () => {
+		const dialogCss = fs.readFileSync(
+			path.join( __dirname, '../../woodev/marketplace/assets/css/admin/woodev-dialog.css' ),
+			'utf8'
+		);
+		const disabledRule = block( dialogCss, '.woodev-dialog__footer .components-button.is-primary:disabled:not(.is-busy)' );
+
+		expect( disabledRule ).toMatch( /background:\s*#f6f7f7/ );
+		expect( disabledRule ).toMatch( /color:\s*#50575e/ );
 	} );
 
 	test( 'a busy row\'s screen-reader-only sentences do not free the 1% actions column', () => {

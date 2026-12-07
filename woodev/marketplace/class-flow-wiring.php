@@ -939,7 +939,8 @@ if ( ! class_exists( '\\Woodev\\Framework\\Marketplace\\Flow_Wiring' ) ) :
 				$adapter->price_source(),
 				null,
 				null,
-				new Wpdb_Task_Ledger( $this->db, $this->table( 'tasks' ), $this->table( 'task_items' ) )
+				new Wpdb_Task_Ledger( $this->db, $this->table( 'tasks' ), $this->table( 'task_items' ) ),
+				! $adapter->supports( Capability::NO_MIN_PRICE )
 			);
 		}
 

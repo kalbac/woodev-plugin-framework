@@ -84,9 +84,17 @@ final class Panel_View {
 	private $detach_warning;
 
 	/**
+	 * Whether the marketplace uses a minimum price floor.
+	 *
+	 * @var bool
+	 */
+	private $min_price;
+
+	/**
 	 * Creates the view.
 	 *
 	 * @since 2.1.2
+	 * @since 2.1.49 Added `$min_price`.
 	 *
 	 * @param Screen_Names $names    Names.
 	 * @param bool         $oversize Whether the marketplace has an oversize flag ({@see Product_Tab_Facts::supports_oversize()}).
@@ -95,9 +103,11 @@ final class Panel_View {
 	 * @param string       $read_only_article The adapter's sentence for an article that is not typed at the product ({@see Read_Only_Article}), '' for an editable one.
 	 * @param bool         $warehouses Whether the marketplace has warehouses; false speaks of none. Added in 2.1.36.
 	 * @param string       $detach_warning The adapter's warning of taking a link off ({@see Detach_Warning_Text}), '' for the framework's. Added in 2.1.44.
+	 * @param bool         $min_price Whether the marketplace offers a minimum price field.
 	 */
-	public function __construct( Screen_Names $names, bool $oversize = false, bool $prices = true, bool $renames = false, string $read_only_article = '', bool $warehouses = true, string $detach_warning = '' ) {
+	public function __construct( Screen_Names $names, bool $oversize = false, bool $prices = true, bool $renames = false, string $read_only_article = '', bool $warehouses = true, string $detach_warning = '', bool $min_price = true ) {
 		$this->detach_warning    = $detach_warning;
+		$this->min_price         = $min_price;
 		$this->names             = $names;
 		$this->oversize          = $oversize;
 		$this->prices            = $prices;
@@ -349,11 +359,17 @@ final class Panel_View {
 	}
 
 	private function parent_fields( array $block, string $base, string $id, array $screen ): void {
+		$shared_note = $this->shared_variation_note( $block['rows'] );
+
+		if ( null !== $shared_note ) {
+			$this->link_note( [ 'note' => $shared_note ] );
+		}
+
 		echo '<p class="form-field woodev-mp-intro"><span class="woodev-mp-note">' . esc_html__( 'Остатки, цены и проверка — у каждого варианта, во вкладке «Вариации».', 'woodev-plugin-framework' ) . '</span></p>';
 
 		$this->mapping_field( $block['mapping'], $base, $id, $screen );
 		$this->buttons( $block, $screen );
-		$this->variation_table( $block, $screen );
+		$this->variation_table( $block, $screen, null !== $shared_note );
 	}
 
 	private function article_note( array $row ): string {
@@ -371,7 +387,36 @@ final class Panel_View {
 		) . '</span>';
 	}
 
-	private function variation_table( array $block, array $screen ): void {
+	/**
+	 * Returns the link note shared by every variation of a variable product, or null when variations have no note, only some do,
+	 * or their notes differ (#2266 item 9 / D5).
+	 *
+	 * @param array<int,array<string,mixed>> $rows Variation rows.
+	 * @return Link_Note|null
+	 */
+	private function shared_variation_note( array $rows ): ?Link_Note {
+		if ( count( $rows ) < 2 ) {
+			return null;
+		}
+
+		$first = $rows[0]['note'] ?? null;
+
+		if ( ! $first instanceof Link_Note ) {
+			return null;
+		}
+
+		foreach ( $rows as $row ) {
+			$note = $row['note'] ?? null;
+
+			if ( ! $note instanceof Link_Note || $note->text() !== $first->text() || $note->tone() !== $first->tone() ) {
+				return null;
+			}
+		}
+
+		return $first;
+	}
+
+	private function variation_table( array $block, array $screen, bool $suppress_notes = false ): void {
 		if ( [] === $block['rows'] ) {
 			echo '<p class="form-field">' . esc_html__( 'У товара пока нет вариантов, которые продаются на маркетплейсе (виртуальные и скачиваемые не выгружаются).', 'woodev-plugin-framework' ) . '</p>';
 			return;
@@ -396,7 +441,7 @@ final class Panel_View {
 		echo '<div class="woodev-mp-variations-wrap"><table class="woodev-mp-variations"><thead><tr>' . $this->variation_head( null !== $facts ) . '</tr></thead><tbody>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped in variation_head().
 
 		foreach ( $block['rows'] as $row ) {
-			echo '<tr>' . $this->variation_row( $row, $block, $facts ) . '</tr>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped in variation_row().
+			echo '<tr>' . $this->variation_row( $row, $block, $facts, $suppress_notes ) . '</tr>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped in variation_row().
 		}
 
 		echo '</tbody></table></div></div>';
@@ -463,7 +508,7 @@ final class Panel_View {
 	 * @param array<string,mixed>|null $facts The variations' actions, null for none.
 	 * @return string Escaped markup.
 	 */
-	private function variation_row( array $row, array $block, ?array $facts ): string {
+	private function variation_row( array $row, array $block, ?array $facts, bool $suppress_notes = false ): string {
 		$name  = '' !== $row['name'] ? $row['name'] : '#' . $row['id'];
 		$image = (string) ( $row['image'] ?? '' );
 		$cells = '';
@@ -475,7 +520,7 @@ final class Panel_View {
 		$cells .= '<td class="woodev-mp-variations__image">' . ( '' === $image ? '' : sprintf( '<img src="%s" alt="" width="36" height="36" loading="lazy" />', esc_url( $image ) ) ) . '</td>';
 		// The words in `data-label` are the headings of a row that is stacked on a narrow panel (the heading row is hidden then).
 		$cells .= '<td class="woodev-mp-variations__name">' . esc_html( $name ) . '</td>';
-		$cells .= '<td class="woodev-mp-variations__state">' . $this->noted_badge( $row['badge'], $row['note'] ?? null ) . '</td>';
+		$cells .= '<td class="woodev-mp-variations__state">' . $this->noted_badge( $row['badge'], $suppress_notes ? null : ( $row['note'] ?? null ) ) . '</td>';
 		$cells .= '<td class="woodev-mp-variations__article" data-label="' . esc_attr__( 'Артикул', 'woodev-plugin-framework' ) . '">' . esc_html( $row['offer_id'] ) . ( $row['planned'] ? $this->help_tip( __( 'Артикул будет отправлен на маркетплейс вместе с карточкой.', 'woodev-plugin-framework' ) ) : '' ) . $this->article_note( $row ) . ( '' !== (string) ( $row['notice'] ?? '' ) ? $this->help_tip( $row['notice'] ) : '' ) . '</td>';
 		$cells .= '<td class="woodev-mp-variations__stock" data-label="' . esc_attr__( 'Остаток', 'woodev-plugin-framework' ) . '">' . esc_html( $this->site_and_remote( (string) ( $row['site_stock'] ?? '' ), (string) $row['stock'] ) ) . '</td>';
 		$cells .= '<td class="woodev-mp-variations__price" data-label="' . esc_attr__( 'Цена', 'woodev-plugin-framework' ) . '">' . esc_html( $this->site_and_remote( (string) ( $row['site_price'] ?? '' ), (string) $row['price'] ) ) . ( '' !== (string) ( $row['price_issue'] ?? '' ) ? $this->quoted_help_tip( $row['price_issue'] ) : '' ) . '</td>';
@@ -882,7 +927,7 @@ final class Panel_View {
 	 * @return array<string,array{label:string,kinds:array<string,string>,empty:string,tip:string}>
 	 */
 	private function price_field_specs(): array {
-		return [
+		$specs = [
 			Price_Override::FIELD_PRICE     => [
 				'label' => sprintf( /* translators: %s: marketplace name. */ __( 'Цена для %s', 'woodev-plugin-framework' ), $this->names->name() ),
 				'kinds' => [
@@ -903,7 +948,10 @@ final class Panel_View {
 				'empty' => __( 'Не показывается', 'woodev-plugin-framework' ),
 				'tip'   => __( 'Зачёркнутая цена на маркетплейсе. «Не показывать» убирает её у этого товара.', 'woodev-plugin-framework' ),
 			],
-			Price_Override::FIELD_MIN_PRICE => [
+		];
+
+		if ( $this->min_price ) {
+			$specs[ Price_Override::FIELD_MIN_PRICE ] = [
 				'label' => __( 'Минимальная цена', 'woodev-plugin-framework' ),
 				'kinds' => [
 					Price_Override::KIND_FIXED   => __( 'Своя сумма', 'woodev-plugin-framework' ),
@@ -911,8 +959,10 @@ final class Panel_View {
 				],
 				'empty' => __( 'Не задана', 'woodev-plugin-framework' ),
 				'tip'   => __( 'Ниже этой цены маркетплейс не опустит цену в акциях.', 'woodev-plugin-framework' ),
-			],
-		];
+			];
+		}
+
+		return $specs;
 	}
 
 	/**

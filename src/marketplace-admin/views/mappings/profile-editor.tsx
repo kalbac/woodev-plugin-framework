@@ -55,9 +55,16 @@ function emptyValues( state: MappingsState ): ProfileValues {
 	return values;
 }
 
-/** What the server reads: everything the form shows except the read-only currency code. */
-function toBody( values: ProfileValues ): Record< string, unknown > {
+/** What the server reads: everything the form shows except the read-only currency code and any hidden capability fields. */
+function toBody( values: ProfileValues, showVat: boolean, showMinPrice: boolean ): Record< string, unknown > {
 	const { currency_code: ignored, ...body } = values;
+
+	if ( ! showVat ) {
+		delete body.vat_rate;
+	}
+	if ( ! showMinPrice ) {
+		delete body.price_min_percent;
+	}
 
 	return body;
 }
@@ -121,9 +128,12 @@ export function ProfileEditor( { api, state, profileId, onSaved, onDeleted }: Pr
 		setBusy( false );
 	};
 
+	const showVat = form.vat_rates.length > 0;
+	const showMinPrice = form.has_min_price !== false;
+
 	const save = () =>
 		act( async () => {
-			const result = await api.saveProfile( profileId, toBody( values ) );
+			const result = await api.saveProfile( profileId, toBody( values, showVat, showMinPrice ) );
 			setSavedName( text( 'name' ) );
 			onSaved( result.id );
 		} );
@@ -232,7 +242,7 @@ export function ProfileEditor( { api, state, profileId, onSaved, onDeleted }: Pr
 			</Group>
 
 			<Group title={ messages.groupPrice }>
-				{ selectRow( 'vat_rate', messages.vatRate, form.vat_rates ) }
+				{ showVat && selectRow( 'vat_rate', messages.vatRate, form.vat_rates ) }
 				{ selectRow( 'currency_kind', messages.currencyHeading, currencyOptions ) }
 				{ text( 'currency_kind' ) === 'rate' && <NestedRow>{ fieldRow( 'currency_rate', messages.currencyRateInput ) }</NestedRow> }
 				{ text( 'currency_kind' ) === 'field' && <NestedRow>{ fieldRow( 'currency_field', messages.currencyFieldKey ) }</NestedRow> }
@@ -250,7 +260,7 @@ export function ProfileEditor( { api, state, profileId, onSaved, onDeleted }: Pr
 						{ fieldRow( 'price_markup', messages.priceMarkup ) }
 						{ selectRow( 'price_rounding', messages.priceRounding, form.price.rounding ) }
 						{ selectRow( 'price_old_price_rule', messages.priceOldPrice, form.price.old_price_rule ) }
-						{ fieldRow( 'price_min_percent', messages.priceMinPercent ) }
+						{ showMinPrice && fieldRow( 'price_min_percent', messages.priceMinPercent ) }
 					</>
 				) }
 			</Group>

@@ -459,10 +459,14 @@ final class Mapping_Messages {
 	 * The profile price rule does not parse.
 	 *
 	 * @since 2.1.0
+	 * @since 2.1.49 Added `$has_min_price` so marketplaces without a minimum price do not mention it in the error.
 	 *
+	 * @param bool $has_min_price Whether the marketplace uses a minimum price floor.
 	 * @return string
 	 */
-	public static function price_rule_invalid(): string {
-		return __( 'Правило цены заполнено неверно: наценка и минимальная цена — числа (минимальная цена — от 1 до 100 процентов).', 'woodev-plugin-framework' );
+	public static function price_rule_invalid( bool $has_min_price = true ): string {
+		return $has_min_price
+			? __( 'Правило цены заполнено неверно: наценка и минимальная цена — числа (минимальная цена — от 1 до 100 процентов).', 'woodev-plugin-framework' )
+			: __( 'Правило цены заполнено неверно: наценка — число.', 'woodev-plugin-framework' );
 	}
 }

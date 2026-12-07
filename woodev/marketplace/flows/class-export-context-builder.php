@@ -110,9 +110,17 @@ final class Export_Context_Builder implements Price_Context {
 	private $ledger;
 
 	/**
+	 * Whether the marketplace uses a minimum price floor.
+	 *
+	 * @var bool
+	 */
+	private $has_min_price;
+
+	/**
 	 * Creates the builder.
 	 *
 	 * @since 2.1.0
+	 * @since 2.1.49 Added `$has_min_price` so marketplaces declaring {@see \Woodev\Framework\Marketplace\Capabilities\Capability::NO_MIN_PRICE} ignore stored minimum prices.
 	 *
 	 * @param Link_Context_Resolver $resolver       Mapping resolution.
 	 * @param Wpdb_Profile_Store    $profiles       Profiles.
@@ -124,8 +132,9 @@ final class Export_Context_Builder implements Price_Context {
 	 * @param callable|null         $term_ids       `function ( \WC_Product ): int[]`; {@see Category_Ancestry::for_product()} when null.
 	 * @param callable|null         $load           `function ( int $id ): ?\WC_Product`; `wc_get_product()` when null.
 	 * @param Task_Ledger|null      $ledger         Task ledger; without it only the link row decides whether the article is frozen.
+	 * @param bool                  $has_min_price  Whether the marketplace uses a minimum price floor.
 	 */
-	public function __construct( Link_Context_Resolver $resolver, Wpdb_Profile_Store $profiles, Wpdb_Link_Store $links, Export_Facts $facts, Article_Policy $article_policy, Pinned_Offer_Id $pinned, ?Price_Source $price_source = null, ?callable $term_ids = null, ?callable $load = null, ?Task_Ledger $ledger = null ) {
+	public function __construct( Link_Context_Resolver $resolver, Wpdb_Profile_Store $profiles, Wpdb_Link_Store $links, Export_Facts $facts, Article_Policy $article_policy, Pinned_Offer_Id $pinned, ?Price_Source $price_source = null, ?callable $term_ids = null, ?callable $load = null, ?Task_Ledger $ledger = null, bool $has_min_price = true ) {
 		$this->resolver       = $resolver;
 		$this->profiles       = $profiles;
 		$this->links          = $links;
@@ -135,6 +144,7 @@ final class Export_Context_Builder implements Price_Context {
 		$this->price_source   = $price_source;
 		$this->term_ids       = $term_ids ?? [ Category_Ancestry::class, 'for_product' ];
 		$this->ledger         = $ledger;
+		$this->has_min_price  = $has_min_price;
 		$this->load           = $load ?? static function ( int $id ): ?\WC_Product {
 			$product = wc_get_product( $id );
 
@@ -206,7 +216,7 @@ final class Export_Context_Builder implements Price_Context {
 	 */
 	public function price_pair( Account $account, \WC_Product $product, Link_Record $link ): ?Price_Pair {
 		$profile = $this->profile( $this->mapping( $account, $product ) );
-		$rule    = Export_Price_Policy::rule( $account, $profile );
+		$rule    = Export_Price_Policy::rule( $account, $profile, $this->has_min_price );
 
 		if ( ! self::has_price( $product ) ) {
 			return null;
@@ -218,7 +228,7 @@ final class Export_Context_Builder implements Price_Context {
 			throw new \InvalidArgumentException( 'The shop and the cabinet differ in currency and the profile has no currency rule.' );
 		}
 
-		return Export_Price_Policy::pair( $product, $rule, $link->price_rule_override(), $currency );
+		return Export_Price_Policy::pair( $product, $rule, $link->price_rule_override(), $currency, $this->has_min_price );
 	}
 
 	/**
@@ -247,7 +257,7 @@ final class Export_Context_Builder implements Price_Context {
 		$profile = $this->profile( $this->mapping( $account, $product ) );
 
 		return [
-			'rule'     => Export_Price_Policy::rule( $account, $profile ),
+			'rule'     => Export_Price_Policy::rule( $account, $profile, $this->has_min_price ),
 			'currency' => $this->currency_of( $account, $profile, $product ),
 		];
 	}
@@ -266,7 +276,7 @@ final class Export_Context_Builder implements Price_Context {
 	 * @throws \InvalidArgumentException When the override cannot be read.
 	 */
 	public function invert( Money $price, ?Money $old_price, Price_Rule $rule, ?array $override, Price_Currency $currency ): ?array {
-		return Export_Price_Policy::invert( $price, $old_price, $rule, $override, $currency );
+		return Export_Price_Policy::invert( $price, $old_price, $rule, $override, $currency, $this->has_min_price );
 	}
 
 	/**
@@ -343,7 +353,7 @@ final class Export_Context_Builder implements Price_Context {
 	 */
 	private function price_facts( Account $account, Profile $profile, Link_Record $link, \WC_Product $product ): array {
 		try {
-			$rule = Export_Price_Policy::rule( $account, $profile );
+			$rule = Export_Price_Policy::rule( $account, $profile, $this->has_min_price );
 		} catch ( \InvalidArgumentException $e ) {
 			return [ 'price_error' => __( 'Правило цены в профиле или в настройках аккаунта не распознано — откройте и сохраните его заново.', 'woodev-plugin-framework' ) ];
 		}
@@ -359,9 +369,13 @@ final class Export_Context_Builder implements Price_Context {
 		}
 
 		try {
-			$pair = Export_Price_Policy::pair( $product, $rule, $link->price_rule_override(), $currency );
+			$pair = Export_Price_Policy::pair( $product, $rule, $link->price_rule_override(), $currency, $this->has_min_price );
 		} catch ( \InvalidArgumentException $e ) {
-			return [ 'price_error' => __( 'Цена товара для маркетплейса (своя цена, старая или минимальная) не распознана — проверьте её в карточке товара.', 'woodev-plugin-framework' ) ];
+			return [
+				'price_error' => $this->has_min_price
+					? __( 'Цена товара для маркетплейса (своя цена, старая или минимальная) не распознана — проверьте её в карточке товара.', 'woodev-plugin-framework' )
+					: __( 'Цена товара для маркетплейса (своя цена или старая) не распознана — проверьте её в карточке товара.', 'woodev-plugin-framework' ),
+			];
 		}
 
 		return [

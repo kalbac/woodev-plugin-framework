@@ -14734,3 +14734,24 @@ msgstr ""
 #: marketplace/admin/pages/products/class-site-products-run-line.php:1
 msgid "Сбросятся ожидание ответа и ошибка. Товары с уже созданной карточкой останутся в «Создан» или вернутся в него, остальные станут «Не связан». На %s ничего не меняется."
 msgstr ""
+
+#: marketplace/admin/pages/mappings/class-profile-list-definition.php:62
+msgid "На этой странице хранятся профили выгрузки — общие правила для габаритов, веса и цены. Профиль настраивается один раз и выбирается в нужных сопоставлениях."
+msgstr ""
+
+#: marketplace/admin/pages/mappings/class-profile-list-definition.php:65
+msgid "Профилей пока нет. Профиль — это набор общих настроек для группы товаров, например габариты и вес по умолчанию, правило цены. Создайте его один раз и выбирайте в сопоставлениях."
+msgstr ""
+
+#: marketplace/admin/pages/mappings/class-mapping-messages.php:469
+msgid "Правило цены заполнено неверно: наценка — число."
+msgstr ""
+
+#. translators: %s: name of the price field.
+#: marketplace/admin/product/class-link-form-input.php:234
+msgid "«%s»: введите число больше нуля (сумма — не больше двух знаков после запятой; наценка в процентах — не меньше −99) или оставьте «По правилу»."
+msgstr ""
+
+#: marketplace/flows/class-export-context-builder.php:378
+msgid "Цена товара для маркетплейса (своя цена или старая) не распознана — проверьте её в карточке товара."
+msgstr ""

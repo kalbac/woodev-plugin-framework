@@ -499,7 +499,7 @@ final class Definition_Parser {
 		foreach ( self::list( $raw, $path, 0, Records_Definition::MAX_ACTION_FIELDS ) as $i => $field ) {
 			$field_path = "{$path}[$i]";
 			$field      = self::map( $field, $field_path );
-			self::allow_keys( $field, [ 'id', 'label', 'type', 'required', 'options', 'options_source', 'searchable', 'placeholder', 'help', 'help_collapsed', 'toggle', 'hidden_when', 'scanned_code', 'tab_to_provider' ], $field_path );
+			self::allow_keys( $field, [ 'id', 'label', 'type', 'required', 'options', 'options_source', 'searchable', 'placeholder', 'help', 'help_collapsed', 'toggle', 'hidden_when', 'visible_when', 'scanned_code', 'tab_to_provider' ], $field_path );
 
 			$entry = [
 				'id'             => self::slug( $field, 'id', $field_path ),
@@ -523,6 +523,15 @@ final class Definition_Parser {
 				$entry['help_collapsed'] = true; // Optional (since 2.1.45): a field without it keeps its help on screen.
 			}
 
+			if ( array_key_exists( 'visible_when', $field ) && null !== $field['visible_when'] ) {
+				$visible = self::map( $field['visible_when'], "$field_path.visible_when" );
+				self::allow_keys( $visible, [ 'field', 'value' ], "$field_path.visible_when" );
+				$entry['visible_when'] = [
+					'field' => self::slug( $visible, 'field', "$field_path.visible_when" ),
+					'value' => self::text( $visible, 'value', "$field_path.visible_when", false, 64 ),
+				];
+			}
+
 			if ( $entry['searchable'] && ( 'select' !== $entry['type'] || ! $entry['options_source'] ) ) {
 				throw new \InvalidArgumentException( "$field_path: only a select with options_source can be searchable." );
 			}
@@ -542,9 +551,16 @@ final class Definition_Parser {
 		self::unique_ids( $out, $path );
 
 		$booleans = array_column( array_filter( $out, static fn ( array $field ): bool => 'boolean' === $field['type'] ), 'id' );
+		$selects  = array_column( array_filter( $out, static fn ( array $field ): bool => 'select' === $field['type'] ), 'id' );
 		foreach ( $out as $i => $field ) {
 			if ( '' !== $field['hidden_when'] && ! in_array( $field['hidden_when'], $booleans, true ) ) {
 				throw new \InvalidArgumentException( "{$path}[$i].hidden_when must name a boolean field of the same action." );
+			}
+			if ( isset( $field['visible_when'] ) ) {
+				$controller = $field['visible_when']['field'];
+				if ( $controller === $field['id'] || ! in_array( $controller, $selects, true ) ) {
+					throw new \InvalidArgumentException( "{$path}[$i].visible_when.field must name another select field of the same action." );
+				}
 			}
 		}
 

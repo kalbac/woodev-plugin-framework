@@ -91,6 +91,18 @@ final class ProfilePropertiesTest extends TestCase {
 	}
 
 	/**
+	 * A marketplace with no VAT rates never displays an earlier stored VAT rate (#2266 item 8).
+	 *
+	 * @return void
+	 */
+	public function test_vat_is_omitted_when_choices_have_no_vat_rates(): void {
+		$standard = Profile_Choices::standard();
+		$no_vat   = new Profile_Choices( $standard->sources(), [], [], $standard->titles(), false );
+
+		$this->assertSame( [], Profile_Properties::describe( [ 'vat_rate' => '0.2' ], $no_vat ) );
+	}
+
+	/**
 	 * Units alone are named only when no size or weight shows them.
 	 *
 	 * @return void
