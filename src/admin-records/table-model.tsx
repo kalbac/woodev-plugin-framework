@@ -12,7 +12,7 @@
 
 import type { ReactNode } from 'react';
 import { Button, Popover, Spinner } from '@wordpress/components';
-import { createPortal, useLayoutEffect, useState } from '@wordpress/element';
+import { useLayoutEffect, useState } from '@wordpress/element';
 import { busyLabel, isRowBusy, waitingLine } from './activity/busy';
 import { cellText, renderCell } from './cells';
 import { MESSAGE_KEYS, fillMessage, firstMessage, joinLabel, message } from './messages';
@@ -359,6 +359,12 @@ function HelpMark( { help }: { help: string } ) {
 				onFocus={ show }
 				onBlur={ hide }
 				onClick={ ( event ) => event.stopPropagation() }
+				onKeyDown={ ( event ) => {
+					if ( event.key === 'Enter' || event.key === ' ' ) {
+						event.preventDefault();
+						event.stopPropagation();
+					}
+				} }
 			>
 				?
 			</span>
@@ -391,11 +397,11 @@ export function HeadingWithHelp( { label, help }: { label: string; help: string 
 		setHeading( labelNode?.closest( 'th' ) ?? null );
 	}, [ labelNode ] );
 
-	// WooCommerce reuses the label in its column menu. Keep the help in the table cell, outside its sort button and aria-hidden label.
+	// WooCommerce reuses the label in its column menu. Keep the help beside its name in a table heading, and omit it in the menu.
 	return (
 		<span ref={ setLabelNode } className="woodev-records__heading">
 			{ label }
-			{ heading && createPortal( <HelpMark help={ help } />, heading ) }
+			{ heading && <HelpMark help={ help } /> }
 		</span>
 	);
 }

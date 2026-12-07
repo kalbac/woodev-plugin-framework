@@ -555,7 +555,7 @@ describe( 'the polish of s237', () => {
 		expect( screen.getByRole( 'img', { name: 'Остаток на сайте / на маркетплейсе.' } ) ).toHaveTextContent( '?' );
 	} );
 
-	test( 'the «?» shows its sentence on hover and on keyboard focus, hides it again, and a click on it does not reach the sort button', async () => {
+	test( 'the «?» shows its sentence on hover and on keyboard focus, hides it again, and click or activation keys do not sort', async () => {
 		const base = definition();
 		serve( () => fixtureList( [ mug ] ), {
 			...base,
@@ -564,10 +564,10 @@ describe( 'the polish of s237', () => {
 		render( <Page /> );
 		await screen.findByRole( 'table', { name: 'Товары' } );
 
-		// WooCommerce wraps the sortable label in a button and hides it when screenReaderLabel is set.
+		// The mark stays inline inside the sortable heading, as on main.
 		const header = cardProps.at( -1 )?.headers.find( ( entry ) => entry.key === base.columns[ 0 ].id );
 		const sort = jest.fn();
-		render( <table><thead><tr><th><button type="button" onClick={ sort }><span aria-hidden="true">{ header?.label }</span></button></th></tr></thead></table> );
+		render( <table><thead><tr><th><button type="button" onClick={ sort } onKeyDown={ sort }>{ header?.label }</button></th></tr></thead></table> );
 		const mark = screen.getByRole( 'img', { name: 'Остаток на сайте / на маркетплейсе.' } );
 		const sentence = () => screen.queryByText( 'Остаток на сайте / на маркетплейсе.' );
 
@@ -584,6 +584,10 @@ describe( 'the polish of s237', () => {
 		await waitFor( () => expect( sentence() ).not.toBeInTheDocument() );
 
 		fireEvent.click( mark );
+		for ( const key of [ 'Enter', ' ' ] ) {
+			expect( fireEvent.keyDown( mark, { key } ) ).toBe( false );
+			fireEvent.keyUp( mark, { key } );
+		}
 		expect( sort ).not.toHaveBeenCalled();
 	} );
 

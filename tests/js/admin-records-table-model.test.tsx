@@ -187,16 +187,16 @@ describe( 'a heading with a «?»', () => {
 		return { ...base, columns } as Definition;
 	}
 
-	test( 'the menu has only the name; table help stays focusable outside the hidden sort label', async () => {
+	test( 'the menu has only the name; table help stays inline beside its name', async () => {
 		const header = buildHeaders( input( withHelp(), ready( [] ) ) ).find( ( entry ) => entry.key === 'stock' )!;
 		const { container } = render( <>
 			<div role="menuitemcheckbox">{ header.label }</div>
-			<table><thead><tr><th><button><span aria-hidden="true">{ header.label }</span></button></th></tr></thead></table>
+			<table><thead><tr><th><button>{ header.label }</button></th></tr></thead></table>
 		</> );
 		expect( screen.getByRole( 'menuitemcheckbox' ).textContent ).toBe( 'Остаток' );
 		const help = screen.getByRole( 'img', { name: 'Подсказка к столбцу.' } );
 		expect( help ).toHaveAttribute( 'tabindex', '0' );
-		expect( help.parentElement ).toBe( container.querySelector( 'th' ) );
+		expect( help.parentElement ).toBe( container.querySelector( 'th .woodev-records__heading' ) );
 		await act( async () => { fireEvent.focus( help ); } );
 		expect( screen.getByText( 'Подсказка к столбцу.' ) ).toBeVisible();
 		fireEvent.blur( help );
