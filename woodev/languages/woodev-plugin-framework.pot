@@ -2423,6 +2423,10 @@ msgstr ""
 msgid "Выбрано"
 msgstr ""
 
+#: marketplace/admin/pages/products/class-site-products-definition.php:464
+msgid "Всего с вариациями"
+msgstr ""
+
 #: marketplace/admin/pages/orders/class-site-orders-definition.php:268
 #: marketplace/admin/pages/products/class-site-products-definition.php:332
 msgid "Будет обработано"

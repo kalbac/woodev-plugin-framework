@@ -458,7 +458,11 @@ final class Site_Products_Definition {
 			Standard_Messages::matching( __( 'товары', 'woodev-plugin-framework' ) ),
 			Standard_Messages::views(),
 			Standard_Messages::pager(),
-			self::action_messages()
+			self::action_messages(),
+			[
+				// A ticked variable product is counted as all its variations.
+				'action_requested' => __( 'Всего с вариациями', 'woodev-plugin-framework' ),
+			]
 		);
 	}
 

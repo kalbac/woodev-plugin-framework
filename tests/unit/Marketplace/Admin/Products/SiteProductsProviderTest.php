@@ -353,7 +353,7 @@ final class SiteProductsProviderTest extends Products_Test_Case {
 		$this->assertTrue( $parent['has_children'] );
 		$this->assertSame( 'Кроссовки', $parent['cells']['name'] );
 		$this->assertSame( '7 / —', $parent['cells']['stock'], 'Three plus four.' );
-		$this->assertSame( '200 – 250 / —', $parent['cells']['price'] );
+		$this->assertSame( "200\u{a0}₽ – 250\u{a0}₽ / —", $parent['cells']['price'] );
 		$this->assertSame( [ 'Ошибка', 'Не связан' ], array_column( array_column( $parent['cells']['state'], 'value' ), 'label' ) );
 		$this->assertSame( 'Ошибка у 1 варианта', $parent['cells']['state'][0]['value']['tooltip'], 'The error of a variation is the tooltip of the first badge.' );
 		$this->assertSame( 'https://example.test/wp-admin/post.php?post=20&action=edit', $parent['actions'][0]['url'] );
@@ -442,6 +442,21 @@ final class SiteProductsProviderTest extends Products_Test_Case {
 		$this->assertStringContainsString( 'сначала экспортируйте', $body['groups'][0]['reason'] );
 		$this->assertTrue( $body['can_apply'] );
 		$this->assertTrue( $this->link_of( 21 )->sync_stock(), 'A preview writes nothing.' );
+	}
+
+	/**
+	 * The reset dialog said «Выбрано 20» for 6 ticked products (#2274): a ticked variable product is all its variations, and the plan counts
+	 * those. The number is right; its word says so.
+	 *
+	 * @return void
+	 */
+	public function test_one_ticked_variable_product_counts_all_its_variations_and_the_tile_says_so(): void {
+		$result = $this->provider()->preview( $this->context(), 'sync_stock_off', [ $this->row_id( 20 ) ], [] );
+		$body   = Action_Response::preview( $this->definition()->get_action( 'sync_stock_off' ), $result );
+
+		$this->assertIsArray( $body );
+		$this->assertSame( 2, $body['requested'], 'One ticked row, two variations.' );
+		$this->assertSame( 'Всего с вариациями', $this->definition()->to_array()['messages']['action_requested'] );
 	}
 
 	public function test_an_apply_reports_what_landed_and_the_engine_derives_the_status(): void {

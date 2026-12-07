@@ -255,6 +255,12 @@ final class RemoteCardsProviderTest extends Remote_Cards_Test_Case {
 		$this->assertSame( [ '', 'RUB' ], $seen );
 	}
 
+	public function test_the_dialog_of_the_cards_table_keeps_the_word_for_ticked_cards(): void {
+		$messages = $this->cards_provider()->get_definition( $this->context() )['messages'];
+
+		$this->assertSame( 'Выбрано', $messages['action_requested'], 'An import counts one entry per ticked card (#2274).' );
+	}
+
 	public function test_reading_the_table_never_calls_the_marketplace_nor_queues_anything(): void {
 		$this->put_cards( [ $this->card( 'A-1' ) ] );
 		$provider = $this->cards_provider();

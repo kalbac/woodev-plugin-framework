@@ -9,6 +9,7 @@ namespace Woodev\Framework\Marketplace\Admin\Pages\Products;
 
 use Woodev\Framework\Admin\Records\Row_Normalizer;
 use Woodev\Framework\Marketplace\Admin\Shared\Link_Note_Badge;
+use Woodev\Framework\Marketplace\Admin\Shared\Plain_Price;
 use Woodev\Framework\Marketplace\Admin\Shared\Sync_Reason_Text;
 use Woodev\Framework\Marketplace\Diagnostics\Sync_Reason;
 use Woodev\Framework\Marketplace\Flows\Shown_Article;
@@ -554,10 +555,14 @@ final class Site_Products_Rows {
 
 	/**
 	 * @param string|null $price Price as stored.
-	 * @return string|null
+	 * @return string|null The price as the shop writes it («1 290 ₽»), null for none.
 	 */
 	private function price( $price ): ?string {
-		return null === $price || '' === $price ? null : (string) (float) $price;
+		if ( null === $price || '' === $price ) {
+			return null;
+		}
+
+		return Plain_Price::format( (float) $price );
 	}
 
 	/**

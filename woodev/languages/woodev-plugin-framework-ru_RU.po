@@ -4714,6 +4714,10 @@ msgstr ""
 msgid "Выбрано"
 msgstr ""
 
+#: marketplace/admin/pages/products/class-site-products-definition.php:464
+msgid "Всего с вариациями"
+msgstr ""
+
 #: assets/build/shipping-orders-page/index.js:10
 msgid "К списку"
 msgstr ""

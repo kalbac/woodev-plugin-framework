@@ -7,6 +7,7 @@
 
 namespace Woodev\Tests\Unit\Marketplace\Admin\Products;
 
+use Brain\Monkey\Functions;
 use Woodev\Framework\Marketplace\Admin\Pages\Products\Site_Products_Rows;
 use Woodev\Framework\Marketplace\Flows\Shown_Article;
 use Woodev\Tests\Unit\TestCase;
@@ -15,6 +16,18 @@ use Woodev\Tests\Unit\TestCase;
  * @covers \Woodev\Framework\Marketplace\Admin\Pages\Products\Site_Products_Rows
  */
 final class SiteProductsRowsCellsTest extends TestCase {
+
+	protected function setUp(): void {
+		parent::setUp();
+
+		// The shop's price format without decimals: «1 290 ₽» with no-break spaces, as `wc_price()` writes it for the rig's shop (#2274).
+		Functions\when( 'wp_strip_all_tags' )->alias( 'strip_tags' );
+		Functions\when( 'wc_price' )->alias(
+			static function ( $amount ): string {
+				return '<span class="amount"><bdi>' . number_format( (float) $amount, 0, ',', "\u{a0}" ) . '&nbsp;<span>&#8381;</span></bdi></span>';
+			}
+		);
+	}
 
 	/**
 	 * A simple product's cells.
@@ -176,10 +189,20 @@ final class SiteProductsRowsCellsTest extends TestCase {
 
 	public function test_stock_and_price_are_one_text_site_slash_marketplace_with_a_dash_for_a_missing_side(): void {
 		$this->assertSame( '5 / —', $this->cells( [] )['stock'] );
-		$this->assertSame( '100 / —', $this->cells( [] )['price'] );
+		$this->assertSame( "100\u{a0}₽ / —", $this->cells( [] )['price'] );
 		$this->assertSame( '5 / 4', $this->cells( [ 'remote_stock' => 4 ] )['stock'] );
-		$this->assertSame( '100 / 120', $this->cells( [ 'remote_price' => '120' ] )['price'] );
+		$this->assertSame( "100\u{a0}₽ / 120\u{a0}₽", $this->cells( [ 'remote_price' => '120' ] )['price'] );
 		$this->assertSame( '— / —', $this->cells( [ 'site_stock' => null, 'site_price' => null ] )['stock'] );
+	}
+
+	/**
+	 * The price column said «1290 / —» (#2274): the amount is written as the shop writes a price, like the cards table does.
+	 *
+	 * @return void
+	 */
+	public function test_a_price_is_written_as_money_with_the_symbol_and_grouped_digits(): void {
+		$this->assertSame( "1\u{a0}290\u{a0}₽ / 1\u{a0}350\u{a0}₽", $this->cells( [ 'site_price' => '1290.00', 'remote_price' => '1350' ] )['price'] );
+		$this->assertSame( "— / 1\u{a0}350\u{a0}₽", $this->cells( [ 'site_price' => null, 'remote_price' => '1350' ] )['price'] );
 	}
 
 	/**
