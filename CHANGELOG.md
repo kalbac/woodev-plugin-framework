@@ -1,6 +1,12 @@
 # Changelog
 
 All notable changes to Woodev Plugin Framework are documented here.
+## [2.1.51] — 2026-12-07
+### Bug Fixes
+- **marketplace**: One order's label is its own document, skipped orders named by number (#2278) (#2279)
+
+
+
 ## [2.1.50] — 2026-12-07
 ### Bug Fixes
 - **marketplace**: Sort labels, the dialog count word, site prices and the overdue count (#2274) (#2276)
