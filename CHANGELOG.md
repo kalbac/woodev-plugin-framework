@@ -1,6 +1,16 @@
 # Changelog
 
 All notable changes to Woodev Plugin Framework are documented here.
+## [2.1.50] — 2026-12-07
+### Bug Fixes
+- **marketplace**: Sort labels, the dialog count word, site prices and the overdue count (#2274) (#2276)
+
+
+### Features
+- **marketplace**: Add bulk order label downloads (#2275)
+
+
+
 ## [2.1.49] — 2026-12-07
 ### Bug Fixes
 - **marketplace**: Reset keeps a created card linked (#2265) (#2268)
