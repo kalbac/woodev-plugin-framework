@@ -9,6 +9,7 @@ namespace Woodev\Framework\Marketplace\Admin\Pages\Products;
 
 use Woodev\Framework\Admin\Records\Row_Normalizer;
 use Woodev\Framework\Marketplace\Admin\Shared\Link_Note_Badge;
+use Woodev\Framework\Marketplace\Admin\Shared\Plain_Price;
 use Woodev\Framework\Marketplace\Admin\Shared\Sync_Reason_Text;
 use Woodev\Framework\Marketplace\Diagnostics\Sync_Reason;
 use Woodev\Framework\Marketplace\Flows\Shown_Article;
@@ -81,6 +82,13 @@ final class Site_Products_Rows {
 	private $card_article;
 
 	/**
+	 * ISO code of the seller cabinet's currency, in which the marketplace side of a price is; '' for the shop's own.
+	 *
+	 * @var string
+	 */
+	private $remote_currency;
+
+	/**
 	 * Creates the builder.
 	 *
 	 * @since 2.1.4
@@ -95,15 +103,18 @@ final class Site_Products_Rows {
 	 * @param callable|null        $shown_article `function ( string $offer_id ): Shown_Article`, how a link's article is shown; as it is when null.
 	 * @param callable|null        $article_notice `function ( int $product_id ): string`, a sentence for the product's state badge about its article.
 	 * @param callable|null        $card_article `function ( string $offer_id ): string`, the article of a link's card without the unit; the link's article as it is when null.
+	 * @param string               $remote_currency ISO code of the seller cabinet's currency, for the marketplace side of a price; '' for the
+	 *                                              shop's own (@since 2.1.50).
 	 */
-	public function __construct( string $marketplace, array $warehouses, callable $edit_url, ?callable $image_url = null, ?callable $shown_article = null, ?callable $article_notice = null, ?callable $card_article = null ) {
-		$this->shown_article  = $shown_article;
-		$this->article_notice = $article_notice;
-		$this->card_article   = $card_article;
-		$this->marketplace    = $marketplace;
-		$this->warehouses     = $warehouses;
-		$this->edit_url       = $edit_url;
-		$this->image_url      = $image_url;
+	public function __construct( string $marketplace, array $warehouses, callable $edit_url, ?callable $image_url = null, ?callable $shown_article = null, ?callable $article_notice = null, ?callable $card_article = null, string $remote_currency = '' ) {
+		$this->shown_article   = $shown_article;
+		$this->article_notice  = $article_notice;
+		$this->card_article    = $card_article;
+		$this->marketplace     = $marketplace;
+		$this->warehouses      = $warehouses;
+		$this->edit_url        = $edit_url;
+		$this->image_url       = $image_url;
+		$this->remote_currency = $remote_currency;
 	}
 
 	/**
@@ -243,7 +254,7 @@ final class Site_Products_Rows {
 				],
 			],
 			'stock'     => $this->pair_text( $this->count( $offer['site_stock'] ), null === $offer['remote_stock'] ? null : (string) $offer['remote_stock'] ),
-			'price'     => $this->pair_text( $this->price( $offer['site_price'] ), $this->price( $offer['remote_price'] ) ),
+			'price'     => $this->pair_text( $this->price( $offer['site_price'] ), $this->price( $offer['remote_price'], $this->remote_currency ) ),
 			'actions'   => null,
 		];
 	}
@@ -549,15 +560,23 @@ final class Site_Products_Rows {
 		$low  = min( array_map( 'floatval', $prices ) );
 		$high = max( array_map( 'floatval', $prices ) );
 
-		return $low === $high ? $this->price( (string) $low ) : $this->price( (string) $low ) . ' – ' . $this->price( (string) $high );
+		// A range is one side of the cell: no-break spaces, and a word joiner, because a line may otherwise break after a dash.
+		return $low === $high ? $this->price( (string) $low ) : $this->price( (string) $low ) . "\u{a0}–\u{2060}\u{a0}" . $this->price( (string) $high );
 	}
 
 	/**
-	 * @param string|null $price Price as stored.
-	 * @return string|null
+	 * @param string|null $price    Price as stored.
+	 * @param string      $currency ISO currency code; '' for the shop's own. The marketplace side is in the cabinet's currency, like the
+	 *                              cards table writes it.
+	 * @return string|null The price as the shop writes it («1 290 ₽»), with no-break spaces; null for none.
 	 */
-	private function price( $price ): ?string {
-		return null === $price || '' === $price ? null : (string) (float) $price;
+	private function price( $price, string $currency = '' ): ?string {
+		if ( null === $price || '' === $price ) {
+			return null;
+		}
+
+		// The cell may wrap at « / » between the site and the marketplace price, never inside a price.
+		return str_replace( ' ', "\u{a0}", Plain_Price::format( (float) $price, $currency ) );
 	}
 
 	/**

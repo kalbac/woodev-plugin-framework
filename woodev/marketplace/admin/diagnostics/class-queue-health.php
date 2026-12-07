@@ -132,13 +132,17 @@ final class Queue_Health {
 			return 0;
 		}
 
+		// The store filters by date only when it gets a \DateTime. `as_get_scheduled_actions()` turns a string into one; this direct call does not.
+		$overdue_since = new \DateTime( '@' . ( (int) call_user_func( $this->clock ) - self::OVERDUE_GRACE_SECONDS ) );
+		$overdue_since->setTimezone( new \DateTimeZone( 'UTC' ) );
+
 		return max(
 			0,
 			(int) $store->query_actions(
 				[
 					'status'       => 'pending',
 					'group'        => $this->group,
-					'date'         => gmdate( 'Y-m-d H:i:s', (int) call_user_func( $this->clock ) - self::OVERDUE_GRACE_SECONDS ),
+					'date'         => $overdue_since,
 					'date_compare' => '<=',
 				],
 				'count'

@@ -829,6 +829,13 @@ $cell-padding: 8px;
 			padding-left: 3px;
 		}
 
+		// A long price pair («12 500 ₽ – 18 900 ₽ / —») of «Товары сайта» (the only table with an article column) takes a second line
+		// here rather than push the row's badge out of the card. PHP writes each price with no-break spaces, so the line breaks at « / »
+		// only (#2274). The cards table's prices have no such spaces and stay on one line.
+		.woocommerce-table__table:has( .woodev-records__col-sku ) .woodev-records__col-price {
+			white-space: normal;
+		}
+
 		.woocommerce-table__table:has( .woodev-records__col-on_site ) .woodev-records__col-name {
 			min-width: 16ch;
 		}

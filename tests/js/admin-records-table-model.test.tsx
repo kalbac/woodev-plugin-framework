@@ -171,3 +171,39 @@ describe( 'a row with a process in flight (#1937)', () => {
 		expect( marked.lastIndexOf( true ) ).toBe( marked.length - 1 );
 	} );
 } );
+
+describe( 'a heading with a «?»', () => {
+	/** The fixture with a help sentence on the sortable «Остаток» and on the unsortable «Артикул». */
+	function withHelp(): Definition {
+		const base = fixtureDefinition();
+		const columns = base.columns.map( ( column ) => {
+			if ( column.id === 'stock' || column.id === 'sku' ) {
+				return { ...column, help: 'Подсказка к столбцу.' };
+			}
+
+			return column;
+		} );
+
+		return { ...base, columns } as Definition;
+	}
+
+	test( 'a sortable one gives WooCommerce its name for the hidden «Sort by» sentence (#2274)', () => {
+		const headers = buildHeaders( input( withHelp(), ready( [] ) ) );
+
+		expect( headers.find( ( header ) => header.key === 'stock' )?.screenReaderLabel ).toBe( 'Остаток' );
+	} );
+
+	test( 'an unsortable one has no sort sentence, so its «?» stays readable to a screen reader', () => {
+		const headers = buildHeaders( input( withHelp(), ready( [] ) ) );
+
+		expect( headers.find( ( header ) => header.key === 'sku' )?.screenReaderLabel ).toBeUndefined();
+	} );
+
+	test( 'a heading without a «?» keeps the plain string label and no `screenReaderLabel`', () => {
+		const headers = buildHeaders( input( withHelp(), ready( [] ) ) );
+		const name = headers.find( ( header ) => header.key === 'name' );
+
+		expect( name?.label ).toBe( 'Товар' );
+		expect( name?.screenReaderLabel ).toBeUndefined();
+	} );
+} );

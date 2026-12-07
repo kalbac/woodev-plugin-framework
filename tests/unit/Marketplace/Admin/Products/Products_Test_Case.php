@@ -106,6 +106,12 @@ abstract class Products_Test_Case extends Export_Test_Case {
 		$this->hook_stock();
 
 		Functions\when( 'wp_strip_all_tags' )->alias( 'strip_tags' );
+		// The shop's price format without decimals: «1 290 ₽» with no-break spaces, as `wc_price()` writes it for the rig's shop (#2274).
+		Functions\when( 'wc_price' )->alias(
+			static function ( $amount ): string {
+				return '<span class="amount"><bdi>' . number_format( (float) $amount, 0, ',', "\u{a0}" ) . '&nbsp;<span>&#8381;</span></bdi></span>';
+			}
+		);
 		Functions\when( 'wc_placeholder_img_src' )->justReturn( 'https://example.test/placeholder.png' );
 	}
 

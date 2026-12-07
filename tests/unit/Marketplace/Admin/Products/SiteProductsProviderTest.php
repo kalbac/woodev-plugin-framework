@@ -25,6 +25,7 @@ use Woodev\Framework\Marketplace\Admin\Pages\Products\Site_Products_Definition;
 use Woodev\Framework\Marketplace\Jobs\Link_Scheduler;
 use Woodev\Framework\Marketplace\Admin\Pages\Products\Site_Products_Selection;
 use Woodev\Framework\Marketplace\Admin\Pages\Products\State_Groups;
+use Woodev\Framework\Marketplace\Account\Health_Result;
 use Woodev\Framework\Marketplace\Data\Link_Record;
 use Woodev\Framework\Marketplace\Stock\Sync_State_Store;
 use Woodev\Tests\Unit\Marketplace\Data\Support\Sqlite_Tables;
@@ -353,10 +354,31 @@ final class SiteProductsProviderTest extends Products_Test_Case {
 		$this->assertTrue( $parent['has_children'] );
 		$this->assertSame( 'Кроссовки', $parent['cells']['name'] );
 		$this->assertSame( '7 / —', $parent['cells']['stock'], 'Three plus four.' );
-		$this->assertSame( '200 – 250 / —', $parent['cells']['price'] );
+		$this->assertSame( "200\u{a0}₽\u{a0}–\u{2060}\u{a0}250\u{a0}₽ / —", $parent['cells']['price'], 'A range is one unbreakable side: the cell may wrap at « / » only.' );
 		$this->assertSame( [ 'Ошибка', 'Не связан' ], array_column( array_column( $parent['cells']['state'], 'value' ), 'label' ) );
 		$this->assertSame( 'Ошибка у 1 варианта', $parent['cells']['state'][0]['value']['tooltip'], 'The error of a variation is the tooltip of the first badge.' );
 		$this->assertSame( 'https://example.test/wp-admin/post.php?post=20&action=edit', $parent['actions'][0]['url'] );
+	}
+
+	/**
+	 * A shop in dollars with a cabinet in rubles (#2274): the site's price is in the shop's currency, the marketplace's in the cabinet's
+	 * one, as the cards table writes it.
+	 *
+	 * @return void
+	 */
+	public function test_the_marketplace_side_of_a_price_is_in_the_cabinet_s_currency(): void {
+		Functions\when( 'wc_price' )->alias(
+			static function ( $amount, array $args = [] ): string {
+				return $amount . ' ' . ( $args['currency'] ?? 'USD' );
+			}
+		);
+		$this->db->query( $this->db->prepare( 'UPDATE %i SET last_pushed_price = %s WHERE link_id = %d', Sqlite_Tables::table( 'links' ), '1290', (int) $this->link_of( 10 )->link_id() ) );
+
+		$this->assertSame( "100\u{a0}USD / 1290\u{a0}USD", $this->by_id( $this->list_body() )[ $this->row_id( 10 ) ]['cells']['price'], 'Never checked: no cabinet currency is known.' );
+
+		$this->accounts()->set_health( $this->account_id, new Health_Result( Health_Result::OK, 'ok', null, [ 'currency' => 'RUB' ] ) );
+
+		$this->assertSame( "100\u{a0}USD / 1290\u{a0}RUB", $this->by_id( $this->list_body() )[ $this->row_id( 10 ) ]['cells']['price'] );
 	}
 
 	public function test_a_simple_product_shows_its_state_article_and_marketplace_stock(): void {
@@ -442,6 +464,21 @@ final class SiteProductsProviderTest extends Products_Test_Case {
 		$this->assertStringContainsString( 'сначала экспортируйте', $body['groups'][0]['reason'] );
 		$this->assertTrue( $body['can_apply'] );
 		$this->assertTrue( $this->link_of( 21 )->sync_stock(), 'A preview writes nothing.' );
+	}
+
+	/**
+	 * The reset dialog said «Выбрано 20» for 6 ticked products (#2274): a ticked variable product is all its variations, and the plan counts
+	 * those. The number is right; its word says so.
+	 *
+	 * @return void
+	 */
+	public function test_one_ticked_variable_product_counts_all_its_variations_and_the_tile_says_so(): void {
+		$result = $this->provider()->preview( $this->context(), 'sync_stock_off', [ $this->row_id( 20 ) ], [] );
+		$body   = Action_Response::preview( $this->definition()->get_action( 'sync_stock_off' ), $result );
+
+		$this->assertIsArray( $body );
+		$this->assertSame( 2, $body['requested'], 'One ticked row, two variations.' );
+		$this->assertSame( 'Всего с вариациями', $this->definition()->to_array()['messages']['action_requested'] );
 	}
 
 	public function test_an_apply_reports_what_landed_and_the_engine_derives_the_status(): void {

@@ -226,7 +226,11 @@ final class LoggingAndQueueHealthTest extends TestCase {
 		$this->assertSame( 3, $queue->overdue_count() );
 		$this->assertSame( 'woodev-fake-mp', $store->counted[0]['group'] );
 		$this->assertSame( 'pending', $store->counted[0]['status'] );
-		$this->assertSame( gmdate( 'Y-m-d H:i:s', self::NOW - Queue_Health::OVERDUE_GRACE_SECONDS ), $store->counted[0]['date'] );
+		// The real store ignores the date unless it is a \DateTime (a string or a DateTimeImmutable counts every pending action, #2274).
+		$since = $store->counted[0]['date'];
+		$this->assertSame( \DateTime::class, get_class( $since ) );
+		$this->assertSame( 'UTC', $since->getTimezone()->getName() );
+		$this->assertSame( self::NOW - Queue_Health::OVERDUE_GRACE_SECONDS, $since->getTimestamp() );
 		$this->assertSame( '<=', $store->counted[0]['date_compare'] );
 
 		// Nothing finished yet.

@@ -411,6 +411,11 @@ function columnHeader( column: Column, messages: Messages ): TableHeader {
 		header.screenReaderLabel = fallbackName;
 	}
 
+	// A label with «?» is an element, and WooCommerce names a sortable column in «Sort by %s» only from a string (#2274).
+	if ( help !== '' && column.label !== '' && header.isSortable ) {
+		header.screenReaderLabel = column.label;
+	}
+
 	return header;
 }
 

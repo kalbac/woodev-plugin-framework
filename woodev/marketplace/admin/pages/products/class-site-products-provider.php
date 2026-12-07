@@ -1010,6 +1010,10 @@ final class Site_Products_Provider implements Records_Provider, Provides_Field_O
 		$adapter_id = $this->config['adapter_id'];
 		$account_id = $account->id();
 
+		// The marketplace side of a price is in the cabinet's currency, which the last check stored, as the cards table reads it.
+		$health   = $this->accounts->health( $account_id );
+		$currency = null === $health ? '' : (string) ( $health->extra()['currency'] ?? '' );
+
 		return new Site_Products_Rows(
 			$this->config['marketplace'],
 			$this->warehouses->for_account( $account->id() ),
@@ -1032,7 +1036,8 @@ final class Site_Products_Provider implements Records_Provider, Provides_Field_O
 			},
 			null === $articles ? null : static function ( string $offer_id ) use ( $articles, $account_id ): string {
 				return $articles->card_article_of_link( $account_id, $offer_id );
-			}
+			},
+			$currency
 		);
 	}
 
