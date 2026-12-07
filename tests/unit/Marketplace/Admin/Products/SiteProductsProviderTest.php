@@ -486,7 +486,7 @@ final class SiteProductsProviderTest extends Products_Test_Case {
 		$body   = Action_Response::apply( $this->definition(), $this->definition()->get_action( 'sync_stock_off' ), $result );
 
 		$this->assertIsArray( $body );
-		$this->assertSame( 'partial', $body['status'] );
+		$this->assertSame( 'done', $body['status'], 'Skipped with nothing failed is done (#2281).' );
 		$this->assertSame( 1, $body['accepted'] );
 		$this->assertSame( 1, $body['skipped'] );
 		$this->assertFalse( $this->link_of( 21 )->sync_stock() );
