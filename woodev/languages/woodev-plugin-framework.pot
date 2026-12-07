@@ -14767,3 +14767,7 @@ msgstr ""
 #: woodev/marketplace/admin/pages/orders/class-site-orders-definition.php
 msgid "Этикетки выбранных заказов этого аккаунта будут в одном файле. Недоступные заказы будут пропущены: причины перечислены ниже. Для другого аккаунта подготовьте отдельный файл."
 msgstr ""
+
+#: woodev/marketplace/admin/pages/orders/class-site-orders-provider.php
+msgid "Чтобы скачать файл, отметьте те же заказы и снова выберите «Этикетки»."
+msgstr ""

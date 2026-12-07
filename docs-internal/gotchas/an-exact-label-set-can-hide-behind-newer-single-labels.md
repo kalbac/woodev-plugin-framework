@@ -21,11 +21,20 @@ $documents = $this->recent_documents( $account_id, $keys ); // Any key, newest 3
 ```
 
 ✅ Require **all** selected keys in SQL for an exact lookup, and continue by the last document id if a full batch contains
-only supersets. Keep each batch bounded. `Site_Orders_Labels::covering( $account_id, $keys, true )` does this; row actions
-keep the covering-document behavior with the default `false`.
+only supersets. Keep each batch bounded. `Site_Orders_Labels::covering( $account_id, $keys )` does this, for a bulk set and
+for one order alike (#2278 removed the `$exact` flag: a row never takes a batch file any more).
 
 The regression tests find a 100-key set behind 400 newer single labels in **one query**, and find an exact set behind 305
 newer supersets in **two queries**. The query count is per batch, never per selected order.
+
+## One order's label is a document of that order alone (#2278)
+
+The same burial works the other way. Since #2278 a row's `document_id` (`states()`) is a document made for that one key,
+and a batch holding it does not count. Reading «any key, newest 300» and filtering singles in PHP lets 300 newer batches
+push the single label out, so the row offers a new label although one is stored.
+
+✅ `states()` asks SQL for single-key documents only — `external_keys IN ('["P-1"]', '["P-2"]', …)`, the list compared whole
+as `Wpdb_Label_Store::add_document()` wrote it — in one read for the page, not one per order.
 
 ## The document must match the remaining selection
 

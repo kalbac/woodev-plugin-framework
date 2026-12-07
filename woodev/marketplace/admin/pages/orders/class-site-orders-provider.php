@@ -748,13 +748,13 @@ final class Site_Orders_Provider implements Records_Provider, Provides_Field_Opt
 		$order = $this->order_to_cancel( $call );
 
 		if ( $this->cancel->is_finished( $order ) ) {
-			return $this->refused_plan( $this->finished_refusal(), $call['targets'][0]['external_key'] );
+			return $this->refused_plan( $this->finished_refusal(), Site_Orders_Seller::example( $order ) );
 		}
 
 		$not_allowed = $this->gate->cancel_reason( $order );
 
 		if ( '' !== $not_allowed ) {
-			return $this->refused_plan( $not_allowed, $call['targets'][0]['external_key'] );
+			return $this->refused_plan( $not_allowed, Site_Orders_Seller::example( $order ) );
 		}
 
 		return [
@@ -777,13 +777,13 @@ final class Site_Orders_Provider implements Records_Provider, Provides_Field_Opt
 		$order = $this->order_to_cancel( $call );
 
 		if ( $this->cancel->is_finished( $order ) ) {
-			return $this->refused_result( $this->finished_refusal(), $call['targets'][0]['external_key'] );
+			return $this->refused_result( $this->finished_refusal(), Site_Orders_Seller::example( $order ) );
 		}
 
 		$not_allowed = $this->gate->cancel_reason( $order );
 
 		if ( '' !== $not_allowed ) {
-			return $this->refused_result( $not_allowed, $call['targets'][0]['external_key'] ); // No remote call for a posting the marketplace does not let cancel.
+			return $this->refused_result( $not_allowed, Site_Orders_Seller::example( $order ) ); // No remote call for a posting the marketplace does not let cancel.
 		}
 
 		list( $reason_id, $message ) = $this->cancel_reason_of( $payload );
@@ -957,16 +957,16 @@ final class Site_Orders_Provider implements Records_Provider, Provides_Field_Opt
 		$key = $call['targets'][0]['external_key'];
 
 		if ( $this->labels->states( $call['account']->id(), [ $key ] )[ $key ]['open_task'] > 0 ) {
-			return $this->refused_plan( __( 'Этикетки для этого заказа уже готовятся — дождитесь результата.', 'woodev-plugin-framework' ), $key );
+			return $this->refused_plan( __( 'Этикетки для этого заказа уже готовятся — дождитесь результата.', 'woodev-plugin-framework' ), $this->order_name( $call ) );
 		}
 
-		if ( $this->labels->covering( $call['account']->id(), [ $key ] ) < 1 ) { // A stored label is only downloaded, which no gate stops.
+		if ( $this->labels->covering( $call['account']->id(), [ $key ] ) < 1 ) { // A stored label of this order alone is only downloaded, which no gate stops.
 			$this->require_write( $call['account'] );
 
 			$unavailable = $this->label_unavailable( $call );
 
 			if ( '' !== $unavailable ) {
-				return $this->refused_plan( $unavailable, $key );
+				return $this->refused_plan( $unavailable, $this->order_name( $call ) );
 			}
 		}
 
@@ -978,7 +978,8 @@ final class Site_Orders_Provider implements Records_Provider, Provides_Field_Opt
 	}
 
 	/**
-	 * Answers with the ready labels, or asks the marketplace for them.
+	 * Answers with the ready label of this order alone, or asks the marketplace for one: a batch file that also holds the order is
+	 * not handed over.
 	 *
 	 * @param array{account:Account,targets:array<int,array<string,mixed>>} $call Resolved call.
 	 * @return array<string,mixed>
@@ -990,7 +991,7 @@ final class Site_Orders_Provider implements Records_Provider, Provides_Field_Opt
 		$state   = $this->labels->states( $account->id(), [ $key ] )[ $key ];
 
 		if ( $state['open_task'] > 0 ) {
-			return $this->refused_result( __( 'Этикетки для этого заказа уже готовятся — дождитесь результата.', 'woodev-plugin-framework' ), $key );
+			return $this->refused_result( __( 'Этикетки для этого заказа уже готовятся — дождитесь результата.', 'woodev-plugin-framework' ), $this->order_name( $call ) );
 		}
 
 		$document = $this->labels->covering( $account->id(), [ $key ] );
@@ -1004,7 +1005,7 @@ final class Site_Orders_Provider implements Records_Provider, Provides_Field_Opt
 		$unavailable = $this->label_unavailable( $call );
 
 		if ( '' !== $unavailable ) {
-			return $this->refused_result( $unavailable, $key ); // No remote call for a posting that cannot have a label.
+			return $this->refused_result( $unavailable, $this->order_name( $call ) ); // No remote call for a posting that cannot have a label.
 		}
 
 		try {
@@ -1035,53 +1036,46 @@ final class Site_Orders_Provider implements Records_Provider, Provides_Field_Opt
 	 * Resolves the labels that can share one file, with the same refusal sentences as a row request.
 	 *
 	 * Preparing orders are excluded before the exact document lookup. A ready file for the remainder is a read. Without one,
-	 * every remaining order is checked before requesting a new file, even when it already has a single label.
+	 * every remaining order is checked before requesting a new file, even when it already has a single label. A skipped order is
+	 * named by its number, as in the other bulk actions.
 	 *
 	 * @param array{account:Account,targets:array<int,array<string,mixed>>} $call Resolved call.
 	 * @return array{keys:string[],document:int,groups:array<int,array<string,mixed>>}
 	 */
 	private function bulk_label_selection( array $call ): array {
 		$account   = $call['account'];
+		$orders    = $this->orders_of_call( $call );
 		$tasks     = $this->labels->open_tasks( $account->id(), array_column( $call['targets'], 'external_key' ) );
 		$remaining = [];
 		$groups    = [];
 
-		foreach ( $call['targets'] as $target ) {
-			$key = $target['external_key'];
-
-			if ( $tasks[ $key ] > 0 ) {
-				$groups[] = [ 'skipped', __( 'Этикетки для этого заказа уже готовятся — дождитесь результата.', 'woodev-plugin-framework' ), $key ];
+		foreach ( $call['targets'] as $index => $target ) {
+			if ( $tasks[ $target['external_key'] ] > 0 ) {
+				$groups[] = [ 'skipped', __( 'Этикетки для этого заказа уже готовятся — дождитесь результата.', 'woodev-plugin-framework' ), Site_Orders_Seller::example( $orders[ $index ] ) ];
 			} else {
-				$remaining[] = $target;
+				$remaining[ $index ] = $target;
 			}
 		}
 
 		$keys     = array_column( $remaining, 'external_key' );
-		$document = $this->labels->covering( $account->id(), $keys, true );
+		$document = $this->labels->covering( $account->id(), $keys );
 
 		if ( [] !== $keys && $document < 1 ) {
 			$this->require_write( $account );
-			$orders   = $this->orders_of_call(
-				[
-					'account' => $account,
-					'targets' => $remaining,
-				]
-			);
 			$eligible = [];
 
 			foreach ( $remaining as $index => $target ) {
 				$reason = $this->gate->label_reason( $orders[ $index ], $target['status_raw'], $target['is_terminal'] );
-				$key    = $target['external_key'];
 
 				if ( '' === $reason ) {
-					$eligible[] = $key;
+					$eligible[] = $target['external_key'];
 				} else {
-					$groups[] = [ 'skipped', $reason, $key ];
+					$groups[] = [ 'skipped', $reason, Site_Orders_Seller::example( $orders[ $index ] ) ];
 				}
 			}
 
 			if ( $eligible !== $keys ) {
-				$document = $this->labels->covering( $account->id(), $eligible, true );
+				$document = $this->labels->covering( $account->id(), $eligible );
 			}
 
 			$keys = $eligible;
@@ -1145,7 +1139,7 @@ final class Site_Orders_Provider implements Records_Provider, Provides_Field_Opt
 				throw $this->unexpected( 'Asking for labels failed', $e );
 			}
 
-			$document = $this->labels->covering( $account->id(), $keys, true );
+			$document = $this->labels->covering( $account->id(), $keys );
 		}
 
 		$result['rows'] = $this->build_rows( $account, $call['targets'] );
@@ -1154,7 +1148,10 @@ final class Site_Orders_Provider implements Records_Provider, Provides_Field_Opt
 			return $result + $this->download_result( $document );
 		}
 
-		return $result + [ 'queued' => true ];
+		return $result + [
+			'queued'   => true,
+			'messages' => [ 'summary' => __( 'Чтобы скачать файл, отметьте те же заказы и снова выберите «Этикетки».', 'woodev-plugin-framework' ) ],
+		];
 	}
 
 	/**
@@ -1178,10 +1175,21 @@ final class Site_Orders_Provider implements Records_Provider, Provides_Field_Opt
 	}
 
 	/**
+	 * The one asked order as the merchant knows it: «№ 123».
+	 *
+	 * @param array{account:Account,targets:array<int,array<string,mixed>>} $call Resolved call.
+	 * @return string
+	 * @throws Action_State_Exception When the order cannot be loaded.
+	 */
+	private function order_name( array $call ): string {
+		return Site_Orders_Seller::example( $this->order_of_call( $call ) );
+	}
+
+	/**
 	 * A plan in which the one asked order cannot go, with the reason.
 	 *
 	 * @param string $reason  What the merchant reads.
-	 * @param string $example The posting number.
+	 * @param string $example The order as the merchant knows it: «№ 123».
 	 * @return array<string,mixed>
 	 */
 	private function refused_plan( string $reason, string $example ): array {
@@ -1197,7 +1205,7 @@ final class Site_Orders_Provider implements Records_Provider, Provides_Field_Opt
 	 * An apply in which the one asked order was skipped, with the reason.
 	 *
 	 * @param string $reason  What the merchant reads.
-	 * @param string $example The posting number.
+	 * @param string $example The order as the merchant knows it: «№ 123».
 	 * @return array<string,mixed>
 	 */
 	private function refused_result( string $reason, string $example ): array {
@@ -1212,7 +1220,7 @@ final class Site_Orders_Provider implements Records_Provider, Provides_Field_Opt
 
 	/**
 	 * @param string $reason  Reason.
-	 * @param string $example Posting number.
+	 * @param string $example The order as the merchant knows it.
 	 * @return array<int,array<string,mixed>>
 	 */
 	private function refusal_groups( string $reason, string $example ): array {

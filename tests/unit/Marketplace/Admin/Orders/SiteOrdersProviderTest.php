@@ -1036,7 +1036,7 @@ final class SiteOrdersProviderTest extends Label_Test_Case {
 		$this->assertFalse( $plan['can_apply'] );
 		$this->assertSame( 'failed', $body['status'] );
 		$this->assertSame( 'Маркетплейс сейчас не разрешает отменить это отправление — например, оно уже передано в доставку.', $body['groups'][0]['reason'] );
-		$this->assertSame( [ 'P-104' ], $body['groups'][0]['examples'] );
+		$this->assertSame( [ '№ 104' ], $body['groups'][0]['examples'], 'The order number the merchant knows, never the posting key.' );
 		$this->assertSame( [], $this->canceller->cancelled, 'A hand-made request cancels nothing either.' );
 	}
 
@@ -1181,18 +1181,81 @@ final class SiteOrdersProviderTest extends Label_Test_Case {
 		$this->assertSame( [ $this->account_id ], array_unique( $asked ) );
 	}
 
-	public function test_a_ready_label_document_is_handed_over_by_the_label_action(): void {
+	public function test_a_ready_label_document_of_the_order_alone_is_handed_over_by_the_label_action(): void {
 		$this->stock( false );
-		$document = $this->document( [ 'P-104', 'P-101' ] );
+		$document = $this->document( [ 'P-104' ] );
 
-		foreach ( [ 104, 101 ] as $order ) {
-			$body = Action_Response::apply( $this->definition(), $this->definition()->get_action( 'label' ), $this->provider()->apply( $this->context(), 'label', [ $this->row_id( $order ) ], [] ) );
+		$body = Action_Response::apply( $this->definition(), $this->definition()->get_action( 'label' ), $this->provider()->apply( $this->context(), 'label', [ $this->row_id( 104 ) ], [] ) );
 
-			$this->assertSame( $this->label_url( $document ), $body['download']['url'], 'One set covers every order it was made for.' );
-			$this->assertArrayNotHasKey( 'open', $body['download'], 'A PDF is downloaded as before.' );
+		$this->assertSame( $this->label_url( $document ), $body['download']['url'] );
+		$this->assertArrayNotHasKey( 'open', $body['download'], 'A PDF is downloaded as before.' );
+		$this->assertSame( [], $this->provider_calls(), 'Nothing is asked of the marketplace again.' );
+	}
+
+	public function test_a_batch_file_is_not_one_orders_label_so_a_polling_marketplace_is_asked_for_a_new_one(): void {
+		$this->stock( false );
+		$this->document( [ 'P-104', 'P-101' ] );
+
+		$body = Action_Response::apply( $this->definition(), $this->definition()->get_action( 'label' ), $this->provider()->apply( $this->context(), 'label', [ $this->row_id( 104 ) ], [] ) );
+
+		$this->assertSame( 'queued', $body['status'] );
+		$this->assertArrayNotHasKey( 'download', $body, 'The file of the whole batch is never handed over for one order.' );
+		$this->assertSame( [ [ 'request', [ 'P-104' ] ] ], $this->provider_calls() );
+	}
+
+	public function test_a_batch_file_is_not_one_orders_label_so_an_immediate_marketplace_makes_a_new_one(): void {
+		$this->stock( false );
+		$batch         = $this->document( [ 'P-104', 'P-101' ] );
+		$provider      = new Fake_Immediate_Label_Provider( $this->file_answer() );
+		$this->adapter = new Fake_Marketplace_Adapter( null, [ 'label_provider' => $provider, 'error_classifier' => $this->classifier ] );
+
+		$body = Action_Response::apply( $this->definition(), $this->definition()->get_action( 'label' ), $this->provider()->apply( $this->context(), 'label', [ $this->row_id( 104 ) ], [] ) );
+
+		$this->assertSame( 'done', $body['status'] );
+		$this->assertSame( $this->label_url( $batch + 1 ), $body['download']['url'] );
+		$this->assertSame( [ [ 'labels_now', [ 'P-104' ] ] ], $provider->calls );
+		$this->assertSame( [ 'P-104' ], $this->labels->document( $batch + 1 )['external_keys'] );
+	}
+
+	public function test_a_single_label_is_handed_over_whether_a_batch_holding_the_order_is_older_or_newer(): void {
+		$this->stock( false );
+		$this->document( [ 'P-103', 'P-104' ] );
+		$single = $this->document( [ 'P-103' ] );
+		$this->document( [ 'P-103', 'P-101' ] );
+
+		$body = Action_Response::apply( $this->definition(), $this->definition()->get_action( 'label' ), $this->provider()->apply( $this->context(), 'label', [ $this->row_id( 103 ) ], [] ) );
+
+		$this->assertSame( $this->label_url( $single ), $body['download']['url'] );
+		$this->assertSame( [], $this->provider_calls() );
+	}
+
+	public function test_a_single_label_behind_many_newer_batches_keeps_the_row_on_in_one_state_read(): void {
+		$this->stock( false );
+		$single = $this->document( [ 'P-103' ] );
+
+		for ( $i = 0; $i < 305; $i++ ) {
+			$this->document( [ 'P-103', 'B-' . $i ] );
 		}
 
-		$this->assertSame( [], $this->provider_calls(), 'Nothing is asked of the marketplace again.' );
+		$this->db->statements = [];
+		$actions              = $this->by_id( $this->list_body() )[ $this->row_id( 103 ) ]['actions'];
+
+		$this->assertSame( [ true, true ], array_column( $actions, 'enabled' ), 'The finished posting still has its own label to download.' );
+		$this->assertCount( 1, $this->document_reads(), 'One read for the page, not one per order.' );
+
+		$body = Action_Response::apply( $this->definition(), $this->definition()->get_action( 'label' ), $this->provider()->apply( $this->context(), 'label', [ $this->row_id( 103 ) ], [] ) );
+
+		$this->assertSame( $this->label_url( $single ), $body['download']['url'] );
+	}
+
+	public function test_a_finished_posting_with_only_a_batch_file_has_its_label_off_with_the_usual_reason(): void {
+		$this->stock( false );
+		$this->document( [ 'P-103', 'P-104' ] );
+
+		$actions = $this->by_id( $this->list_body() )[ $this->row_id( 103 ) ]['actions'];
+
+		$this->assertSame( [ true, false ], array_column( $actions, 'enabled' ) );
+		$this->assertSame( 'Отправление завершено — этикетка не нужна.', $actions[1]['reason'] );
 	}
 
 	public function test_stickers_answered_at_once_are_handed_over_by_the_same_click_as_a_page(): void {
@@ -1255,6 +1318,7 @@ final class SiteOrdersProviderTest extends Label_Test_Case {
 
 		$this->assertSame( 'queued', $body['status'] );
 		$this->assertSame( 2, $body['accepted'] );
+		$this->assertSame( 'Чтобы скачать файл, отметьте те же заказы и снова выберите «Этикетки».', $body['messages']['summary'] );
 		$this->assertCount( 1, $this->scheduler->actions );
 		$this->assertSame( [ [ 'request', [ 'P-104', 'P-101' ] ] ], $this->provider_calls() );
 
@@ -1271,10 +1335,18 @@ final class SiteOrdersProviderTest extends Label_Test_Case {
 		$this->assertSame( $this->label_url( $single + 1 ), $ready['download']['url'] );
 		$this->assertCount( 2, $this->provider_calls(), 'Only the initial request and its poll; reordered selections reuse the set.' );
 
+		$rows = $this->by_id( $this->list_body() );
+
 		foreach ( [ 101, 104 ] as $order ) {
-			$row = $this->provider()->apply( $this->context(), 'label', [ $this->row_id( $order ) ], [] );
-			$this->assertSame( $ready['download']['url'], $row['download']['url'] );
+			$this->assertSame( [], $rows[ $this->row_id( $order ) ]['activity']['processes'], 'The batch is done: the row no longer says it is being prepared.' );
 		}
+
+		$own = $this->provider()->apply( $this->context(), 'label', [ $this->row_id( 104 ) ], [] );
+		$this->assertSame( $this->label_url( $single ), $own['download']['url'], 'The older single label of the order, not the newer batch.' );
+
+		$new = $this->provider()->apply( $this->context(), 'label', [ $this->row_id( 101 ) ], [] );
+		$this->assertTrue( $new['queued'], 'Only the batch holds the order: a single label of its own is asked for.' );
+		$this->assertSame( [ 'request', [ 'P-101' ] ], $this->provider_calls()[2] );
 	}
 
 	public function test_bulk_labels_answered_immediately_replace_separate_labels_with_one_exact_document(): void {
@@ -1308,13 +1380,14 @@ final class SiteOrdersProviderTest extends Label_Test_Case {
 		$this->assertSame( [ 3, 1, 2 ], [ $plan['requested'], $plan['eligible'], $plan['skipped'] ] );
 		$row_reason = array_column( $this->by_id( $this->list_body() )[ $this->row_id( 101 ) ]['actions'], null, 'id' )['label']['reason'];
 		$this->assertSame( $row_reason, $plan['groups'][0]['reason'] );
-		$this->assertSame( [ 'P-101' ], $plan['groups'][0]['examples'] );
+		$this->assertSame( [ '№ 101' ], $plan['groups'][0]['examples'] );
 
 		$this->task( [ 'P-104' ] );
 		$body = $this->bulk_labels( [ 104, 101, 102 ] );
 		$this->assertSame( 'failed', $body['status'] );
 		$this->assertSame( [ 0, 3 ], [ $body['accepted'], $body['skipped'] ] );
 		$this->assertStringContainsString( 'уже готовятся', $body['groups'][0]['reason'] );
+		$this->assertSame( [ '№ 104' ], $body['groups'][0]['examples'], 'A preparing order is named like every other skipped one.' );
 		$this->assertSame( [], $this->provider_calls() );
 	}
 
@@ -1324,7 +1397,7 @@ final class SiteOrdersProviderTest extends Label_Test_Case {
 
 		$this->assertSame( 'queued', $body['status'] );
 		$this->assertSame( [ 2, 1, 1 ], [ $body['requested'], $body['accepted'], $body['skipped'] ] );
-		$this->assertSame( [ 'P-102' ], $body['groups'][0]['examples'] );
+		$this->assertSame( [ '№ 102' ], $body['groups'][0]['examples'] );
 		$this->assertSame( 'Отправление завершено — этикетка не нужна.', $body['groups'][0]['reason'] );
 		$this->assertSame( [ [ 'request', [ 'P-104' ] ] ], $this->provider_calls() );
 	}
@@ -1402,7 +1475,7 @@ final class SiteOrdersProviderTest extends Label_Test_Case {
 		$this->assertSame( 30, $body['skipped'] );
 		$this->assertCount( 1, $body['groups'] );
 		$this->assertSame( 30, $body['groups'][0]['count'] );
-		$this->assertSame( [ 'P-1000', 'P-1001', 'P-1002', 'P-1003', 'P-1004' ], $body['groups'][0]['examples'] );
+		$this->assertSame( [ '№ 1000', '№ 1001', '№ 1002', '№ 1003', '№ 1004' ], $body['groups'][0]['examples'] );
 		$this->assertSame( 'Отправление завершено — этикетка не нужна.', $body['groups'][0]['reason'] );
 		$this->assertSame( [], $this->provider_calls() );
 	}
@@ -1675,7 +1748,7 @@ final class SiteOrdersProviderTest extends Label_Test_Case {
 		$this->assertSame( [ 0, 1 ], [ $plan['eligible'], $plan['skipped'] ] );
 		$this->assertSame( 'failed', $body['status'] );
 		$this->assertSame( 1, $body['skipped'] );
-		$this->assertSame( [ 'P-104' ], $body['groups'][0]['examples'] );
+		$this->assertSame( [ '№ 104' ], $body['groups'][0]['examples'], 'The order number the merchant knows, never the posting key.' );
 		$this->assertSame( [], $this->provider_calls(), 'The marketplace is not asked twice.' );
 	}
 
@@ -1868,7 +1941,7 @@ final class SiteOrdersProviderTest extends Label_Test_Case {
 		$this->assertTrue( $open['can_apply'] );
 		$this->assertSame( [ 1, 1, 0 ], [ $open['requested'], $open['eligible'], $open['skipped'] ] );
 		$this->assertFalse( $finished['can_apply'] );
-		$this->assertSame( [ 'P-103' ], $finished['groups'][0]['examples'] );
+		$this->assertSame( [ '№ 103' ], $finished['groups'][0]['examples'] );
 		$this->assertSame( [], $this->canceller->cancelled, 'A preview cancels nothing.' );
 	}
 

@@ -21,9 +21,12 @@ defined( 'ABSPATH' ) || exit;
  * Only the recent past is read, and only the documents and tasks that name one of the asked posting numbers: a busy account's own
  * newest rows say nothing about the page on screen. A document is kept {@see Wpdb_Label_Store::KEEP_DAYS} days and a task that is
  * still open after a day is expired, so older rows are either gone or not news. The read is bounded ({@see self::LIMIT} rows of each)
- * and never calls the marketplace. An exact-set download can walk older batches of documents until its set is found.
+ * and never calls the marketplace. A download can walk older batches of documents until its exact set is found.
  *
- * The state of a posting number is `document_id` (the newest ready document that covers it, 0 for none), `open_task` (the id of the
+ * A document counts only for precisely the set it was made for: one order's label is a document of that order alone, never a
+ * file of a batch that also holds it (since 2.1.51). A batch file is downloaded by asking for the same set again.
+ *
+ * The state of a posting number is `document_id` (the newest ready document of that number alone, 0 for none), `open_task` (the id of the
  * label task that is being made now, 0 for none) and `failure` (what the merchant is told when the newest task for it ended without
  * a document, empty for none).
  *
@@ -116,6 +119,7 @@ final class Site_Orders_Labels {
 	 * The state of each posting number: the state of a number nobody made labels for is all empty.
 	 *
 	 * @since 2.1.5
+	 * @since 2.1.51 `document_id` is a document of that number alone; a batch file that also holds it does not count.
 	 *
 	 * @param int      $account_id Account.
 	 * @param string[] $keys       Posting numbers.
@@ -129,11 +133,11 @@ final class Site_Orders_Labels {
 			$states[ $key ] = self::none();
 		}
 
-		foreach ( $this->recent_documents( $account_id, $keys ) as $document ) {
-			foreach ( array_intersect_key( array_flip( $document['keys'] ), $wanted ) as $key => $unused ) {
-				if ( 0 === $states[ $key ]['document_id'] ) {
-					$states[ $key ]['document_id'] = $document['id'];
-				}
+		foreach ( $this->recent_documents( $account_id, $this->singles( $keys ) ) as $document ) {
+			$key = $document['keys'][0] ?? '';
+
+			if ( isset( $wanted[ $key ] ) && 0 === $states[ $key ]['document_id'] ) {
+				$states[ $key ]['document_id'] = $document['id'];
 			}
 		}
 
@@ -187,33 +191,30 @@ final class Site_Orders_Labels {
 	}
 
 	/**
-	 * The newest ready document that covers every one of the posting numbers.
+	 * The newest ready document made for precisely these posting numbers, in any order.
 	 *
 	 * @since 2.1.5
-	 * @since 2.1.50 Can require an exact set for a bulk download.
+	 * @since 2.1.51 Only a document of exactly this set counts: a batch that also holds other numbers is not one order's label.
 	 *
 	 * @param int      $account_id Account.
 	 * @param string[] $keys       Posting numbers.
-	 * @param bool     $exact      Require precisely this set (since 2.1.50); row actions may use a document covering more orders.
 	 * @return int Document id; 0 when there is none.
 	 */
-	public function covering( int $account_id, array $keys, bool $exact = false ): int {
+	public function covering( int $account_id, array $keys ): int {
 		$before = 0;
 
 		do {
-			$documents = $this->recent_documents( $account_id, $keys, $exact, $before );
+			$documents = $this->recent_documents( $account_id, $this->naming( 'external_keys', $keys, true ), $before );
 
 			foreach ( $documents as $document ) {
-				$covers = [] === array_diff( $keys, $document['keys'] );
-				$same   = [] === array_diff( $document['keys'], $keys );
 				$before = $document['id'];
 
-				if ( $covers && ( ! $exact || $same ) ) {
+				if ( [] === array_diff( $keys, $document['keys'] ) && [] === array_diff( $document['keys'], $keys ) ) {
 					return $document['id'];
 				}
 			}
 
-			$more = $exact && count( $documents ) === self::LIMIT;
+			$more = count( $documents ) === self::LIMIT;
 		} while ( $more );
 
 		return 0;
@@ -295,21 +296,20 @@ final class Site_Orders_Labels {
 	}
 
 	/**
-	 * Ready documents in the account's current format, newest first. An exact-set lookup requires every key in SQL, so newer
-	 * single labels cannot bury its document. If full supersets fill the batch, covering() continues before its last id.
+	 * Ready documents in the account's current format that match a `WHERE` part, newest first. A set lookup requires every key in
+	 * SQL, so newer single labels cannot bury its document; if full supersets fill the batch, covering() continues before its last
+	 * id. A state lookup asks for single-number documents only, so newer batches cannot bury a single label.
 	 *
-	 * @param int      $account_id Account.
-	 * @param string[] $keys       Posting numbers.
-	 * @param bool     $all        Require every key, instead of any key.
-	 * @param int      $before     Read older documents; 0 starts at the newest.
+	 * @param int                             $account_id Account.
+	 * @param array{sql:string,args:string[]} $names      From naming() or singles(); empty `args` read nothing.
+	 * @param int                             $before     Read older documents; 0 starts at the newest.
 	 * @return array<int,array{id:int,keys:string[]}>
 	 */
-	private function recent_documents( int $account_id, array $keys, bool $all = false, int $before = 0 ): array {
-		if ( [] === $keys ) {
+	private function recent_documents( int $account_id, array $names, int $before = 0 ): array {
+		if ( [] === $names['args'] ) {
 			return [];
 		}
 
-		$names  = $this->naming( 'external_keys', $keys, $all );
 		$suffix = null === $this->format_of ? '' : Wpdb_Label_Store::format_suffix( (string) call_user_func( $this->format_of, $account_id ) );
 		$older  = $before > 0 ? ' AND document_id < %d' : '';
 		$rows   = $this->db->get_results(
@@ -395,6 +395,26 @@ final class Site_Orders_Labels {
 
 		return [
 			'sql'  => implode( $all ? ' AND ' : ' OR ', array_fill( 0, count( $args ), $column . ' LIKE %s' ) ),
+			'args' => $args,
+		];
+	}
+
+	/**
+	 * The `WHERE` part that finds the documents made for one of the keys alone: the stored list is compared whole, as the store
+	 * wrote it ({@see Wpdb_Label_Store::add_document()}).
+	 *
+	 * @param string[] $keys Posting numbers.
+	 * @return array{sql:string,args:string[]}
+	 */
+	private function singles( array $keys ): array {
+		$args = [];
+
+		foreach ( $keys as $key ) {
+			$args[] = (string) wp_json_encode( [ (string) $key ] );
+		}
+
+		return [
+			'sql'  => 'external_keys IN (' . implode( ', ', array_fill( 0, count( $args ), '%s' ) ) . ')',
 			'args' => $args,
 		];
 	}

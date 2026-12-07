@@ -439,13 +439,16 @@ final class Site_Orders_Seller {
 	}
 
 	/**
-	 * «№ 123: Футболка, M» — the order the merchant sees and the goods.
+	 * «№ 123: Футболка, M» — the order the merchant sees and the goods. The label and cancellation dialogs name their orders the
+	 * same way, also for an adapter without seller actions.
+	 *
+	 * @since 2.1.51 Public.
 	 *
 	 * @param \WC_Order $order Order.
 	 * @param string    $unit  Goods; empty for the whole order.
 	 * @return string
 	 */
-	private static function example( \WC_Order $order, string $unit ): string {
+	public static function example( \WC_Order $order, string $unit = '' ): string {
 		$text = '№ ' . $order->get_order_number() . ( '' === $unit ? '' : ': ' . $unit );
 
 		return mb_substr( $text, 0, Action_Response::MAX_SHORT_LENGTH );
