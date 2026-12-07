@@ -322,10 +322,49 @@ final class SellerActionOrderScreenTest extends TestCase {
 
 		$answer = $this->call( 'handle_run' );
 
-		$this->assertSame( [ 'Футболка, M №2 — В статусе «Статус deliver» это действие недоступно.' ], $answer->data['lines'] );
+		$this->assertSame( [ 'Ничего не выполнено: причины перечислены ниже.', [ 'Футболка, M №2 — В статусе «Статус deliver» это действие недоступно.' ] ], [ $answer->data['message'], $answer->data['lines'] ] );
 		$this->assertFalse( $answer->data['changed'] );
 		$this->assertSame( [], $this->adapter->calls );
 		$this->assertSame( [], $this->adapter->checked );
+	}
+
+	public function test_units_the_order_could_not_take_are_listed_under_a_done_answer(): void {
+		unset( $_POST['unit'] );
+		$_POST['seller_action'] = 'receive';
+		$_POST['fields']        = [];
+
+		$answer = $this->call( 'handle_run' );
+
+		$this->assertSame( [ 'u-2' ], Fake_Seller_Adapter::unit_ids( $this->adapter->calls[0] ), 'Only the unit that takes the action is sent.' );
+		$this->assertSame(
+			[ 'Готово.', [ 'Футболка, M №1 — В статусе «Статус confirm» это действие недоступно.' ], true ],
+			[ $answer->data['message'], $answer->data['lines'], $answer->data['changed'] ],
+			'Nothing was refused, so the run is done and the unit the status kept out is listed below it, not under «partially» (#2284).'
+		);
+	}
+
+	public function test_a_refused_unit_among_the_done_ones_keeps_the_partial_answer(): void {
+		unset( $_POST['unit'] );
+		$_POST['seller_action']         = 'receive';
+		$_POST['fields']                = [];
+		$this->units[]                  = [ 'u-3', 'Худи, L', 'deliver' ];
+		$this->adapter->refusals['u-2'] = 'Покупатель уже отменил заказ.';
+
+		$answer = $this->call( 'handle_run' );
+
+		$this->assertSame( [ 'u-2', 'u-3' ], Fake_Seller_Adapter::unit_ids( $this->adapter->calls[0] ) );
+		$this->assertSame(
+			[
+				'Выполнено частично: причины перечислены ниже.',
+				[
+					'Футболка, M №2 — Покупатель уже отменил заказ.',
+					'Футболка, M №1 — В статусе «Статус confirm» это действие недоступно.',
+				],
+				true,
+			],
+			[ $answer->data['message'], $answer->data['lines'], $answer->data['changed'] ],
+			'A real refusal among the done units stays «partially» (#2284).'
+		);
 	}
 
 	public function test_an_empty_required_code_and_a_control_character_are_field_errors_before_any_call(): void {

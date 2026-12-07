@@ -149,13 +149,18 @@ final class Seller_Action_Ajax {
 	 * What the dialog shows after a run: the outcome in a sentence, a line for every unit that was not done, and whether the
 	 * page should be read again.
 	 *
+	 * The sentence follows the same rule as {@see \Woodev\Framework\Admin\Records\Action_Response::status()}: a run that
+	 * refused nothing is done and the units it could not take stay listed below the sentence — «partially» is only for real
+	 * refusals.
+	 *
 	 * @param Seller_Action_Report $report Report.
 	 * @return array{message:string,lines:string[],changed:bool}
 	 */
 	private static function answer( Seller_Action_Report $report ): array {
-		$lines = [];
+		$lines  = [];
+		$failed = $report->failed();
 
-		foreach ( $report->failed() as $result ) {
+		foreach ( $failed as $result ) {
 			$lines[] = $result->target()->unit()->label() . ' — ' . $result->reason();
 		}
 
@@ -165,7 +170,7 @@ final class Seller_Action_Ajax {
 
 		$done = count( $report->done() );
 
-		if ( [] === $lines ) {
+		if ( [] === $failed && ( [] === $lines || $done > 0 ) ) {
 			$message = __( 'Готово.', 'woodev-plugin-framework' );
 		} elseif ( $done > 0 ) {
 			$message = __( 'Выполнено частично: причины перечислены ниже.', 'woodev-plugin-framework' );
