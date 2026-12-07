@@ -47,7 +47,6 @@ final class List_Definition {
 						'id'        => 'actions',
 						'label'     => __( 'Действия', 'woodev-plugin-framework' ),
 						'cell_type' => 'actions',
-						'required'  => true,
 					],
 				]
 			),

@@ -8,7 +8,7 @@
  */
 
 import '@testing-library/jest-dom';
-import { render } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { fixtureDefinition, fixtureRow } from '../../src/admin-records/testing/fixture';
 import { SELECT_COLUMN, buildHeaders, buildLines, nameColumnIndex, type TableModelInput } from '../../src/admin-records/table-model';
@@ -186,6 +186,21 @@ describe( 'a heading with a «?»', () => {
 
 		return { ...base, columns } as Definition;
 	}
+
+	test( 'the menu has only the name; table help stays focusable outside the hidden sort label', async () => {
+		const header = buildHeaders( input( withHelp(), ready( [] ) ) ).find( ( entry ) => entry.key === 'stock' )!;
+		const { container } = render( <>
+			<div role="menuitemcheckbox">{ header.label }</div>
+			<table><thead><tr><th><button><span aria-hidden="true">{ header.label }</span></button></th></tr></thead></table>
+		</> );
+		expect( screen.getByRole( 'menuitemcheckbox' ).textContent ).toBe( 'Остаток' );
+		const help = screen.getByRole( 'img', { name: 'Подсказка к столбцу.' } );
+		expect( help ).toHaveAttribute( 'tabindex', '0' );
+		expect( help.parentElement ).toBe( container.querySelector( 'th' ) );
+		await act( async () => { fireEvent.focus( help ); } );
+		expect( screen.getByText( 'Подсказка к столбцу.' ) ).toBeVisible();
+		fireEvent.blur( help );
+	} );
 
 	test( 'a sortable one gives WooCommerce its name for the hidden «Sort by» sentence (#2274)', () => {
 		const headers = buildHeaders( input( withHelp(), ready( [] ) ) );

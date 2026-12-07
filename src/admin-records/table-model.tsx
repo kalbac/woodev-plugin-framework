@@ -12,7 +12,7 @@
 
 import type { ReactNode } from 'react';
 import { Button, Popover, Spinner } from '@wordpress/components';
-import { useState } from '@wordpress/element';
+import { createPortal, useLayoutEffect, useState } from '@wordpress/element';
 import { busyLabel, isRowBusy, waitingLine } from './activity/busy';
 import { cellText, renderCell } from './cells';
 import { MESSAGE_KEYS, fillMessage, firstMessage, joinLabel, message } from './messages';
@@ -384,10 +384,18 @@ function HelpMark( { help }: { help: string } ) {
  * @param help  PHP's sentence.
  */
 export function HeadingWithHelp( { label, help }: { label: string; help: string } ) {
+	const [ labelNode, setLabelNode ] = useState< HTMLSpanElement | null >( null );
+	const [ heading, setHeading ] = useState< HTMLTableCellElement | null >( null );
+
+	useLayoutEffect( () => {
+		setHeading( labelNode?.closest( 'th' ) ?? null );
+	}, [ labelNode ] );
+
+	// WooCommerce reuses the label in its column menu. Keep the help in the table cell, outside its sort button and aria-hidden label.
 	return (
-		<span className="woodev-records__heading">
+		<span ref={ setLabelNode } className="woodev-records__heading">
 			{ label }
-			<HelpMark help={ help } />
+			{ heading && createPortal( <HelpMark help={ help } />, heading ) }
 		</span>
 	);
 }

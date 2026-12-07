@@ -548,9 +548,9 @@ describe( 'the polish of s237', () => {
 		render( <Page /> );
 		await screen.findByRole( 'table', { name: 'Товары' } );
 
-		// The fake card does not draw its headers: draw the label the shell handed it.
+		// The fake card does not draw its headers: draw the label in a table header.
 		const header = cardProps.at( -1 )?.headers.find( ( entry ) => entry.key === base.columns[ 0 ].id );
-		render( <div>{ header?.label }</div> );
+		render( <table><thead><tr><th>{ header?.label }</th></tr></thead></table> );
 
 		expect( screen.getByRole( 'img', { name: 'Остаток на сайте / на маркетплейсе.' } ) ).toHaveTextContent( '?' );
 	} );
@@ -564,10 +564,10 @@ describe( 'the polish of s237', () => {
 		render( <Page /> );
 		await screen.findByRole( 'table', { name: 'Товары' } );
 
-		// A sortable heading is a button: the «?» lives inside it, as in WooCommerce's table.
+		// WooCommerce wraps the sortable label in a button and hides it when screenReaderLabel is set.
 		const header = cardProps.at( -1 )?.headers.find( ( entry ) => entry.key === base.columns[ 0 ].id );
 		const sort = jest.fn();
-		render( <button type="button" onClick={ sort }>{ header?.label }</button> );
+		render( <table><thead><tr><th><button type="button" onClick={ sort }><span aria-hidden="true">{ header?.label }</span></button></th></tr></thead></table> );
 		const mark = screen.getByRole( 'img', { name: 'Остаток на сайте / на маркетплейсе.' } );
 		const sentence = () => screen.queryByText( 'Остаток на сайте / на маркетплейсе.' );
 
