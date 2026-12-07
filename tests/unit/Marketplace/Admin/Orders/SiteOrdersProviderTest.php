@@ -1318,7 +1318,8 @@ final class SiteOrdersProviderTest extends Label_Test_Case {
 
 		$this->assertSame( 'queued', $body['status'] );
 		$this->assertSame( 2, $body['accepted'] );
-		$this->assertSame( 'Чтобы скачать файл, отметьте те же заказы и снова выберите «Этикетки».', $body['messages']['summary'] );
+		$this->assertSame( 'Этикетки запрошены у маркетплейса. Когда они будут готовы, отметьте те же заказы и снова выберите «Этикетки».', $body['messages']['action_status_queued'], 'The bulk wording replaces the row one, never beside it.' );
+		$this->assertArrayNotHasKey( 'summary', $body['messages'] );
 		$this->assertCount( 1, $this->scheduler->actions );
 		$this->assertSame( [ [ 'request', [ 'P-104', 'P-101' ] ] ], $this->provider_calls() );
 
@@ -1490,7 +1491,7 @@ final class SiteOrdersProviderTest extends Label_Test_Case {
 
 		$this->db->statements = [];
 
-		$this->assertSame( $document, $this->labels_part()->covering( $this->account_id, array_reverse( $keys ), true ) );
+		$this->assertSame( $document, $this->labels_part()->covering( $this->account_id, array_reverse( $keys ) ) );
 		$this->assertCount( 1, $this->db->statements, 'One SQL read with every required key, not one read per key.' );
 	}
 
@@ -1504,7 +1505,7 @@ final class SiteOrdersProviderTest extends Label_Test_Case {
 
 		$this->db->statements = [];
 
-		$this->assertSame( $document, $this->labels_part()->covering( $this->account_id, $keys, true ) );
+		$this->assertSame( $document, $this->labels_part()->covering( $this->account_id, $keys ) );
 		$this->assertCount( 2, $this->db->statements, 'The second bounded read continues before the last id of the first batch.' );
 	}
 
@@ -1516,9 +1517,9 @@ final class SiteOrdersProviderTest extends Label_Test_Case {
 		$document = $this->labels->add_document( $this->account_id, null, $keys, 'application/pdf' . Wpdb_Label_Store::format_suffix( $provider->format ), self::PDF );
 		$this->labels->add_document( $this->account_id, null, $keys, 'application/pdf' . Wpdb_Label_Store::format_suffix( 'pdf-a4' ), self::PDF );
 
-		$this->assertSame( $document, $labels->covering( $this->account_id, $keys, true ), 'The newer document in another format is ignored.' );
+		$this->assertSame( $document, $labels->covering( $this->account_id, $keys ), 'The newer document in another format is ignored.' );
 		$provider->format = 'png-40x30';
-		$this->assertSame( 0, $labels->covering( $this->account_id, $keys, true ), 'No format-mismatched document is handed over.' );
+		$this->assertSame( 0, $labels->covering( $this->account_id, $keys ), 'No format-mismatched document is handed over.' );
 	}
 
 	public function test_bulk_labels_preserve_licence_limits_and_every_orders_authorisation(): void {

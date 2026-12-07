@@ -1150,7 +1150,7 @@ final class Site_Orders_Provider implements Records_Provider, Provides_Field_Opt
 
 		return $result + [
 			'queued'   => true,
-			'messages' => [ 'summary' => __( 'Чтобы скачать файл, отметьте те же заказы и снова выберите «Этикетки».', 'woodev-plugin-framework' ) ],
+			'messages' => [ 'action_status_queued' => __( 'Этикетки запрошены у маркетплейса. Когда они будут готовы, отметьте те же заказы и снова выберите «Этикетки».', 'woodev-plugin-framework' ) ],
 		];
 	}
 
