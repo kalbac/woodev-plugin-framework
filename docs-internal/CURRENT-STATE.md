@@ -278,8 +278,6 @@ Pages, source Actions; `docs.yml` builds every PR touching `website/**` and depl
 against 2.0.x and critic-checked; the framework version is read from `Woodev_Plugin::VERSION` at build time. Rules:
 `DOCS-SCHEMA.md` → "Public docs". Code/docblock discrepancies found while writing: #1316 (closed).
 
-#2282: column-menu fix — [worker notes](sessions/s246-2282.md); awaiting PR review.
-
 ## Next Actions
 
 **Next:** use `next-session-prompt.md` for the current handoff and GitHub Project №6 for open work and priorities.
