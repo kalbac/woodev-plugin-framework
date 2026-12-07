@@ -226,7 +226,8 @@ final class Order_Screen_Module {
 		$table_url = rest_url( \Woodev_REST_V1_Registrar::ROUTE_NAMESPACE . '/admin/records/' . $plugin->get_id() . '/' . Site_Orders_Provider::TABLE );
 
 		$schema = new Schema( $adapter->id() );
-		// Only `covering()` is used: the labels part is the table's own reader of stored documents, so the button and the table agree.
+		// Only `covering()` is used: the labels part is the table's own reader of stored documents, so the button and the table agree
+		// that one order's label is a document of that order alone.
 		$labels = new Site_Orders_Labels(
 			$db,
 			$schema->table_name( 'tasks', $db->prefix ),

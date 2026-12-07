@@ -147,4 +147,76 @@ describe( 'order label button', () => {
 
 		expect( status().textContent ).toBe( 'Preparing' );
 	} );
+
+	/**
+	 * A fake table: the activity says «being made» while `state.blocked`; the label action answers with `state.answer()`.
+	 *
+	 * @param {Object} state The table's state, changed by the test.
+	 */
+	function table( state ) {
+		global.fetch = jest.fn( ( url ) => {
+			const answer = url.endsWith( '/activity' )
+				? { rows: [ { activity: { blocked_actions: state.blocked ? [ 'label' ] : [], processes: [] } } ] }
+				: state.answer();
+
+			return Promise.resolve( { ok: true, json: () => Promise.resolve( answer ) } );
+		} );
+	}
+
+	const requests = () => global.fetch.mock.calls.filter( ( [ url ] ) => url.endsWith( '/actions/label' ) );
+
+	test( 'a wait that began when the page opened never asks for a label: it turns the button on', async () => {
+		jest.useFakeTimers();
+		document.body.innerHTML = BUTTON;
+		const state = { blocked: true, answer: () => ( { status: 'queued' } ) };
+		table( state );
+
+		jest.isolateModules( () => require( SCRIPT ) );
+		await jest.advanceTimersByTimeAsync( 0 );
+		expect( status().textContent ).toBe( 'Preparing' );
+
+		state.blocked = false;
+		await jest.advanceTimersByTimeAsync( 3000 );
+
+		expect( requests() ).toHaveLength( 0 );
+		expect( status().textContent ).toBe( '' );
+		expect( document.querySelector( '.woodev-mp-label' ).getAttribute( 'aria-disabled' ) ).toBe( 'false' );
+		jest.useRealTimers();
+	} );
+
+	test( 'a click that met a batch asks for the own label once the batch is done and waits for it too', async () => {
+		jest.useFakeTimers();
+		document.body.innerHTML = BUTTON;
+		const answers = [
+			{ status: 'failed', groups: [ { kind: 'skipped', reason: 'Already being made.' } ] },
+			{ status: 'queued' },
+			{ download: { url: '/wp-admin/admin-post.php?document_id=9', filename: '', origins: [] } },
+		];
+		const state = { blocked: false, answer: () => answers.shift() };
+		table( state );
+
+		jest.isolateModules( () => require( SCRIPT ) );
+		await jest.advanceTimersByTimeAsync( 0 );
+
+		state.blocked = true; // The batch is being made when the merchant clicks.
+		document.querySelector( '.woodev-mp-label' ).click();
+		await jest.advanceTimersByTimeAsync( 0 );
+		expect( status().textContent ).toBe( 'Preparing' );
+
+		state.blocked = false; // The batch is done: the own label is asked for and queued.
+		await jest.advanceTimersByTimeAsync( 3000 );
+		expect( requests() ).toHaveLength( 2 );
+
+		state.blocked = true;
+		await jest.advanceTimersByTimeAsync( 0 );
+		expect( status().textContent ).toBe( 'Preparing' );
+
+		state.blocked = false; // The own label is ready.
+		await jest.advanceTimersByTimeAsync( 3000 );
+
+		expect( requests() ).toHaveLength( 3 );
+		expect( clicked ).toEqual( [ '/wp-admin/admin-post.php?document_id=9' ] );
+		expect( document.querySelector( '.woodev-mp-label' ).getAttribute( 'aria-disabled' ) ).toBe( 'false' );
+		jest.useRealTimers();
+	} );
 } );

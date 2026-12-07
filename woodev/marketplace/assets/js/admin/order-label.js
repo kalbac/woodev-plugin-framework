@@ -3,8 +3,9 @@
  *
  * It asks nothing the «Заказы маркетплейсов» table does not: the `label` row action and the activity read of the table's own records
  * routes (`data-url`), with the REST nonce. The table answers with the ready labels, or queues the label and says so; then the button
- * waits on the activity read until the marketplace has made it and asks for the file again. Nothing is asked of the marketplace
- * more than once per click. A file is saved at once; a page to print (`download.open`) gets a link beside the button, which opens
+ * waits on the activity read until the marketplace has made it and asks for the file again. Only a click asks: a wait that began
+ * when the page opened (a batch with this order, say) ends by turning the button on. A click that met such a batch asks for the
+ * order's own label once the batch is done and waits for it too, within the same limit. A file is saved at once; a page to print (`download.open`) gets a link beside the button, which opens
  * it in a new tab. Plain DOM calls only (`textContent`, never `innerHTML`).
  */
 ( function () {
@@ -167,7 +168,8 @@
 			}
 		}
 
-		function wait( tries ) {
+		// Waits until the label is no longer being made, then hands over to `done( tries )`.
+		function wait( tries, done ) {
 			say( text( 'preparing' ) );
 			setOff( true, text( 'preparing' ) );
 			running = true;
@@ -175,7 +177,7 @@
 			window.setTimeout( function () {
 				activity().then( function ( state ) {
 					if ( state.blocked && tries < POLL_LIMIT ) {
-						wait( tries + 1 );
+						wait( tries + 1, done );
 					} else if ( state.blocked ) {
 						say( text( 'waiting' ) );
 						finish();
@@ -183,15 +185,32 @@
 						say( state.failure );
 						finish();
 					} else {
-						request().then( function ( reply ) {
-							handle( reply, function () {
-								say( text( 'waiting' ) );
-								finish();
-							} );
-						} ).catch( fail );
+						done( tries );
 					}
 				} ).catch( fail );
 			}, POLL_MS );
+		}
+
+		// Asks for the label after a wait the merchant's click began. A label queued now (the batch the click met is done, so the
+		// order's own label is asked for) is waited for once more; a second queue tells the merchant to come back.
+		function fetchAfterWait( tries, again ) {
+			request().then( function ( reply ) {
+				handle( reply, function () {
+					if ( again ) {
+						wait( tries, function ( left ) {
+							fetchAfterWait( left, false );
+						} );
+					} else {
+						say( text( 'waiting' ) );
+						finish();
+					}
+				} );
+			} ).catch( fail );
+		}
+
+		function ready() {
+			say( '' );
+			finish();
 		}
 
 		function fail( error ) {
@@ -208,16 +227,19 @@
 			say( '' );
 			request().then( function ( reply ) {
 				handle( reply, function () {
-					wait( 0 );
+					wait( 0, function ( tries ) {
+						fetchAfterWait( tries, true );
+					} );
 				} );
 			} ).catch( fail );
 		} );
 
-		// A label that is already being made when the page opens: off, with the table's own sentence, until it is ready.
+		// A label that is already being made when the page opens: off, with the table's own sentence, until it is ready. Nothing is
+		// asked then: the button comes back on, and the merchant's click asks.
 		if ( 'false' === button.getAttribute( 'aria-disabled' ) ) {
 			activity().then( function ( state ) {
 				if ( state.blocked ) {
-					wait( 0 );
+					wait( 0, ready );
 				}
 			} ).catch( function () {} );
 		}

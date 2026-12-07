@@ -226,7 +226,7 @@ final class Site_Orders_Rows {
 	 * @param \WC_Order                                              $order      Its WooCommerce order.
 	 * @param array<string,mixed>                                    $activity   Activity of the row.
 	 * @param string                                                 $write_refusal Why the account cannot write to the marketplace (since 2.1.17); empty when it can.
-	 * @param bool                                                   $label_stored  Whether a ready label document already covers the posting (since 2.1.17): its download is a read, so the label action stays on.
+	 * @param bool                                                   $label_stored  Whether a ready label of this posting alone is stored (since 2.1.17; a batch file does not count since 2.1.51): its download is a read, so the label action stays on.
 	 * @param array<int,array{id:string,enabled:bool,reason:string}> $seller_actions The states of the order's seller actions (since 2.1.27).
 	 * @param bool                                                   $bulk          Whether the table has bulk actions (since 2.1.27): the row of an order the user may edit can then be ticked.
 	 * @param bool                                                   $has_units     Whether the row can be opened into the order's units (since 2.1.28).
@@ -410,7 +410,7 @@ final class Site_Orders_Rows {
 	 * @param bool                $editable      Whether the user may edit the order.
 	 * @param string              $url           Edit address; empty without the right.
 	 * @param string              $write_refusal Why the account cannot write to the marketplace; empty when it can.
-	 * @param bool                $label_stored  Whether a ready label document already covers the posting.
+	 * @param bool                $label_stored  Whether a ready label of this posting alone is stored.
 	 * @return array<int,array<string,mixed>>
 	 */
 	private function actions( array $item, \WC_Order $order, bool $editable, string $url, string $write_refusal, bool $label_stored ): array {
@@ -435,7 +435,7 @@ final class Site_Orders_Rows {
 	 * @param bool                $editable      Whether the user may edit the order.
 	 * @param string              $url           Edit address.
 	 * @param string              $write_refusal Why the account cannot write to the marketplace; empty when it can.
-	 * @param bool                $label_stored  Whether a ready label document already covers the posting.
+	 * @param bool                $label_stored  Whether a ready label of this posting alone is stored.
 	 * @return array<string,mixed>
 	 */
 	private function action( string $id, array $item, \WC_Order $order, bool $editable, string $url, string $write_refusal, bool $label_stored ): array {
@@ -501,7 +501,7 @@ final class Site_Orders_Rows {
 	 * @param array<string,mixed> $item          The registry item.
 	 * @param \WC_Order           $order         Order.
 	 * @param string              $write_refusal Why the account cannot write to the marketplace; empty when it can.
-	 * @param bool                $label_stored  Whether a ready label document already covers the posting.
+	 * @param bool                $label_stored  Whether a ready label of this posting alone is stored.
 	 * @return string The sentence for the merchant; empty when the action is on.
 	 */
 	private function unavailable_reason( string $id, array $item, \WC_Order $order, string $write_refusal, bool $label_stored ): string {

@@ -13,11 +13,20 @@ use Brain\Monkey\Functions;
 use Mockery;
 use Woodev\Framework\Marketplace\Account\Credential_Fields;
 use Woodev\Framework\Marketplace\Account\Secret_Cipher;
+use Woodev\Framework\Marketplace\Admin\Menu;
+use Woodev\Framework\Marketplace\Admin\Order\Label_Button;
 use Woodev\Framework\Marketplace\Admin\Order\Order_Screen_Module;
+use Woodev\Framework\Marketplace\Admin\Page;
+use Woodev\Framework\Marketplace\Admin\Shared\Label_Availability;
+use Woodev\Framework\Marketplace\Admin\Shared\Posting_Action_Gate;
 use Woodev\Framework\Marketplace\Admin\Order\Seller_Actions;
 use Woodev\Framework\Marketplace\Capabilities\Marketplace_Adapter;
 use Woodev\Framework\Marketplace\Data\Wpdb_Account_Store;
+use Woodev\Framework\Marketplace\Data\Wpdb_Label_Store;
 use Woodev\Framework\Marketplace\Marketplace_Plugin;
+use Woodev\Framework\Marketplace\Orders\Order_Registry;
+use Woodev\Tests\Unit\Marketplace\Data\Support\Sqlite_Tables;
+use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace\Fake_Label_Provider;
 use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace\Fake_Order_Meta;
 use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace\Fake_Settings_Descriptor;
 use Woodev\Tests\Unit\Marketplace\Support\Sqlite_Wpdb;
@@ -68,6 +77,70 @@ final class OrderScreenModuleTest extends TestCase {
 		$accounts = new Wpdb_Account_Store( $db, 'wp_woodev_fake_accounts', new Secret_Cipher( 'test-salt' ), 'fake', new Credential_Fields( 'cabinet_ref', [ 'api_token' ] ) );
 
 		Order_Screen_Module::register( $this->plugin( Seller_Actions::class ), $db, $accounts );
+	}
+
+	public function test_the_label_button_downloads_only_a_document_of_this_posting_alone(): void {
+		Functions\when( 'rest_url' )->returnArg();
+		Functions\when( 'admin_url' )->returnArg();
+		Functions\when( 'add_query_arg' )->justReturn( 'admin.php?page=wc-admin' );
+
+		$db = new Sqlite_Wpdb();
+		Sqlite_Tables::install( $db );
+		$store  = new Wpdb_Label_Store( $db, Sqlite_Tables::table( 'tasks' ), Sqlite_Tables::table( 'documents' ) );
+		$stored = $this->label_stored( $db );
+
+		$store->add_document( 7, null, [ 'P-1', 'P-2' ], 'application/pdf', 'pdf' );
+		$this->assertFalse( $stored( 7, 'P-1' ), 'A batch file is not the label of one of its orders: the button asks for a new one.' );
+
+		$store->add_document( 7, null, [ 'P-1' ], 'application/pdf', 'pdf' );
+		$store->add_document( 7, null, [ 'P-1', 'P-3' ], 'application/pdf', 'pdf' );
+		$this->assertTrue( $stored( 7, 'P-1' ), 'The single label counts, also behind a newer batch.' );
+		$this->assertFalse( $stored( 7, 'P-3' ) );
+	}
+
+	/**
+	 * The module's own «is a label stored» answer of the order screen button.
+	 *
+	 * @param Sqlite_Wpdb $db Database with the fake marketplace's tables.
+	 * @return callable `function ( int $account_id, string $external_key ): bool`.
+	 */
+	private function label_stored( Sqlite_Wpdb $db ): callable {
+		$adapter = Mockery::mock( Marketplace_Adapter::class );
+		$adapter->shouldReceive( 'id' )->andReturn( Sqlite_Tables::MARKETPLACE_ID );
+		$adapter->shouldReceive( 'label_provider' )->andReturn( new Fake_Label_Provider() );
+		$adapter->shouldReceive( 'supports' )->andReturn( true );
+
+		$plugin = Mockery::mock( Marketplace_Plugin::class );
+		$plugin->shouldReceive( 'get_marketplace_admin_menu' )->andReturn(
+			new Menu( 'fake-seller', [ 'id' => 'fake-seller', 'title' => 'Fake' ], [ Page::from_array( [ 'slug' => 'orders', 'title' => 'Заказы', 'kind' => 'records', 'tables' => [ 'orders' ] ] ) ] )
+		);
+		$plugin->shouldReceive( 'get_id' )->andReturn( 'fake-seller' );
+		$plugin->shouldReceive( 'get_version' )->andReturn( '1.0' );
+
+		$build = new \ReflectionMethod( Order_Screen_Module::class, 'label_button' );
+		if ( PHP_VERSION_ID < 80100 ) {
+			$build->setAccessible( true );
+		}
+		$button = $build->invoke(
+			null,
+			$plugin,
+			$adapter,
+			new Order_Registry( $db, Sqlite_Tables::table( 'postings' ) ),
+			'',
+			new Posting_Action_Gate( new Label_Availability( null ) ),
+			static function () {
+				return null;
+			},
+			$db
+		);
+		$this->assertInstanceOf( Label_Button::class, $button );
+
+		$property = new \ReflectionProperty( Label_Button::class, 'label_stored' );
+		if ( PHP_VERSION_ID < 80100 ) {
+			$property->setAccessible( true );
+		}
+
+		return $property->getValue( $button );
 	}
 
 	/**
