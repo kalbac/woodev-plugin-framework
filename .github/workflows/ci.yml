@@ -469,7 +469,7 @@ jobs:
           fi
 
       - name: Install git-cliff
-        uses: taiki-e/install-action@v2.90.12
+        uses: taiki-e/install-action@v2.90.14
         with:
           tool: git-cliff
 
