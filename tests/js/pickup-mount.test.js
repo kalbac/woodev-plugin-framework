@@ -1069,6 +1069,51 @@ let dataSourceFactory;
  */
 let jqBoundListeners = [];
 
+describe( 'duplicate classic pickup fields (#2290)', () => {
+	function changeCity( value ) {
+		setCitySelectValue( 'billing_city', value );
+		document.getElementById( 'billing_city' ).dispatchEvent( new Event( 'change', { bubbles: true } ) );
+	}
+
+	test.each( [ [ 1, '' ], [ 2, '' ], [ 2, 'OLD-POINT' ] ] )(
+		'synchronizes %i fields seeded with "%s" through choices and reset',
+		async ( count, initial ) => {
+			makeStore();
+			const form = document.createElement( 'form' );
+			form.className = 'checkout';
+			document.body.appendChild( form );
+			const original = document.getElementById( FIELD_ID );
+			original.name = 'pickup[point]"\\name';
+			original.value = initial;
+			form.appendChild( original );
+			const fields = [ original ];
+			if ( count === 2 ) {
+				const duplicate = original.cloneNode();
+				duplicate.removeAttribute( 'id' );
+				form.appendChild( duplicate );
+				fields.push( duplicate );
+			}
+			const outside = original.cloneNode();
+			outside.removeAttribute( 'id' );
+			document.body.appendChild( outside );
+
+			const { panels } = await openSession( makeConfig( {
+				replaceAddress: { enabled: false, billingOnly: true },
+			} ) );
+			changeCity( 'Москва' );
+			// Simulate the restored checkout fragment after locality initialization.
+			fields.forEach( ( field ) => { field.value = initial; } );
+			await selectAndConfirm( panels, point( { id: 'FIRST' } ) );
+			fields.forEach( ( field ) => expect( field.value ).toBe( 'FIRST' ) );
+			await selectAndConfirm( panels, point( { id: 'SECOND' } ) );
+			fields.forEach( ( field ) => expect( field.value ).toBe( 'SECOND' ) );
+			changeCity( 'Казань' );
+			fields.forEach( ( field ) => expect( field.value ).toBe( '' ) );
+			expect( outside.value ).toBe( initial );
+		}
+	);
+} );
+
 beforeEach( () => {
 	StubProvider.instances = [];
 	StubPanels.instances = [];

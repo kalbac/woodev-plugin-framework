@@ -1067,11 +1067,25 @@
 			return null;
 		}
 
-		if ( isSelectField( field ) ) {
-			ensureOption( field, value, 'undefined' === typeof label || null === label ? value : label );
+		var fields = [ field ];
+
+		// Field editors can append another input with the same POST name.
+		// Compare names directly so CSS selector characters remain literal.
+		if ( field.name ) {
+			Array.prototype.forEach.call( document.querySelectorAll( 'form.checkout [name]' ), function( candidate ) {
+				if ( candidate !== field && candidate.name === field.name ) {
+					fields.push( candidate );
+				}
+			} );
 		}
 
-		field.value = value;
+		fields.forEach( function( candidate ) {
+			if ( isSelectField( candidate ) ) {
+				ensureOption( candidate, value, 'undefined' === typeof label || null === label ? value : label );
+			}
+
+			candidate.value = value;
+		} );
 
 		return field;
 	}
