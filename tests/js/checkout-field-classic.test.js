@@ -473,6 +473,29 @@ describe( 'pickup slot placements (#274 item 3)', () => {
 		jest.runAllTimers();
 	}
 
+	it.each( [ '', 'PVZ-STORED' ] )( 'restores every empty duplicate after a fragment replacement (first value: %s)', ( first ) => {
+		bootPickup();
+		window.WoodevCheckoutFieldStore.getStoreForField( PICKUP_FIELD ).setValue( PICKUP_FIELD, 'PVZ-STORED' );
+		const form = document.createElement( 'form' );
+		form.className = 'checkout';
+		document.body.appendChild( form );
+		const original = document.createElement( 'input' );
+		original.id = PICKUP_FIELD;
+		original.name = 'pickup[point]"\\name';
+		original.value = first;
+		form.appendChild( original );
+		const duplicate = original.cloneNode();
+		duplicate.removeAttribute( 'id' );
+		duplicate.value = '';
+		form.appendChild( duplicate );
+		const outside = duplicate.cloneNode();
+		document.body.appendChild( outside );
+		global.jQuery( document.body ).trigger( 'updated_checkout' );
+		expect( original.value ).toBe( 'PVZ-STORED' );
+		expect( duplicate.value ).toBe( 'PVZ-STORED' );
+		expect( outside.value ).toBe( '' );
+	} );
+
 	/**
 	 * Every `[data-woodev-pickup-slot]` anchor currently in the document for
 	 * {@see PICKUP_FIELD}.

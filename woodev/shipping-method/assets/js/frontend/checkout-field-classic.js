@@ -1409,7 +1409,15 @@
 						return
 					}
 
-					var $field = $( '#' + fieldId )
+					var field = document.getElementById( fieldId )
+					var $fields = $( field )
+
+					// Field editors can duplicate the POST name; match it literally.
+					if( field && field.name ) {
+						$fields = $fields.add( $( 'form.checkout [name]' ).filter( function() {
+							return this.name === field.name
+						} ) )
+					}
 
 					// Restore is a SAFETY NET, not an overwrite: only put the stored value back
 					// when WooCommerce actually cleared the field (DOM empty) but the store still
@@ -1421,15 +1429,21 @@
 					// session). After a country change WC legitimately renders an empty state
 					// field, and restoring the previous country's region would resurrect a stale
 					// value whenever it happens to exist in the new country's option set.
-					if( ! isWcManagedField( fieldId ) && $field.length && ! $field.val() ) {
+					if( ! isWcManagedField( fieldId ) ) {
 						var stored = store.getValue( fieldId )
 
 						if( stored !== undefined && stored !== null && stored !== '' ) {
-							$field.val( stored )
+							$fields.each( function() {
+								var $field = $( this )
 
-							if( $field.hasClass( 'select2-hidden-accessible' ) ) {
-								$field.trigger( 'change.select2' )
-							}
+								if( ! $field.val() ) {
+									$field.val( stored )
+
+									if( $field.hasClass( 'select2-hidden-accessible' ) ) {
+										$field.trigger( 'change.select2' )
+									}
+								}
+							} )
 						}
 					}
 
