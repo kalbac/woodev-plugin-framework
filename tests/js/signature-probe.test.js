@@ -184,6 +184,118 @@ describe( 'signature-probe', () => {
 		expect( report ).toMatch( /\[incompatible-return-type\] Subject::get_plugin\(\)/ );
 	} );
 
+	it( 'resolves a PHP group use import so the return types match (card #2294)', () => {
+		const base = writeFixture(
+			dir,
+			'Base.php',
+			`<?php
+			namespace Woodev\\Framework\\Shipping\\Location;
+
+			abstract class Base {
+				public function get_location_adapter(): ?Location_Adapter {
+					return null;
+				}
+			}
+			`
+		);
+		const subject = writeFixture(
+			dir,
+			'Subject.php',
+			`<?php
+			namespace Woodev\\Edostavka;
+
+			use Woodev\\Framework\\Shipping\\Location\\Base;
+			use Woodev\\Framework\\Shipping\\Location\\{Location_Adapter, Location_Provider, Location_Record};
+
+			class Subject extends Base {
+				public function get_location_adapter(): ?Location_Adapter {
+					return null;
+				}
+			}
+			`
+		);
+
+		const report = runProbe( dir, subject, 'Subject', base, 'Base' );
+
+		expect( report ).toMatch( /FATALS \(0\)/ );
+	} );
+
+	it( 'resolves aliases, nested names, line breaks and a trailing comma inside a group use', () => {
+		const base = writeFixture(
+			dir,
+			'Base.php',
+			`<?php
+			namespace Woodev\\Framework\\Shipping\\Checkout\\Sub;
+
+			abstract class Base {
+				public function get_name(): ?Name {
+					return null;
+				}
+			}
+			`
+		);
+		const subject = writeFixture(
+			dir,
+			'Subject.php',
+			`<?php
+			namespace Woodev\\Edostavka;
+
+			use Woodev\\Framework\\Shipping\\Checkout\\{
+				Handler as Checkout_Handler,
+				Sub\\Base,
+				Sub\\Name,
+			};
+
+			class Subject extends Base {
+				public function get_name(): ?Name {
+					return null;
+				}
+			}
+			`
+		);
+
+		const report = runProbe( dir, subject, 'Subject', base, 'Base' );
+
+		expect( report ).toMatch( /FATALS \(0\)/ );
+	} );
+
+	it( 'does not let a group use resolve a type it never imported', () => {
+		const base = writeFixture(
+			dir,
+			'Base.php',
+			`<?php
+			namespace Woodev\\Framework\\Shipping\\Location;
+
+			abstract class Base {
+				public function get_integration(): ?Shipping_Integration {
+					return null;
+				}
+			}
+			`
+		);
+		const subject = writeFixture(
+			dir,
+			'Subject.php',
+			`<?php
+			namespace Woodev\\Edostavka;
+
+			use Woodev\\Framework\\Shipping\\Location\\Base;
+			use Woodev\\Framework\\Shipping\\Location\\{Location_Adapter, Location_Provider};
+
+			class Subject extends Base {
+				public function get_integration(): ?Shipping_Integration {
+					return null;
+				}
+			}
+			`
+		);
+
+		const report = runProbe( dir, subject, 'Subject', base, 'Base' );
+
+		expect( report ).toMatch( /FATALS \(1\)/ );
+		expect( report ).toMatch( /\[incompatible-return-type\] Subject::get_integration\(\)/ );
+	} );
+
 	it( 'reports an abstract method with no implementation anywhere in the subject chain', () => {
 		const base = writeFixture(
 			dir,
