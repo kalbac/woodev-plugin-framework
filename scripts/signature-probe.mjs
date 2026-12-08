@@ -133,12 +133,27 @@ function parseNamespaceAndUses( clean ) {
 	const namespace = nsMatch ? nsMatch[ 1 ] : '';
 
 	const uses = new Map(); // lowercased alias -> FQCN (no leading backslash)
-	const useRe = /\buse\s+([A-Za-z_\\][\w\\]*)(?:\s+as\s+([A-Za-z_]\w*))?\s*;/g;
+	// Single import (`use A\B;`, `use A\B as C;`) and group import
+	// (`use A\B\{C, Sub\D as E,};` — PHP 7+), the brace body spanning lines.
+	const useRe = /\buse\s+([A-Za-z_\\][\w\\]*)(?:\{([^}]*)\}|(?:\s+as\s+([A-Za-z_]\w*))?\s*;)/g;
 	let m;
 	while ( ( m = useRe.exec( clean ) ) ) {
-		const fqcn = m[ 1 ].replace( /^\\/, '' );
-		const alias = m[ 2 ] || fqcn.split( '\\' ).pop();
-		uses.set( alias.toLowerCase(), fqcn );
+		if ( undefined === m[ 2 ] ) {
+			const fqcn = m[ 1 ].replace( /^\\/, '' );
+			const alias = m[ 3 ] || fqcn.split( '\\' ).pop();
+			uses.set( alias.toLowerCase(), fqcn );
+			continue;
+		}
+
+		const prefix = m[ 1 ].replace( /^\\/, '' ).replace( /\\+$/, '' );
+		for ( const member of m[ 2 ].split( ',' ) ) {
+			const [ name, alias ] = member.trim().split( /\s+as\s+/ );
+			if ( ! name ) {
+				continue; // trailing comma
+			}
+			const fqcn = prefix ? `${ prefix }\\${ name }` : name;
+			uses.set( ( alias || name.split( '\\' ).pop() ).toLowerCase(), fqcn );
+		}
 	}
 
 	return { namespace, uses };
