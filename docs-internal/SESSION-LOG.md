@@ -20,6 +20,7 @@
 > **From s140 a row is ONE LINE of at most 600 characters, enforced by `lint:docs` (#930)** — the
 > gate kept firing because rows had become paragraphs copied out of the session file.
 
+- **[s247](sessions/s247.md)** — 2026-12-08 — Framework 2.1.53 release preparation (#2292); coordinator merges after CI.
 - **[s246](sessions/s246.md)** — 2026-12-08 — Classic pickup duplicate POST fields (#2290): shared writer, minified asset, regression tests; PR and cross-lineage review pending.
 - **[s245](sessions/s245.md)** — 2026-11-25 — **С оператором: режим ботов рядом с прямым — боты Framework и Plugins на Mac, комната «Woodev Dev Team»; Т-Банк 2.0.1 в EDD 1849 (vkredit#40); три плагина переехали на Homelab; аудит документов s245 (PR #1981) и решения по нему (PR #1982); Qwen Code на Mac.**
 - **[s244](sessions/s244.md)** — 2026-11-24/25 — **С оператором: ВЫПУЩЕН Ozon Seller 2.0.0 (EDD 9765, тег `v2.0.0`), фреймворк 2.1.19 (PR #1976/#1977); 9 статей + FAQ + блог + обложки опубликованы; цены 8 000/14 000/30 000, OZON20 выключен.** Миграция v1→2.0 проверена вживую (SHIP), исправления PR #148/#149; 17 карточек Ozon закрыты с `fixed_in: 2.0.0`.
