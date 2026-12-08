@@ -1,6 +1,18 @@
 # Changelog
 
 All notable changes to Woodev Plugin Framework are documented here.
+## [2.1.53] — 2026-12-08
+### Bug Fixes
+- **marketplace**: An order action with nothing refused is done, not partial (#2288)
+
+- **checkout**: Synchronize duplicate pickup fields (#2291)
+
+
+### Build
+- **deps**: Bump taiki-e/install-action from 2.90.12 to 2.90.14 (#2289)
+
+
+
 ## [2.1.52] — 2026-12-07
 ### Bug Fixes
 - **records**: An apply with nothing failed is done, not partial (#2285)
