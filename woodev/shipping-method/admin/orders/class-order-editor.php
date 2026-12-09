@@ -9,6 +9,7 @@
 
 namespace Woodev\Framework\Shipping\Admin\Orders;
 
+use Woodev\Framework\Shipping\Delivery_On_Receipt;
 use Woodev\Framework\Shipping\Order\{Order_Currency, Order_Lock, Order_Marker};
 use Woodev\Framework\Shipping\Location\Location_Record;
 
@@ -232,6 +233,18 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Admin\\Orders\\Order_Editor
 
 			try {
 				$this->write( $order, $data, false );
+			} catch ( \DomainException $exception ) {
+				$order->delete( true );
+
+				return self::validation_error(
+					[
+						[
+							'field'   => 'shipping_line.cost',
+							'code'    => 'delivery_on_receipt_refused',
+							'message' => $exception->getMessage(),
+						],
+					]
+				);
 			} catch ( \Throwable $exception ) {
 				self::log( sprintf( 'creating an order failed: %s', $exception->getMessage() ) );
 
@@ -334,6 +347,20 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Admin\\Orders\\Order_Editor
 					return self::validation_error( $unpriceable );
 				}
 
+				$refusal = Delivery_On_Receipt::edit_refusal( $order, $data['shipping_line'], (string) $data['payment_method'] );
+
+				if ( null !== $refusal ) {
+					return self::validation_error(
+						[
+							[
+								'field'   => 'payment_method',
+								'code'    => 'delivery_on_receipt_lost',
+								'message' => $refusal,
+							],
+						]
+					);
+				}
+
 				$customer_id = $this->resolve_customer( $data );
 
 				if ( $customer_id instanceof \WP_Error ) {
@@ -349,6 +376,17 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Admin\\Orders\\Order_Editor
 				} else {
 					$this->write_delivery( $order, $data );
 				}
+			} catch ( \DomainException $exception ) {
+				// a refusal with its own sentence for the manager (the delivery paid on receipt), nothing was saved
+				return self::validation_error(
+					[
+						[
+							'field'   => 'shipping_line.cost',
+							'code'    => 'delivery_on_receipt_refused',
+							'message' => $exception->getMessage(),
+						],
+					]
+				);
 			} catch ( \Throwable $exception ) {
 				self::log( sprintf( 'updating order %1$d failed: %2$s', $order_id, $exception->getMessage() ) );
 
@@ -1090,17 +1128,70 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Admin\\Orders\\Order_Editor
 		 * rate's meta copied onto the line the way `WC_Checkout` copies it.
 		 *
 		 * @since 2.0.2
+		 * @since 2.1.55 The amount of a delivery paid on receipt is kept or recomputed ({@see Delivery_On_Receipt::apply_to_edited_line()}).
 		 *
 		 * @param \WC_Order            $order the order.
 		 * @param array<string, mixed> $line  the validated shipping line.
 		 * @return void
 		 */
 		private function apply_shipping_line( \WC_Order $order, array $line ): void {
+			$before = Delivery_On_Receipt::due( $order )['lines'];
+
 			foreach ( array_keys( $order->get_shipping_methods() ) as $existing_id ) {
 				$order->remove_item( (int) $existing_id );
 			}
 
-			$order->add_item( self::new_shipping_item( $line, (string) $line['cost'] ) );
+			$item = self::new_shipping_item( $line, (string) $line['cost'] );
+
+			$order->add_item( $item );
+
+			// the delivery paid on receipt: the amount is decided by the rule the checkout applies, never by the request
+			Delivery_On_Receipt::apply_to_edited_line( $order, $item, $before, $this->carrier_package( $order ) );
+		}
+
+		/**
+		 * The package a carrier is asked about for the order as it stands: the destination and the lines that need
+		 * shipping at their stored totals — what the checkout's package holds, built by the admin rate calculator.
+		 *
+		 * @since 2.1.55
+		 *
+		 * @param \WC_Order $order the order, its address, payment method and items already set.
+		 * @return array<string, mixed>
+		 */
+		private function carrier_package( \WC_Order $order ): array {
+			$lines = [];
+
+			/** @var \WC_Order_Item_Product $product_line */
+			foreach ( $order->get_items() as $product_line ) {
+				$product = $product_line->get_product();
+
+				if ( $product instanceof \WC_Product ) {
+					$quantity = max( 1, (int) $product_line->get_quantity() );
+					$lines[]  = [
+						'product'  => $product,
+						'quantity' => $quantity,
+						'price'    => (float) $product_line->get_total() / $quantity,
+					];
+				}
+			}
+
+			// the shipping address, else the billing one the order delivers to
+			$address = (array) $order->get_address( '' === (string) $order->get_shipping_country() ? 'billing' : 'shipping' );
+
+			return ( new Admin_Rate_Calculator( $this->registry ) )->build_package(
+				$lines,
+				[
+					'country'   => (string) ( $address['country'] ?? '' ),
+					'state'     => (string) ( $address['state'] ?? '' ),
+					'postcode'  => (string) ( $address['postcode'] ?? '' ),
+					'city'      => (string) ( $address['city'] ?? '' ),
+					'address'   => (string) ( $address['address_1'] ?? '' ),
+					'address_1' => (string) ( $address['address_1'] ?? '' ),
+					'address_2' => (string) ( $address['address_2'] ?? '' ),
+				],
+				(int) $order->get_customer_id(),
+				(string) $order->get_payment_method()
+			);
 		}
 
 		/**
