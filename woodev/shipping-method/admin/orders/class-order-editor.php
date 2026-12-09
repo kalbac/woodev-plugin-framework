@@ -9,6 +9,7 @@
 
 namespace Woodev\Framework\Shipping\Admin\Orders;
 
+use Woodev\Framework\Shipping\Delivery_On_Receipt;
 use Woodev\Framework\Shipping\Order\{Order_Currency, Order_Lock, Order_Marker};
 use Woodev\Framework\Shipping\Location\Location_Record;
 
@@ -332,6 +333,20 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Admin\\Orders\\Order_Editor
 
 				if ( [] !== $unpriceable ) {
 					return self::validation_error( $unpriceable );
+				}
+
+				$refusal = Delivery_On_Receipt::edit_refusal( $order, $data['shipping_line'], (string) $data['payment_method'] );
+
+				if ( null !== $refusal ) {
+					return self::validation_error(
+						[
+							[
+								'field'   => 'payment_method',
+								'code'    => 'delivery_on_receipt_lost',
+								'message' => $refusal,
+							],
+						]
+					);
 				}
 
 				$customer_id = $this->resolve_customer( $data );
@@ -1090,17 +1105,25 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Admin\\Orders\\Order_Editor
 		 * rate's meta copied onto the line the way `WC_Checkout` copies it.
 		 *
 		 * @since 2.0.2
+		 * @since 2.1.55 The amount of a delivery paid on receipt is kept or recomputed ({@see Delivery_On_Receipt::apply_to_edited_line()}).
 		 *
 		 * @param \WC_Order            $order the order.
 		 * @param array<string, mixed> $line  the validated shipping line.
 		 * @return void
 		 */
 		private function apply_shipping_line( \WC_Order $order, array $line ): void {
+			$before = Delivery_On_Receipt::due( $order )['lines'];
+
 			foreach ( array_keys( $order->get_shipping_methods() ) as $existing_id ) {
 				$order->remove_item( (int) $existing_id );
 			}
 
-			$order->add_item( self::new_shipping_item( $line, (string) $line['cost'] ) );
+			$item = self::new_shipping_item( $line, (string) $line['cost'] );
+
+			$order->add_item( $item );
+
+			// the delivery paid on receipt: the amount is decided by the rule the checkout applies, never by the request
+			Delivery_On_Receipt::apply_to_edited_line( $order, $item, $before );
 		}
 
 		/**

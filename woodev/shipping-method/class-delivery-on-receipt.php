@@ -346,6 +346,80 @@ if ( ! class_exists( __NAMESPACE__ . '\Delivery_On_Receipt' ) ) :
 		}
 
 		/**
+		 * Why an order edit would lose the amount its delivery is paid with on receipt, or `null` when it would not.
+		 *
+		 * The admin order editor asks it before it writes anything. The amount is lost when the edited order keeps
+		 * the same rate at a price of 0 (what the editor shows for such a line) but its payment method no longer
+		 * has the mode on: nothing would then collect the delivery — neither the order total nor the carrier.
+		 *
+		 * @since 2.1.55
+		 *
+		 * @param \WC_Order            $order          the order, before the edit.
+		 * @param array<string, mixed> $line           the validated shipping line the edit writes.
+		 * @param string               $payment_method the payment method the edit gives the order.
+		 * @return string|null a sentence for the manager.
+		 */
+		public static function edit_refusal( \WC_Order $order, array $line, string $payment_method ): ?string {
+			return self::refusal_for( self::kept_line( self::due( $order )['lines'], $line ), $payment_method );
+		}
+
+		/**
+		 * Brings the shipping line the admin order editor wrote for an order in step with the rule the checkout applies,
+		 * and the order record with it. The line must already be on the order, its payment method and goods set.
+		 *
+		 * The amount on the line's meta is never taken from the editor's request: it is decided here.
+		 *
+		 * - the rule applies to the order (the payment method has the mode on, the order is in the shop currency, it has
+		 *   goods and the carrier can collect for its destination) and the line has a price → the price is moved to the
+		 *   meta and the line costs 0, as {@see self::move_cost_to_rate_meta()} does for a rate;
+		 * - the same rate at a price of 0, as the editor shows a line that was paid on receipt → the amount it held stays;
+		 * - otherwise the line carries no amount.
+		 *
+		 * The tax part of a new price is `0`: the editor takes the price as typed, the taxes come with the order totals.
+		 *
+		 * @since 2.1.55
+		 *
+		 * @param \WC_Order               $order  the order.
+		 * @param \WC_Order_Item_Shipping $item   the line the editor wrote.
+		 * @param array                   $before the {@see self::due()} `lines` of the order before the edit.
+		 * @return void
+		 *
+		 * @throws \DomainException when the edit would lose the amount ({@see self::edit_refusal()}), whoever calls.
+		 */
+		public static function apply_to_edited_line( \WC_Order $order, \WC_Order_Item_Shipping $item, array $before ): void {
+
+			$payment = (string) $order->get_payment_method();
+			$price   = (float) $item->get_total();
+			$kept    = self::kept_line(
+				$before,
+				[
+					'method_id'   => $item->get_method_id(),
+					'instance_id' => $item->get_instance_id(),
+					'cost'        => $price,
+				]
+			);
+			$refusal = self::refusal_for( $kept, $payment );
+
+			if ( null !== $refusal ) {
+				throw new \DomainException( $refusal ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- a sentence for the manager, escaped where it is shown.
+			}
+
+			// what the request carried is never trusted: the amount is decided here
+			foreach ( [ self::META_AMOUNT, self::META_TAX, self::META_GATEWAY ] as $key ) {
+				$item->delete_meta_data( $key );
+			}
+
+			if ( null !== $kept ) {
+				self::put_amount( $item, $kept['amount'], $kept['tax'], $payment );
+			} elseif ( $price > 0 && self::is_open_for_order( $order, $item ) ) {
+				self::put_amount( $item, $price, 0.0, $payment );
+				$item->set_total( '0' );
+			}
+
+			self::sync_order( $order );
+		}
+
+		/**
 		 * What the buyer will pay the carrier on receipt for the cart as it stands: the amount the chosen rate of each
 		 * package carries on its meta ({@see self::move_cost_to_rate_meta()}). Not an order — the checkout page and the
 		 * pickup point check read it before any order exists.
@@ -728,6 +802,100 @@ if ( ! class_exists( __NAMESPACE__ . '\Delivery_On_Receipt' ) ) :
 			$cart = null !== $woo && isset( $woo->cart ) && is_object( $woo->cart ) ? $woo->cart : null;
 
 			return null === $cart ? 0.0 : (float) $cart->get_cart_contents_total();
+		}
+
+		/**
+		 * The line that held an amount before the edit, when the edit writes the same rate at a price of 0.
+		 *
+		 * @param array                $before the {@see self::due()} `lines` before the edit.
+		 * @param array<string, mixed> $line   the shipping line the edit writes: `method_id`, `instance_id`, `cost`.
+		 * @return array|null the entry of `$before`, `null` for a changed rate or a real price.
+		 */
+		private static function kept_line( array $before, array $line ): ?array {
+
+			if ( (float) $line['cost'] > 0 ) {
+				return null;
+			}
+
+			foreach ( $before as $entry ) {
+				if ( (string) $entry['line']->get_method_id() === (string) $line['method_id'] && (int) $entry['line']->get_instance_id() === (int) $line['instance_id'] ) {
+					return $entry;
+				}
+			}
+
+			return null;
+		}
+
+		/**
+		 * @param array|null $kept    {@see self::kept_line()}.
+		 * @param string     $payment the payment method the order will have.
+		 * @return string|null the sentence that refuses an edit which would drop the kept amount.
+		 */
+		private static function refusal_for( ?array $kept, string $payment ): ?string {
+
+			if ( null === $kept || self::is_gateway_enabled( $payment ) ) {
+				return null;
+			}
+
+			return __( 'Доставка этого заказа оплачивается при получении, и при другом способе оплаты эта сумма пропала бы. Верните прежний способ оплаты или укажите цену доставки.', 'woodev-plugin-framework' );
+		}
+
+		/**
+		 * The order-side conditions of {@see self::applies()}: the payment method, the currency, the goods and the carrier.
+		 * There is no cart in the admin, so the order's own lines and destination stand in for the package.
+		 *
+		 * @param \WC_Order               $order the order, its payment method and goods already set.
+		 * @param \WC_Order_Item_Shipping $item  the shipping line.
+		 * @return bool
+		 */
+		private static function is_open_for_order( \WC_Order $order, \WC_Order_Item_Shipping $item ): bool {
+
+			$payment = (string) $order->get_payment_method();
+			$goods   = 0.0;
+
+			foreach ( $order->get_items() as $product_line ) {
+				$goods += (float) $product_line->get_total();
+			}
+
+			$method = self::$has_carrier ? Order_Currency::rate_method( $item->get_method_id() . ':' . $item->get_instance_id() ) : null;
+
+			if ( null === $method || ! self::is_gateway_enabled( $payment ) || Order_Currency::is_foreign_code( (string) $order->get_currency() ) || $goods <= 0 ) {
+				return false;
+			}
+
+			// the shipping address, else the billing one the order delivers to
+			$address = (array) $order->get_address( '' === (string) $order->get_shipping_country() ? 'billing' : 'shipping' );
+
+			return $method->can_collect_delivery_on_receipt(
+				[
+					'destination'             => [
+						'country'   => (string) ( $address['country'] ?? '' ),
+						'state'     => (string) ( $address['state'] ?? '' ),
+						'postcode'  => (string) ( $address['postcode'] ?? '' ),
+						'city'      => (string) ( $address['city'] ?? '' ),
+						'address'   => (string) ( $address['address_1'] ?? '' ),
+						'address_1' => (string) ( $address['address_1'] ?? '' ),
+						'address_2' => (string) ( $address['address_2'] ?? '' ),
+					],
+					'contents_cost'           => $goods,
+					Fee_Payments::PACKAGE_KEY => $payment,
+				]
+			);
+		}
+
+		/**
+		 * Writes the amount the recipient pays onto a shipping line, as {@see self::move_cost_to_rate_meta()} writes it onto a rate.
+		 *
+		 * @param \WC_Order_Item_Shipping $item    the line.
+		 * @param float                   $amount  what the recipient pays, tax included.
+		 * @param float                   $tax     the tax part of it.
+		 * @param string                  $payment the payment method id.
+		 * @return void
+		 */
+		private static function put_amount( \WC_Order_Item_Shipping $item, float $amount, float $tax, string $payment ): void {
+			$item->update_meta_data( self::META_AMOUNT, self::decimal( $amount ) );
+			$item->update_meta_data( self::META_TAX, self::decimal( $tax ) );
+			$item->update_meta_data( self::META_GATEWAY, $payment );
 		}
 
 		/**
