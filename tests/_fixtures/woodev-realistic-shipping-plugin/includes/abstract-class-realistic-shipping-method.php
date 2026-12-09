@@ -44,9 +44,22 @@ abstract class Abstract_Woodev_Realistic_Shipping_Method extends Shipping_Method
 			$this->id,
 			$this->get_rate_id(),
 			$this->method_title,
-			'0',
+			// a delivery that is collected on receipt has to cost something: a free rate is left alone (#1475)
+			static::declares_delivery_on_receipt() ? '350' : '0',
 			null,
 			[ 'carrier_boxes' => \Woodev\Framework\Shipping\Packaging::get_carrier_boxes( $packed ) ]
 		);
+	}
+
+	/**
+	 * The rig lever for «доставка при получении» (#1475): off by default, so the fixture behaves as it always did.
+	 * `wp option update woodev_test_delivery_on_receipt yes` makes both realistic methods carriers that collect their
+	 * price on receipt (and gives them a price to collect), and gives `woodev_test_gateway` the gateway feature —
+	 * docs-internal/wiki/local-rig.md.
+	 *
+	 * @return bool
+	 */
+	public static function declares_delivery_on_receipt(): bool {
+		return 'yes' === get_option( 'woodev_test_delivery_on_receipt', 'no' );
 	}
 }

@@ -26,10 +26,14 @@ class Woodev_Test_Payment_Gateway extends Woodev_Payment_Gateway {
 			[
 				'method_title'      => 'Test Gateway',
 				'description'       => 'Test Regular Payment Gateway',
-				'supports'          => [
-					self::FEATURE_PAYMENT_FORM,
-					self::FEATURE_REFUNDS
-				],
+				// the rig lever for «доставка при получении» (#1475) adds the feature — docs-internal/wiki/local-rig.md
+				'supports'          => array_merge(
+					[
+						self::FEATURE_PAYMENT_FORM,
+						self::FEATURE_REFUNDS,
+					],
+					'yes' === get_option( 'woodev_test_delivery_on_receipt', 'no' ) ? [ self::FEATURE_DELIVERY_ON_RECEIPT ] : []
+				),
 				'payment_type'      => self::PAYMENT_TYPE_CREDIT_CARD,
 				'card_types'        => [ 'Visa', 'MC', 'MIR' ],
 				'environments'      => [

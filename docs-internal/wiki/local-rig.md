@@ -350,6 +350,23 @@ SERVER-SIGNED licence claim. Two rules on the rig:
 to `geoip` needs `dadata` plus a pinned non-local IP: gotcha
 `the-geoip-default-locality-cannot-resolve-on-a-local-rig`.
 
+### The «доставка при получении» lever (#1475)
+
+Off by default, so the rig behaves as it always did. Two options switch the mode on for the fixture pair:
+
+- `wp option update woodev_test_delivery_on_receipt yes` — both methods of `woodev-realistic-shipping-plugin` (courier and
+  pickup) declare the carrier capability and quote 350 instead of 0 (a free rate is never collected), and
+  `woodev_test_gateway` lists the gateway feature, so its settings form shows the two fields. The lever is NOT on
+  `Woodev Test Shipping`: that fixture loads its method class in `init_plugin()`, after the constructor, so a class-level
+  declaration is not readable when `Shipping_Plugin::add_hooks()` asks for it.
+- the gateway's own switch: «Доставка оплачивается при получении» in its settings, or from a shell
+  `wp option patch update woocommerce_woodev_test_gateway_settings delivery_on_receipt yes` (`patch insert` the first
+  time). The framework follows the option, so the registry `woodev_delivery_on_receipt_gateways` updates itself.
+
+With both on and the test gateway chosen, the order total is the goods alone and the order's shipping line carries
+`_woodev_delivery_on_receipt_amount`. **Switch both back to `no` when done** — a lever left on is a changed baseline for
+every e2e run (gotcha `a-rig-option-left-switched-after-an-acceptance-reads-as-stale-e2e-tests`).
+
 ### The two environments, and what each one carries
 
 - **dev `:8973` / tests `:8974`** — the ports live in the gitignored `.wp-env.override.json`.
