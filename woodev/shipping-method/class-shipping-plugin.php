@@ -213,6 +213,8 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Plugin' ) ) :
 			require_once $path . '/class-shipping-rate-cache.php';
 			// «fee only for chosen payment methods» (#1144): the method's feature reads it, so it loads first
 			require_once $path . '/class-fee-payments.php';
+			// «доставка при получении» (#1475): a payment plugin reaches the same class through the class-map autoloader
+			require_once $path . '/class-delivery-on-receipt.php';
 			// the licence gate (#1270): the method's calculate_shipping() and the shipment handler both ask it
 			require_once $path . '/class-license-gate.php';
 			require_once $path . '/class-order-amount.php';
@@ -499,6 +501,10 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Plugin' ) ) :
 			// «fee only for chosen payment methods» (#1144): one fleet-wide wiring, inert until a method instance uses it
 			Fee_Payments::register();
 			Fee_Payments::declare_payment_dependent_price( $this->get_valid_shipping_method_classes() );
+
+			// «доставка при получении» (#1475): inert until a method class declares it and a gateway has the switch on
+			Delivery_On_Receipt::register();
+			Delivery_On_Receipt::declare_carriers( $this->get_valid_shipping_method_classes() );
 
 			// a licence flip must recalculate the rates WooCommerce cached in the session (#1270)
 			License_Gate::track_license_state( $this );

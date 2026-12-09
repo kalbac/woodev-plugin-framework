@@ -19,6 +19,7 @@ namespace Woodev\Tests\Unit\Shipping;
 use Brain\Monkey\Functions;
 use Mockery;
 use Woodev\Framework\Shipping\Checkout\Blocks\Locality_Blocks_Integration;
+use Woodev\Framework\Shipping\Delivery_On_Receipt;
 use Woodev\Framework\Shipping\Fee_Payments;
 use Woodev\Framework\Shipping\Shipping_Plugin;
 use Woodev\Tests\Unit\TestCase;
@@ -35,6 +36,15 @@ class Wiring_Payment_Dependent_Method extends Woodev_Test_Shipping_Method_For_Ra
 
 	/** @return bool */
 	public static function declares_payment_dependent_price(): bool {
+		return true;
+	}
+}
+
+/** A carrier that collects the delivery price on receipt (#2298) — the class-level declaration. */
+class Wiring_Collecting_Method extends Woodev_Test_Shipping_Method_For_Rate_Cache {
+
+	/** @return bool */
+	public static function declares_delivery_on_receipt(): bool {
 		return true;
 	}
 }
@@ -127,6 +137,7 @@ final class ShippingPluginPaymentDependentPriceWiringTest extends TestCase {
 		require_once dirname( __DIR__, 3 ) . '/woodev/shipping-method/checkout/blocks/class-fee-payments-blocks-integration.php';
 
 		Fee_Payments::reset();
+		Delivery_On_Receipt::reset();
 
 		// an EMPTY registry: no saved instance, no stored option of any kind
 		Functions\when( 'get_option' )->alias( fn( $name, $default = false ) => $default );
@@ -153,6 +164,7 @@ final class ShippingPluginPaymentDependentPriceWiringTest extends TestCase {
 	/** @return void */
 	protected function tearDown(): void {
 		Fee_Payments::reset();
+		Delivery_On_Receipt::reset();
 
 		parent::tearDown();
 	}
@@ -279,5 +291,26 @@ final class ShippingPluginPaymentDependentPriceWiringTest extends TestCase {
 
 		$this->assertSame( [ 'enabled' => false ], $integration->get_script_data() );
 		$this->assertSame( [], $integration->get_script_handles() );
+	}
+
+	/**
+	 * #2298: the carrier's class-level declaration reaches `Delivery_On_Receipt` through `add_hooks()` alone, and
+	 * the shared callbacks are bound; a plugin whose classes do not declare it leaves the flag off.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 * @return void
+	 */
+	public function test_a_collecting_method_is_declared_through_add_hooks(): void {
+		$this->boot( new Wiring_Test_Shipping_Plugin( [ Woodev_Test_Shipping_Method_For_Rate_Cache::class ] ) );
+
+		$this->assertFalse( Delivery_On_Receipt::has_carrier() );
+
+		$this->boot( new Wiring_Test_Shipping_Plugin( [ Wiring_Collecting_Method::class ] ) );
+
+		$this->assertTrue( Delivery_On_Receipt::has_carrier() );
+		$this->assertContains( [ 'woocommerce_package_rates', [ Delivery_On_Receipt::class, 'move_cost_to_rate_meta' ] ], $this->filters );
+		$this->assertContains( [ 'woocommerce_cart_shipping_packages', [ Delivery_On_Receipt::class, 'add_switch_state_to_packages' ] ], $this->filters );
+		$this->assertTrue( $this->action_bound( 'woocommerce_checkout_create_order', Delivery_On_Receipt::class, 'on_checkout_create_order' ) );
 	}
 }

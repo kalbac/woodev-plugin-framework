@@ -1,5 +1,7 @@
 <?php
 
+use Woodev\Framework\Shipping\Delivery_On_Receipt;
+
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
@@ -157,6 +159,14 @@ if ( ! class_exists( 'Woodev_Payment_Gateway' ) ) :
 		 * Admin token editor feature
 		 */
 		const FEATURE_TOKEN_EDITOR = 'token_editor';
+
+		/**
+		 * «Доставка при получении» (#1475): the buyer pays online for the goods only, and a carrier that can do so
+		 * collects the delivery price on receipt. Opt-in — the gateway gains the switch only by listing this.
+		 *
+		 * @since 2.1.54
+		 */
+		const FEATURE_DELIVERY_ON_RECEIPT = 'delivery_on_receipt';
 
 		/**
 		 * Returns the payment type, one of 'credit-card', 'bank_transfer', 'multiple', 'loans_transfer'.
@@ -1028,6 +1038,11 @@ if ( ! class_exists( 'Woodev_Payment_Gateway' ) ) :
 				$this->form_fields = $this->add_shared_settings_form_fields( $this->form_fields );
 			}
 
+			// «доставка при получении»: offered only while a delivery that can collect its price on receipt exists
+			if ( $this->supports_delivery_on_receipt() && Delivery_On_Receipt::has_carrier() ) {
+				$this->form_fields = $this->add_delivery_on_receipt_form_fields( $this->form_fields );
+			}
+
 			// add unique method fields added by concrete gateway class
 			$gateway_form_fields = $this->get_method_form_fields();
 			$this->form_fields   = array_merge( $this->form_fields, $gateway_form_fields );
@@ -1046,6 +1061,46 @@ if ( ! class_exists( 'Woodev_Payment_Gateway' ) ) :
 			 * @param Woodev_Payment_Gateway $instance gateway instance
 			 */
 			$this->form_fields = apply_filters( 'wc_payment_gateway_' . $this->get_id() . '_form_fields', $this->form_fields, $this );
+		}
+
+		/**
+		 * Determines if the gateway supports «доставка при получении»: delivery paid to the carrier on receipt.
+		 *
+		 * @since 2.1.54
+		 *
+		 * @return bool
+		 */
+		public function supports_delivery_on_receipt() {
+			return $this->supports( self::FEATURE_DELIVERY_ON_RECEIPT );
+		}
+
+		/**
+		 * Adds the «доставка при получении» switch and the text the buyer reads when it applies.
+		 *
+		 * @since 2.1.54
+		 *
+		 * @param array $form_fields gateway form fields
+		 *
+		 * @return array $form_fields gateway form fields
+		 */
+		protected function add_delivery_on_receipt_form_fields( $form_fields ) {
+
+			$form_fields[ Delivery_On_Receipt::OPTION_ENABLED ] = [
+				'title'       => __( 'Доставка при получении', 'woodev-plugin-framework' ),
+				'type'        => 'checkbox',
+				'label'       => __( 'Доставка оплачивается при получении', 'woodev-plugin-framework' ),
+				'description' => __( 'Покупатель оплачивает на сайте только товары. Стоимость доставки с него получает служба доставки при получении заказа — там, где она это умеет.', 'woodev-plugin-framework' ),
+				'default'     => 'no',
+			];
+
+			$form_fields[ Delivery_On_Receipt::OPTION_NOTICE ] = [
+				'title'       => __( 'Текст для покупателя', 'woodev-plugin-framework' ),
+				'type'        => 'textarea',
+				'description' => __( 'Покупатель видит этот текст, когда доставка оплачивается при получении. Вместо {сумма доставки} подставляется стоимость доставки.', 'woodev-plugin-framework' ),
+				'default'     => Delivery_On_Receipt::default_notice(),
+			];
+
+			return $form_fields;
 		}
 
 		/**

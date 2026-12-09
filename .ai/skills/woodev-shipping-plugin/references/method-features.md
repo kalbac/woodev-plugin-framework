@@ -18,6 +18,7 @@ Source: constants in `woodev/shipping-method/class-shipping-method.php` (`FEATUR
 | `declare_services()` (#1145) | return `Carrier_Service` objects | below |
 | `show_if` on instance form fields (#1158) | add `show_if` to a `form_fields` entry | below |
 | `declares_payment_dependent_price()` (#1239) | return `true` from the method CLASS when the price always depends on the payment method | in «Fee by payment method» |
+| `declares_delivery_on_receipt()` (#1475) | return `true` from the method CLASS when the carrier can collect a delivery-only payment from the recipient; narrow per package in `can_collect_delivery_on_receipt()`; export `Delivery_On_Receipt::due( $order )` | [below](#delivery-paid-on-receipt) |
 | `report_hidden()` (#1238, #1276) | report every refusal path's reason next to the log line | [below](#why-a-method-is-hidden-the-admin-only-hint) |
 
 ## Cost limits (`FEATURE_COST_LIMITS`)
@@ -229,3 +230,22 @@ the framework's own `generate_multiselect_html()` does. A default or a type that
 DECLARATION that a mocked unit suite cannot see (a framework default added in s159 took the CDEK rig down for ~15 minutes).
 Gotcha [a stricter base class fatals on signatures](../../../../docs-internal/gotchas/a-stricter-base-class-fatals-on-signatures.md),
 section «s159».
+
+## Delivery paid on receipt
+
+«Доставка при получении» (#1475, spec `docs-internal/specs/2026-12-09-1475-delivery-paid-on-receipt-design.md`): a payment
+gateway of ours has a switch; while it is on and the carrier can collect, the rate costs 0 and the real amount rides on the
+order's shipping line. What a carrier plugin does, and nothing more:
+
+- **Declare on the CLASS**: `public static function declares_delivery_on_receipt(): bool { return true; }` — static for the
+  same reason as `declares_payment_dependent_price()`. Narrow it per package in `can_collect_delivery_on_receipt( $package )`
+  (destination country, contract type, tariff); never widen it past the static answer.
+- **Export**: `Delivery_On_Receipt::due( $order )` → `amount` (tax included), `tax`, `lines`. Above 0 = the goods are prepaid
+  and the recipient pays exactly that amount. Read the SHIPPING LINES through `due()`; the order meta
+  `_woodev_delivery_on_receipt_total` is a derived copy for list queries and is rewritten on every order build.
+- **Refuse, never drop**: an order with a positive `due()` whose shipment can no longer collect it (the merchant changed the
+  method, tariff or point) is refused at export with the amount and the reason in the message.
+- **Quote**: if the carrier prices the mode differently, ask `Delivery_On_Receipt::applies( $this, $package )` in
+  `rate_package()`. The parent's cache context already carries `delivery_on_receipt` for a declaring class — do not add a key.
+- Do not zero the rate, write the meta or touch the package yourself: the framework rewrites the rate late on
+  `woocommerce_package_rates` and keys WooCommerce's own session rate cache by the gateway's switch state.

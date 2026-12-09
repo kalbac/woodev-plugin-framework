@@ -3405,6 +3405,8 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Method' ) ) :
 		 * @since 2.1.39 With `woocommerce_shipping_{id}_instance_option` hooked, the filtered settings are keyed too.
 		 * @since 2.1.40 While the buyer pays in another currency, the converted shop-currency amounts are keyed too, and
 		 *              whether the carrier declared {@see self::FEATURE_SHOP_CURRENCY}.
+		 * @since 2.1.54 A method whose class declares {@see self::declares_delivery_on_receipt()} adds
+		 *              `delivery_on_receipt`: whether the delivery price is collected on receipt for this package.
 		 *
 		 * @param array $package WooCommerce shipping package.
 		 *
@@ -3457,6 +3459,12 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Method' ) ) :
 			// the merchant's «only these payment methods» list tells prepaid gateways apart: its answer prices the rate
 			if ( $this->supports_fee_payments() ) {
 				$context['fee_applies'] = $this->fee_applies_for_package( $package );
+			}
+
+			// a carrier may quote differently when it collects the delivery price on receipt (#1475); a method whose
+			// class did not declare the capability adds nothing, so its cache identity stays what it was
+			if ( static::declares_delivery_on_receipt() ) {
+				$context['delivery_on_receipt'] = Delivery_On_Receipt::applies( $this, $package );
 			}
 
 			// the free-shipping coupon and the order amount the threshold and a percentage markup are measured on
@@ -4328,6 +4336,39 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Method' ) ) :
 		 */
 		public static function declares_payment_dependent_price(): bool {
 			return false;
+		}
+
+		/**
+		 * Whether this carrier can collect a delivery-only payment from the recipient — «доставка при получении»
+		 * (#1475): the buyer pays online for the goods, the carrier takes the delivery price on receipt.
+		 *
+		 * Declared on the CLASS, exactly like {@see self::declares_payment_dependent_price()} and for the same
+		 * reason: the answer is needed before any instance exists. {@see Delivery_On_Receipt::declare_carriers()}
+		 * asks the plugin's method classes this once, at `Shipping_Plugin::add_hooks()`; a payment gateway offers
+		 * the option only while some class answers `true`.
+		 *
+		 * A carrier that returns `true` exports the amount of {@see Delivery_On_Receipt::due()} as «collect this
+		 * from the recipient». The default `false` changes nothing for any other method.
+		 *
+		 * @since 2.1.54
+		 *
+		 * @return bool
+		 */
+		public static function declares_delivery_on_receipt(): bool {
+			return false;
+		}
+
+		/**
+		 * Whether the delivery price of THIS package can be collected on receipt. The default is the class's answer;
+		 * a carrier narrows it by what the package tells it — the destination country, the contract, the tariff.
+		 *
+		 * @since 2.1.54
+		 *
+		 * @param array $package WooCommerce shipping package.
+		 * @return bool
+		 */
+		public function can_collect_delivery_on_receipt( array $package ): bool {
+			return static::declares_delivery_on_receipt();
 		}
 
 		/**

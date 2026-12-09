@@ -197,15 +197,17 @@ if ( ! class_exists( __NAMESPACE__ . '\Fee_Payments' ) ) :
 		}
 
 		/**
-		 * Whether any saved instance needs payment-dependent fees or insurance, or a registered method
-		 * class declared a price that always depends on the payment method.
+		 * Whether any saved instance needs payment-dependent fees or insurance, a registered method class
+		 * declared a price that always depends on the payment method, or «delivery paid on receipt» can arise
+		 * ({@see Delivery_On_Receipt::is_used()}): its rate is rewritten for the chosen gateway.
 		 *
 		 * @since 2.0.2
+		 * @since 2.1.54 Also while a carrier can collect the delivery price on receipt and a gateway has that switch on.
 		 *
 		 * @return bool
 		 */
 		public static function is_used(): bool {
-			return self::$price_depends_on_payment || [] !== self::registry();
+			return self::$price_depends_on_payment || [] !== self::registry() || Delivery_On_Receipt::is_used();
 		}
 
 		/**
