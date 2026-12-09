@@ -876,19 +876,54 @@ if ( ! class_exists( __NAMESPACE__ . '\Delivery_On_Receipt' ) ) :
 		}
 
 		/**
-		 * The tax WooCommerce charges on the shipping line at its current price: it calculates the order's taxes (tax
-		 * location, exemption and shipping tax class are its own business) and the line's share is read back.
+		 * The tax WooCommerce charges on the shipping line at its current price, calculated the way
+		 * `WC_Abstract_Order::calculate_taxes()` does it for a shipping item — the order's tax location, its VAT exemption
+		 * and the resolved shipping tax class — but for this one line, which is not saved. The order itself is neither
+		 * recalculated nor saved: `calculate_taxes()` ends in a save of the whole order, and at this point the amount is not
+		 * on the line yet.
 		 *
 		 * @param \WC_Order               $order the order, the line on it.
 		 * @param \WC_Order_Item_Shipping $item  the shipping line, at the price to tax.
-		 * @return float `0` where taxes are off or the line is not taxable.
+		 * @return float `0` where taxes are off, the order is exempt or the line is not taxable.
 		 *
-		 * @throws \DomainException when WooCommerce cannot calculate the order's taxes: the amount is then not guessed.
+		 * @throws \DomainException when the tax cannot be calculated: the amount is then not guessed.
 		 */
 		private static function shipping_tax( \WC_Order $order, \WC_Order_Item_Shipping $item ): float {
 
+			if ( ! wc_tax_enabled() ) {
+				return 0.0;
+			}
+
 			try {
-				$order->calculate_taxes();
+				// the filter WooCommerce applies to the order's exemption
+				if ( (bool) apply_filters( 'woocommerce_order_is_vat_exempt', 'yes' === $order->get_meta( 'is_vat_exempt' ), $order ) ) {
+					return 0.0;
+				}
+
+				$tax_class = get_option( 'woocommerce_shipping_tax_class' );
+
+				if ( 'inherit' === $tax_class ) {
+					$found     = array_intersect( array_merge( [ '' ], \WC_Tax::get_tax_class_slugs() ), $order->get_items_tax_classes() );
+					$tax_class = [] !== $found ? current( $found ) : false;
+
+					// an order without product lines has no class to inherit: the standard one
+					if ( false === $tax_class && [] === $order->get_items() ) {
+						$tax_class = '';
+					}
+				}
+
+				if ( false === $tax_class ) {
+					return 0.0;
+				}
+
+				// WooCommerce's own tax location of the order (the billing or shipping address, the shop base for a pickup)
+				$location = new \ReflectionMethod( $order, 'get_tax_location' );
+
+				if ( PHP_VERSION_ID < 80100 ) {
+					$location->setAccessible( true );
+				}
+
+				$item->calculate_taxes( array_merge( (array) $location->invoke( $order ), [ 'tax_class' => (string) $tax_class ] ) );
 
 				return (float) $item->get_total_tax();
 			} catch ( \Throwable $exception ) {

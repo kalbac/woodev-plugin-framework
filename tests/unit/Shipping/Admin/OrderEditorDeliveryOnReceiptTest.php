@@ -8,6 +8,26 @@
 
 namespace {
 
+	if ( ! class_exists( 'WC_Order', false ) ) {
+
+		/** The order, with the protected method WooCommerce's shipping tax location comes from. */
+		class WC_Order {
+
+			/** @return int */
+			public function get_id() {
+				return 123;
+			}
+
+			/**
+			 * @param array $args args.
+			 * @return array
+			 */
+			protected function get_tax_location( $args = [] ) {
+				return $args;
+			}
+		}
+	}
+
 	if ( ! class_exists( 'WC_Order_Item_Shipping', false ) ) {
 
 		/** A shipping line that keeps what it is given: the editor builds a real one, and reads it back. */
@@ -41,6 +61,30 @@ namespace {
 			/** @param mixed $taxes taxes. */
 			public function set_taxes( $taxes ): void {
 				$this->total_tax = 0.0;
+			}
+
+			/** @var float the shipping tax rate WooCommerce is made to apply. */
+			public static $tax_rate = 0.0;
+
+			/** @var bool whether the calculation fails. */
+			public static $tax_fails = false;
+
+			/** @var array|null what the item was asked to calculate for. */
+			public static $calculated_for = null;
+
+			/**
+			 * @param array $calculate_tax_for the order's tax location and the tax class.
+			 * @return bool
+			 */
+			public function calculate_taxes( $calculate_tax_for = [] ) {
+				if ( self::$tax_fails ) {
+					throw new \RuntimeException( 'no tax context' );
+				}
+
+				self::$calculated_for = $calculate_tax_for;
+				$this->total_tax      = round( (float) $this->total * self::$tax_rate, 2 );
+
+				return true;
 			}
 
 			/** @param string $title title. */
@@ -163,20 +207,27 @@ final class OrderEditorDeliveryOnReceiptTest extends TestCase {
 	/** @var \WC_Order_Item_Shipping[] the order's shipping lines. */
 	private array $lines = [];
 
-	/** @var float the shipping tax rate WooCommerce is made to apply. */
-	private float $tax_rate = 0.0;
+	/** @var bool whether the shop calculates taxes. */
+	private bool $tax_enabled = true;
 
-	/** @var bool whether WooCommerce fails to calculate the order's taxes. */
-	private bool $tax_fails = false;
+	/** @var int how many times the order was saved. */
+	private int $saves = 0;
 
 	protected function setUp(): void {
 		parent::setUp();
 
-		$this->options    = [ 'woocommerce_currency' => 'RUB' ];
+		$this->options    = [
+			'woocommerce_currency'          => 'RUB',
+			'woocommerce_shipping_tax_class' => '',
+		];
 		$this->order_meta = [];
 		$this->lines      = [];
-		$this->tax_rate   = 0.0;
-		$this->tax_fails  = false;
+		$this->saves      = 0;
+		$this->tax_enabled = true;
+
+		\WC_Order_Item_Shipping::$tax_rate       = 0.0;
+		\WC_Order_Item_Shipping::$tax_fails      = false;
+		\WC_Order_Item_Shipping::$calculated_for = null;
 
 		Parcel_Value_Collecting_Method::$asked = null;
 
@@ -196,6 +247,8 @@ final class OrderEditorDeliveryOnReceiptTest extends TestCase {
 			}
 		);
 		Functions\when( 'get_woocommerce_currency' )->justReturn( 'RUB' );
+		Functions\when( 'wc_tax_enabled' )->alias( fn() => $this->tax_enabled );
+		Functions\when( 'apply_filters' )->returnArg( 2 );
 		Functions\when( 'wc_get_price_decimals' )->justReturn( 2 );
 
 		Order_Amount::use_runtime_for_tests( null, 2 );
@@ -282,15 +335,15 @@ final class OrderEditorDeliveryOnReceiptTest extends TestCase {
 		$order->shouldReceive( 'get_currency' )->andReturn( 'RUB' );
 		$order->shouldReceive( 'get_items' )->andReturn( $products );
 		$order->shouldReceive( 'get_customer_id' )->andReturn( 0 );
-		$order->shouldReceive( 'calculate_taxes' )->andReturnUsing(
+		$order->shouldAllowMockingProtectedMethods();
+		$order->shouldReceive( 'get_tax_location' )->andReturn( [ 'country' => 'RU', 'state' => '', 'postcode' => '101000', 'city' => 'Москва' ] );
+		$order->shouldReceive( 'get_items_tax_classes' )->andReturn( [ '' ] );
+		// the whole order is neither recalculated nor saved while the amount is still missing from the line
+		$order->shouldNotReceive( 'calculate_taxes' );
+		$order->shouldNotReceive( 'update_taxes' );
+		$order->shouldReceive( 'save' )->andReturnUsing(
 			function (): void {
-				if ( $this->tax_fails ) {
-					throw new \RuntimeException( 'no tax context' );
-				}
-
-				foreach ( $this->lines as $line ) {
-					$line->set_total_tax( round( (float) $line->get_total() * $this->tax_rate, 2 ) );
-				}
+				++$this->saves;
 			}
 		);
 		$order->shouldReceive( 'get_shipping_country' )->andReturn( 'RU' );
@@ -446,7 +499,7 @@ final class OrderEditorDeliveryOnReceiptTest extends TestCase {
 	 */
 	public function test_a_new_price_with_taxable_shipping_carries_the_price_plus_the_tax_like_the_checkout(): void {
 		$this->enable();
-		$this->tax_rate = 0.22;
+		\WC_Order_Item_Shipping::$tax_rate = 0.22;
 
 		$line = $this->apply( $this->order_with_collected_line(), $this->payload_line( '420' ) );
 
@@ -455,6 +508,36 @@ final class OrderEditorDeliveryOnReceiptTest extends TestCase {
 		$this->assertSame( '512.40', $line->get_meta( Delivery_On_Receipt::META_AMOUNT ) );
 		$this->assertSame( '92.40', $line->get_meta( Delivery_On_Receipt::META_TAX ) );
 		$this->assertSame( '512.40', $this->order_meta[ Delivery_On_Receipt::ORDER_META_TOTAL ] );
+		$this->assertSame( 0, $this->saves, 'the order is not saved by the tax lookup — the single save comes after the amount is written' );
+		$this->assertSame( '101000', \WC_Order_Item_Shipping::$calculated_for['postcode'], 'the order\'s own tax location' );
+		$this->assertSame( '', \WC_Order_Item_Shipping::$calculated_for['tax_class'] );
+	}
+
+	/**
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 *
+	 * @return void
+	 */
+	public function test_no_tax_is_asked_for_when_taxes_are_off_or_the_order_is_exempt(): void {
+		$this->enable();
+		\WC_Order_Item_Shipping::$tax_rate = 0.22;
+
+		$this->tax_enabled = false;
+		$line              = $this->apply( $this->order_with_collected_line(), $this->payload_line( '420' ) );
+
+		$this->assertSame( '420.00', $line->get_meta( Delivery_On_Receipt::META_AMOUNT ) );
+		$this->assertNull( \WC_Order_Item_Shipping::$calculated_for, 'taxes off: nothing calculated' );
+
+		$this->lines                              = [];
+		$this->tax_enabled                        = true;
+		$this->order_meta['is_vat_exempt']        = 'yes';
+		$line                                     = $this->apply( $this->order_with_collected_line(), $this->payload_line( '420' ) );
+
+		$this->assertSame( '420.00', $line->get_meta( Delivery_On_Receipt::META_AMOUNT ) );
+		$this->assertSame( '0.00', $line->get_meta( Delivery_On_Receipt::META_TAX ) );
+		$this->assertNull( \WC_Order_Item_Shipping::$calculated_for, 'an exempt order: nothing calculated' );
+		$this->assertSame( 0, $this->saves );
 	}
 
 	/**
@@ -465,7 +548,7 @@ final class OrderEditorDeliveryOnReceiptTest extends TestCase {
 	 */
 	public function test_a_new_price_whose_tax_cannot_be_calculated_is_refused_not_saved_with_tax_zero(): void {
 		$this->enable();
-		$this->tax_fails = true;
+		\WC_Order_Item_Shipping::$tax_fails = true;
 
 		$this->expectException( \DomainException::class );
 		$this->apply( $this->order_with_collected_line(), $this->payload_line( '420' ) );
