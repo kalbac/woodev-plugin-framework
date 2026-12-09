@@ -328,6 +328,21 @@ the CDEK provider (address fallback), so an unconditional `required` blocked sav
 shop that has no DaData token. `Location_Settings::validate_values()` enforces the requirement against
 the provider the save moves to.
 
+## Account connection (`woodev/account/`)
+
+`Woodev_Account_Connection` owns the woodev.ru handshake, the signed transport and the `woodev_account_data` option.
+
+- **A connection revoked on woodev.ru is forgotten on the next signed request** (#124). The only signal is HTTP 401
+  **and** the connector's code `woodev_account_unauthorized` (measured on production 05.12.2026): `request()` deletes the
+  option and returns `Woodev_Account_Connection::REVOKED_ERROR`. Any other failure — a foreign 401 (basic auth,
+  firewall), 403, 5xx, transport error — keeps the connection.
+- There is no polling: detection rides on requests the admin already causes (profile, purchases, install, disconnect).
+- The connector sends the same code for a bad token, a bad signature and a timestamp outside ±300 s, so a shop whose
+  server clock is that far off is disconnected too; its signed requests could not succeed anyway, and a reconnect then
+  ends in «Не удалось завершить подключение».
+- «Плагины» switches to «not connected» without a reload: the purchases reply carries `revoked` + `message`, the install
+  error carries the `REVOKED_ERROR` code.
+
 ## Licensing (`woodev/licensing/`)
 
 License validation has its own API layer (`woodev/licensing/api/`) for talking to the Woodev store.
