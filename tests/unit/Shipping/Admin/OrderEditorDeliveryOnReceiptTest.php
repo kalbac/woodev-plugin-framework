@@ -25,6 +25,24 @@ namespace {
 			/** @var array<string, mixed> */
 			private $meta = [];
 
+			/** @var float */
+			private $total_tax = 0.0;
+
+			/** @param float $tax what WooCommerce calculated. */
+			public function set_total_tax( $tax ): void {
+				$this->total_tax = (float) $tax;
+			}
+
+			/** @return float */
+			public function get_total_tax() {
+				return $this->total_tax;
+			}
+
+			/** @param mixed $taxes taxes. */
+			public function set_taxes( $taxes ): void {
+				$this->total_tax = 0.0;
+			}
+
 			/** @param string $title title. */
 			public function set_method_title( $title ): void {
 			}
@@ -107,6 +125,23 @@ use Woodev\Tests\Unit\TestCase;
 // the runtime stand-in, the gateway and the capable carrier of the checkout tests
 require_once dirname( __DIR__ ) . '/DeliveryOnReceiptTest.php';
 
+/** A carrier that collects only for a parcel that is worth something, and remembers the package it was asked about. */
+final class Parcel_Value_Collecting_Method extends Woodev_Test_Collecting_Method {
+
+	/** @var array|null */
+	public static $asked = null;
+
+	/**
+	 * @param array $package package.
+	 * @return bool
+	 */
+	public function can_collect_delivery_on_receipt( array $package ): bool {
+		self::$asked = $package;
+
+		return parent::can_collect_delivery_on_receipt( $package ) && (float) ( $package['contents_cost'] ?? 0 ) > 0;
+	}
+}
+
 /**
  * @covers \Woodev\Framework\Shipping\Admin\Orders\Order_Editor::apply_shipping_line
  * @covers \Woodev\Framework\Shipping\Delivery_On_Receipt::apply_to_edited_line
@@ -128,12 +163,22 @@ final class OrderEditorDeliveryOnReceiptTest extends TestCase {
 	/** @var \WC_Order_Item_Shipping[] the order's shipping lines. */
 	private array $lines = [];
 
+	/** @var float the shipping tax rate WooCommerce is made to apply. */
+	private float $tax_rate = 0.0;
+
+	/** @var bool whether WooCommerce fails to calculate the order's taxes. */
+	private bool $tax_fails = false;
+
 	protected function setUp(): void {
 		parent::setUp();
 
 		$this->options    = [ 'woocommerce_currency' => 'RUB' ];
 		$this->order_meta = [];
 		$this->lines      = [];
+		$this->tax_rate   = 0.0;
+		$this->tax_fails  = false;
+
+		Parcel_Value_Collecting_Method::$asked = null;
 
 		Functions\when( 'get_option' )->alias( fn( $name, $default = false ) => $this->options[ $name ] ?? $default );
 		Functions\when( 'update_option' )->alias(
@@ -173,11 +218,12 @@ final class OrderEditorDeliveryOnReceiptTest extends TestCase {
 	/**
 	 * A capable carrier and a payment method of ours with the switch on.
 	 *
-	 * @param string $switch the saved switch.
+	 * @param string $switch  the saved switch.
+	 * @param string $carrier the carrier's method class.
 	 * @return void
 	 */
-	private function enable( string $switch = 'yes' ): void {
-		Delivery_On_Receipt::declare_carriers( [ Woodev_Test_Collecting_Method::class ] );
+	private function enable( string $switch = 'yes', string $carrier = Woodev_Test_Collecting_Method::class ): void {
+		Delivery_On_Receipt::declare_carriers( [ $carrier ] );
 
 		$settings = [ Delivery_On_Receipt::OPTION_ENABLED => $switch ];
 
@@ -185,7 +231,7 @@ final class OrderEditorDeliveryOnReceiptTest extends TestCase {
 
 		Delivery_On_Receipt::on_option_updated( 'woocommerce_tbank_settings', [], $settings );
 
-		Mockery::mock( 'alias:WC_Shipping_Zones' )->shouldReceive( 'get_shipping_method' )->with( 7 )->andReturn( new Woodev_Test_Collecting_Method() );
+		Mockery::mock( 'alias:WC_Shipping_Zones' )->shouldReceive( 'get_shipping_method' )->with( 7 )->andReturn( new $carrier() );
 	}
 
 	/**
@@ -209,19 +255,44 @@ final class OrderEditorDeliveryOnReceiptTest extends TestCase {
 	}
 
 	/**
-	 * An order paid with `tbank` for 1000 ₽ of goods, delivered to Russia, holding `$this->lines`.
+	 * An order paid with `tbank`, delivered to Russia, holding `$this->lines`.
 	 *
 	 * @param string $payment the payment method.
+	 * @param array  $goods   its product lines: `[ total, needs shipping ]`, one physical line of 1000 ₽ by default.
 	 * @return \WC_Order
 	 */
-	private function order( string $payment = 'tbank' ) {
-		$product = Mockery::mock( 'WC_Order_Item_Product' );
-		$product->shouldReceive( 'get_total' )->andReturn( '1000' );
+	private function order( string $payment = 'tbank', array $goods = [ [ 1000, true ] ] ) {
+		$products = [];
+
+		foreach ( $goods as [ $total, $needs_shipping ] ) {
+			$product = Mockery::mock( 'WC_Product' );
+			$product->shouldReceive( 'needs_shipping' )->andReturn( $needs_shipping );
+			$product->shouldReceive( 'get_id' )->andReturn( 10 + count( $products ) );
+
+			$product_line = Mockery::mock( 'WC_Order_Item_Product' );
+			$product_line->shouldReceive( 'get_total' )->andReturn( (string) $total );
+			$product_line->shouldReceive( 'get_quantity' )->andReturn( 1 );
+			$product_line->shouldReceive( 'get_product' )->andReturn( $product );
+
+			$products[] = $product_line;
+		}
 
 		$order = Mockery::mock( 'WC_Order' );
 		$order->shouldReceive( 'get_payment_method' )->andReturn( $payment );
 		$order->shouldReceive( 'get_currency' )->andReturn( 'RUB' );
-		$order->shouldReceive( 'get_items' )->andReturn( [ $product ] );
+		$order->shouldReceive( 'get_items' )->andReturn( $products );
+		$order->shouldReceive( 'get_customer_id' )->andReturn( 0 );
+		$order->shouldReceive( 'calculate_taxes' )->andReturnUsing(
+			function (): void {
+				if ( $this->tax_fails ) {
+					throw new \RuntimeException( 'no tax context' );
+				}
+
+				foreach ( $this->lines as $line ) {
+					$line->set_total_tax( round( (float) $line->get_total() * $this->tax_rate, 2 ) );
+				}
+			}
+		);
 		$order->shouldReceive( 'get_shipping_country' )->andReturn( 'RU' );
 		$order->shouldReceive( 'get_address' )->andReturn( [ 'country' => 'RU', 'city' => 'Москва', 'address_1' => 'Тверская 1' ] );
 		$order->shouldReceive( 'get_shipping_methods' )->andReturnUsing( fn() => $this->lines );
@@ -355,7 +426,7 @@ final class OrderEditorDeliveryOnReceiptTest extends TestCase {
 	 *
 	 * @return void
 	 */
-	public function test_a_new_price_goes_through_the_checkout_rule_the_price_moves_to_the_meta_and_the_line_costs_nothing(): void {
+	public function test_a_new_price_in_a_shop_without_shipping_tax_moves_to_the_meta_and_the_line_costs_nothing(): void {
 		$this->enable();
 
 		$line = $this->apply( $this->order_with_collected_line(), $this->payload_line( '420' ) );
@@ -365,6 +436,65 @@ final class OrderEditorDeliveryOnReceiptTest extends TestCase {
 		$this->assertSame( '0.00', $line->get_meta( Delivery_On_Receipt::META_TAX ) );
 		$this->assertSame( 'tbank', $line->get_meta( Delivery_On_Receipt::META_GATEWAY ) );
 		$this->assertSame( '420.00', $this->order_meta[ Delivery_On_Receipt::ORDER_META_TOTAL ] );
+	}
+
+	/**
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 *
+	 * @return void
+	 */
+	public function test_a_new_price_with_taxable_shipping_carries_the_price_plus_the_tax_like_the_checkout(): void {
+		$this->enable();
+		$this->tax_rate = 0.22;
+
+		$line = $this->apply( $this->order_with_collected_line(), $this->payload_line( '420' ) );
+
+		$this->assertSame( '0', $line->get_total() );
+		$this->assertSame( 0.0, $line->get_total_tax(), 'the line itself no longer adds tax to the order' );
+		$this->assertSame( '512.40', $line->get_meta( Delivery_On_Receipt::META_AMOUNT ) );
+		$this->assertSame( '92.40', $line->get_meta( Delivery_On_Receipt::META_TAX ) );
+		$this->assertSame( '512.40', $this->order_meta[ Delivery_On_Receipt::ORDER_META_TOTAL ] );
+	}
+
+	/**
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 *
+	 * @return void
+	 */
+	public function test_a_new_price_whose_tax_cannot_be_calculated_is_refused_not_saved_with_tax_zero(): void {
+		$this->enable();
+		$this->tax_fails = true;
+
+		$this->expectException( \DomainException::class );
+		$this->apply( $this->order_with_collected_line(), $this->payload_line( '420' ) );
+	}
+
+	/**
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 *
+	 * @return void
+	 */
+	public function test_the_carrier_is_asked_about_the_lines_that_need_shipping_only(): void {
+		$this->enable( 'yes', Parcel_Value_Collecting_Method::class );
+
+		// a paid virtual product and a free physical gift: the parcel is worth nothing, as at the checkout
+		$gift_only = $this->apply( $this->order( 'tbank', [ [ 1000, false ], [ 0, true ] ] ), $this->payload_line( '300' ) );
+
+		$this->assertCount( 1, Parcel_Value_Collecting_Method::$asked['contents'] );
+		$this->assertEquals( 0.0, Parcel_Value_Collecting_Method::$asked['contents_cost'] );
+		$this->assertSame( 'RU', Parcel_Value_Collecting_Method::$asked['destination']['country'] );
+		$this->assertSame( '300', $gift_only->get_total(), 'the carrier cannot collect for it: a plain delivery' );
+		$this->assertSame( '', $gift_only->get_meta( Delivery_On_Receipt::META_AMOUNT ) );
+
+		// a paid physical product is collected
+		$this->lines = [];
+		$paid        = $this->apply( $this->order( 'tbank', [ [ 1000, true ], [ 0, false ] ] ), $this->payload_line( '300' ) );
+
+		$this->assertEquals( 1000.0, Parcel_Value_Collecting_Method::$asked['contents_cost'] );
+		$this->assertSame( '300.00', $paid->get_meta( Delivery_On_Receipt::META_AMOUNT ) );
 	}
 
 	/**

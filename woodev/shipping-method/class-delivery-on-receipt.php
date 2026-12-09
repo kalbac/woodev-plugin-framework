@@ -375,18 +375,22 @@ if ( ! class_exists( __NAMESPACE__ . '\Delivery_On_Receipt' ) ) :
 		 * - the same rate at a price of 0, as the editor shows a line that was paid on receipt → the amount it held stays;
 		 * - otherwise the line carries no amount.
 		 *
-		 * The tax part of a new price is `0`: the editor takes the price as typed, the taxes come with the order totals.
+		 * A new price carries the shipping tax WooCommerce would calculate for the line (the order's tax location,
+		 * exemption and shipping tax class): the amount is the price plus that tax, the tax part is that tax.
 		 *
 		 * @since 2.1.55
 		 *
-		 * @param \WC_Order               $order  the order.
-		 * @param \WC_Order_Item_Shipping $item   the line the editor wrote.
-		 * @param array                   $before the {@see self::due()} `lines` of the order before the edit.
+		 * @param \WC_Order               $order   the order.
+		 * @param \WC_Order_Item_Shipping $item    the line the editor wrote.
+		 * @param array                   $before  the {@see self::due()} `lines` of the order before the edit.
+		 * @param array                   $package the package the carrier is asked about: the order's destination and its
+		 *                                         lines that need shipping, as the checkout builds it.
 		 * @return void
 		 *
-		 * @throws \DomainException when the edit would lose the amount ({@see self::edit_refusal()}), whoever calls.
+		 * @throws \DomainException when the edit would lose the amount ({@see self::edit_refusal()}) or the tax of the new
+		 *                          price cannot be calculated, whoever calls.
 		 */
-		public static function apply_to_edited_line( \WC_Order $order, \WC_Order_Item_Shipping $item, array $before ): void {
+		public static function apply_to_edited_line( \WC_Order $order, \WC_Order_Item_Shipping $item, array $before, array $package ): void {
 
 			$payment = (string) $order->get_payment_method();
 			$price   = (float) $item->get_total();
@@ -411,9 +415,12 @@ if ( ! class_exists( __NAMESPACE__ . '\Delivery_On_Receipt' ) ) :
 
 			if ( null !== $kept ) {
 				self::put_amount( $item, $kept['amount'], $kept['tax'], $payment );
-			} elseif ( $price > 0 && self::is_open_for_order( $order, $item ) ) {
-				self::put_amount( $item, $price, 0.0, $payment );
+			} elseif ( $price > 0 && self::is_open_for_order( $order, $item, $package ) ) {
+				$tax = self::shipping_tax( $order, $item );
+
+				self::put_amount( $item, $price + $tax, $tax, $payment );
 				$item->set_total( '0' );
+				$item->set_taxes( [] );
 			}
 
 			self::sync_order( $order );
@@ -842,13 +849,14 @@ if ( ! class_exists( __NAMESPACE__ . '\Delivery_On_Receipt' ) ) :
 
 		/**
 		 * The order-side conditions of {@see self::applies()}: the payment method, the currency, the goods and the carrier.
-		 * There is no cart in the admin, so the order's own lines and destination stand in for the package.
+		 * There is no cart in the admin: the order's goods stand in for the cart, `$package` for the package.
 		 *
-		 * @param \WC_Order               $order the order, its payment method and goods already set.
-		 * @param \WC_Order_Item_Shipping $item  the shipping line.
+		 * @param \WC_Order               $order   the order, its payment method and goods already set.
+		 * @param \WC_Order_Item_Shipping $item    the shipping line.
+		 * @param array                   $package the package the carrier is asked about.
 		 * @return bool
 		 */
-		private static function is_open_for_order( \WC_Order $order, \WC_Order_Item_Shipping $item ): bool {
+		private static function is_open_for_order( \WC_Order $order, \WC_Order_Item_Shipping $item, array $package ): bool {
 
 			$payment = (string) $order->get_payment_method();
 			$goods   = 0.0;
@@ -864,24 +872,28 @@ if ( ! class_exists( __NAMESPACE__ . '\Delivery_On_Receipt' ) ) :
 				return false;
 			}
 
-			// the shipping address, else the billing one the order delivers to
-			$address = (array) $order->get_address( '' === (string) $order->get_shipping_country() ? 'billing' : 'shipping' );
+			return $method->can_collect_delivery_on_receipt( $package );
+		}
 
-			return $method->can_collect_delivery_on_receipt(
-				[
-					'destination'             => [
-						'country'   => (string) ( $address['country'] ?? '' ),
-						'state'     => (string) ( $address['state'] ?? '' ),
-						'postcode'  => (string) ( $address['postcode'] ?? '' ),
-						'city'      => (string) ( $address['city'] ?? '' ),
-						'address'   => (string) ( $address['address_1'] ?? '' ),
-						'address_1' => (string) ( $address['address_1'] ?? '' ),
-						'address_2' => (string) ( $address['address_2'] ?? '' ),
-					],
-					'contents_cost'           => $goods,
-					Fee_Payments::PACKAGE_KEY => $payment,
-				]
-			);
+		/**
+		 * The tax WooCommerce charges on the shipping line at its current price: it calculates the order's taxes (tax
+		 * location, exemption and shipping tax class are its own business) and the line's share is read back.
+		 *
+		 * @param \WC_Order               $order the order, the line on it.
+		 * @param \WC_Order_Item_Shipping $item  the shipping line, at the price to tax.
+		 * @return float `0` where taxes are off or the line is not taxable.
+		 *
+		 * @throws \DomainException when WooCommerce cannot calculate the order's taxes: the amount is then not guessed.
+		 */
+		private static function shipping_tax( \WC_Order $order, \WC_Order_Item_Shipping $item ): float {
+
+			try {
+				$order->calculate_taxes();
+
+				return (float) $item->get_total_tax();
+			} catch ( \Throwable $exception ) {
+				throw new \DomainException( __( 'Не удалось рассчитать налог на доставку, поэтому сумма доставки при получении не сохранена. Попробуйте ещё раз.', 'woodev-plugin-framework' ), 0, $exception ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- a sentence for the manager, escaped where it is shown.
+			}
 		}
 
 		/**
