@@ -10,7 +10,7 @@
 namespace Woodev\Framework\Shipping\Admin\Orders;
 
 use Woodev\Framework\Shipping\Order\{Carrier_Cancel, Order_Automation};
-use Woodev\Framework\Shipping\{Shipping_Helper, Shipping_Method};
+use Woodev\Framework\Shipping\{Delivery_On_Receipt, Shipping_Helper, Shipping_Method};
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -565,6 +565,14 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Admin\\Orders\\Order_Row_Bu
 			$line = $this->carrier_line( $order, $provider );
 
 			if ( null === $line ) {
+				$due = (float) \Woodev_Order_Compatibility::get_order_meta( $order, Delivery_On_Receipt::ORDER_META_TOTAL );
+
+				if ( $due > 0 ) {
+					// «Доставка при получении»: the line costs 0 on the order, the recipient pays the carrier (#1475)
+					/* translators: %s: the delivery price the recipient pays on receipt, e.g. «350 ₽». */
+					return sprintf( __( '%s при получении', 'woodev-plugin-framework' ), self::to_plain_text( wc_price( $due, [ 'currency' => $order->get_currency() ] ) ) );
+				}
+
 				return self::to_plain_text( wc_price( $order->get_shipping_total() ) );
 			}
 

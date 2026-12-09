@@ -741,6 +741,12 @@ namespace Woodev\Tests\Unit\Shipping {
 					// the classic PRE-save hook: `woocommerce_checkout_order_processed` runs after the order is stored
 					[ 'woocommerce_checkout_create_order', 'on_checkout_create_order' ],
 					[ 'woocommerce_store_api_checkout_order_processed', 'on_store_api_order_processed' ],
+					// the order-side views and notes (#2300) ride on the same single wiring
+					[ 'woocommerce_get_order_item_totals', 'add_totals_row' ],
+					[ 'woocommerce_admin_order_totals_after_shipping', 'print_admin_row' ],
+					[ 'woocommerce_checkout_order_created', 'note_order_created' ],
+					[ 'woocommerce_store_api_checkout_order_processed', 'note_order_created' ],
+					[ 'woodev_shipping_delivery_status_changed', 'note_return' ],
 				],
 				$hooks
 			);

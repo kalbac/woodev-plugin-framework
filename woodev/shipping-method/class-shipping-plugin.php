@@ -215,6 +215,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Plugin' ) ) :
 			require_once $path . '/class-fee-payments.php';
 			// «доставка при получении» (#1475): a payment plugin reaches the same class through the class-map autoloader
 			require_once $path . '/class-delivery-on-receipt.php';
+			require_once $path . '/class-delivery-on-receipt-display.php';
 			// the licence gate (#1270): the method's calculate_shipping() and the shipment handler both ask it
 			require_once $path . '/class-license-gate.php';
 			require_once $path . '/class-order-amount.php';

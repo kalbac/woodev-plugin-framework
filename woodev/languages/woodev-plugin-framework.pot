@@ -14799,3 +14799,19 @@ msgstr ""
 #: shipping-method/class-delivery-on-receipt.php:583
 msgid "The delivery price was calculated for another payment method. Please refresh the page and try again."
 msgstr ""
+
+#: shipping-method/class-delivery-on-receipt-display.php
+msgid "Доставка (оплата при получении):"
+msgstr ""
+
+#: shipping-method/class-delivery-on-receipt-display.php
+msgid "Доставка %s оплачивается покупателем при получении. Если покупатель откажется от посылки, эта сумма не будет получена."
+msgstr ""
+
+#: shipping-method/class-delivery-on-receipt-display.php
+msgid "Посылка возвращается: доставка %s с покупателя не получена."
+msgstr ""
+
+#: shipping-method/admin/orders/class-order-row-builder.php
+msgid "%s при получении"
+msgstr ""

@@ -12,6 +12,7 @@
 namespace Woodev\Tests\Unit\Shipping\Admin;
 
 use Woodev\Framework\Shipping\Admin\Orders\{Analytics_Query, Orders_Provider};
+use Woodev\Framework\Shipping\Delivery_On_Receipt;
 use Woodev\Tests\Unit\TestCase;
 
 /**
@@ -128,6 +129,34 @@ final class AnalyticsQueryTest extends TestCase {
 		$used = array_map( 'intval', array_unique( $found[1] ) );
 		sort( $used );
 		$this->assertSame( range( 1, count( $args ) ), $used, 'every argument is used and none is missing' );
+	}
+
+	/**
+	 * «Доставка при получении» (#1475): the delivery line costs 0 on the order, so the buyer's «paid for delivery» is the line price
+	 * PLUS the amount the recipient pays the carrier — in every statement that reads it, on both datastores.
+	 *
+	 * @dataProvider datastores
+	 */
+	public function test_the_delivery_the_recipient_pays_on_receipt_is_added_to_what_the_buyer_paid( bool $hpos ): void {
+		[ $day_sql, $day_args ] = $this->query( $hpos )->day_sql( [ $this->cdek() ], self::SCOPE );
+
+		// the derived order meta is bound, never interpolated, and summed with the line price
+		$this->assertContains( Delivery_On_Receipt::ORDER_META_TOTAL, $day_args );
+		$this->assertStringNotContainsString( "'" . Delivery_On_Receipt::ORDER_META_TOTAL . "'", $day_sql );
+		$this->assertMatchesRegularExpression( '/AS DECIMAL\(18,4\) \), 0 \) AS ship,/', $day_sql );
+
+		// the method table prices a line from its cost, its tax and the amount on its own meta
+		[ $method_sql ] = $this->query( $hpos )->method_sql( [ $this->cdek() ], self::SCOPE );
+		$this->assertStringContainsString( "due.meta_key = '" . Delivery_On_Receipt::META_AMOUNT . "'", $method_sql );
+		$this->assertStringContainsString( 'CAST( due.meta_value AS DECIMAL(18,4) )', $method_sql );
+	}
+
+	/** @return array<string,array{0:bool}> */
+	public static function datastores(): array {
+		return [
+			'hpos'   => [ true ],
+			'legacy' => [ false ],
+		];
 	}
 
 	public function test_the_status_case_comes_from_the_providers_own_map(): void {

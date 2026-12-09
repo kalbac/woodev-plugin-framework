@@ -9,6 +9,7 @@
 
 namespace Woodev\Framework\Shipping\Admin\Orders;
 
+use Woodev\Framework\Shipping\Delivery_On_Receipt;
 use Woodev\Framework\Shipping\Order\{Delivery_Status, Delivery_Status_Log, Shipment_Cancellation};
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -273,7 +274,8 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Admin\\Orders\\Analytics_Qu
 			}
 
 			$prefix = $this->wpdb->prefix;
-			$price  = 'COALESCE( CAST( cost.meta_value AS DECIMAL(18,4) ), 0 ) + COALESCE( CAST( tax.meta_value AS DECIMAL(18,4) ), 0 )';
+			// «Доставка при получении»: the shipping line is priced 0, the amount the recipient pays rides on its meta (#1475).
+			$price  = 'COALESCE( CAST( cost.meta_value AS DECIMAL(18,4) ), 0 ) + COALESCE( CAST( tax.meta_value AS DECIMAL(18,4) ), 0 ) + COALESCE( CAST( due.meta_value AS DECIMAL(18,4) ), 0 )';
 
 			$per_order = 'SELECT STRAIGHT_JOIN x.carrier, method.meta_value AS method_id, x.order_id, MAX( x.total ) AS total, COUNT(*) AS line_count, SUM( ' . $price . ' ) AS shipping_paid'
 				. ' FROM ( ' . $legs . ' ) x'
@@ -281,6 +283,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Admin\\Orders\\Analytics_Qu
 				. ' JOIN ' . $prefix . "woocommerce_order_itemmeta method ON method.order_item_id = line.order_item_id AND method.meta_key = 'method_id'"
 				. ' LEFT JOIN ' . $prefix . "woocommerce_order_itemmeta cost ON cost.order_item_id = line.order_item_id AND cost.meta_key = 'cost'"
 				. ' LEFT JOIN ' . $prefix . "woocommerce_order_itemmeta tax ON tax.order_item_id = line.order_item_id AND tax.meta_key = 'total_tax'"
+				. ' LEFT JOIN ' . $prefix . "woocommerce_order_itemmeta due ON due.order_item_id = line.order_item_id AND due.meta_key = '" . Delivery_On_Receipt::META_AMOUNT . "'"
 				. ' GROUP BY x.carrier, method.meta_value, x.order_id';
 
 			$sql = 'SELECT m.carrier, m.method_id, COUNT(*) AS orders, SUM( m.line_count ) AS line_count, SUM( m.shipping_paid ) AS shipping_paid, SUM( m.total ) AS revenue'
@@ -365,7 +368,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Admin\\Orders\\Analytics_Qu
 			$created = $src['created'];
 
 			$select = 'SELECT ' . $this->bind( $args, $provider->get_id(), 's' ) . ' AS carrier, ' . $src['id'] . ' AS order_id,'
-				. ' ' . $src['total'] . ' AS total, ' . $src['ship'] . ' AS ship,'
+				. ' ' . $src['total'] . ' AS total, ' . $src['ship'] . ' + ' . $this->due_sql( $args ) . ' AS ship,'
 				. ' DATE( DATE_ADD( ' . $created . ', INTERVAL ' . $this->bind( $args, (int) $scope['offset'], 'd' ) . ' SECOND ) ) AS day,'
 				. ' ' . $created . ' AS created_gmt, ' . $src['completed'] . ' AS completed_gmt,'
 				. ' ' . $this->meta_exists_sql( Shipment_Cancellation::CANCELLED_AT_META, $args ) . ' AS cancelled,'
@@ -462,6 +465,18 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Admin\\Orders\\Analytics_Qu
 			}
 
 			return $this->newest_meta_sql( $key, $args );
+		}
+
+		/**
+		 * What the recipient still pays the carrier on receipt, `0` for an order that has no such amount: the derived order meta
+		 * {@see Delivery_On_Receipt::ORDER_META_TOTAL}, which exists for this read (a list query cannot walk the shipping lines).
+		 * It is added to the delivery price the buyer paid, or an order paid this way would look like a free delivery.
+		 *
+		 * @param array<int,mixed> $args statement arguments so far; appended to.
+		 * @return string
+		 */
+		private function due_sql( array &$args ): string {
+			return 'COALESCE( CAST( ' . $this->newest_meta_sql( Delivery_On_Receipt::ORDER_META_TOTAL, $args ) . ' AS DECIMAL(18,4) ), 0 )';
 		}
 
 		/**

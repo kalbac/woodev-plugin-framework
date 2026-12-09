@@ -428,6 +428,14 @@ If the amount is above zero but the shipment can no longer collect it, for examp
 
 Your method's rate may differ in this mode, for example when the carrier requires a declared value. The framework adds `delivery_on_receipt` to the [rate cache](../methods-and-rates/) context of a method that declares the capability, so the two quotes never share a cache entry. Ask `Delivery_On_Receipt::applies( $this, $package )` in `rate_package()` when you need the answer.
 
+### What the buyer and the merchant see afterwards
+
+You write no code for this. Once an order carries the amount, the framework shows it wherever the delivery price would be read as 0:
+
+- **The buyer.** A row «Доставка (оплата при получении): 350 ₽» follows the delivery row in the order emails, on the thank-you page and in «Мои заказы». The order total stays the goods alone.
+- **The merchant.** The same row sits under the delivery total of the order editor, the «Заказы доставки» page shows «350 ₽ при получении» instead of «0 ₽», and the delivery analytics counts the amount in «paid by the buyer», so a delivery does not look loss-making.
+- **Two order notes.** One when the order is placed (the recipient pays the amount; if the parcel is refused it is not received), and one when the tracked delivery status becomes `returning` or `returned` (the amount was not collected). Each is written once per order. Nothing is refunded, no status changes and no carrier is called.
+
 ## City limit
 
 `FEATURE_CITY_LIMIT` makes a method available only in some cities, or everywhere except some. It needs the shared location layer, so the plugin must return `true` from `needs_location_provider()`. See [Location & checkout fields](../location-and-checkout-fields/).
