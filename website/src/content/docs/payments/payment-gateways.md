@@ -88,6 +88,8 @@ A gateway that lists `FEATURE_DELIVERY_ON_RECEIPT` gets two settings, placed bef
 
 The settings appear only while an installed delivery plugin [can collect the delivery price on receipt](../../shipping/method-features/#delivery-paid-on-receipt). Without such a plugin the fields are absent and a saved option has no effect.
 
+At checkout the gateway prints the notice above its own fields while the mode applies, with `{сумма доставки}` replaced by the delivery price (an empty saved text falls back to the default). On the pay-for-order page of such an order the gateway is offered only if it has the switch on.
+
 You write no payment code for this. While the mode applies, the delivery costs zero in the cart, so the order total is the amount your gateway charges, captures and refunds. The carrier plugin collects the delivery price, which the order keeps [on its shipping line](../../shipping/method-features/#what-is-stored-in-the-order).
 
 The feature is opt-in, because the newest framework on a site serves every plugin: a gateway that was not tested with the mode must not get the option by itself.

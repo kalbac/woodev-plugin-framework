@@ -738,6 +738,7 @@ namespace Woodev\Tests\Unit\Shipping {
 					[ 'deleted_option', 'on_option_deleted' ],
 					[ 'woocommerce_cart_shipping_packages', 'add_switch_state_to_packages' ],
 					[ 'woocommerce_package_rates', 'move_cost_to_rate_meta' ],
+					[ 'woocommerce_cart_shipping_method_full_label', 'add_amount_to_rate_label' ],
 					// the classic PRE-save hook: `woocommerce_checkout_order_processed` runs after the order is stored
 					[ 'woocommerce_checkout_create_order', 'on_checkout_create_order' ],
 					[ 'woocommerce_store_api_checkout_order_processed', 'on_store_api_order_processed' ],

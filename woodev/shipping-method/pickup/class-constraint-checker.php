@@ -11,6 +11,8 @@
 
 namespace Woodev\Framework\Shipping\Pickup;
 
+use Woodev\Framework\Shipping\Delivery_On_Receipt;
+
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 } // Exit if accessed directly
@@ -169,6 +171,21 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Pickup\\Constraint_Checker'
 					'reason'  => __(
 						'This pickup point does not accept cash on delivery.'
 						. ' Choose another point or another payment method.',
+						'woodev-plugin-framework'
+					),
+				];
+			}
+
+			// the delivery is to be collected on receipt, and this point takes no money (#2299)
+			if ( $verdict['allowed']
+				&& false === $point->get_accepts_cod()
+				&& Delivery_On_Receipt::applies_to_chosen_rates( $payment_method )
+			) {
+				$verdict = [
+					'allowed' => false,
+					'reason'  => __(
+						'В этом пункте нельзя оплатить доставку при получении.'
+						. ' Выберите другой пункт или другой способ оплаты.',
 						'woodev-plugin-framework'
 					),
 				];

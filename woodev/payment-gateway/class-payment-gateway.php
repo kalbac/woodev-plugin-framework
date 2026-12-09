@@ -812,6 +812,13 @@ if ( ! class_exists( 'Woodev_Payment_Gateway' ) ) :
 		 */
 		public function payment_fields() {
 
+			// «Доставка при получении»: the buyer is told what the order total leaves out (#2299)
+			$notice = $this->supports_delivery_on_receipt() ? Delivery_On_Receipt::notice_html( $this->get_id() ) : '';
+
+			if ( '' !== $notice ) {
+				echo '<div class="woocommerce-info woodev-delivery-on-receipt-notice">' . wp_kses_post( $notice ) . '</div>';
+			}
+
 			if ( $this->supports_payment_form() ) {
 
 				$this->get_payment_form_instance()->render();

@@ -428,6 +428,18 @@ If the amount is above zero but the shipment can no longer collect it, for examp
 
 Your method's rate may differ in this mode, for example when the carrier requires a declared value. The framework adds `delivery_on_receipt` to the [rate cache](../methods-and-rates/) context of a method that declares the capability, so the two quotes never share a cache entry. Ask `Delivery_On_Receipt::applies( $this, $package )` in `rate_package()` when you need the answer.
 
+### What the buyer sees at checkout
+
+You write nothing for the classic checkout. While the mode applies to a package:
+
+- the delivery row reads «Name: 350 ₽ при получении», because WooCommerce prints no price for a rate that costs zero. The framework adds it to the `woocommerce_cart_shipping_method_full_label` filter, from the amount on the rate;
+- the order total is the goods only;
+- the payment gateway shows its notice above its own fields, with `{сумма доставки}` replaced by the sum over the packages the mode applied to. On the pay-for-order page of such an order it is the order's own amount;
+- a pickup point that takes no money (`accepts_cod` is `false`) cannot be chosen, and the buyer reads why. A point whose cash support is unknown stays open, and so does every point when there is nothing to collect (free delivery, or a delivery your carrier cannot collect). The server-side check at checkout goes through the same decision;
+- on the pay-for-order page of an order that carries the amount, only the gateways with the switch on are offered. Otherwise a switch to cash on delivery would collect the goods with the delivery gone.
+
+When the chosen delivery cannot collect, the mode does not apply: the delivery price is in the total and is paid online, with no notice. The block checkout is not covered yet.
+
 ### What the buyer and the merchant see afterwards
 
 You write no code for this. Once an order carries the amount, the framework shows it wherever the delivery price would be read as 0:

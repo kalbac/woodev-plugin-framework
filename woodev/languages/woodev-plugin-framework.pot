@@ -14796,6 +14796,15 @@ msgstr ""
 msgid "Сейчас вы оплачиваете заказ без учёта доставки. При получении нужно будет оплатить {сумма доставки}."
 msgstr ""
 
+#. translators: 1: delivery method name, 2: the price of the delivery, paid on receipt
+#: shipping-method/class-delivery-on-receipt.php:438
+msgid "%1$s: %2$s при получении"
+msgstr ""
+
+#: shipping-method/pickup/class-constraint-checker.php:186
+msgid "В этом пункте нельзя оплатить доставку при получении. Выберите другой пункт или другой способ оплаты."
+msgstr ""
+
 #: shipping-method/class-delivery-on-receipt.php:583
 msgid "The delivery price was calculated for another payment method. Please refresh the page and try again."
 msgstr ""
