@@ -102,7 +102,14 @@ final class ShippingOrderItemMetaTest extends TestCase {
 		$hidden = Shipping_Plugin::hide_order_item_meta_from_admin( [ 'woocommerce_internal' ] );
 
 		$this->assertSame(
-			[ 'woocommerce_internal', '_woodev_quoted_services', 'carrier_internal_meta' ],
+			[
+				'woocommerce_internal',
+				'_woodev_quoted_services',
+				'_woodev_delivery_on_receipt_amount',
+				'_woodev_delivery_on_receipt_tax',
+				'_woodev_delivery_on_receipt_gateway',
+				'carrier_internal_meta',
+			],
 			$hidden
 		);
 		$this->assertNotContains( 'carrier_visible_meta', $hidden );
@@ -114,6 +121,9 @@ final class ShippingOrderItemMetaTest extends TestCase {
 			1 => (object) [ 'key' => '_woodev_quoted_services', 'value' => '{}' ],
 			2 => (object) [ 'key' => 'carrier_internal_meta', 'value' => 'private' ],
 			3 => (object) [ 'key' => 'carrier_visible_meta', 'value' => 'shown' ],
+			4 => (object) [ 'key' => '_woodev_delivery_on_receipt_amount', 'value' => '350.00' ],
+			5 => (object) [ 'key' => '_woodev_delivery_on_receipt_tax', 'value' => '0.00' ],
+			6 => (object) [ 'key' => '_woodev_delivery_on_receipt_gateway', 'value' => 'a_gateway' ],
 		];
 
 		$filtered = Shipping_Plugin::hide_order_item_meta_from_formatted_display( $meta, new Shipping_Order_Item_Meta_Item_Fixture() );

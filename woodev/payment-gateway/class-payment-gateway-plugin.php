@@ -151,6 +151,9 @@ if ( ! class_exists( 'Woodev_Payment_Gateway_Plugin' ) ) :
 			// add classes to WC Payment Methods
 			add_filter( 'woocommerce_payment_gateways', [ $this, 'load_gateways' ] );
 
+			// «доставка при получении» (#1475): one fleet-wide wiring, inert until a gateway has the switch on
+			Woodev\Framework\Shipping\Delivery_On_Receipt::register();
+
 			// adjust the available gateways in certain cases
 			add_filter( 'woocommerce_available_payment_gateways', [ $this, 'adjust_available_gateways' ] );
 

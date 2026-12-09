@@ -14796,3 +14796,31 @@ msgstr "Этикетки выбранных заказов этого аккау
 #: woodev/marketplace/admin/pages/orders/class-site-orders-provider.php
 msgid "Этикетки запрошены у маркетплейса. Когда они будут готовы, отметьте те же заказы и снова выберите «Этикетки»."
 msgstr "Этикетки запрошены у маркетплейса. Когда они будут готовы, отметьте те же заказы и снова выберите «Этикетки»."
+
+#: payment-gateway/class-payment-gateway.php:1089
+msgid "Доставка при получении"
+msgstr ""
+
+#: payment-gateway/class-payment-gateway.php:1091
+msgid "Доставка оплачивается при получении"
+msgstr ""
+
+#: payment-gateway/class-payment-gateway.php:1092
+msgid "Покупатель оплачивает на сайте только товары. Стоимость доставки с него получает служба доставки при получении заказа — там, где она это умеет."
+msgstr ""
+
+#: payment-gateway/class-payment-gateway.php:1097
+msgid "Текст для покупателя"
+msgstr ""
+
+#: payment-gateway/class-payment-gateway.php:1099
+msgid "Покупатель видит этот текст, когда доставка оплачивается при получении. Вместо {сумма доставки} подставляется стоимость доставки."
+msgstr ""
+
+#: shipping-method/class-delivery-on-receipt.php:248
+msgid "Сейчас вы оплачиваете заказ без учёта доставки. При получении нужно будет оплатить {сумма доставки}."
+msgstr ""
+
+#: shipping-method/class-delivery-on-receipt.php:583
+msgid "The delivery price was calculated for another payment method. Please refresh the page and try again."
+msgstr "Стоимость доставки была рассчитана для другого способа оплаты. Обновите страницу и попробуйте снова."

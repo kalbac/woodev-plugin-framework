@@ -16,6 +16,10 @@ namespace {
 		}
 	}
 
+	if ( ! class_exists( 'WC_Payment_Gateway', false ) ) {
+		class WC_Payment_Gateway {}
+	}
+
 	if ( ! class_exists( 'WC_Shipping_Method', false ) ) {
 		/**
 		 * Minimal WooCommerce shipping method base — identical to the stub in
@@ -2373,6 +2377,106 @@ namespace Woodev\Tests\Unit\Shipping {
 			$this->assertSame( 1, $method->carrier_calls );
 			$this->assertSame( [ 'Courier:350', 'Courier:350', 'Courier:350' ], $seen, 'the filter sees the RAW rate every time: a filtered rate never poisons the cache' );
 			$this->assertSame( 3, $method->added );
+		}
+
+		/**
+		 * #2298: «доставка при получении» keys the cache only for a method whose class declares the capability.
+		 *
+		 * @return void
+		 */
+		public function test_a_method_that_does_not_collect_on_receipt_keeps_its_cache_identity(): void {
+			$this->assertArrayNotHasKey( 'delivery_on_receipt', $this->method()->get_rate_cache_context( $this->package() ) );
+		}
+
+		/**
+		 * #2298: a carrier may quote differently when it collects the delivery price, so the decision is part of the key.
+		 *
+		 * @return void
+		 */
+		public function test_a_collecting_method_keys_the_cache_by_whether_the_mode_applies(): void {
+			$method = new class() extends Woodev_Test_Shipping_Method_For_Rate_Cache {
+				/** @return bool */
+				public static function declares_delivery_on_receipt(): bool {
+					return true;
+				}
+			};
+
+			$gateway = new class() extends \Woodev_Payment_Gateway {
+				/** Bypasses the production constructor. */
+				public function __construct() {}
+
+				/**
+				 * @param string $feature feature.
+				 * @return bool
+				 */
+				public function supports( $feature ) {
+					return self::FEATURE_DELIVERY_ON_RECEIPT === $feature;
+				}
+
+				/** @return string */
+				public function get_option( $key, $empty_value = null ) {
+					return 'yes';
+				}
+
+				/** @return array */
+				protected function get_method_form_fields() {
+					return [];
+				}
+			};
+
+			$runtime = new class( $gateway ) {
+				/** @var object|null */
+				public $session = null;
+
+				/** @var object */
+				public $cart;
+
+				/** @var object */
+				private $gateway;
+
+				/** @param object $gateway the gateway WooCommerce knows as `tbank`. */
+				public function __construct( object $gateway ) {
+					$this->gateway = $gateway;
+					$this->cart    = new class() {
+						/** @return float */
+						public function get_cart_contents_total() {
+							return 100.0;
+						}
+					};
+				}
+
+				/** @return object WooCommerce's gateway registry. */
+				public function payment_gateways(): object {
+					return new class( $this->gateway ) {
+						/** @var object */
+						private $gateway;
+
+						/** @param object $gateway the gateway. */
+						public function __construct( object $gateway ) {
+							$this->gateway = $gateway;
+						}
+
+						/** @return array<string, object> */
+						public function payment_gateways(): array {
+							return [ 'tbank' => $this->gateway ];
+						}
+					};
+				}
+			};
+
+			\Woodev\Framework\Shipping\Delivery_On_Receipt::use_runtime_for_tests( $runtime );
+
+			try {
+				$package = $this->package( [ 'chosen_payment_method' => 'tbank' ] );
+
+				$this->assertFalse( $method->get_rate_cache_context( $package )['delivery_on_receipt'], 'no gateway has the switch saved' );
+
+				$this->options[ \Woodev\Framework\Shipping\Delivery_On_Receipt::REGISTRY_OPTION ] = [ 'tbank' => true ];
+
+				$this->assertTrue( $method->get_rate_cache_context( $package )['delivery_on_receipt'] );
+			} finally {
+				\Woodev\Framework\Shipping\Delivery_On_Receipt::reset();
+			}
 		}
 	}
 }

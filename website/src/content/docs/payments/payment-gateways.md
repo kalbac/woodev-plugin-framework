@@ -75,6 +75,22 @@ Gateway features are constants on `Woodev_Payment_Gateway`. Pass the ones you su
 | `FEATURE_CUSTOMER_ID` | `customer_id` | Storing a customer ID with the provider. |
 | `FEATURE_ADD_PAYMENT_METHOD` | `add_payment_method` | Adding a payment method from My Account. |
 | `FEATURE_TOKEN_EDITOR` | `token_editor` | Editing saved methods in the admin user profile. |
+| `FEATURE_DELIVERY_ON_RECEIPT` | `delivery_on_receipt` | [Delivery paid on receipt](#delivery-paid-on-receipt): the buyer pays online for the goods only. |
+
+### Delivery paid on receipt
+
+A gateway that lists `FEATURE_DELIVERY_ON_RECEIPT` gets two settings, placed before the gateway's own fields:
+
+| Setting key | Field | Default |
+|---|---|---|
+| `delivery_on_receipt` | A checkbox, «Доставка оплачивается при получении». | `no` |
+| `delivery_on_receipt_notice` | The text the buyer reads. The placeholder `{сумма доставки}` stands for the delivery price. | A ready sentence. |
+
+The settings appear only while an installed delivery plugin [can collect the delivery price on receipt](../../shipping/method-features/#delivery-paid-on-receipt). Without such a plugin the fields are absent and a saved option has no effect.
+
+You write no payment code for this. While the mode applies, the delivery costs zero in the cart, so the order total is the amount your gateway charges, captures and refunds. The carrier plugin collects the delivery price, which the order keeps [on its shipping line](../../shipping/method-features/#what-is-stored-in-the-order).
+
+The feature is opt-in, because the newest framework on a site serves every plugin: a gateway that was not tested with the mode must not get the option by itself.
 
 ## A minimal skeleton
 

@@ -17,6 +17,7 @@ Every feature is **off** until the method declares it. Most add a field to the m
 | [`FEATURE_ORDER_AMOUNT_LIMITS`](#order-amount-limits) | A minimum and a maximum order amount. | Nothing. The framework hides the method outside them. |
 | [`FEATURE_INSURANCE`](#insurance) | A choice of when to insure the shipment. | Read the insurance decision. |
 | [`FEATURE_FEE_PAYMENTS`](#fee-by-payment-method) | A list of payment methods the fee applies to. | Ask whether the fee applies. |
+| [`declares_delivery_on_receipt()`](#delivery-paid-on-receipt) | Nothing in the method. The option is in the payment method's settings. | Declare it, and export the amount. |
 | [`FEATURE_CITY_LIMIT`](#city-limit) | A list of cities where the method is available or unavailable. | Nothing. |
 | [`FEATURE_BOX_PACKING`](#box-packing) | A packing mode. | Use the packed parcels. |
 | [`FEATURE_SHIPPING_CLASSES`](#shipping-classes) | A shipping class the method is limited to. | Nothing. |
@@ -347,6 +348,85 @@ final class My_Carrier_Cod_Method extends Shipping_Method_Courier {
 This is a static method, not a feature in `$this->supports`. WooCommerce collects a cart's packages before it builds the method objects, so an instance setting would be read too late. Every instance of the method then recalculates when the customer changes the payment method.
 
 To offer only some payment gateways with a delivery method, which is a different thing, filter `woodev_shipping_available_payment_gateways`. It receives the available gateways, the chosen shipping method (or `null`) and the chosen pickup point (or `null`), and returns the gateways to offer. The framework removes one kind on its own, afterwards: [payment on receipt in another currency](#exporting-an-order-placed-in-another-currency).
+
+## Delivery paid on receipt
+
+A payment gateway can let the buyer pay online for the goods only, while the carrier collects the delivery price from the recipient. This works only with a carrier that can collect such a payment, so the carrier's method **class** declares it:
+
+```php
+<?php
+use Woodev\Framework\Shipping\Shipping_Method_Pickup;
+
+final class My_Carrier_Pickup_Method extends Shipping_Method_Pickup {
+
+	/**
+	 * Tells the framework that this carrier can collect the delivery price on receipt.
+	 *
+	 * @return bool
+	 */
+	public static function declares_delivery_on_receipt(): bool {
+		return true;
+	}
+
+	/**
+	 * Narrows the answer for one package.
+	 *
+	 * @param array $package WooCommerce shipping package.
+	 * @return bool
+	 */
+	public function can_collect_delivery_on_receipt( array $package ): bool {
+		return parent::can_collect_delivery_on_receipt( $package )
+			&& 'BY' !== ( $package['destination']['country'] ?? '' );
+	}
+}
+```
+
+Like [`declares_payment_dependent_price()`](#a-price-that-always-depends-on-the-payment-method), the declaration is a static method, because it is read before the method objects exist. `can_collect_delivery_on_receipt()` is optional: override it when the carrier cannot collect for some destinations, contracts or tariffs.
+
+The gateway side is a [gateway feature](../../payments/payment-gateways/#delivery-paid-on-receipt): the merchant switches the option on in the payment method's settings. The option appears there only while a method that declares the capability is registered.
+
+The mode applies to a rate when all of this is true:
+
+- the buyer has chosen a gateway that has the option switched on;
+- `can_collect_delivery_on_receipt()` returns `true` for the package;
+- the buyer pays in the shop currency;
+- the goods in the cart cost more than zero.
+
+The framework then sets the cost and the taxes of the rate to zero, so the order total is exactly what the buyer pays online, and keeps the real amount on the rate. A rate that is already free is left alone. When the mode does not apply, the delivery price stays in the order total and is paid online as usual.
+
+### What is stored in the order
+
+WooCommerce copies the amount from the rate to the order's shipping line. These meta keys are a stable contract:
+
+| Where | Meta key | Value |
+|---|---|---|
+| Shipping line | `_woodev_delivery_on_receipt_amount` | What the recipient pays, tax included. A decimal string in the order currency. |
+| Shipping line | `_woodev_delivery_on_receipt_tax` | The tax part of that amount. A decimal string, `0` without tax. |
+| Shipping line | `_woodev_delivery_on_receipt_gateway` | The ID of the payment gateway the mode was applied for. |
+| Order | `_woodev_delivery_on_receipt_total` | The sum over the shipping lines. |
+
+The shipping line is the only source of the amount. The order meta is a copy for list queries: the framework rewrites it, or deletes it, every time the order is built at checkout. Do not read it when you export an order.
+
+### Exporting the amount to the carrier
+
+Read the amount with one call when you build the carrier's request:
+
+```php
+<?php
+use Woodev\Framework\Shipping\Delivery_On_Receipt;
+
+$due = Delivery_On_Receipt::due( $order );
+
+if ( $due['amount'] > 0 ) {
+	// The goods are prepaid. The recipient pays exactly $due['amount'], of which $due['tax'] is tax.
+}
+```
+
+`due()` returns `amount`, `tax` and `lines`. Each element of `lines` holds the shipping line (`line`) and its own `amount`, `tax` and `gateway`. An order without the mode returns zeros and no lines.
+
+If the amount is above zero but the shipment can no longer collect it, for example because the merchant changed the tariff after the order was placed, refuse the export and tell the merchant the amount and the reason. Never export such an order without the amount.
+
+Your method's rate may differ in this mode, for example when the carrier requires a declared value. The framework adds `delivery_on_receipt` to the [rate cache](../methods-and-rates/) context of a method that declares the capability, so the two quotes never share a cache entry. Ask `Delivery_On_Receipt::applies( $this, $package )` in `rate_package()` when you need the answer.
 
 ## City limit
 
