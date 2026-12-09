@@ -1,6 +1,30 @@
 # Changelog
 
 All notable changes to Woodev Plugin Framework are documented here.
+## [2.1.54] — 2026-12-09
+### Bug Fixes
+- **scripts**: Resolve PHP group use imports in the signature probe (#2295)
+
+- **shipping**: Strip a BOM before classifying the probe answer (#2304)
+
+
+### Documentation
+- **specs**: Design for delivery paid on receipt (#1475) (#2297)
+
+
+### Features
+- **shipping**: Delivery paid on receipt — the foundation (#2298) (#2305)
+
+- **shipping**: Delivery paid on receipt — after the order (#2300) (#2307)
+
+- **shipping**: Delivery paid on receipt — checkout (#2299) (#2306)
+
+
+### Tests
+- **integration**: Fix the red WP-latest integration cell (stale role objects, kses assertion) (#2303)
+
+
+
 ## [2.1.53] — 2026-12-08
 ### Bug Fixes
 - **marketplace**: An order action with nothing refused is done, not partial (#2288)
