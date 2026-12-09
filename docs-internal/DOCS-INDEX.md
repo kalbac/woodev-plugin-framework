@@ -159,6 +159,7 @@ CI workflows: `ci.yml` (jobs: `version`, `lint`, `compat`, `unit-tests`, `test-j
 | `specs/2026-11-16-marketplace-bulk-operations.md` | #1786 — bulk operations for large catalogues: «все по фильтру», sync on link, link by category, price actions | ✅ |
 | `specs/2026-11-26-wildberries-seller-plugin-design.md` | Wildberries Seller 1.0 (new plugin on `woodev/marketplace/`, #1670) — FBS and DBS, supplies, marking, framework extensions, card list; owner decisions in `research/2026-11-26-wb-seller/decisions.md` | draft |
 | `specs/2026-11-30-avito-plugin-design.md` | Avito ↔ WooCommerce 1.0 (new plugin on `woodev/marketplace/`, #1986, neutral working name) — publication by a downloaded file, parts switched off by access, the design partner's 14 requirements, tensions and owner questions, card list; owner decisions in `research/2026-11-26-avito/decisions.md` | draft |
+| `specs/2026-12-09-1475-delivery-paid-on-receipt-design.md` | #1475 — pay for the goods online, pay delivery to the carrier on receipt: carrier capability, payment-method switch, zero-cost rate with the amount on the shipping line, CDEK first; card list; research in `research/2026-11-26-pay-delivery-on-receipt/` | draft |
 
 | Plan | Implements |
 |------|------------|
