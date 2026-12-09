@@ -23,6 +23,9 @@ final class GuestAccessCheckTest extends TestCase {
 	/** What our controller says to the probe's one-character query (it answers it itself, before any provider). */
 	private const OURS = '{"code":"woodev_location_invalid_query","message":"Слишком короткий поисковый запрос.","data":{"status":400}}';
 
+	/** The bytes a PHP file saved as "UTF-8 with BOM" puts in front of every answer of the site (#2296). */
+	private const BOM = "\xEF\xBB\xBF";
+
 	/** @var array<string,mixed> */
 	private $transients = [];
 
@@ -77,6 +80,9 @@ final class GuestAccessCheckTest extends TestCase {
 			'WordPress missing-param error is not ours'    => [ 400, '{"code":"rest_missing_callback_param","data":{"params":["q"]}}', Guest_Access_Check::STATUS_FOREIGN ],
 			'our code on the wrong status'                 => [ 200, self::OURS, Guest_Access_Check::STATUS_FOREIGN ],
 			'a JSON scalar'                                => [ 200, '"ok"', Guest_Access_Check::STATUS_HTML ],
+			// #2296: a BOM-saved PHP file does not turn our answer into «a page of the site».
+			'ours, behind a BOM'                           => [ 400, self::BOM . self::OURS, Guest_Access_Check::STATUS_OK ],
+			'a normal JSON body behind a BOM'              => [ 200, self::BOM . '{"namespaces":["wp/v2"]}', Guest_Access_Check::STATUS_FOREIGN ],
 		];
 	}
 

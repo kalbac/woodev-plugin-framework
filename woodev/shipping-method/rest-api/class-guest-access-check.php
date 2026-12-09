@@ -102,7 +102,7 @@ if ( ! class_exists( __NAMESPACE__ . '\Guest_Access_Check' ) ) :
 		 * @since 2.1.9
 		 *
 		 * @param int    $code       HTTP status.
-		 * @param string $body       Response body.
+		 * @param string $body       Response body; a leading UTF-8 BOM is ignored (#2296).
 		 * @param bool   $challenged Whether the response carries a `WWW-Authenticate` header.
 		 * @return string One of the STATUS_* constants (never STATUS_UNREACHABLE: that is a failed request, not an answer).
 		 */
@@ -112,7 +112,11 @@ if ( ! class_exists( __NAMESPACE__ . '\Guest_Access_Check' ) ) :
 				return self::STATUS_REDIRECT;
 			}
 
-			$data = json_decode( $body, true );
+			// A PHP file saved as "UTF-8 with BOM" puts EF BB BF in front of every answer of the site; the bytes are
+			// not part of the JSON, so decoding them as is gives null and the site looks like it serves HTML.
+			$json = 0 === strpos( $body, "\xEF\xBB\xBF" ) ? substr( $body, 3 ) : $body;
+
+			$data = json_decode( $json, true );
 
 			if ( 401 === $code || 403 === $code ) {
 				return ! $challenged && is_array( $data ) ? self::STATUS_DENIED : self::STATUS_UNVERIFIABLE;
