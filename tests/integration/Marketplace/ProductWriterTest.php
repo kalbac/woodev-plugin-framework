@@ -316,7 +316,14 @@ class ProductWriterTest extends TestCase {
 		$result = $this->writer->write( $this->account(), $card, false, false, $this->renew() );
 		$loaded = wc_get_product( $result['product']->get_id() );
 
-		$this->assertSame( '<p>Текст</p>alert(1)', $loaded->get_short_description() );
+		// The script tag never survives; whether its body does depends on WP: kses before 7.x kept the
+		// text (`alert(1)`), 7.x drops the element together with its content.
+		$this->assertContains(
+			$loaded->get_short_description(),
+			[ '<p>Текст</p>alert(1)', '<p>Текст</p>' ],
+			'The description is exactly one of the two known kses results, nothing else survives.'
+		);
+		$this->assertStringNotContainsStringIgnoringCase( '<script', $loaded->get_short_description() );
 		$this->assertSame( '', $loaded->get_description() );
 		$this->assertEqualsWithDelta( 1.5, (float) $loaded->get_weight(), 0.0001 );
 		$this->assertEqualsWithDelta( 20.0, (float) $loaded->get_length(), 0.0001 );
