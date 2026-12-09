@@ -14796,6 +14796,10 @@ msgstr ""
 msgid "Сейчас вы оплачиваете заказ без учёта доставки. При получении нужно будет оплатить {сумма доставки}."
 msgstr ""
 
+#: shipping-method/class-delivery-on-receipt.php:840
+msgid "Доставка этого заказа оплачивается при получении, и при другом способе оплаты эта сумма пропала бы. Верните прежний способ оплаты или укажите цену доставки."
+msgstr ""
+
 #. translators: 1: delivery method name, 2: the price of the delivery, paid on receipt
 #: shipping-method/class-delivery-on-receipt.php:438
 msgid "%1$s: %2$s при получении"
