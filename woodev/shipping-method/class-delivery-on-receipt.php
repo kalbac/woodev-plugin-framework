@@ -135,6 +135,9 @@ if ( ! class_exists( __NAMESPACE__ . '\Delivery_On_Receipt' ) ) :
 			// before the order is saved: the classic `woocommerce_checkout_order_processed` runs after the save
 			add_action( 'woocommerce_checkout_create_order', [ self::class, 'on_checkout_create_order' ] );
 			add_action( 'woocommerce_store_api_checkout_order_processed', [ self::class, 'on_store_api_order_processed' ] );
+
+			// what the buyer and the merchant read once the order exists
+			Delivery_On_Receipt_Display::register();
 		}
 
 		/**
@@ -150,6 +153,8 @@ if ( ! class_exists( __NAMESPACE__ . '\Delivery_On_Receipt' ) ) :
 			self::$registered  = false;
 			self::$has_carrier = false;
 			self::$runtime     = null;
+
+			Delivery_On_Receipt_Display::reset();
 		}
 
 		/**

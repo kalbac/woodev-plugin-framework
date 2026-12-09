@@ -13,6 +13,7 @@ namespace Woodev\Tests\Unit;
 use Brain\Monkey\Functions;
 use Mockery;
 use Woodev\Framework\Shipping\Admin\Orders\{Order_Actions, Order_Row_Builder, Orders_Provider, Orders_Registry};
+use Woodev\Framework\Shipping\Delivery_On_Receipt;
 use Woodev\Framework\Shipping\Order\{Abstract_Shipment_Handler, Carrier_Cancel, Delivery_Status};
 
 require_once dirname( __DIR__, 2 ) . '/woodev/compatibility/class-plugin-compatibility.php';
@@ -521,6 +522,24 @@ class OrderRowBuilderTest extends TestCase {
 		$this->assertSame( 'USD250', $row['shipping']['formatted_total'] );
 		$this->assertStringNotContainsString( '300', $row['shipping']['formatted_total'] );
 		$this->assertSame( 'СДЭК: USD250', $preview_shipping['method_title'] );
+	}
+
+	public function test_a_delivery_paid_on_receipt_shows_the_amount_instead_of_zero(): void {
+		$this->meta[ Delivery_On_Receipt::ORDER_META_TOTAL ] = '350.00';
+
+		$order = $this->make_order( [ 'get_shipping_total' => '0', 'get_currency' => 'RUB' ] );
+
+		$row = ( new Order_Row_Builder() )->build( $order, null );
+
+		$this->assertSame( 'RUB350 при получении', $row['shipping']['formatted_total'] );
+	}
+
+	public function test_an_order_without_the_amount_keeps_its_delivery_total(): void {
+		$order = $this->make_order( [ 'get_shipping_total' => '0', 'get_currency' => 'RUB' ] );
+
+		$row = ( new Order_Row_Builder() )->build( $order, null );
+
+		$this->assertSame( '0', $row['shipping']['formatted_total'] );
 	}
 
 	public function test_shipping_of_an_order_of_the_shops_own_is_unchanged(): void {

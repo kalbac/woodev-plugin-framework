@@ -679,6 +679,7 @@ return [
 	'Woodev\\Framework\\Shipping\\Checkout\\Presets\\Dependent_Select' => 'woodev/shipping-method/checkout/presets/class-dependent-select.php',
 	'Woodev\\Framework\\Shipping\\Checkout\\Presets\\Pickup_Field' => 'woodev/shipping-method/checkout/presets/class-pickup-field.php',
 	'Woodev\\Framework\\Shipping\\Delivery_On_Receipt' => 'woodev/shipping-method/class-delivery-on-receipt.php',
+	'Woodev\\Framework\\Shipping\\Delivery_On_Receipt_Display' => 'woodev/shipping-method/class-delivery-on-receipt-display.php',
 	'Woodev\\Framework\\Shipping\\Email\\Delivery_Status_Email' => 'woodev/shipping-method/email/class-delivery-status-email.php',
 	'Woodev\\Framework\\Shipping\\Email\\Delivery_Status_Emails' => 'woodev/shipping-method/email/class-delivery-status-emails.php',
 	'Woodev\\Framework\\Shipping\\Exceptions\\Shipping_Exception' => 'woodev/shipping-method/exceptions/class-shipping-exception.php',
