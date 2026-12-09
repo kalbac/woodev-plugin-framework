@@ -298,6 +298,11 @@ final class OrderEditorDeliveryOnReceiptTest extends TestCase {
 	private function apply( $order, array $line ) {
 		$editor = new Order_Editor( Orders_Registry::instance(), Mockery::mock( Order_Payload_Validator::class ) );
 		$step   = new \ReflectionMethod( $editor, 'apply_shipping_line' );
+
+		if ( PHP_VERSION_ID < 80100 ) {
+			$step->setAccessible( true );
+		}
+
 		$step->invoke( $editor, $order, $line );
 
 		$this->assertCount( 1, $this->lines, 'the order holds exactly the one line the editor wrote' );
