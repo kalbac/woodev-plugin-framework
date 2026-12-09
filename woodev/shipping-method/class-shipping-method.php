@@ -326,7 +326,12 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Shipping_Method' ) ) :
 		 * @return string[]
 		 */
 		public static function get_hidden_order_item_meta_keys(): array {
-			return [ self::META_QUOTED_SERVICES ];
+			return [
+				self::META_QUOTED_SERVICES,
+				Delivery_On_Receipt::META_AMOUNT,
+				Delivery_On_Receipt::META_TAX,
+				Delivery_On_Receipt::META_GATEWAY,
+			];
 		}
 
 		/**
