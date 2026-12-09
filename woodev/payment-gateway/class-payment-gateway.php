@@ -274,6 +274,20 @@ if ( ! class_exists( 'Woodev_Payment_Gateway' ) ) :
 		private $inherit_settings;
 
 		/**
+		 * @since 2.1.55
+		 *
+		 * @var string configuration option: whether the delivery is paid to the carrier on receipt, either 'yes' or 'no'; public as it always was, for plugins that read it
+		 */
+		public $delivery_on_receipt;
+
+		/**
+		 * @since 2.1.55
+		 *
+		 * @var string configuration option: the text the buyer reads when the delivery is paid on receipt; public as it always was, for plugins that read it
+		 */
+		public $delivery_on_receipt_notice;
+
+		/**
 		 * @var array of shared setting names, if any. Used when a single plugin supports multiple payment gateway variants sharing credentials.
 		 */
 		private $shared_settings = [];
@@ -463,9 +477,11 @@ if ( ! class_exists( 'Woodev_Payment_Gateway' ) ) :
 		 */
 		public function load_settings() {
 
-			// define user set variables
+			// define user set variables; a key with no declared property (a title row, a filter-added field) is read through get_option()
 			foreach ( $this->settings as $setting_key => $setting ) {
-				$this->$setting_key = $setting;
+				if ( property_exists( $this, $setting_key ) ) {
+					$this->$setting_key = $setting;
+				}
 			}
 
 			// inherit settings from sibling gateway(s)
