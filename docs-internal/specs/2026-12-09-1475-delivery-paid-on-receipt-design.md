@@ -1,8 +1,8 @@
 # Delivery paid on receipt (#1475) — design
 
 **Date:** 2026-12-09  
-**Status:** draft — written from the owner's decisions of 26.11.2026 on card
-[#1475](https://github.com/kalbac/woodev-plugin-framework/issues/1475); two open questions in §13. Text: r2
+**Status:** decided — written from the owner's decisions of 26.11.2026 on card
+[#1475](https://github.com/kalbac/woodev-plugin-framework/issues/1475); no open questions (§13). Text: r3
 (09.12.2026), history in the [revision log](#revision-log).  
 **Target:** a framework mechanism plus one change in each carrier plugin and each payment plugin that joins. First
 release: **CDEK** with our payment plugins on the **classic checkout**. Scheduled after Wildberries Seller 1.0.  
@@ -13,7 +13,7 @@ release: **CDEK** with our payment plugins on the **classic checkout**. Schedule
 differ). Labels: **READ** = framework code read for this spec at `b28fe68f`; **UNVERIFIED** = not read or not run, the
 implementing card proves it. `fw:` = `woodev/shipping-method/`, `pay:` = `woodev/payment-gateway/`.
 
-## 0. Binding decisions (owner, card comments, 26.11.2026)
+## 0. Binding decisions (owner; K1–K8 card comments of 26.11.2026, K9–K10 of 09.12.2026)
 
 | ID | Decision |
 |---|---|
@@ -25,6 +25,8 @@ implementing card proves it. `fw:` = `woodev/shipping-method/`, `pay:` = `woodev
 | K6 | Russian Post: the sender pays the transfer commission; the merchant guide says so. |
 | K7 | Refusal on receipt: in the first version an order note and a section of the merchant guide. Nothing automatic. |
 | K8 | No accountant consultation; tax wording is not a design goal. |
+| K9 | A delivery that cannot collect money on receipt (Yandex, CDEK to Belarus), chosen with a payment method that has the option on: delivery is paid on the site as today, with no notice. The payment method is not hidden. |
+| K10 | The first payment plugin to get the feature is T-Bank «Кредиты и рассрочки», the only one on the new framework. |
 
 Standing rules that apply: the licence gate is the default (no licence in force → no checkout offer); merchant
 diagnostics only behind debug mode; settings are on/off plus text, no technical knobs; classic checkout is
@@ -196,7 +198,7 @@ A carrier without a licence offers no rate (`License_Gate`, READ `fw:class-shipp
 | Pickup point that takes no money | greyed out with the reason (§7) |
 
 When the chosen delivery cannot collect (another carrier, a destination the carrier excludes, a foreign currency) the
-mode simply does not apply: the delivery price is in the total and is paid online as today, no notice. See §13, Q1.
+mode simply does not apply: the delivery price is in the total and is paid online as today, no notice (K9).
 
 Several packages: the mode is decided per package; the notice shows the sum.
 
@@ -362,21 +364,11 @@ is returned (K7). Written for a WordPress novice; no framework vocabulary.
 Release order: F1 → F2 and F3 in parallel (disjoint files: checkout and pickup against orders admin) → the complete
 rig scenario of §11 once both are merged → one framework release → C1 and P1 → A1 → plugin releases with D1 → R1.
 
-## 13. Open questions for the owner
+## 13. Decided by the owner
 
-**Q1. A delivery that cannot collect, chosen together with a payment method that has the switch on.** Example: the
-shop also offers Yandex, or CDEK to Belarus.
-
-- ★ Recommended: the delivery price is paid online as today, with no notice. The buyer never loses a delivery or a
-  payment option, and the checkout stays truthful.
-- Alternative: hide that payment method for such a delivery. Stricter, but the buyer sees payment methods appear and
-  disappear, and a shop with one payment method could end up with none.
-
-**Q2. The first payment plugin.** The only payment plugin on framework v2 today is T-Bank «Кредиты и рассрочки».
-
-- ★ Recommended: it is the first (card P1), and every later payment plugin switches the feature on from its first
-  release.
-- Alternative: wait for a new payment plugin and launch the feature with it.
+Both questions of r1–r2 were answered on 09.12.2026 as recommended and are K9 and K10 of §0: an unsupported delivery
+is paid online with no notice, and T-Bank «Кредиты и рассрочки» is the first payment plugin (card P1). Neither
+changes the card list of §12. No question is open.
 
 ## 14. Risks kept in view
 
@@ -387,6 +379,8 @@ shop also offers Yandex, or CDEK to Belarus.
 
 ## Revision log
 
+- **r3, 09.12.2026** — the owner's answers to the two open questions recorded as K9 and K10; §13 has no open
+  question; status `decided`.
 - **r2, 09.12.2026** — the four findings of the critic review of PR #2297 (head `aadcb5c3`): the switch state on the
   package so that WooCommerce's own rate cache cannot keep a stale zero-cost rate (§3.3, rig step 9); CDEK's
   recipient-currency rule in the capability and in the export check (§10); F2's acceptance no longer needs F3 (§12);
