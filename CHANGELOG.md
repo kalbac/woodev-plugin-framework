@@ -1,6 +1,14 @@
 # Changelog
 
 All notable changes to Woodev Plugin Framework are documented here.
+## [2.1.55] — 2026-12-09
+### Bug Fixes
+- **payment-gateway**: Do not create dynamic properties when loading settings (#2309) (#2310)
+
+- **shipping**: The order editor keeps the amount of a delivery paid on receipt (#2312)
+
+
+
 ## [2.1.54] — 2026-12-09
 ### Bug Fixes
 - **scripts**: Resolve PHP group use imports in the signature probe (#2295)
