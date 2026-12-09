@@ -379,5 +379,19 @@ function bootstrap_integration_tests(): void {
 		require_once $fixtures_dir . '/woodev-realistic-shipping-plugin/woodev-realistic-shipping-plugin.php';
 	} );
 
+	// WooCommerce installs itself on `init` 5 of the FIRST request after the test library wipes the
+	// database, and its `create_roles()` grants `manage_woocommerce` and the other shop caps with
+	// `WP_Roles::add_cap()`, which updates the option-backed `$roles` array but not the `WP_Role`
+	// objects `WP_User::get_role_caps()` reads. Without this reload a `shop_manager` user created in
+	// a test has none of those caps (WP 7.2: every shop-manager REST test answered 403), while in
+	// production the next request reads the roles from the database and never sees the difference.
+	tests_add_filter(
+		'init',
+		static function (): void {
+			wp_roles()->for_site();
+		},
+		6
+	);
+
 	require_once $wp_tests_dir . '/includes/bootstrap.php';
 }
