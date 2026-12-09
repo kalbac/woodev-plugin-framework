@@ -853,6 +853,7 @@ if ( ! class_exists( __NAMESPACE__ . '\Delivery_On_Receipt' ) ) :
 			$payment = (string) $order->get_payment_method();
 			$goods   = 0.0;
 
+			/** @var \WC_Order_Item_Product $product_line */
 			foreach ( $order->get_items() as $product_line ) {
 				$goods += (float) $product_line->get_total();
 			}
