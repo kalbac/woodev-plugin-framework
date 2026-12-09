@@ -20,6 +20,7 @@
 > **From s140 a row is ONE LINE of at most 600 characters, enforced by `lint:docs` (#930)** — the
 > gate kept firing because rows had become paragraphs copied out of the session file.
 
+- **[s248](sessions/s248.md)** — 2026-12-09 — Framework 2.1.54 release preparation: delivery on receipt F1–F3 (#2305–#2307); coordinator merges after CI.
 - **[s247](sessions/s247.md)** — 2026-12-08 — Framework 2.1.53 release preparation (#2292); coordinator merges after CI.
 - **[s246](sessions/s246.md)** — 2026-12-08 — Classic pickup duplicate POST fields (#2290): shared writer, minified asset, regression tests; PR and cross-lineage review pending.
 - **[s245](sessions/s245.md)** — 2026-11-25 — **С оператором: режим ботов рядом с прямым — боты Framework и Plugins на Mac, комната «Woodev Dev Team»; Т-Банк 2.0.1 в EDD 1849 (vkredit#40); три плагина переехали на Homelab; аудит документов s245 (PR #1981) и решения по нему (PR #1982); Qwen Code на Mac.**
