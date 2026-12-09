@@ -288,10 +288,7 @@ namespace Woodev\Tests\Unit\Shipping {
 		 */
 		private function on_pay_page( ?array $meta ): void {
 
-			Functions\when( 'is_wc_endpoint_url' )->alias( static fn( $endpoint = '' ) => null !== $meta && 'order-pay' === $endpoint );
-			Functions\when( 'get_query_var' )->justReturn( 41 );
-			Functions\when( 'absint' )->alias( static fn( $value ) => abs( (int) $value ) );
-			Functions\when( 'wc_get_order' )->alias( fn() => null === $meta ? false : $this->order_with_line( $meta ) );
+			Delivery_On_Receipt::use_order_to_pay_for_tests( fn() => null === $meta ? null : $this->order_with_line( $meta ) );
 		}
 
 		/** @return void */

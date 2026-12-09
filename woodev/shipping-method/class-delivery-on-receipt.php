@@ -116,6 +116,12 @@ if ( ! class_exists( __NAMESPACE__ . '\Delivery_On_Receipt' ) ) :
 		private static ?object $runtime = null;
 
 		/**
+		 * @var callable|null answers {@see self::order_to_pay()}. Tests only: defining `is_wc_endpoint_url()` in a unit test
+		 *                    would change every later `function_exists()` test in the process.
+		 */
+		private static $order_to_pay_for_tests = null;
+
+		/**
 		 * Wires the hooks once per request; later plugins are no-ops.
 		 *
 		 * @since 2.1.54
@@ -161,6 +167,22 @@ if ( ! class_exists( __NAMESPACE__ . '\Delivery_On_Receipt' ) ) :
 			self::$runtime     = null;
 
 			Delivery_On_Receipt_Display::reset();
+
+			self::$order_to_pay_for_tests = null;
+		}
+
+		/**
+		 * Answers the pay-for-order page's order from `$resolver` instead of the page. Tests only.
+		 *
+		 * @internal
+		 *
+		 * @since 2.1.54
+		 *
+		 * @param callable|null $resolver `fn(): ?\WC_Order`, or `null` to read the page again.
+		 * @return void
+		 */
+		public static function use_order_to_pay_for_tests( ?callable $resolver ): void {
+			self::$order_to_pay_for_tests = $resolver;
 		}
 
 		/**
@@ -838,6 +860,10 @@ if ( ! class_exists( __NAMESPACE__ . '\Delivery_On_Receipt' ) ) :
 		 * @return \WC_Order|null the order of the pay-for-order page being shown or paid, `null` anywhere else.
 		 */
 		private static function order_to_pay(): ?\WC_Order {
+
+			if ( null !== self::$order_to_pay_for_tests ) {
+				return ( self::$order_to_pay_for_tests )();
+			}
 
 			if ( ! function_exists( 'is_wc_endpoint_url' ) || ! is_wc_endpoint_url( 'order-pay' ) ) {
 				return null;
