@@ -4749,7 +4749,10 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Checkout\\Checkout_Handler'
 			$available_gateways = apply_filters( 'woodev_shipping_available_payment_gateways', $available_gateways, $chosen_method, $pickup_point );
 
 			// After the filter, so a consumer cannot offer what the export would refuse (#2238).
-			return Foreign_Currency_Payments::filter( is_array( $available_gateways ) ? $available_gateways : [] );
+			$available_gateways = Foreign_Currency_Payments::filter( is_array( $available_gateways ) ? $available_gateways : [] );
+
+			// the pay-for-order page of an order whose delivery is collected on receipt: only the gateways with the switch (#2299)
+			return \Woodev\Framework\Shipping\Delivery_On_Receipt::narrow_gateways_for_order_to_pay( $available_gateways );
 		}
 
 		/**

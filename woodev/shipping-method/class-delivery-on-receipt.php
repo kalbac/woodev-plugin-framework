@@ -86,6 +86,11 @@ if ( ! class_exists( __NAMESPACE__ . '\Delivery_On_Receipt' ) ) :
 		public const REGISTRY_OPTION = 'woodev_delivery_on_receipt_gateways';
 
 		/**
+		 * The placeholder of the buyer notice that stands for the delivery price.
+		 */
+		public const PLACEHOLDER = '{сумма доставки}';
+
+		/**
 		 * After any third-party price filter: what is moved to the meta is the price the buyer was shown.
 		 */
 		private const RATES_PRIORITY = 100000;
@@ -111,6 +116,12 @@ if ( ! class_exists( __NAMESPACE__ . '\Delivery_On_Receipt' ) ) :
 		private static ?object $runtime = null;
 
 		/**
+		 * @var callable|null answers {@see self::order_to_pay()}. Tests only: defining `is_wc_endpoint_url()` in a unit test
+		 *                    would change every later `function_exists()` test in the process.
+		 */
+		private static $order_to_pay_for_tests = null;
+
+		/**
 		 * Wires the hooks once per request; later plugins are no-ops.
 		 *
 		 * @since 2.1.54
@@ -131,6 +142,7 @@ if ( ! class_exists( __NAMESPACE__ . '\Delivery_On_Receipt' ) ) :
 
 			add_filter( 'woocommerce_cart_shipping_packages', [ self::class, 'add_switch_state_to_packages' ] );
 			add_filter( 'woocommerce_package_rates', [ self::class, 'move_cost_to_rate_meta' ], self::RATES_PRIORITY, 2 );
+			add_filter( 'woocommerce_cart_shipping_method_full_label', [ self::class, 'add_amount_to_rate_label' ], 10, 2 );
 
 			// before the order is saved: the classic `woocommerce_checkout_order_processed` runs after the save
 			add_action( 'woocommerce_checkout_create_order', [ self::class, 'on_checkout_create_order' ] );
@@ -155,6 +167,22 @@ if ( ! class_exists( __NAMESPACE__ . '\Delivery_On_Receipt' ) ) :
 			self::$runtime     = null;
 
 			Delivery_On_Receipt_Display::reset();
+
+			self::$order_to_pay_for_tests = null;
+		}
+
+		/**
+		 * Answers the pay-for-order page's order from `$resolver` instead of the page. Tests only.
+		 *
+		 * @internal
+		 *
+		 * @since 2.1.54
+		 *
+		 * @param callable|null $resolver `fn(): ?\WC_Order`, or `null` to read the page again.
+		 * @return void
+		 */
+		public static function use_order_to_pay_for_tests( ?callable $resolver ): void {
+			self::$order_to_pay_for_tests = $resolver;
 		}
 
 		/**
@@ -315,6 +343,169 @@ if ( ! class_exists( __NAMESPACE__ . '\Delivery_On_Receipt' ) ) :
 			$due['tax']    = Order_Amount::normalize( $due['tax'] );
 
 			return $due;
+		}
+
+		/**
+		 * What the buyer will pay the carrier on receipt for the cart as it stands: the amount the chosen rate of each
+		 * package carries on its meta ({@see self::move_cost_to_rate_meta()}). Not an order — the checkout page and the
+		 * pickup point check read it before any order exists.
+		 *
+		 * @since 2.1.54
+		 *
+		 * @param string $gateway_id only the rates priced for this payment method; `''` for any.
+		 * @return float `0` while no chosen rate carries an amount.
+		 */
+		public static function cart_amount( string $gateway_id = '' ): float {
+
+			$woo      = self::wc();
+			$shipping = null !== $woo && is_callable( [ $woo, 'shipping' ] ) ? $woo->shipping() : null;
+			$packages = is_object( $shipping ) ? (array) $shipping->get_packages() : [];
+			$session  = self::session();
+			$chosen   = null === $session ? [] : $session->get( 'chosen_shipping_methods' );
+			$chosen   = is_array( $chosen ) ? $chosen : [];
+			$sum      = 0.0;
+
+			// a REST call (the pickup point list) has no calculated packages: the rates WooCommerce keeps in the session answer
+			if ( [] === $packages ) {
+				foreach ( array_keys( $chosen ) as $key ) {
+					$cached = null === $session ? null : $session->get( 'shipping_for_package_' . $key );
+
+					if ( is_array( $cached ) && isset( $cached['rates'] ) ) {
+						$packages[ $key ] = [ 'rates' => $cached['rates'] ];
+					}
+				}
+			}
+
+			foreach ( $packages as $key => $package ) {
+
+				$rate_id = $chosen[ $key ] ?? '';
+				$rate    = is_array( $package ) && is_string( $rate_id ) ? ( $package['rates'][ $rate_id ] ?? null ) : null;
+
+				if ( ! $rate instanceof \WC_Shipping_Rate ) {
+					continue;
+				}
+
+				$meta = (array) $rate->get_meta_data();
+
+				if ( '' !== $gateway_id && ( $meta[ self::META_GATEWAY ] ?? '' ) !== $gateway_id ) {
+					continue;
+				}
+
+				$amount = $meta[ self::META_AMOUNT ] ?? '';
+
+				if ( is_numeric( $amount ) && (float) $amount > 0 ) {
+					$sum += (float) $amount;
+				}
+			}
+
+			return Order_Amount::normalize( $sum );
+		}
+
+		/**
+		 * Whether the delivery the buyer has chosen is paid on receipt with this payment method: a chosen rate was
+		 * priced for it. The pickup point check asks it, so a point without cash is refused only when there is money to
+		 * collect — a free delivery or a delivery the carrier cannot collect leaves every point open.
+		 *
+		 * @since 2.1.54
+		 *
+		 * @param string $payment_method the payment method id.
+		 * @return bool
+		 */
+		public static function applies_to_chosen_rates( string $payment_method ): bool {
+			return '' !== $payment_method && self::$has_carrier && self::cart_amount( $payment_method ) > 0;
+		}
+
+		/**
+		 * The notice a gateway shows above its own box, or `''` when the mode does not apply here.
+		 *
+		 * The saved text (the default when empty) with `{сумма доставки}` replaced by the formatted amount. On the
+		 * checkout the amount is the chosen rates' sum for this gateway; on the pay-for-order page there is no cart,
+		 * so it is the order's own {@see self::due()}.
+		 *
+		 * @since 2.1.54
+		 *
+		 * @param string $gateway_id the payment gateway id.
+		 * @return string HTML, safe to print.
+		 */
+		public static function notice_html( string $gateway_id ): string {
+
+			if ( ! self::$has_carrier || ! self::is_gateway_enabled( $gateway_id ) ) {
+				return '';
+			}
+
+			$order  = self::order_to_pay();
+			$amount = null === $order ? self::cart_amount( $gateway_id ) : self::due( $order )['amount'];
+
+			if ( $amount <= 0 ) {
+				return '';
+			}
+
+			$gateway = self::gateway( $gateway_id );
+			$text    = $gateway instanceof \WC_Payment_Gateway ? trim( (string) $gateway->get_option( self::OPTION_NOTICE, '' ) ) : '';
+			$text    = '' === $text ? self::default_notice() : $text;
+
+			return str_replace( self::PLACEHOLDER, wc_price( $amount ), esc_html( $text ) );
+		}
+
+		/**
+		 * The delivery row of the cart and the checkout: «СДЭК — до пункта выдачи: 350 ₽ при получении».
+		 *
+		 * WooCommerce prints no price for a rate that costs 0, so the amount the rate carries on its meta is added.
+		 *
+		 * @internal Hooked on `woocommerce_cart_shipping_method_full_label`; not for direct calls.
+		 *
+		 * @since 2.1.54
+		 *
+		 * @param mixed $label the label WooCommerce built.
+		 * @param mixed $rate  the shipping rate.
+		 * @return mixed
+		 */
+		public static function add_amount_to_rate_label( $label, $rate ) {
+
+			if ( ! is_string( $label ) || ! $rate instanceof \WC_Shipping_Rate ) {
+				return $label;
+			}
+
+			$amount = ( (array) $rate->get_meta_data() )[ self::META_AMOUNT ] ?? '';
+
+			if ( ! is_numeric( $amount ) || (float) $amount <= 0 ) {
+				return $label;
+			}
+
+			return sprintf(
+				/* translators: 1: delivery method name, 2: the price of the delivery, paid on receipt */
+				__( '%1$s: %2$s при получении', 'woodev-plugin-framework' ),
+				$label,
+				wc_price( (float) $amount )
+			);
+		}
+
+		/**
+		 * The pay-for-order page: WooCommerce does not calculate shipping there, so an order whose delivery is to be
+		 * collected on receipt may be paid only by a gateway that has the switch on. Otherwise a switch to cash on
+		 * delivery would collect the goods with the delivery gone.
+		 *
+		 * @internal Called by {@see Checkout\Checkout_Handler::apply_gateway_coordination()}; not for direct calls.
+		 *
+		 * @since 2.1.54
+		 *
+		 * @param array<string, mixed> $gateways the available gateways, by id.
+		 * @return array<string, mixed>
+		 */
+		public static function narrow_gateways_for_order_to_pay( array $gateways ): array {
+
+			// a shop with no capable carrier keeps its pay-for-order page as it was
+			$order = self::$has_carrier ? self::order_to_pay() : null;
+
+			if ( null === $order || self::due( $order )['amount'] <= 0 ) {
+				return $gateways;
+			}
+
+			return array_filter(
+				$gateways,
+				static fn( $gateway_id ): bool => self::is_gateway_enabled( (string) $gateway_id ),
+				ARRAY_FILTER_USE_KEY
+			);
 		}
 
 		/**
@@ -663,6 +854,24 @@ if ( ! class_exists( __NAMESPACE__ . '\Delivery_On_Receipt' ) ) :
 			$registry = get_option( self::REGISTRY_OPTION, [] );
 
 			return is_array( $registry ) ? $registry : [];
+		}
+
+		/**
+		 * @return \WC_Order|null the order of the pay-for-order page being shown or paid, `null` anywhere else.
+		 */
+		private static function order_to_pay(): ?\WC_Order {
+
+			if ( null !== self::$order_to_pay_for_tests ) {
+				return ( self::$order_to_pay_for_tests )();
+			}
+
+			if ( ! function_exists( 'is_wc_endpoint_url' ) || ! is_wc_endpoint_url( 'order-pay' ) ) {
+				return null;
+			}
+
+			$order = wc_get_order( absint( get_query_var( 'order-pay' ) ) );
+
+			return $order instanceof \WC_Order ? $order : null;
 		}
 
 		/**
