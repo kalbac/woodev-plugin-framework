@@ -2,7 +2,8 @@
 
 **Date:** 2026-12-09  
 **Status:** draft — written from the owner's decisions of 26.11.2026 on card
-[#1475](https://github.com/kalbac/woodev-plugin-framework/issues/1475); two open questions in §13.  
+[#1475](https://github.com/kalbac/woodev-plugin-framework/issues/1475); two open questions in §13. Text: r2
+(09.12.2026), history in the [revision log](#revision-log).  
 **Target:** a framework mechanism plus one change in each carrier plugin and each payment plugin that joins. First
 release: **CDEK** with our payment plugins on the **classic checkout**. Scheduled after Wildberries Seller 1.0.  
 **Evidence:** the fact base is the [research folder](../research/2026-11-26-pay-delivery-on-receipt/README.md):
@@ -135,6 +136,17 @@ No new `FEATURE_*` constant: the class-level declaration is the capability, one 
   `payment-method-change-recalculates-nothing-in-either-checkout` is the reason this plumbing exists.
   UNVERIFIED: whether reading the gateways at `woocommerce_cart_shipping_packages` is safe on a cold request; if not,
   keep a small registry option updated on the gateway's settings save, as `Fee_Payments::REGISTRY_OPTION` does.
+- **The switch state travels on the package.** WooCommerce serves a package's rates from the session while the
+  package hash is unchanged and does **not** run `woocommerce_package_rates` for them (the cached-rate branch of
+  `WC_Shipping::calculate_shipping_for_package()`). The gateway id alone is therefore not enough: a merchant who
+  switches the option off for gateway G would leave a buyer with the same cart, address and G on the cached
+  zero-cost rate, and the order would still exclude delivery and still be exported for collection. So
+  `Delivery_On_Receipt` adds its own key to every package on `woocommerce_cart_shipping_packages`, while
+  `has_carrier()` and a payment method is chosen: `woodev_delivery_on_receipt` = `1` or `0`, the answer of
+  `is_gateway_enabled()` for that method. Switching the option, or a gateway losing the feature, changes the hash
+  and forces a recalculation. Local reference: `License_Gate::add_license_state_to_packages()` (READ
+  `fw:class-license-gate.php:273`, package key `woodev_license_state`). A shop with no capable carrier keeps its
+  package hashes as they were.
 - `Shipping_Method::get_rate_cache_context()` (READ `:3412`) adds `delivery_on_receipt => applies()` **only** for a
   method whose class declares the capability. Every other method keeps its cache identity. Needed because a carrier
   may quote differently in the mode (Russian Post: the declared value becomes mandatory, §10).
@@ -197,9 +209,13 @@ Rules from **S**, kept:
 
 1. Export, guards and buyer texts read the shipping lines only.
 2. On every order build the derived order meta is recomputed from the lines and **deleted** when no line carries the
-   amount: classic `woocommerce_checkout_create_order`, Store API `woocommerce_store_api_checkout_order_processed`
-   (both already hooked by `Checkout_Handler`, READ `fw:checkout/class-checkout-handler.php:450–536`).
-3. At the same point a line whose `_gateway` differs from the order's payment method stops the order with the
+   amount: classic `woocommerce_checkout_create_order`, Store API `woocommerce_store_api_checkout_order_processed`.
+   The classic hook is **new wiring**: F1 adds one static, fleet-wide callback of `Delivery_On_Receipt` on
+   `woocommerce_checkout_create_order`, which runs before the order is saved. `Checkout_Handler::register()` hooks
+   the classic `woocommerce_checkout_order_processed` (READ `fw:checkout/class-checkout-handler.php:495`), which runs
+   after the save and must not be reused for this. Only the Store API hook-up follows an existing pattern (READ
+   `:496`).
+3. At the same point (classic: that new pre-save callback) a line whose `_gateway` differs from the order's payment method stops the order with the
    standard «обновите страницу и попробуйте снова» error and forces a recalculation, instead of saving an order whose
    delivery nobody collects.
 4. On creation the order gets one note: «Доставка {сумма} оплачивается покупателем при получении. Если покупатель
@@ -253,8 +269,9 @@ builder — READ). The contract is one call: `Delivery_On_Receipt::due( $order )
 
 | Item | Rule |
 |---|---|
-| Capability | `declares_delivery_on_receipt()` true. `can_collect…()` false for a destination in Belarus (CDEK ignores the field there) and for a contract that is not order type 1 (**C**) |
-| Export | `delivery_recipient_cost` = `due()` amount, with the plugin's existing delivery VAT setting; items `payment.value` stay 0. Today the method returns the shipping total only for the literal `cod` (**C**, `delivery_recipient_cost()` in `class-cdek-order-request.php`) |
+| Capability | `declares_delivery_on_receipt()` true. `can_collect…()` false for a destination in Belarus (CDEK ignores the field there), for a contract that is not order type 1, and when the order currency is not the recipient country's currency (**C**) |
+| Currency | `delivery_recipient_cost` is denominated in the **recipient's** currency (**C**, «Limits»). A RUB shop shipping to Kazakhstan would otherwise send 350 as tenge while the checkout promised 350 ₽ (K5). The framework rule of §3.1 (buyer currency = shop currency) does not cover this. No conversion is added: the mode is simply not offered, and delivery is paid online |
+| Export | `delivery_recipient_cost` = `due()` amount, with the plugin's existing delivery VAT setting; items `payment.value` stay 0. Today the method returns the shipping total only for the literal `cod` (**C**, `delivery_recipient_cost()` in `class-cdek-order-request.php`). The plugin's existing currency check `assert_currency()` tests the recipient currency only for the literal `cod` (**C**); it is extended to any order with a positive `due()`, the existing contract-currency check kept, so an order that slipped past the capability is refused at export instead of being sent with a wrong amount |
 | Points | `accepts_cod` already comes from `allowed_cod` (**C**), so §7 works with no plugin change |
 | Moved point | read the order's `warnings`; on `v2_delivery_point_changed` add an order note and store the new point. CDEK does not refuse, it moves the parcel ([gotcha](../gotchas/cdek-moves-the-delivery-point-with-only-a-warning-when-money-is-to-be-collected.md)) |
 | Live acceptance | one real parcel before the release: collection, the receipt, the payout registry. The owner's hands (research Q10, answered «по рекомендациям») |
@@ -275,7 +292,8 @@ Not declared (K1). Yandex gets a verification card later; nothing in the framewo
 ## 11. Tests and acceptance
 
 Framework, unit: `applies()` truth table (§3.1); the rate rewrite (amount with tax into meta, cost 0, zero-cost rate
-untouched); `due()` over several lines; order-build resync and deletion; the gateway mismatch stop; the pay-for-order
+untouched); the package key of §3.3 for a gateway with the switch on, off and without the feature; `due()` over
+several lines; order-build resync and deletion; the gateway mismatch stop; the pay-for-order
 narrowing; the point verdict and its reason; the settings fields present only with a capable carrier.
 
 On the rig (classic checkout, CDEK and a framework payment gateway with the switch on):
@@ -290,6 +308,8 @@ On the rig (classic checkout, CDEK and a framework payment gateway with the swit
 6. Export to CDEK: `delivery_recipient_cost` equals the amount, items are prepaid.
 7. A delivery that cannot collect: the delivery price is in the total, no notice.
 8. Licence of the carrier or of the payment plugin not in force: the mode cannot be reached.
+9. With the mode showing in an open checkout, the merchant switches the option off; the buyer reloads with the same
+   cart, address and payment method: the delivery price is back in the total, no notice, the order carries no amount.
 
 ## 12. Cards
 
@@ -308,19 +328,23 @@ Titles are in Russian, as on the board. The coordinator creates them after this 
 | B1 | «Доставка при получении» в блочном оформлении заказа | framework | S | #1476 |
 | Y1 | Яндекс Доставка: проверить обходной путь с нулевой ценой товаров | research | S | later, on the owner's word |
 
-**F1** — §2, §3, §4 (fields and `is_gateway_enabled()`), §6 rules 1–3, §9 `due()`. Acceptance: unit tests of §11 for
-those parts; a carrier that does not declare the capability and a gateway that does not support the feature behave
+**F1** — §2, §3 (the package key of §3.3 included), §4 (fields and `is_gateway_enabled()`), §6 rules 1–3 with the
+new `woocommerce_checkout_create_order` callback, §9 `due()`. Acceptance: unit tests of §11 for those parts; rig
+step 9; a carrier that does not declare the capability and a gateway that does not support the feature behave
 byte-for-byte as before (cache identity, settings form); the four meta keys are named in the public docs of the
 module.
 
 **F2** — §4 notice, §5, §6 pay-for-order, §7. Acceptance: rig steps 1–5, 7, 8 with a test carrier method or CDEK on a
-development branch; measured in a real browser.
+development branch; measured in a real browser. Of step 1 only the checkout part belongs to F2: the total, the
+delivery row, the notice and the amount on the order's shipping line. The email and admin rows of step 1 are F3's.
 
-**F3** — §6 rule 4, §8. Acceptance: the row in the three buyer views and the admin screen; the orders page and the
+**F3** — §6 rule 4, §8. Acceptance: the row in the three buyer views and the admin screen (the second half of rig
+step 1); the orders page and the
 analytics figure for one such order; the return note fires once.
 
 **C1** — §10 CDEK. Acceptance: rig step 6 on the production API with a registered and deleted order, as in the
-research probe; the Belarus and contract-type exclusions; a moved point produces the note. `Refs`, not `Closes`, in
+research probe; the Belarus, contract-type and recipient-currency exclusions (a RUB order to Kazakhstan does not
+offer the mode, and its export with a positive `due()` is refused by the currency check); a moved point produces the note. `Refs`, not `Closes`, in
 the plugin PR.
 
 **P1** — add the feature to the gateway's `supports`; confirm the bank's item list reconciles for an order with a
@@ -335,8 +359,8 @@ is returned (K7). Written for a WordPress novice; no framework vocabulary.
 
 **B1** — the notice and the delivery row in the Checkout block. The shipping half needs nothing new (§3.3).
 
-Release order: F1 → F2 and F3 in parallel (disjoint files: checkout and pickup against orders admin) → one framework
-release → C1 and P1 → A1 → plugin releases with D1 → R1.
+Release order: F1 → F2 and F3 in parallel (disjoint files: checkout and pickup against orders admin) → the complete
+rig scenario of §11 once both are merged → one framework release → C1 and P1 → A1 → plugin releases with D1 → R1.
 
 ## 13. Open questions for the owner
 
@@ -360,6 +384,14 @@ shop also offers Yandex, or CDEK to Belarus.
 - CDEK moves a parcel to another office instead of refusing (§10); C1 surfaces it but cannot prevent it for a point
   whose `allowed_cod` is unknown.
 - A merchant's contract may not allow collection from the recipient; the guide says to check it (D1).
+
+## Revision log
+
+- **r2, 09.12.2026** — the four findings of the critic review of PR #2297 (head `aadcb5c3`): the switch state on the
+  package so that WooCommerce's own rate cache cannot keep a stale zero-cost rate (§3.3, rig step 9); CDEK's
+  recipient-currency rule in the capability and in the export check (§10); F2's acceptance no longer needs F3 (§12);
+  the classic pre-save hook is named as new wiring, not an existing one (§6).
+- **r1, 09.12.2026** — first draft.
 
 ## Related
 
