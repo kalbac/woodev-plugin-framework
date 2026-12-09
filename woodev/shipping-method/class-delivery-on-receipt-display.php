@@ -36,8 +36,7 @@ if ( ! class_exists( __NAMESPACE__ . '\Delivery_On_Receipt_Display' ) ) :
 	final class Delivery_On_Receipt_Display {
 
 		/**
-		 * Order meta: the amount the creation note was written for, so a retry of the same order is silent and an order
-		 * re-priced to another amount is told once more.
+		 * Order meta: the creation note was written, so a checkout retry of the same order is silent.
 		 */
 		public const NOTED_META = '_woodev_delivery_on_receipt_noted';
 
@@ -192,13 +191,12 @@ if ( ! class_exists( __NAMESPACE__ . '\Delivery_On_Receipt_Display' ) ) :
 				return;
 			}
 
-			$noted = Order_Amount::normalize( $amount );
-
-			if ( (string) $order->get_meta( self::NOTED_META ) === (string) $noted ) {
+			// once per order: a checkout retry rebuilds the same order, even with another amount
+			if ( '' !== (string) $order->get_meta( self::NOTED_META ) ) {
 				return;
 			}
 
-			$order->update_meta_data( self::NOTED_META, (string) $noted );
+			$order->update_meta_data( self::NOTED_META, '1' );
 			$order->save_meta_data();
 
 			$order->add_order_note(

@@ -184,12 +184,13 @@ final class DeliveryOnReceiptDisplayTest extends TestCase {
 	}
 
 	/** @return void */
-	public function test_an_order_repriced_by_a_retry_is_told_once_more(): void {
-		Delivery_On_Receipt_Display::note_order_created( $this->order( [ '350.00' ] ) );
-		Delivery_On_Receipt_Display::note_order_created( $this->order( [ '420.00' ] ) );
+	public function test_an_order_repriced_by_a_retry_keeps_its_one_creation_note(): void {
+		foreach ( [ '350.00', '420.00', '350.00' ] as $amount ) {
+			Delivery_On_Receipt_Display::note_order_created( $this->order( [ $amount ] ) );
+		}
 
-		$this->assertCount( 2, $this->notes );
-		$this->assertStringContainsString( '420', $this->notes[1] );
+		$this->assertCount( 1, $this->notes );
+		$this->assertStringContainsString( '350', $this->notes[0] );
 	}
 
 	/** @return void */
