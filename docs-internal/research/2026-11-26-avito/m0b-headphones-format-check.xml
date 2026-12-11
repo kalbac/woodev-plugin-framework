@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Synthetic row for the public XML format checker only. Never use as an autoload feed. -->
+<Ads target="Avito.ru" formatVersion="3">
+  <Ad>
+    <Id>m0b-format-headphones-01</Id>
+    <Category>Аудио и видео</Category>
+    <GoodsType>Наушники</GoodsType>
+    <AdType>Продаю своё</AdType>
+    <Condition>Б/у</Condition>
+    <CountryExpedition>Россия</CountryExpedition>
+    <Latitude>55.7500</Latitude>
+    <Longitude>37.6200</Longitude>
+    <Title>Проводные накладные наушники</Title>
+    <Description><![CDATA[Синтетический пример для проверки формата XML. Проводные накладные наушники.]]></Description>
+    <Price>1000</Price>
+    <Images>
+      <Image url="https://upload.wikimedia.org/wikipedia/commons/b/b7/Porta_Pro_Koss_Headphones.jpg"/>
+    </Images>
+  </Ad>
+</Ads>
