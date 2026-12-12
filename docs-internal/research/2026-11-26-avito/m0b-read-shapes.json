@@ -1,0 +1,138 @@
+{
+  "date": "2026-12-11",
+  "token": {
+    "statuses": [200, 200],
+    "expires_in": 86400,
+    "token_type": "Bearer",
+    "access_token_type": "string",
+    "rate_limit": null
+  },
+  "account_self": {
+    "status": 200,
+    "body_field_types": {
+      "id": "integer",
+      "name": "string",
+      "email": "string",
+      "phone": "string",
+      "phones": "array of strings",
+      "profile_url": "string"
+    }
+  },
+  "listings": {
+    "status": 200,
+    "rate_limit": 25,
+    "active_first_page_count": 0,
+    "body_field_types": {
+      "meta": { "page": "integer", "per_page": "integer" },
+      "resources": [
+        {
+          "id": "integer",
+          "title": "string",
+          "price": "integer",
+          "status": "string",
+          "category": { "id": "integer", "name": "string" },
+          "url": "string",
+          "address": "string"
+        }
+      ]
+    }
+  },
+  "expired_listing_detail": {
+    "status": 200,
+    "rate_limit": 500,
+    "body_field_types": {
+      "status": "string",
+      "start_time": "string",
+      "finish_time": "string",
+      "url": "string",
+      "vas": []
+    }
+  },
+  "tariff": {
+    "status": 404,
+    "rate_limit": 100,
+    "body_field_types": { "errors": ["string"] }
+  },
+  "autoload_profile": {
+    "statuses": [403, 403],
+    "body": { "error": { "message": "Получение профиля недоступно." } }
+  },
+  "autoload_v4_reports": {
+    "rate_limit": 10,
+    "responses": [
+      { "suffix": "/uploads", "status": 401, "remaining": 10 },
+      { "suffix": "/uploads/current", "status": 401, "remaining": 9 },
+      { "suffix": "/uploads/last_successful", "status": 401, "remaining": 8 },
+      { "suffix": "/uploads/current/items", "status": 401, "remaining": 7 },
+      { "suffix": "/uploads/last_successful/items", "status": 401, "remaining": 6 }
+    ],
+    "body_for_each": { "error": { "code": 401, "message": "Forbidden" } }
+  },
+  "stock_info": {
+    "status": 200,
+    "rate_limit": 100,
+    "requested_item_count": 1,
+    "requested_item_status": "old",
+    "strong_consistency": true,
+    "body": {}
+  },
+  "order_list_access": {
+    "status": 403,
+    "rate_limit": 500,
+    "body_error_code": 403,
+    "same_message_as_initial_probe": true
+  },
+  "category_tree": { "status": 200 },
+  "wallet": {
+    "statuses": [200, 200],
+    "real_amount_equal_across_reads": true,
+    "bonus_amount_equal_across_reads": true
+  },
+  "assigned_fixture": { "status": 200, "xml_root": "Ads", "ad_count": 0 },
+  "autoload_access_follow_up": {
+    "before_url_save_confirmation": {
+      "token": 200,
+      "account_self": 200,
+      "autoload_profile": 403,
+      "autoload_history": 401
+    },
+    "after_owner_saved_empty_url": {
+      "token": 200,
+      "account_self": 200,
+      "autoload_profile": {
+        "status": 200,
+        "enabled": true,
+        "feed_count": 1,
+        "schedule_entry_count": 1
+      },
+      "autoload_history": {
+        "status": 200,
+        "rate_limit": 10,
+        "sample_size": 1,
+        "first_report_status": "error",
+        "first_report_source": "Url"
+      }
+    },
+    "current_report_diagnostic": {
+      "token": 200,
+      "current_summary": 404,
+      "current_items": 404
+    }
+  },
+  "scheduler_stop_preflight": {
+    "autoload_profile_read_statuses": [200, 200],
+    "enabled": true,
+    "feed_count": 1,
+    "sole_url_matches_assigned_fixture": true,
+    "schedule_entry_count": 1,
+    "all_hours_all_weekdays": true,
+    "report_email_type": "null",
+    "allow_pay_over_limit_type": "boolean",
+    "active_listings_read_status": 200,
+    "active_listing_count": 0,
+    "assigned_fixture_status": 200,
+    "assigned_fixture_root": "Ads",
+    "assigned_fixture_child_count": 0,
+    "profile_write_sent": false
+  }
+}

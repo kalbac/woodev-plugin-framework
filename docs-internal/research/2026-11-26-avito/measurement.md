@@ -1,10 +1,12 @@
-# Avito API read-only measurement (28.11.2026)
+# Avito owner-profile measurements
+
+## Initial read-only probe (28.11.2026)
 
 Question: can the plugin **detect** that a seller lacks access to a method from the answer alone, and what do the
 answers say about `client_credentials`, token lifetime and rate limits? Source of the claims: the probe below, the
 [API map](api-map.md) and [spec input](spec-input.md) for the open question Q-2.
 
-## Method and limits of the probe
+### Method and limits of the probe
 
 - One owner profile (a real Avito account, not a test account), one moment: 28.11.2026.
 - **Read-only.** Only `GET` requests and the `client_credentials` `POST /token`. No business write was sent: no feed
@@ -15,7 +17,7 @@ answers say about `client_credentials`, token lifetime and rate limits? Source o
 - Profile identifiers, listing identifiers, titles, URLs, addresses, phones and e-mails were **not** recorded here;
   bodies were reduced to their shape (keys, counts, enum values) while the probe ran.
 
-## Results by method
+### Results by method
 
 | # | Method | Status | What the answer says | Can the plugin detect missing access from it? |
 |---|---|---|---|---|
@@ -37,7 +39,7 @@ answers say about `client_credentials`, token lifetime and rate limits? Source o
 | 15 | Subscription info | **no endpoint** | Nothing in the spec states a goods seller's subscription (the API map §1.2 says the same). | Not possible from the API. |
 | 16 | Messenger, orders detail, labels | **not called** | Reading chats exposes buyer messages; orders detail and labels are out of the read-only scope. | Open. |
 
-### Rate-limit headers seen
+#### Rate-limit headers seen
 
 Only the `X-RateLimit-Limit` and `X-RateLimit-Remaining` headers were present (no `Retry-After` and no `429`):
 
@@ -51,7 +53,7 @@ Only the `X-RateLimit-Limit` and `X-RateLimit-Remaining` headers were present (n
 
 The counters look separate per method group: between the items calls of the first and second pass (25 → 24) the autoload counter moved by five, and the items counter moved by one.
 
-## Answers to the three questions
+### Answers to the three questions
 
 1. **client_credentials without a paid tariff or subscription.** On this profile the token request succeeds (200) and
    gives a 24-hour token. The probe cannot test a profile *without* a tariff: the only profile is the owner's, and its
@@ -63,7 +65,7 @@ The counters look separate per method group: between the items calls of the firs
    default filter).
 3. **Rate limits.** Above. The autoload reads are the tight ones (10 / min) and count refusals too.
 
-## What this changes for the spec
+### What this changes for the spec
 
 - **Q-2 (can D1 be implemented: how does the plugin learn what a seller lacks?)** — partly answered. The plugin can
   learn that a *method* is refused, from the status and body of a read it has to make anyway. It cannot learn *why*
@@ -74,7 +76,7 @@ The counters look separate per method group: between the items calls of the firs
 - **Empty lists are not evidence.** The items list needs explicit status filters before a plugin decides "no listings".
 - **The refusal texts are Russian and not stable.** Show them to the merchant; do not branch on their wording.
 
-## Not checked
+### Not checked in the initial probe
 
 - A profile **without** a paid tariff or subscription, or a second profile. Only the owner's profile was probed, so the
   "refusal means no subscription" reading is an inference, not a measured pair.
@@ -84,9 +86,173 @@ The counters look separate per method group: between the items calls of the firs
   feed state is unknown to the probe.
 - Whether the 5 `old` listings came from autoload or from manual publishing; the probe did not check.
 
+## M0b on the owner's profile (11.12.2026, #2090)
+
+The owner confirmed the subscription and authorized the measurement.
+The installed seller credentials issued two 24-hour bearer tokens, one per read pass. The API map and the
+[published OpenAPI schema mirror](https://github.com/MissiaL/avito-api/blob/main/references/avito-api-openapi.json)
+were the request references.
+The token and stock-info POSTs are part of the read procedure. The order-list call checked access for M1 with
+a one-row limit and a creation cutoff at the time of the request. Avito refused it before returning any orders.
+
+### Baseline and write record
+
+| Surface | Observed baseline |
+|---|---|
+| Cabinet | Owner confirmed the subscription. API access was measured separately. The goods tariff call returned 404, and the subscription and tariff settings were not independently verified in the cabinet. |
+| Wallet | Both reads returned 200. The real and bonus wallet amounts were equal across the second read pass. This endpoint reports wallet amounts, not the tariff advance or its transaction history. |
+| Listings | Explicit filters returned zero active listings. One expired listing's detail was readable and showed no attached paid services. No listing was selected for a write. |
+| Autoload profile | 403 on both passes. Enabled state, existing feed links, agreement and schedule could not be read, so there was no restorable profile snapshot. |
+| Assigned HTTPS fixture | 200 over HTTPS. The XML had an `Ads` root and zero `Ad` children. No upload or file change was attempted. |
+
+**Write journal: empty.** With an unreadable autoload profile, adding a feed or a schedule could alter settings we
+could not restore. With zero active listings and no verified test publication route, price and stock changes would
+have targeted existing listings without a verified rollback. The fixture was left in place for a later attempt.
+**Measurement spend: 0 RUB.** This read pass created no listings and required no restoration.
+
+Before any later write, obtain a readable profile and retain its enabled state, settings, complete feed list and
+schedule. Verify the approved fixture route, save the original file byte for byte, and establish the test listings'
+baseline price, stock, availability and paid options. Use real saleable products under Avito's rules or an
+Avito-approved test method. Write down each intended mutation, what may be charged and what remains before sending
+it, and obtain the run-specific approval for `POST /autoload/v1/upload` if that method is needed. Close only the
+test listings, restore the baseline profile and file through their verified routes, and read the results back.
+The PHP/REST and deliberate 404/500/timeout cases need approved test endpoints that can produce those responses.
+The two-feed cases need two controlled test feeds. The assigned static fixture provides only one file.
+
+### Live reads
+
+The [sanitized response fixture](m0b-read-shapes.json) records observed statuses, body shapes and numeric limits.
+
+| Method | HTTP | Observation |
+|---|---|---|
+| `POST /token` and `GET /core/v1/accounts/self` | 200 | Both tokens worked on the account read. Lifetime was 86,400 seconds. No numeric token limit was advertised in the captured headers. |
+| `GET /core/v1/items` and one own listing detail | 200 | All five explicit status filters and one expired listing detail were readable. Limits were 25/min and 500/min respectively. |
+| `GET /tariff/info/1` | 404 | An errors array came back, consistent with the earlier goods-profile result. |
+| `GET /autoload/v2/profile` | 403 | Same profile-unavailable message as November. It gives no cause. |
+| `GET /autoload/v4/uploads` and the four current/last-successful summary and item reads | 401 each | `Forbidden` with numeric code 401. The limit was 10/min and remaining fell from 10 to 6 across the five reads. No report contents were returned. |
+| `GET /autoload/v1/user-docs/tree` | 200 | The public category documentation read still succeeded while the private autoload reads were refused. |
+| `POST /stock-management/1/info` | 200 | One real ID from the expired cohort, with `strong_consistency: true`, returned **exactly `{}`**, with no `stocks` field. Limit 100/min. There was no active listing to use as a positive control. |
+| `GET /order-management/1/orders` | 403 | Same business-delivery refusal as November. Limit 500/min. The M1 access check yielded no order data. |
+
+The valid token still received endpoint-specific autoload and business-delivery refusals after the owner confirmed
+setup. The responses cannot establish why. A stock HTTP 200 on this expired listing proves that the request was
+accepted. It supplies neither a quantity nor evidence that a stock-capable listing can be read or written on this
+profile. Treat the absent `stocks` field as missing data for the requested ID.
+
+### Manual mode and the empty-URL control (11.12.2026)
+
+The owner saw «Загрузка вручную» in Avito Pro. Autoload showed zero listings and zero published, failed,
+or pending. The menu offered «Перейти на загрузку по ссылке», «Проверить файл», and manual setup. The owner
+then opened the URL form. It offered HTTP(S), up to five file links, an hourly fetch by default, and
+optional report email. This is a cabinet observation. The [earlier reference](api-map.md#31-connection-and-delivery-of-the-file)
+listed three links, and this trial used just one, so the API's multi-feed limit remains unverified.
+
+The owner confirmed saving the assigned empty HTTPS XML as the sole URL, without a custom schedule or report
+email. The coordinator verified the file immediately before save. It returned valid `Ads` XML with zero children.
+The [sanitized response fixture](m0b-read-shapes.json) includes the follow-up.
+
+| Pass | Account | Profile | v4 history | v4 current summary / items |
+|---|---|---|---|---|
+| Before URL save confirmation | 200 | 403, same profile-unavailable response | 401, same `Forbidden` | — |
+| After the owner's URL save | 200 | **200**, enabled, one feed, one schedule entry | **200**, one sampled `Url` report in `error` | — |
+| Bounded diagnostic after that read | — | — | — | 404 / 404; no stable diagnostic from these endpoints |
+
+Each pass used a fresh bearer token. The paired profile and history results show that API access became readable
+after the URL was saved on this profile. The history proves Avito recorded a URL load in error. It leaves receipt of
+the XML bytes, processing of an empty file, and the cause of the error unverified. The worker made no changes
+to settings, the file, listings, or billing and never called the upload trigger. This control used zero ads
+and incurred no known charge. Balance verification was outside this pass. The coordinator asked the owner
+to restore manual mode after the diagnostic. Restoration was pending when this pass was recorded.
+
+The owner later reported that Avito Pro offered no visible switch back to manual mode. He began removing
+only the sole empty test URL. The later API read saw that URL still configured as the only feed.
+
+A separate screenshot of the **public XML v3 format checker** showed zero ads and a format error about
+missing elements, with a receipt dated **09.12.2026**. The private API history observation above was on
+**11.12.2026**. This dated checker screenshot supplies no diagnostic for the live `Url` report.
+
+Avito's [autoload instructions](https://www.avito.ru/autoload/documentation), recorded in the API map, distinguish
+manual file upload and scheduled downloads by URL. The [mirrored Avito OpenAPI](https://github.com/MissiaL/avito-api/blob/main/references/avito-api-openapi.json)
+documents the profile read, the write schema for feed settings and initial agreement, and the upload trigger's
+dependence on the saved URL. It describes profile 403 as access denied and 404 as profile missing. Neither source
+documents manual mode as the cause of 403/401 or describes a separate API activation switch. The positive
+control is evidence for this cabinet and credential after the owner's URL setup.
+
+### One-row draft for the public format checker
+
+The [one-row XML](m0b-headphones-format-check.xml) is a synthetic example for the `nausniki` leaf.
+Avito's documented category tree and
+[`GET /autoload/v1/user-docs/node/nausniki/fields`](https://api.avito.ru/autoload/v1/user-docs/node/nausniki/fields)
+returned 200. The field content confirms `Category=Аудио и видео`, `GoodsType=Наушники`,
+`AdType=Продаю своё` and `Condition=Б/у`. The required `CountryExpedition=Россия` value is present
+in the [official country dictionary](https://avito.ru/web/1/catalogs/content/feed/strany_proishozhdeniya_tovara.xml).
+The other required slots are `Id`, location (`Address` or both coordinate fields), `Title`, `Description`,
+`Price` and `Images`. No wholesale dependency applies. The optional `ListingFee` defaults to `Package`.
+
+The draft uses illustrative coordinates and a direct [public CC0 product photo](https://commons.wikimedia.org/wiki/File:Porta_Pro_Koss_Headphones.jpg).
+The photo URL returned HTTP 200 and a JPEG under 25 MB. The file passed local XML structure and field checks.
+Avito checker acceptance is unverified. Real publication requires a stable merchant item ID, truthful saleable
+goods and condition, the actual offer type, origin, price, location and product images, plus any applicable
+delivery, documentation, and tariff requirements.
+
+1. Open the public [«Проверка XML-файла»](https://autoload.avito.ru/format/xmlcheck/) page.
+2. Select «Из файла» and choose `m0b-headphones-format-check.xml` from disk. If the checker waits for a
+   separate action, click «Проверить» on that page.
+3. Check that the receipt is fresh, the report considered one ad, and the per-ad result matches
+   `m0b-format-headphones-01`. Record the overall status and the field or error code for each warning or
+   error. This check ends at the format report. Keep the synthetic file out of Avito Pro's Autoload forms.
+
+### Scheduler stop preflight (11.12.2026)
+
+The owner delegated the remaining cabinet work. Two fresh `GET /autoload/v2/profile` reads returned 200,
+`autoload_enabled=true`, and exactly one configured URL. Both reads matched that URL byte for byte against the
+assigned HTTPS test fixture. It returned 200 with an `Ads` root and zero children. Explicit active-listing reads
+returned 200 with zero resources. The profile had one all-hours, all-weekdays schedule entry and no report email.
+
+The proposed reversible write was one `POST /autoload/v2/profile` with `autoload_enabled=false` and the
+existing feed, schedule and email preserved. Its intended effect was to stop future scheduled loads without
+starting a load, changing listings or incurring a placement charge. The inverse would use the same validated
+request with `autoload_enabled=true`, subject to separate authorization.
+
+**No profile write was sent.** The [Avito OpenAPI mirror](https://github.com/MissiaL/avito-api/blob/main/references/avito-api-openapi.json)
+documents the live `GET` value of `report_email=null`, while `UpsertProfileInV2` requires a string for the
+same field. It supplies no documented encoding that preserves an unset email on update. The live read also
+contains a boolean `allow_pay_over_limit`, which the write schema does not describe. The effect of omitting
+that setting on an update is unverified. These gaps prevent a documented round trip that preserves the
+existing settings. No documented manual-mode switch, zero-feed transition with proven preservation, or
+validation-only API was found in the Autoload operations. The synthetic fixture remains local.
+
+The last verified state was **scheduler enabled with the single empty test URL**. Manual mode and URL removal
+remain unverified. The worker made no changes to listings, settings, billing or hosting.
+
+### Remaining prerequisites for live tests
+
+Confirm manual-mode restoration and verify a supported readback and rollback before any new trial. Use an approved
+fixture route and retain the original bytes. Select eligible, saleable goods. Confirm the tariff's publication cost,
+how each test listing will be closed, and which category requirements apply. Record every intended write before
+sending it. The immediate upload needs separate authorization for that run.
+
+### §3.3 outcomes
+
+| Row | Outcome on this run |
+|---|---|
+| M1 | **Proven** that the credential works for account and listing reads, that an expired listing can return 200 with no stock records, and that private autoload reads succeeded after the URL setup. **Still open** positive order-access control and a stock read on an active eligible listing with and without access. |
+| M3 | **Proven** that the assigned static HTTPS fixture was reachable and the URL-configured profile was readable with one feed and one schedule entry after the owner saved the link. **Still open** a state-preserving scheduler stop and manual-mode restoration, adding a second link, `agreement`, schedule `rate`, and Avito's PHP/query/REST/`.xml` fetch behavior, timing, user agent and compression. |
+| M4 | **Proven** that v4 history can show a `Url` report in `error` while the current report and its items return 404. **Still open** the exact cause of that load error, the 2–3-ad report, fetch-to-report timing, v4 success and line shapes, `avito_status`, message codes, both ID lookup directions and batch limit, and the shape of a large-catalogue report. |
+| M5 | **Still open** scheduled versus immediate upload, publication cost, and `ListingFee: Package` with no purchased package. |
+| M6 | **Still open** omission-to-archive timing, same-ID reactivation and cost, and past `DateEnd` closure before and after manual reactivation. |
+| M7 | **Still open** 404, 500 and timeout handling on the only feed and beside a healthy feed. |
+| M8 | **Still open** the same file ID in two feeds of one profile. |
+| M9 | **Still open** adoption by `AvitoId`, overwritten fields, and the fate of pre-existing paid options. |
+| M10 | **Still open** an eligible listing's stock round trip, reservation behavior, the multiple-quantity switch, manually published listings and restoration after an order. Order-dependent cases require the separate order gate. |
+| M11 | **Still open** accepted price-update categories and what an autoload of an older price does after an API edit. |
+| M12 | **Still open** category photo limits and whether Avito refetches an unchanged photo URL. |
+| M16 | **Proven** that the observed token responses did not advertise a numerical limit. **Still open** the token quota and autoload-write limits. No live API 429 was observed or sought. |
+
 ## Related
 
 - [API map](api-map.md) — the sources for the limits and the paid-access claims
 - [Spec input](spec-input.md) — open question Q-2 that this measurement answers in part
 - [Access needed](access-needed.ru.md) — the owner-side setup that a clean measurement would still need
+- [Avito plugin design §3](../../specs/2026-11-30-avito-plugin-design.md#3-phase-0--measure-before-the-design-is-final)
 - [Research index](README.md)
