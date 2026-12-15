@@ -20,7 +20,6 @@
 > **From s140 a row is ONE LINE of at most 600 characters, enforced by `lint:docs` (#930)** — the
 > gate kept firing because rows had become paragraphs copied out of the session file.
 
-- **[s250](sessions/s250.md)** — 2026-12-16 — Avito AF8 account defaults and product overrides (#2105). Combined AF7 coverage and fixture browser verification completed.
 - **[s249](sessions/s249.md)** — 2026-12-09 — Framework 2.1.55 release preparation: gateway settings without dynamic properties (#2310), order editor keeps the delivery-on-receipt amount (#2312); coordinator merges after CI.
 - **[s248](sessions/s248.md)** — 2026-12-09 — Framework 2.1.54 release preparation: delivery on receipt F1–F3 (#2305–#2307); coordinator merges after CI.
 - **[s247](sessions/s247.md)** — 2026-12-08 — Framework 2.1.53 release preparation (#2292); coordinator merges after CI.
