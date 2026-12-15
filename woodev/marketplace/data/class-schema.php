@@ -60,6 +60,7 @@ final class Schema {
 	 * claimed in `seller_actions`.
 	 * 9: `postings.scheme`, the delivery scheme of an order (#2007).
 	 * 10: `accounts.parts`, what the marketplace said about the parts of an account's access (#2102).
+	 * 11: `accounts.seller_confirmed` and the unique `confirmed_seller` index on `(seller_id, seller_confirmed)` (#2321).
 	 *
 	 * @since 2.1.10
 	 *
@@ -80,6 +81,7 @@ final class Schema {
 	 * 6: `sync_state.task_id`, `sync_state.refused_payload`, `sync_state.error_code`.
 	 * 9: `postings.scheme`.
 	 * 10: `accounts.parts`.
+	 * 11: `accounts.seller_confirmed` (the `confirmed_seller` index is checked separately).
 	 *
 	 * @since 2.1.10
 	 *
@@ -246,6 +248,29 @@ final class Schema {
 		}
 
 		return $columns;
+	}
+
+	/**
+	 * Checks the exact full-column unique index for confirmed seller claims.
+	 *
+	 * @since 2.1.56
+	 *
+	 * @param \wpdb  $db    Database connection.
+	 * @param string $table Full accounts table name.
+	 * @return bool
+	 */
+	public static function has_confirmed_seller_index( \wpdb $db, string $table ): bool {
+		$rows = $db->get_results(
+			$db->prepare( "SHOW INDEX FROM %i WHERE Key_name = 'confirmed_seller' AND Non_unique = 0", $table ),
+			'ARRAY_A'
+		);
+		if ( ! is_array( $rows ) || 2 !== count( $rows ) || [ null, null ] !== array_column( $rows, 'Sub_part' ) ) {
+			return false;
+		}
+
+		$columns = array_column( $rows, 'Column_name', 'Seq_in_index' );
+
+		return 'seller_id' === ( $columns[1] ?? null ) && 'seller_confirmed' === ( $columns[2] ?? null );
 	}
 
 	/**

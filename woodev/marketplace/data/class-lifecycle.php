@@ -350,7 +350,7 @@ final class Lifecycle extends \Woodev_Lifecycle {
 	}
 
 	/**
-	 * Creates or brings up to date every table, and proves the tables and the columns added since exist.
+	 * Creates or brings up to date every table, and verifies the required tables, columns and indexes.
 	 *
 	 * `dbDelta` compares each statement with the live table and changes only the difference, so calling this again on an
 	 * unchanged schema writes nothing and loses no rows. It also returns normally when a `CREATE` fails (for example a database
@@ -359,7 +359,7 @@ final class Lifecycle extends \Woodev_Lifecycle {
 	 * @since 2.0.29
 	 *
 	 * @return void
-	 * @throws Schema_Exception When a table or a required column is still missing after `dbDelta`.
+	 * @throws Schema_Exception When a required table, column or index is still missing after `dbDelta`.
 	 */
 	public function create_tables(): void {
 		global $wpdb;
@@ -383,6 +383,11 @@ final class Lifecycle extends \Woodev_Lifecycle {
 		$missing = $this->missing_columns();
 		if ( [] !== $missing ) {
 			throw new Schema_Exception( 'Columns missing after dbDelta: ' . implode( ', ', $missing ) ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped
+		}
+
+		$accounts = $this->get_schema()->table_name( 'accounts', $wpdb->prefix );
+		if ( ! Schema::has_confirmed_seller_index( $wpdb, $accounts ) ) {
+			throw new Schema_Exception( 'Required unique index accounts.confirmed_seller is missing or invalid after dbDelta.' );
 		}
 	}
 

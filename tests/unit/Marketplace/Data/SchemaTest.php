@@ -192,7 +192,7 @@ final class SchemaTest extends TestCase {
 	 */
 	public function test_keys_the_stores_rely_on_exist(): void {
 		$keys = [
-			'accounts'      => [ 'PRIMARY KEY  (account_id)', 'UNIQUE KEY external_id (external_id)' ],
+			'accounts'      => [ 'PRIMARY KEY  (account_id)', 'UNIQUE KEY external_id (external_id)', 'UNIQUE KEY confirmed_seller (seller_id,seller_confirmed)' ],
 			'links'         => [ 'UNIQUE KEY account_product (account_id,wc_product_id)', 'UNIQUE KEY account_offer (account_id,offer_id)', 'KEY account_state (account_id,card_state)', 'KEY wc_parent (wc_parent_id)' ],
 			'link_ids'      => [ 'PRIMARY KEY  (link_id,id_name)', 'KEY account_lookup (account_id,id_name,id_value)' ],
 			'link_barcodes' => [ 'PRIMARY KEY  (account_id,barcode)', 'KEY link (link_id,position)' ],

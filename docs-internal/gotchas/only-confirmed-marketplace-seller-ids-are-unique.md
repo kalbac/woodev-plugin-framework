@@ -1,6 +1,6 @@
 # Gotcha: [framework/contracts] — Only confirmed marketplace seller IDs are unique
 
-> Tags: marketplace, database, accounts | Session: s250
+> Tags: marketplace, database, accounts | Issue: #2321
 
 ## What happens
 
@@ -31,4 +31,4 @@ UNIQUE KEY confirmed_seller (seller_id,seller_confirmed)
 
 ## Related
 
-- [Avito AP1 and the Framework opt-in](../sessions/s250.md)
+- [Avito AP1 seller identity requirement](../specs/2026-11-30-avito-plugin-design.md#16-plugin-parts)

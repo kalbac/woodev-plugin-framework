@@ -135,6 +135,12 @@ final class Settings_Handler extends \Woodev_Abstract_Settings implements \Woode
 	 * @return array<string,string>
 	 */
 	public function validate_values( array $values ): array {
+		foreach ( $this->providers as $provider ) {
+			if ( $provider instanceof Accounts_Sections ) {
+				$values = $provider->without_unchanged_confirmed_credentials( $values );
+			}
+		}
+
 		$errors = parent::validate_values( $values );
 
 		foreach ( $this->providers as $provider ) {

@@ -281,7 +281,18 @@ if ( ! class_exists( 'Woodev_REST_API_Settings_Page' ) ) :
 			}
 
 			if ( $handler instanceof \Woodev\Framework\Settings\Coupled_Settings_Save ) {
-				$values = $handler->save_coupled_values( $values );
+				try {
+					$values = $handler->save_coupled_values( $values );
+				} catch ( \Throwable $e ) {
+					// A connection hook can throw with unlabelled stored or submitted credentials.
+					error_log( sprintf( '[woodev] coupled settings save failed: %s', get_class( $e ) ) ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- Diagnostic without credential-bearing exception text.
+					return new WP_Error(
+						'woodev_settings_server_error',
+						__( 'Внутренняя ошибка сервера. Попробуйте ещё раз.', 'woodev-plugin-framework' ),
+						[ 'status' => 500 ]
+					);
+				}
+
 				if ( is_wp_error( $values ) ) {
 					return $values;
 				}

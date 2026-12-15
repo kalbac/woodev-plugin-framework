@@ -34,6 +34,8 @@ final class MarketplacePluginLifecycleTest extends TestCase {
 	protected function setUp(): void {
 		parent::setUp();
 
+		require_once __DIR__ . '/../Support/wpdb-stub.php';
+
 		Functions\when( 'is_admin' )->justReturn( false );
 		Functions\when( 'plugin_basename' )->returnArg();
 		Functions\when( 'dbDelta' )->alias(
@@ -49,7 +51,7 @@ final class MarketplacePluginLifecycleTest extends TestCase {
 			}
 		);
 
-		$GLOBALS['wpdb'] = new class() { // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Test database double.
+		$GLOBALS['wpdb'] = new class() extends \wpdb { // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Test database double.
 			/** @var string */
 			public $prefix = 'wp_';
 			/** @var string[] */
@@ -90,6 +92,13 @@ final class MarketplacePluginLifecycleTest extends TestCase {
 			 */
 			public function get_var( string $query = '' ): string {
 				return 'column';
+			}
+
+			public function get_results( string $query, string $format ): array {
+				return [
+					[ 'Seq_in_index' => 1, 'Column_name' => 'seller_id', 'Sub_part' => null ],
+					[ 'Seq_in_index' => 2, 'Column_name' => 'seller_confirmed', 'Sub_part' => null ],
+				];
 			}
 		};
 	}

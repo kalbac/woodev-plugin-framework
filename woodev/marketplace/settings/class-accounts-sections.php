@@ -743,6 +743,13 @@ final class Accounts_Sections implements Connection_Section_Provider, Table_Back
 	 * @return \WP_Error
 	 */
 	private function confirmed_save_error( ?Account $existing, Health_Result $result ): \WP_Error {
+		if ( null !== $existing ) {
+			$existing = $this->store->get( $existing->id() );
+			if ( null === $existing ) {
+				return new \WP_Error( 'woodev_settings_connection_save', __( 'Аккаунт не найден.', 'woodev-plugin-framework' ), [ 'status' => 404 ] );
+			}
+		}
+
 		$error = $this->seller_identity_error( $existing, $result );
 
 		return null !== $error
@@ -764,6 +771,35 @@ final class Accounts_Sections implements Connection_Section_Provider, Table_Back
 	}
 
 	/**
+	 * Drops no-op credential edits so that masked fields do not need validation or a live check.
+	 *
+	 * @since 2.1.56
+	 *
+	 * @param array<string,mixed> $values Submitted settings.
+	 * @return array<string,mixed> Settings that still need processing.
+	 */
+	public function without_unchanged_confirmed_credentials( array $values ): array {
+		if ( ! $this->adapter->supports( Capability::CONFIRMED_SELLER_ID ) ) {
+			return $values;
+		}
+
+		$fields = $this->credential_field_names();
+		foreach ( $values as $setting_id => $value ) {
+			$parsed = $this->parse( $setting_id );
+			if ( null === $parsed || self::NEW_KEY === $parsed['key'] || ! in_array( $parsed['field'], $fields, true ) ) {
+				continue;
+			}
+
+			$existing = $this->accounts()[ (int) $parsed['key'] ] ?? null;
+			if ( null !== $existing && true === $existing->setting( 'seller_confirmed' ) && $this->is_unchanged( $existing, $parsed['field'], $value ) ) {
+				unset( $values[ $setting_id ] );
+			}
+		}
+
+		return $values;
+	}
+
+	/**
 	 * Handles a submitted credential set as a unit for marketplaces that require confirmed seller identity.
 	 *
 	 * @since 2.1.56
@@ -778,8 +814,9 @@ final class Accounts_Sections implements Connection_Section_Provider, Table_Back
 
 		$key         = null;
 		$credentials = [];
+		$remaining   = $this->without_unchanged_confirmed_credentials( $values );
 		$fields      = $this->credential_field_names();
-		foreach ( $values as $setting_id => $value ) {
+		foreach ( $remaining as $setting_id => $value ) {
 			$parsed = $this->parse( $setting_id );
 			if ( null === $parsed || ! in_array( $parsed['field'], $fields, true ) ) {
 				continue;
@@ -793,7 +830,7 @@ final class Accounts_Sections implements Connection_Section_Provider, Table_Back
 		}
 
 		if ( null === $key ) {
-			return $values;
+			return $remaining;
 		}
 
 		$id = $this->save_confirmed_block( $key, $values );
@@ -804,15 +841,15 @@ final class Accounts_Sections implements Connection_Section_Provider, Table_Back
 		// An insert includes its label, description and enabled switch as well as credentials.
 		if ( self::NEW_KEY === $key ) {
 			foreach ( [ 'name', self::DESCRIPTION, 'enabled' ] as $field ) {
-				unset( $values[ self::setting_id( $key, $field ) ] );
+				unset( $remaining[ self::setting_id( $key, $field ) ] );
 			}
 		}
 
-		return array_diff_key( $values, $credentials );
+		return array_diff_key( $remaining, $credentials );
 	}
 
 	/**
-	 * Authenticates and writes one complete connection. An error leaves its saved row untouched.
+	 * Authenticates the complete connection before writing the seller and credentials.
 	 *
 	 * @param string              $key    Account block key.
 	 * @param array<string,mixed> $values Submitted settings.

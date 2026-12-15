@@ -3,6 +3,7 @@ namespace Woodev\Tests\Unit;
 
 use Brain\Monkey\Functions;
 use Mockery;
+use Woodev\Framework\Settings\Coupled_Settings_Save;
 use Woodev\Framework\Settings\Settings_Action;
 use Woodev\Framework\Settings\Settings_Section;
 use Woodev\Framework\Shipping\Settings\{Shipping_Tool, Shipping_Tools_Registry, Tool_Result};
@@ -86,6 +87,31 @@ class SettingsRestControllerTest extends TestCase {
 					}
 				)
 			);
+	}
+
+	public function test_coupled_save_exceptions_return_a_safe_error_before_individual_writes(): void {
+		Functions\when( 'apply_filters' )->returnArg( 2 );
+
+		$handler = Mockery::mock( Coupled_Settings_Save::class );
+		$handler->shouldReceive( 'filter_visible_values' )->andReturnUsing( static fn( $values ) => $values );
+		$handler->shouldReceive( 'validate_values' )->once()->andReturn( [] );
+		$handler->shouldReceive( 'save_coupled_values' )->once()->andThrow( new \RuntimeException( 'Rejected raw-SUBMITTED-SECRET' ) );
+		$handler->shouldNotReceive( 'update_value' );
+
+		$provider = Mockery::mock();
+		$provider->shouldReceive( 'get_sections' )->andReturn( [ $this->section( [ 'api_key' ] ) ] );
+		$provider->shouldReceive( 'get_handler' )->andReturn( $handler );
+		$registry = Mockery::mock();
+		$registry->shouldReceive( 'get_provider' )->with( 'marketplace' )->andReturn( $provider );
+
+		$this->expect_one_error_log_call( $captured );
+		$controller = new \Woodev_REST_API_Settings_Page( $registry );
+		$result = $controller->save( $this->request( [ 'provider_id' => 'marketplace', 'values' => [ 'api_key' => 'raw-SUBMITTED-SECRET' ] ] ) );
+
+		$this->assertSame( 'woodev_settings_server_error', $result->get_error_code() );
+		$this->assertSame( [ 'status' => 500 ], $result->get_error_data() );
+		$this->assertStringNotContainsString( 'raw-SUBMITTED-SECRET', $result->get_error_message() );
+		$this->assertStringNotContainsString( 'raw-SUBMITTED-SECRET', $captured );
 	}
 
 	/**

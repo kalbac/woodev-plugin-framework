@@ -312,13 +312,8 @@ final class Wpdb_Account_Store implements Account_Store {
 			return null;
 		}
 
-		// dbDelta can return normally even when a host denied the ALTER. Fail closed before relying on uniqueness.
-		$index = $this->db->get_results(
-			$this->db->prepare( "SHOW INDEX FROM %i WHERE Key_name = 'confirmed_seller' AND Non_unique = 0", $this->table ),
-			'ARRAY_A'
-		);
-		$columns = is_array( $index ) ? array_column( $index, 'Column_name', 'Seq_in_index' ) : [];
-		if ( 2 !== count( $columns ) || 'seller_id' !== ( $columns[1] ?? null ) || 'seller_confirmed' !== ( $columns[2] ?? null ) ) {
+		// A site can reach this store before a pending schema upgrade succeeds.
+		if ( ! Schema::has_confirmed_seller_index( $this->db, $this->table ) ) {
 			return null;
 		}
 
@@ -328,6 +323,9 @@ final class Wpdb_Account_Store implements Account_Store {
 		if ( '' === $external_id || in_array( '', $secrets, true ) ) {
 			return null;
 		}
+
+		$fence = $this->credential_fence( $account->id(), $credentials );
+		$credentials_changed = null !== $previous && $fence !== $this->credential_fence( $previous->id(), $previous->credentials() );
 
 		$connection = $this->health_columns( $result ) + [
 			'seller_id'        => $seller_id,
@@ -343,6 +341,10 @@ final class Wpdb_Account_Store implements Account_Store {
 				$where = $this->credential_fence( $id, $previous->credentials() );
 				$where['secret_fingerprint'] = (string) $previous->setting( 'secret_fingerprint', '' );
 				$where['seller_id']           = $prior_seller;
+				if ( $credentials_changed ) {
+					$connection['parts'] = null;
+				}
+
 				$changed = $this->db->update(
 					$this->table,
 					$connection + $this->secret_columns( $secrets ) + [ 'external_id' => $external_id ],
@@ -359,8 +361,7 @@ final class Wpdb_Account_Store implements Account_Store {
 		}
 
 		$limits = (array) ( $result->extra()['limits'] ?? [] );
-		$fence  = $this->credential_fence( $id, $credentials );
-		if ( [] === $limits && null !== $previous && $fence !== $this->credential_fence( $id, $previous->credentials() ) ) {
+		if ( [] === $limits && $credentials_changed ) {
 			unset( $fence['account_id'] );
 			$this->forget_limits( $id, $fence );
 		} else {
