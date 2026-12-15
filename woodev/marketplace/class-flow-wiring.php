@@ -38,6 +38,7 @@ use Woodev\Framework\Marketplace\Diagnostics\Api_Error_Ring;
 use Woodev\Framework\Marketplace\Feed\Feed_Document;
 use Woodev\Framework\Marketplace\Feed\Feed_Export_Gateway;
 use Woodev\Framework\Marketplace\Feed\Feed_Publication;
+use Woodev\Framework\Marketplace\Feed\Feed_Storage;
 use Woodev\Framework\Marketplace\Flows\Article_Keyed_Lifecycle;
 use Woodev\Framework\Marketplace\Flows\Card_Created_Seeder;
 use Woodev\Framework\Marketplace\Flows\Carrier_Bridge;
@@ -577,7 +578,9 @@ if ( ! class_exists( '\\Woodev\\Framework\\Marketplace\\Flow_Wiring' ) ) :
 					throw new \LogicException( 'A catalogue file adapter requires Feed_Export_Gateway and Article_Keyed_Lifecycle.' );
 				}
 
-				$publication = new Feed_Publication( $adapter->id(), $names, $this->accounts, $this->gate, new Feed_Item_Store( $this->db, $this->table( 'feed_items' ) ), $adapter, $this->log_error );
+				$store       = new Feed_Item_Store( $this->db, $this->table( 'feed_items' ) );
+				$storage     = new Feed_Storage( $this->db, Uninstaller::option_prefix( $this->plugin_id ) );
+				$publication = new Feed_Publication( $adapter->id(), $names, $this->accounts, $this->gate, $store, $storage, $adapter, $this->log_error );
 				$gateway->connect( $publication );
 				$publication->register();
 			}

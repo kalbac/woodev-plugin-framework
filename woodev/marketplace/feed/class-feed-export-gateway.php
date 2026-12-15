@@ -11,6 +11,7 @@ use Woodev\Framework\Marketplace\Account\Account;
 use Woodev\Framework\Marketplace\Catalog\Mapping;
 use Woodev\Framework\Marketplace\Catalog\Profile;
 use Woodev\Framework\Marketplace\Catalog\Validation_Context;
+use Woodev\Framework\Marketplace\Data\Feed_Item_Store;
 use Woodev\Framework\Marketplace\Data\Link_Record;
 use Woodev\Framework\Marketplace\Flows\Export_Gateway;
 use Woodev\Framework\Marketplace\Flows\Receives_Export_Claim;
@@ -51,11 +52,7 @@ abstract class Feed_Export_Gateway implements Export_Gateway, Receives_Export_Cl
 	 * @return array{url:string,built_at:int,error:string,fetches:array<int,array<string,mixed>>}|null
 	 */
 	final public function feed_status( int $account_id ): ?array {
-		if ( null === $this->publication ) {
-			return null;
-		}
-
-		return [ 'url' => $this->publication->url( $account_id ) ] + $this->publication->files( $account_id )->status();
+		return null === $this->publication ? null : $this->publication->status( $account_id );
 	}
 
 	/**
@@ -94,11 +91,14 @@ abstract class Feed_Export_Gateway implements Export_Gateway, Receives_Export_Cl
 
 		$item = $this->build_feed_item( $link, $product, $mapping, $overrides, $profile, $context );
 
-		return [
+		$row  = [
 			'article' => $article,
-			'item' => $item['item'],
-			'price' => $item['price'],
+			'item'    => $item['item'] ?? null,
+			'price'   => $item['price'] ?? null,
 		];
+		Feed_Item_Store::encode_item( $row );
+
+		return $row;
 	}
 
 	/**

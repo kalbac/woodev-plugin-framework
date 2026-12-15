@@ -51,15 +51,11 @@ final class Feed_Item_Store {
 		$args   = [];
 
 		foreach ( $items as $link_id => $row ) {
+			$item    = self::encode_item( $row );
 			$article = $row['article'];
-			$price   = $row['price'];
-
-			if ( ! is_string( $article ) || '' === $article || ! is_string( $price ) || strlen( $price ) > 64 || ! preg_match( '/^\d+(?:\.\d+)?$/D', $price ) || ! is_array( $row['item'] ) ) {
-				throw new \InvalidArgumentException( 'A catalogue file item requires an article, an item snapshot and a decimal price.' );
-			}
 
 			$values[] = '(%d, %d, %s, %s, %s, %s)';
-			array_push( $args, $account_id, $link_id, hash( 'sha256', $article ), $article, json_encode( $row['item'], JSON_THROW_ON_ERROR ), $price ); // phpcs:ignore WordPress.WP.AlternativeFunctions.json_encode_json_encode -- Reject invalid snapshots instead of silently substituting bytes.
+			array_push( $args, $account_id, $link_id, hash( 'sha256', $article ), $article, $item, $row['price'] );
 		}
 
 		$tuples = implode( ', ', $values );
@@ -78,6 +74,51 @@ final class Feed_Item_Store {
 		if ( false === $result ) {
 			throw new Persistence_Exception( 'Could not store the catalogue file items.' );
 		}
+	}
+
+	/**
+	 * Validates one item both when it is built and again at the database boundary.
+	 *
+	 * @since 2.1.56
+	 *
+	 * @param array<string,mixed> $row Item envelope.
+	 * @return string Encoded snapshot.
+	 * @throws \InvalidArgumentException When this item cannot be stored.
+	 */
+	public static function encode_item( array $row ): string {
+		$article = $row['article'] ?? null;
+		$price   = $row['price'] ?? null;
+		$item    = $row['item'] ?? null;
+
+		if ( ! is_string( $article ) || '' === $article || ! is_string( $price ) || strlen( $price ) > 64 || ! preg_match( '/^\d+(?:\.\d+)?$/D', $price ) || ! is_array( $item ) ) {
+			throw new \InvalidArgumentException( 'A catalogue file item requires an article, an item snapshot and a decimal price.' );
+		}
+
+		try {
+			// phpcs:ignore WordPress.WP.AlternativeFunctions.json_encode_json_encode -- Reject invalid values instead of repairing the adapter snapshot.
+			return json_encode( $item, JSON_THROW_ON_ERROR );
+		} catch ( \JsonException $error ) {
+			throw new \InvalidArgumentException( 'The catalogue item snapshot is invalid.', 0, $error );
+		}
+	}
+
+	/**
+	 * Deletes one bounded batch of the account's stored items.
+	 *
+	 * @since 2.1.56
+	 *
+	 * @param int $account_id Account id.
+	 * @param int $limit      Maximum rows to remove.
+	 * @return int Rows deleted.
+	 */
+	public function delete_account( int $account_id, int $limit ): int {
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.NotPrepared -- Deleting a bounded batch for one account.
+		$result = $this->db->query( $this->db->prepare( 'DELETE FROM %i WHERE account_id = %d LIMIT %d', $this->table, $account_id, $limit ) );
+		if ( false === $result ) {
+			throw new Persistence_Exception( 'Could not delete the catalogue file items.' );
+		}
+
+		return $result;
 	}
 
 	/**

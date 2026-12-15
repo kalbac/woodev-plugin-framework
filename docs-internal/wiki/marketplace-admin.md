@@ -1486,11 +1486,14 @@ lock per account serializes changes and assembly. A complete build replaces the
 published file with a same-directory rename. A valid address answers 404 until that
 first rename. The REST response streams the open file and sends `Cache-Control: no-store`.
 
-The default storage is a private directory under PHP's system temporary directory.
-To retain files through temporary-directory cleanup, or to share files between job
-workers and HTTP workers, set the `woodev_marketplace_feed_directory` filter to a
-persistent filesystem directory outside the web root. The filesystem must support
-shared locks and atomic rename, and the workers must use the same site path and salts.
+The default storage is an opaque directory under the site's persistent uploads base.
+Its private path and the public account token use separate stored keys, so a deploy or
+WordPress salt rotation leaves existing URLs and files available. The uploads guards
+are supplementary to the opaque path. On a server that exposes directory listings,
+use `woodev_marketplace_feed_directory` to point to a persistent directory outside the
+web root. Job and HTTP workers need a shared writable filesystem with locks and atomic
+rename. Account deletion removes that account's data, and data-deleting uninstall
+removes the plugin's storage directory.
 
 ## A marketplace with its own poll cadence (#2100, `2.1.36`)
 

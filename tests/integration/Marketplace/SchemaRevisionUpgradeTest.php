@@ -110,8 +110,8 @@ class SchemaRevisionUpgradeTest extends TestCase {
 
 		$this->drop_tables();
 
-		foreach ( [ 'woodev_' . self::PLUGIN_ID . '_version', 'woodev_' . self::PLUGIN_ID . '_schema_revision', 'woodev_' . self::PLUGIN_ID . '_install_lock' ] as $option ) {
-			delete_option( $option );
+		foreach ( [ 'version', 'schema_revision', 'install_lock', 'feed_schema_installed', 'schema_tables' ] as $option ) {
+			delete_option( 'woodev_' . self::PLUGIN_ID . '_' . $option );
 		}
 
 		global $wpdb;
@@ -121,6 +121,27 @@ class SchemaRevisionUpgradeTest extends TestCase {
 
 		wp_cache_flush();
 		parent::tearDown();
+	}
+
+	public function test_opt_in_and_confirmed_seller_index_upgrade_together_from_revision_ten(): void {
+		$accounts   = $this->table( 'accounts' );
+		$feed_items = $this->table( 'feed_items' );
+		$ddl        = $this->schema->statements( $this->conn->prefix, $this->conn->get_charset_collate() );
+		$this->assertNotFalse( $this->conn->query( $ddl[ $accounts ] ) );
+		$this->assertNotFalse( $this->conn->query( "ALTER TABLE {$accounts} DROP INDEX confirmed_seller, DROP COLUMN seller_confirmed" ) );
+
+		$this->schema = new Schema( self::ADAPTER, true );
+		$options      = 'woodev_' . self::PLUGIN_ID . '_';
+		update_option( $options . 'version', self::VERSION );
+		update_option( $options . 'schema_revision', 10 );
+
+		( new Lifecycle( $this->plugin(), $this->schema ) )->bring_schema_up_to_date();
+
+		$this->assertSame( 11, Schema::REVISION );
+		$this->assertSame( '11', (string) get_option( $options . 'schema_revision' ) );
+		$this->assertTrue( (bool) get_option( $options . 'feed_schema_installed' ) );
+		$this->assertTrue( Schema::has_confirmed_seller_index( $this->conn, $accounts ) );
+		$this->assertSame( $feed_items, $this->conn->get_var( $this->conn->prepare( 'SHOW TABLES LIKE %s', $this->conn->esc_like( $feed_items ) ) ) );
 	}
 
 	private function table( string $name ): string {

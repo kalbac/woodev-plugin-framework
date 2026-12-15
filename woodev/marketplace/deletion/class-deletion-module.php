@@ -12,6 +12,7 @@ use Woodev\Framework\Marketplace\Capabilities\Capability;
 use Woodev\Framework\Marketplace\Data\Bulk_Run_Store;
 use Woodev\Framework\Marketplace\Data\Link_Progress_Store;
 use Woodev\Framework\Marketplace\Data\Link_Report_Store;
+use Woodev\Framework\Marketplace\Data\Feed_Item_Store;
 use Woodev\Framework\Marketplace\Data\Schema;
 use Woodev\Framework\Marketplace\Data\Uninstaller;
 use Woodev\Framework\Marketplace\Data\Wpdb_Account_Store;
@@ -24,6 +25,8 @@ use Woodev\Framework\Marketplace\Data\Wpdb_Link_Store;
 use Woodev\Framework\Marketplace\Diagnostics\Api_Error_Ring;
 use Woodev\Framework\Marketplace\Flows\Code_Required_Accounts;
 use Woodev\Framework\Marketplace\Governor\Wpdb_Throttle_Store;
+use Woodev\Framework\Marketplace\Feed\Feed_Document;
+use Woodev\Framework\Marketplace\Feed\Feed_Storage;
 use Woodev\Framework\Marketplace\Jobs\Account_Pause;
 use Woodev\Framework\Marketplace\Jobs\Job_Gate;
 use Woodev\Framework\Marketplace\Jobs\Job_Names;
@@ -134,6 +137,16 @@ final class Deletion_Module {
 			new Pinned_Offer_Eraser( $db, $adapter->id() ),
 			new Wpdb_Event_Ledger( $db, $schema->table_name( 'events', $db->prefix ) )
 		);
+
+		if ( $adapter instanceof Feed_Document ) {
+			$feed_store          = new Feed_Item_Store( $db, $schema->table_name( 'feed_items', $db->prefix ) );
+			$feed_storage        = new Feed_Storage( $db, $options );
+			$steps['feed_items'] = [ $feed_store, 'delete_account' ];
+			$steps['feed_files'] = static function ( int $account_id ) use ( $feed_storage ): int {
+				$feed_storage->remove_account( $account_id );
+				return 0;
+			};
+		}
 
 		$has_push = $adapter->supports( Capability::PUSH_NOTIFICATIONS );
 		$cleaner  = $adapter instanceof Account_Data_Cleaner ? $adapter : null;

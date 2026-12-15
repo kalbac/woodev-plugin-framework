@@ -21,6 +21,10 @@ final class Feed_Builder {
 
 	private const PAGE_SIZE = 200;
 
+	private const MAX_PAGES = 32;
+
+	private const STEP_SECONDS = 4;
+
 	private Feed_Item_Store $items;
 
 	private Feed_Document $document;
@@ -39,18 +43,17 @@ final class Feed_Builder {
 	}
 
 	/**
-	 * Appends one page. Caller holds the build lock through the checkpoint or swap.
+	 * Appends bounded keyset pages until the document completes or the step budget expires.
 	 *
 	 * @since 2.1.56
 	 *
 	 * @param Account      $account Account whose file is being built.
 	 * @param Feed_Files   $files   Its private files.
 	 * @param array<mixed> $state   Last durable checkpoint.
-	 * @return void
+	 * @return bool Whether the build has finished.
 	 */
-	public function step( Account $account, Feed_Files $files, array $state ): void {
+	public function step( Account $account, Feed_Files $files, array $state ): bool {
 		$draft = $files->path( 'building' );
-		// A crash just after rename leaves a checkpoint with no draft. Restart safely.
 		clearstatcache( true, $draft );
 		$resume = is_file( $draft );
 		$offset = $resume ? (int) ( $state['bytes'] ?? 0 ) : 0;
@@ -60,7 +63,7 @@ final class Feed_Builder {
 
 		if ( 0 === $cursor && [] === $rows ) {
 			$files->write( 'build.json', [] );
-			return;
+			return true;
 		}
 
 		$limits = $this->document->feed_limits();
@@ -71,6 +74,7 @@ final class Feed_Builder {
 		}
 
 		try {
+			Feed_Files::share_with_group( $draft );
 			// Remove bytes written after the previous checkpoint, including a partial item after a crash.
 			$stat = fstat( $stream );
 			if ( false === $stat || $stat['size'] < $offset || ! ftruncate( $stream, $offset ) || 0 !== fseek( $stream, $offset ) ) {
@@ -81,28 +85,37 @@ final class Feed_Builder {
 				self::append( $stream, $this->document->feed_head( $account ), $limits['bytes'] );
 			}
 
-			$processed = 0;
-			$deadline  = microtime( true ) + 4;
-			foreach ( $rows as $row ) {
-				if ( ++$count > $limits['items'] ) {
-					throw new \LengthException( 'The catalogue exceeds the document item limit.' );
+			$deadline = microtime( true ) + self::STEP_SECONDS;
+			$complete = false;
+			for ( $page = 1; $page <= self::MAX_PAGES; ++$page ) {
+				foreach ( $rows as $row ) {
+					if ( ++$count > $limits['items'] ) {
+						throw new \LengthException( 'The catalogue exceeds the document item limit.' );
+					}
+
+					$item = json_decode( $row['item'], true, 512, JSON_THROW_ON_ERROR );
+					if ( ! is_array( $item ) ) {
+						throw new \InvalidArgumentException( 'Invalid stored catalogue item.' );
+					}
+
+					self::append( $stream, $this->document->feed_item( $item, $row['price'] ), $limits['bytes'] );
+					$cursor = (int) $row['id'];
+
+					if ( microtime( true ) >= $deadline ) {
+						break 2;
+					}
 				}
 
-				$item = json_decode( $row['item'], true, 512, JSON_THROW_ON_ERROR );
-				if ( ! is_array( $item ) ) {
-					throw new \RuntimeException( 'Invalid stored catalogue item.' );
-				}
-
-				self::append( $stream, $this->document->feed_item( $item, $row['price'] ), $limits['bytes'] );
-				$cursor = (int) $row['id'];
-				++$processed;
-
-				if ( microtime( true ) >= $deadline ) {
+				if ( count( $rows ) < self::PAGE_SIZE ) {
+					$complete = true;
 					break;
+				}
+
+				if ( $page < self::MAX_PAGES ) {
+					$rows = $this->items->page( $account->id(), $cursor, self::PAGE_SIZE );
 				}
 			}
 
-			$complete = $processed === count( $rows ) && $processed < self::PAGE_SIZE;
 			if ( $complete ) {
 				self::append( $stream, $this->document->feed_tail( $account ), $limits['bytes'] );
 			}
@@ -121,20 +134,21 @@ final class Feed_Builder {
 			}
 
 			$files->write( 'build.json', [] );
-			return;
+			return true;
 		}
 		// phpcs:enable WordPress.WP.AlternativeFunctions, WordPress.PHP.NoSilencedErrors.Discouraged
 
 		$files->write(
 			'build.json',
 			[
-				'due' => $state['due'],
+				'due'    => $state['due'],
 				'cursor' => $cursor,
-				'count' => $count,
-				'bytes' => $bytes,
-				'error' => $state['error'] ?? '',
+				'count'  => $count,
+				'bytes'  => $bytes,
+				'error'  => $state['error'] ?? '',
 			]
 		);
+		return false;
 	}
 
 	/**

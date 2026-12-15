@@ -61,13 +61,14 @@ final class Feed_Jobs {
 	 *
 	 * @since 2.1.56
 	 *
-	 * @param int $account_id Account id.
-	 * @param int $at         Earliest run time.
+	 * @param int  $account_id Account id.
+	 * @param int  $at         Earliest run time.
+	 * @param bool $watchdog   Whether this action recovers a terminated step.
 	 * @return void
 	 */
-	public function queue( int $account_id, int $at ): void {
+	public function queue( int $account_id, int $at, bool $watchdog = false ): void {
 		$hook  = $this->names->hook( 'feed_build' );
-		$args  = [ $account_id ];
+		$args  = $watchdog ? [ $account_id, 'watchdog' ] : [ $account_id ];
 		$group = $this->names->group();
 		$pending = as_get_scheduled_actions(
 			[
@@ -91,6 +92,18 @@ final class Feed_Jobs {
 		if ( ! as_schedule_single_action( $at, $hook, $args, $group ) ) {
 			throw new \RuntimeException( 'Cannot schedule the catalogue file build.' );
 		}
+	}
+
+	/**
+	 * Removes the crash-recovery action once a step has checkpointed or finished.
+	 *
+	 * @since 2.1.56
+	 *
+	 * @param int $account_id Account id.
+	 * @return void
+	 */
+	public function cancel_watchdog( int $account_id ): void {
+		as_unschedule_all_actions( $this->names->hook( 'feed_build' ), [ $account_id, 'watchdog' ], $this->names->group() );
 	}
 
 	/**

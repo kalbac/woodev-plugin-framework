@@ -19,14 +19,13 @@ defined( 'ABSPATH' ) || exit;
 final class Feed_Address {
 	private string $namespace;
 
-	private string $scope;
+	private Feed_Storage $storage;
 
 	private Wpdb_Account_Store $accounts;
 
 	private string $media_type;
 
-	/** @var callable(int):Feed_Files */
-	private $files;
+	private ?Feed_Files $files = null;
 
 	/** @var callable */
 	private $log_error;
@@ -41,18 +40,16 @@ final class Feed_Address {
 	 *
 	 * @since 2.1.56
 	 *
-	 * @param string                   $plugin_id Job group (unique to the plugin).
-	 * @param string                   $scope     Site and adapter scope.
-	 * @param Wpdb_Account_Store       $accounts  Accounts.
-	 * @param Feed_Document            $document  Document format.
-	 * @param callable(int):Feed_Files $files     Resolves account storage.
-	 * @param callable                 $log_error Plugin error logger.
+	 * @param string             $plugin_id Job group (unique to the plugin).
+	 * @param Feed_Storage       $storage   Site and adapter storage.
+	 * @param Wpdb_Account_Store $accounts  Accounts.
+	 * @param Feed_Document      $document  Document format.
+	 * @param callable           $log_error Plugin error logger.
 	 */
-	public function __construct( string $plugin_id, string $scope, Wpdb_Account_Store $accounts, Feed_Document $document, callable $files, callable $log_error ) {
+	public function __construct( string $plugin_id, Feed_Storage $storage, Wpdb_Account_Store $accounts, Feed_Document $document, callable $log_error ) {
 		$this->namespace = $plugin_id . '/v1';
-		$this->scope     = $scope;
+		$this->storage   = $storage;
 		$this->accounts  = $accounts;
-		$this->files     = $files;
 		$this->log_error = $log_error;
 		$media_type      = $document->feed_content_type();
 		$this->media_type = preg_match( '~^[a-z0-9][a-z0-9.+-]*/[a-z0-9][a-z0-9.+-]*$~iD', $media_type ) ? $media_type : 'application/octet-stream';
@@ -88,11 +85,12 @@ final class Feed_Address {
 	 *
 	 * @since 2.1.56
 	 *
-	 * @param int $account_id Account id.
+	 * @param int    $account_id Account id.
+	 * @param string $token      Persisted token.
 	 * @return string
 	 */
-	public function url( int $account_id ): string {
-		return rest_url( $this->namespace . '/catalogue/' . $account_id . '/' . $this->token( $account_id ) );
+	public function url( int $account_id, string $token ): string {
+		return rest_url( $this->namespace . '/catalogue/' . $account_id . '/' . $token );
 	}
 
 	/**
@@ -115,11 +113,19 @@ final class Feed_Address {
 			]
 		);
 
-		if ( (string) $account_id !== $request['account'] || ! hash_equals( $this->token( $account_id ), (string) $request['token'] ) || null === $this->accounts->get( $account_id ) ) {
+		if ( (string) $account_id !== $request['account'] ) {
 			return $response;
 		}
 
-		$files = ( $this->files )( $account_id );
+		$token = $this->storage->token( $account_id );
+		if ( null === $token || ! hash_equals( $token, (string) $request['token'] ) || null === $this->accounts->get( $account_id ) ) {
+			return $response;
+		}
+
+		$files = $this->storage->files( $account_id );
+		if ( null === $files ) {
+			return $response;
+		}
 		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen, WordPress.PHP.NoSilencedErrors.Discouraged -- A valid address before first publication has no file.
 		$stream = @fopen( $files->path( 'published' ), 'rb' );
 		$stat   = false === $stream ? false : fstat( $stream );
@@ -131,6 +137,7 @@ final class Feed_Address {
 		}
 
 		$this->response = $response;
+		$this->files    = $files;
 		$this->stream   = false === $stream ? null : $stream;
 
 		return $response;
@@ -141,14 +148,14 @@ final class Feed_Address {
 	 *
 	 * @since 2.1.56
 	 *
-	 * @param bool              $served   Whether another handler served the response.
-	 * @param \WP_REST_Response $response Response being served.
-	 * @param \WP_REST_Request  $request  Incoming request.
-	 * @param \WP_REST_Server   $server   REST server.
-	 * @return bool
+	 * @param mixed            $served   Value returned by earlier global filters.
+	 * @param mixed            $response Response being served.
+	 * @param \WP_REST_Request $request  Incoming request.
+	 * @param \WP_REST_Server  $server   REST server.
+	 * @return mixed The previous filter value for any unrelated response.
 	 */
-	public function serve( bool $served, \WP_REST_Response $response, \WP_REST_Request $request, \WP_REST_Server $server ): bool {
-		if ( $this->response !== $response ) {
+	public function serve( $served, $response, \WP_REST_Request $request, \WP_REST_Server $server ) {
+		if ( null === $this->response || $this->response !== $response ) {
 			return $served;
 		}
 
@@ -178,6 +185,7 @@ final class Feed_Address {
 			}
 			$this->stream   = null;
 			$this->response = null;
+			$this->files    = null;
 		}
 	}
 
@@ -191,19 +199,11 @@ final class Feed_Address {
 	 */
 	private function log_fetch( \WP_REST_Request $request, int $status, int $bytes ): void {
 		try {
-			( $this->files )( (int) $request['account'] )->record_fetch( (string) $request->get_header( 'user-agent' ), $status, $bytes );
+			if ( null !== $this->files ) {
+				$this->files->record_fetch( (string) $request->get_header( 'user-agent' ), $status, $bytes );
+			}
 		} catch ( \Throwable $error ) {
 			( $this->log_error )( $error->getMessage() );
 		}
-	}
-
-	/**
-	 * Derives an opaque address token from this site's secret and the account.
-	 *
-	 * @param int $account_id Account id.
-	 * @return string
-	 */
-	private function token( int $account_id ): string {
-		return hash_hmac( 'sha256', 'feed-address:' . $this->scope . ':' . $account_id, wp_salt( 'auth' ) );
 	}
 }

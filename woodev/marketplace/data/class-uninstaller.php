@@ -7,6 +7,8 @@
 
 namespace Woodev\Framework\Marketplace\Data;
 
+use Woodev\Framework\Marketplace\Feed\Feed_Storage;
+
 use Woodev\Framework\Marketplace\Settings\Effective_Settings;
 use Woodev\Framework\Marketplace\Settings\Extension_Field;
 
@@ -149,7 +151,12 @@ final class Uninstaller {
 			return;
 		}
 
-		foreach ( array_merge( self::marketplace_table_names( $wpdb->prefix, $schema, $plugin_id ), $extra_tables ) as $table ) {
+		$tables = self::marketplace_table_names( $wpdb->prefix, $schema, $plugin_id );
+		if ( in_array( $schema->table_name( 'feed_items', $wpdb->prefix ), $tables, true ) ) {
+			( new Feed_Storage( $wpdb, self::option_prefix( $plugin_id ) ) )->remove_all();
+		}
+
+		foreach ( array_merge( $tables, $extra_tables ) as $table ) {
 			$wpdb->query( $wpdb->prepare( 'DROP TABLE IF EXISTS %i', $table ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.SchemaChange,WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
 		}
 

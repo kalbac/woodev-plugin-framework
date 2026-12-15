@@ -23,9 +23,13 @@ defined( 'ABSPATH' ) || exit;
  * @since 2.1.56
  */
 final class Feed_Publication {
+	private const RETRY_DELAYS = [ 30, 120, 300 ];
+
+	private const WATCHDOG_DELAY = 60;
+
 	private string $adapter_id;
 
-	private string $scope;
+	private Feed_Storage $storage;
 
 	private Wpdb_Account_Store $accounts;
 
@@ -52,18 +56,19 @@ final class Feed_Publication {
 	 * @param Wpdb_Account_Store $accounts   Plugin's accounts.
 	 * @param Job_Gate           $gate       Account and licence gate.
 	 * @param Feed_Item_Store    $items      Item store.
+	 * @param Feed_Storage       $storage    Site and account storage.
 	 * @param Feed_Document      $document   Document format.
 	 * @param callable           $log_error Plugin error logger.
 	 */
-	public function __construct( string $adapter_id, Job_Names $names, Wpdb_Account_Store $accounts, Job_Gate $gate, Feed_Item_Store $items, Feed_Document $document, callable $log_error ) {
+	public function __construct( string $adapter_id, Job_Names $names, Wpdb_Account_Store $accounts, Job_Gate $gate, Feed_Item_Store $items, Feed_Storage $storage, Feed_Document $document, callable $log_error ) {
 		$this->adapter_id = $adapter_id;
-		$this->scope      = $accounts->table() . ':' . $names->group();
+		$this->storage    = $storage;
 		$this->accounts   = $accounts;
 		$this->gate       = $gate;
 		$this->items      = $items;
 		$this->builder    = new Feed_Builder( $items, $document );
 		$this->jobs       = new Feed_Jobs( $names );
-		$this->address    = new Feed_Address( $names->group(), $this->scope, $accounts, $document, [ $this, 'files' ], $log_error );
+		$this->address    = new Feed_Address( $names->group(), $storage, $accounts, $document, $log_error );
 		$this->log_error  = $log_error;
 	}
 
@@ -80,30 +85,23 @@ final class Feed_Publication {
 	}
 
 	/**
-	 * Returns the download address for an account.
+	 * Returns the shareable URL and the status of an existing account's catalogue.
 	 *
 	 * @since 2.1.56
 	 *
 	 * @param int $account_id Account id.
-	 * @return string
+	 * @return array{url:string,built_at:int,error:string,fetches:array<int,array<string,mixed>>}|null
 	 */
-	public function url( int $account_id ): string {
-		return $this->address->url( $account_id );
-	}
+	public function status( int $account_id ): ?array {
+		$account = $this->accounts->get( $account_id );
+		if ( null === $account ) {
+			return null;
+		}
 
-	/**
-	 * Returns the account's private storage. Use a persistent private volume when PHP jobs and HTTP run on separate workers.
-	 *
-	 * @since 2.1.56
-	 *
-	 * @param int $account_id Account id.
-	 * @return Feed_Files
-	 */
-	public function files( int $account_id ): Feed_Files {
-		$root = (string) apply_filters( 'woodev_marketplace_feed_directory', sys_get_temp_dir() );
-		$key  = hash_hmac( 'sha256', ABSPATH . ':' . $this->scope . ':' . $account_id, wp_salt( 'auth' ) );
+		$files = $this->storage->files( $account_id, $account->is_enabled() );
+		$token = $this->storage->token( $account_id );
 
-		return new Feed_Files( rtrim( $root, '/\\' ) . '/woodev-feed-' . $key );
+		return null === $files || null === $token ? null : [ 'url' => $this->address->url( $account_id, $token ) ] + $files->status();
 	}
 
 	/**
@@ -117,11 +115,15 @@ final class Feed_Publication {
 	 * @return void
 	 */
 	public function submit( Account $account, array $items, callable $hold ): void {
+		$hold();
 		$id    = $account->id();
-		$files = $this->files( $id );
+		$files = $this->storage->files( $id, true );
+		if ( null === $files ) {
+			throw new \RuntimeException( 'Cannot initialize catalogue storage.' );
+		}
 
-		$files->with_build_lock(
-			function () use ( $id, $files, $items, $hold ): void {
+		$stored = $files->with_build_lock(
+			function () use ( $id, $files, $items, $hold ): bool {
 				$hold();
 				$due = time() + $this->jobs->pause( $id );
 				// Queue first and invalidate the checkpoint before any item changes. The worker takes the same lock.
@@ -134,8 +136,14 @@ final class Feed_Publication {
 					]
 				);
 				$this->items->put( $id, $items, $hold );
+				return true;
 			}
 		);
+
+		if ( true !== $stored ) {
+			$hold();
+			throw new \RuntimeException( 'Catalogue storage was removed during export.' );
+		}
 	}
 
 	/**
@@ -147,14 +155,18 @@ final class Feed_Publication {
 	 * @return void
 	 */
 	public function build( int $account_id ): void {
-		[ $account, $delay ] = $this->gate->check( $account_id, Account_Part::PUBLICATION );
-		if ( null === $account ) {
+		$files = $this->storage->files( $account_id );
+		if ( null === $files ) {
 			return;
 		}
 
-		$files = $this->files( $account_id );
 		$files->with_build_lock(
-			function () use ( $account_id, $account, $delay, $files ): void {
+			function () use ( $account_id, $files ): void {
+				[ $account, $delay ] = $this->gate->check( $account_id, Account_Part::PUBLICATION );
+				if ( null === $account ) {
+					return;
+				}
+
 				$state = $files->read( 'build.json' );
 				$due   = (int) ( $state['due'] ?? 0 );
 				if ( $due <= 0 ) {
@@ -167,15 +179,46 @@ final class Feed_Publication {
 					return;
 				}
 
-				$this->jobs->queue( $account_id, time() + 1 );
+				$this->jobs->queue( $account_id, time() + self::WATCHDOG_DELAY, true );
 				try {
-					$this->builder->step( $account, $files, $state );
+					$complete = $this->builder->step( $account, $files, $state );
 				} catch ( \Throwable $error ) {
-					$files->write( 'build.json', [ 'error' => $error->getMessage() ] );
+					$this->after_build_failure( $account_id, $files, $state, $error );
 					throw $error;
 				}
+
+				if ( ! $complete ) {
+					$this->jobs->queue( $account_id, time() );
+				}
+				$this->jobs->cancel_watchdog( $account_id );
 			}
 		);
+	}
+
+	/**
+	 * Keeps the durable checkpoint and retries temporary storage or database failures.
+	 *
+	 * @param int          $account_id Account id.
+	 * @param Feed_Files   $files      Account's private files.
+	 * @param array<mixed> $state      Last durable checkpoint.
+	 * @param \Throwable   $error      Build failure.
+	 * @return void
+	 */
+	private function after_build_failure( int $account_id, Feed_Files $files, array $state, \Throwable $error ): void {
+		$next = (int) ( $state['retry'] ?? 0 );
+		$wait = self::RETRY_DELAYS[ $next ] ?? null;
+
+		if ( $error instanceof \RuntimeException && null !== $wait ) {
+			$state['due']   = time() + $wait;
+			$state['retry'] = $next + 1;
+			$state['error'] = $error->getMessage();
+			$files->write( 'build.json', $state );
+			$this->jobs->queue( $account_id, $state['due'] );
+		} else {
+			$files->write( 'build.json', [ 'error' => $error->getMessage() ] );
+		}
+
+		$this->jobs->cancel_watchdog( $account_id );
 	}
 
 	/**
@@ -188,9 +231,12 @@ final class Feed_Publication {
 	public function daily(): void {
 		foreach ( $this->accounts->all( $this->adapter_id, true ) as $account ) {
 			$id    = $account->id();
-			$files = $this->files( $id );
-
 			try {
+				$files = $this->storage->files( $id );
+				if ( null === $files ) {
+					continue;
+				}
+
 				$files->with_build_lock(
 					function () use ( $id, $files ): void {
 						$state = $files->read( 'build.json' );

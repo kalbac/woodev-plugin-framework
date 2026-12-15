@@ -15,13 +15,19 @@ use Woodev\Framework\Marketplace\Catalog\Profile;
 use Woodev\Framework\Marketplace\Catalog\Validation_Context;
 use Woodev\Framework\Marketplace\Data\Link_Record;
 use Woodev\Framework\Marketplace\Data\Schema;
+use Woodev\Framework\Marketplace\Data\Uninstaller;
 use Woodev\Framework\Marketplace\Data\Wpdb_Account_Store;
 use Woodev\Framework\Marketplace\Data\Wpdb_Link_Store;
+use Woodev\Framework\Marketplace\Deletion\Deletion_Module;
+use Woodev\Framework\Marketplace\Feed\Feed_Address;
 use Woodev\Framework\Marketplace\Feed\Feed_Document;
 use Woodev\Framework\Marketplace\Feed\Feed_Export_Gateway;
+use Woodev\Framework\Marketplace\Feed\Feed_Files;
+use Woodev\Framework\Marketplace\Feed\Feed_Storage;
 use Woodev\Framework\Marketplace\Flow_Wiring;
 use Woodev\Framework\Marketplace\Jobs\License_Gate;
 use Woodev\Framework\Marketplace\Ledger\Wpdb_Task_Ledger;
+use Woodev\Framework\Marketplace\Marketplace_Plugin;
 use Woodev\Tests\Integration\TestCase;
 use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace\Scripted_Article_Lifecycle;
 use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace_Adapter;
@@ -48,7 +54,13 @@ class FeedPublicationTest extends TestCase {
 		parent::setUp();
 
 		$directory = $this->directory;
-		add_filter( 'woodev_marketplace_feed_directory', static fn(): string => $directory );
+		add_filter(
+			'upload_dir',
+			static function ( array $uploads ) use ( $directory ): array {
+				$uploads['basedir'] = $directory;
+				return $uploads;
+			}
+		);
 		add_filter( 'woodev_feed_test_feed_build_pause', '__return_zero' );
 		$this->accounts = Wpdb_Account_Store::for_adapter( $wpdb, $this->schema->table_name( 'accounts', $wpdb->prefix ), new Secret_Cipher( 'feed-test-salt' ), $this->adapter );
 
@@ -118,6 +130,8 @@ class FeedPublicationTest extends TestCase {
 		$this->assertTrue( as_has_scheduled_action( 'woodev_feed_test_poll_task', [ $task_id, 0 ], 'woodev-feed-test' ) );
 		$this->assertTrue( as_has_scheduled_action( 'woodev_feed_test_feed_build', [ $account->id() ], 'woodev-feed-test' ) );
 		$this->build( $account );
+		$this->assertSame( [], $this->pending( $account ) );
+		$this->assertSame( [], $this->pending( $account, true ) );
 
 		[ $response, $body ] = $this->fetch( $account );
 		$this->assertSame( 200, $response->get_status() );
@@ -142,35 +156,61 @@ class FeedPublicationTest extends TestCase {
 		$this->assertCount( 25, $this->status( $account )['fetches'] );
 	}
 
+	public function test_publication_survives_salt_rotation_and_reopening_the_storage(): void {
+		$account = $this->account( 'one' );
+		$url     = $this->url( $account );
+		$this->submit( $account, 1, 1 );
+		$this->build( $account );
+		$files = $this->files( $account );
+		$path  = $files->path( 'published' );
+		$this->assertStringStartsWith( $this->directory . '/woodev-feed-', $path );
+		$this->assertStringNotContainsString( substr( $url, -64 ), $path );
+		$this->assertFileExists( $path );
+		$this->assertFileExists( dirname( $path, 2 ) . '/index.html' );
+
+		add_filter( 'salt', static fn(): string => 'changed-auth-salt' );
+		$this->assertSame( $url, $this->url( $account ) );
+		$this->assertSame( $path, $this->files( $account )->path( 'published' ) );
+		$this->assertSame( 200, $this->request( $url )[0]->get_status() );
+	}
+
+	public function test_shared_rest_filter_leaves_other_responses_and_filter_values_alone(): void {
+		$request  = new \WP_REST_Request( 'GET', '/unrelated/v1/test' );
+		$response = new \WP_HTTP_Response( 'unrelated' );
+		$this->assertFalse( apply_filters( 'rest_pre_serve_request', false, $response, $request, $this->server ) );
+
+		$address = new Feed_Address( 'feed-test', $this->storage(), $this->accounts, $this->adapter, static function (): void {} );
+		$this->assertNull( $address->serve( null, $response, $request, $this->server ) );
+	}
+
 	public function test_interruption_and_item_changes_retain_the_previous_complete_file(): void {
 		$account = $this->account( 'one' );
 		$this->submit( $account, 1, 1 );
 		$this->build( $account );
 		$old = $this->fetch( $account )[1];
 
-		$this->submit( $account, 2, 400 );
+		$this->submit( $account, 2, 6500 );
 		$this->build( $account );
 		$this->assertSame( $old, $this->fetch( $account )[1] );
+		$this->assertCount( 1, $this->pending( $account ) );
+		$this->assertSame( [], $this->pending( $account, true ) );
 
 		// Simulate a process killed after a partial append and before writing its checkpoint.
-		$draft = glob( $this->directory . '/woodev-feed-*/building' )[0];
-		file_put_contents( $draft, '<torn', FILE_APPEND );
-		$this->build( $account );
-		$this->assertSame( $old, $this->fetch( $account )[1] );
+		file_put_contents( $this->files( $account )->path( 'building' ), '<torn', FILE_APPEND );
 		$this->build( $account );
 		$body = $this->fetch( $account )[1];
-		$this->assertSame( 400, substr_count( $body, '<item ' ) );
+		$this->assertSame( 6500, substr_count( $body, '<item ' ) );
 		$this->assertStringNotContainsString( '<torn', $body );
 
-		$this->submit( $account, 401, 401 );
+		$this->submit( $account, 6501, 6501 );
 		$this->build( $account );
 		$this->submit( $account, 1, 1, 'updated' );
-		for ( $i = 0; $i < 3; ++$i ) {
-			$this->build( $account );
-		}
+		$this->assertSame( $body, $this->fetch( $account )[1] );
+		$this->build( $account );
+		$this->build( $account );
 
 		$new = $this->fetch( $account )[1];
-		$this->assertSame( 401, substr_count( $new, '<item ' ) );
+		$this->assertSame( 6501, substr_count( $new, '<item ' ) );
 		$this->assertSame( 1, substr_count( $new, '>updated</item>' ) );
 	}
 
@@ -182,24 +222,17 @@ class FeedPublicationTest extends TestCase {
 
 		$this->submit( $account, 2, 2 );
 		$this->adapter->limit = 1;
-		try {
-			$this->build( $account );
-			$this->fail( 'The build should report the limit failure.' );
-		} catch ( \LengthException $error ) {
-			$this->assertStringContainsString( 'item limit', $error->getMessage() );
-		}
+		$this->assertSame( 'failed', $this->build( $account ) );
+		$this->assertSame( [], $this->pending( $account ) );
+		$this->assertSame( [], $this->pending( $account, true ) );
 
 		$this->assertSame( $old, $this->fetch( $account )[1] );
 		$this->assertStringContainsString( 'item limit', $this->status( $account )['error'] );
 		$this->adapter->limit      = 50_000;
 		$this->adapter->byte_limit = strlen( $old ) + strlen( '<item price="17.25">test</item>' ) - 1;
 		do_action( 'woodev_feed_test_feed_daily' );
-		try {
-			$this->build( $account );
-			$this->fail( 'The whole-document byte limit should include the tail.' );
-		} catch ( \LengthException $error ) {
-			$this->assertStringContainsString( 'byte limit', $error->getMessage() );
-		}
+		$this->assertSame( 'failed', $this->build( $account ) );
+		$this->assertStringContainsString( 'byte limit', $this->status( $account )['error'] );
 		$this->assertSame( $old, $this->fetch( $account )[1] );
 
 		$this->adapter->byte_limit = 500_000_000;
@@ -209,9 +242,113 @@ class FeedPublicationTest extends TestCase {
 		$this->assertSame( $old, $this->fetch( $account )[1] );
 
 		$this->licensed = true;
+		$this->advance_backoff( $account );
 		$this->build( $account );
 		$this->assertSame( 2, substr_count( $this->fetch( $account )[1], '<item ' ) );
 		$this->assertSame( '', $this->status( $account )['error'] );
+	}
+
+	public function test_transient_failures_retry_and_keep_the_previous_publication(): void {
+		$account = $this->account( 'one' );
+		$this->submit( $account, 1, 1 );
+		$this->build( $account );
+		$old = $this->fetch( $account )[1];
+
+		$this->submit( $account, 2, 6500 );
+		$this->build( $account );
+		$checkpoint = $this->files( $account )->read( 'build.json' );
+		$this->adapter->temporary_tail_failure = true;
+		$this->assertSame( 'failed', $this->build( $account ) );
+		$this->assertSame( $old, $this->fetch( $account )[1] );
+		$state = $this->files( $account )->read( 'build.json' );
+		$this->assertSame( $checkpoint['cursor'], $state['cursor'] );
+		$this->assertSame( $checkpoint['bytes'], $state['bytes'] );
+		$this->assertSame( 1, $state['retry'] );
+		$this->assertGreaterThan( time(), $state['due'] );
+		$this->assertCount( 1, $this->pending( $account ) );
+
+		$this->adapter->temporary_tail_failure = false;
+		$this->advance_backoff( $account );
+		$this->assertSame( 'complete', $this->build( $account ) );
+		$this->assertSame( 6500, substr_count( $this->fetch( $account )[1], '<item ' ) );
+		$this->assertSame( '', $this->status( $account )['error'] );
+
+		$this->submit( $account, 6501, 6501 );
+		$this->build( $account );
+		$this->adapter->temporary_tail_failure = true;
+		foreach ( [ 1, 2, 3 ] as $attempt ) {
+			$this->assertSame( 'failed', $this->build( $account ) );
+			$this->assertSame( $attempt, $this->files( $account )->read( 'build.json' )['retry'] );
+			$this->advance_backoff( $account );
+		}
+		$this->assertSame( 'failed', $this->build( $account ) );
+		$this->assertSame( [], $this->pending( $account ) );
+		$this->assertSame( [], $this->pending( $account, true ) );
+		$this->assertStringContainsString( 'Temporary storage failure', $this->status( $account )['error'] );
+	}
+
+	public function test_a_malformed_product_fails_its_own_link_and_valid_products_are_submitted(): void {
+		global $wpdb;
+
+		$account = $this->account( 'one' );
+		$links   = new Wpdb_Link_Store( $wpdb, $this->schema->table_name( 'links', $wpdb->prefix ), $this->schema->table_name( 'link_ids', $wpdb->prefix ) );
+		$ids     = [];
+		foreach ( [ 'valid', 'invalid price', 'invalid snapshot' ] as $name ) {
+			$product = new \WC_Product_Simple();
+			$product->set_name( $name );
+			$product->set_sku( sanitize_title( $name ) );
+			$product->set_regular_price( '17.25' );
+			$product->save();
+			$this->assertTrue( $links->insert_if_absent( Link_Record::offer( $account->id(), $product->get_id(), 0, $product->get_sku(), [ 'card_state' => Link_Record::STATE_QUEUED ] ) ) );
+			$ids[] = (int) $wpdb->insert_id;
+		}
+
+		do_action( 'woodev_feed_test_export_batch', $account->id(), $ids, 0 );
+		$this->assertSame( Link_Record::STATE_SUBMITTED, $links->get( $ids[0] )->card_state() );
+		foreach ( array_slice( $ids, 1 ) as $id ) {
+			$this->assertSame( Link_Record::STATE_FAILED, $links->get( $id )->card_state() );
+		}
+		$this->build( $account );
+		$this->assertStringContainsString( '>valid</item>', $this->fetch( $account )[1] );
+		$this->assertSame( 1, substr_count( $this->fetch( $account )[1], '<item ' ) );
+	}
+
+	public function test_account_deletion_and_explicit_uninstall_remove_only_their_own_files(): void {
+		global $wpdb;
+
+		$account = $this->account( 'to-delete' );
+		$other   = $this->account( 'to-keep' );
+		foreach ( [ $account, $other ] as $seller ) {
+			$this->submit( $seller, 1, 1 );
+			$this->build( $seller );
+		}
+		$url       = $this->url( $account );
+		$directory = dirname( $this->files( $account )->path( 'published' ) );
+		$this->assertSame( 200, $this->request( $url )[0]->get_status() );
+
+		$plugin = $this->createMock( Marketplace_Plugin::class );
+		$plugin->method( 'get_id' )->willReturn( 'feed-test' );
+		$plugin->method( 'get_marketplace_adapter' )->willReturn( $this->adapter );
+		$this->accounts->set_enabled( $account->id(), false );
+		Deletion_Module::build( $plugin, $this->accounts, $wpdb )['job']->run( $account->id() );
+
+		$this->assertNull( $this->accounts->get( $account->id() ) );
+		$this->assertNull( $this->storage()->token( $account->id() ) );
+		$this->assertDirectoryDoesNotExist( $directory );
+		$this->assertSame( 404, $this->request( $url )[0]->get_status() );
+		$table = $this->schema->table_name( 'feed_items', $wpdb->prefix );
+		$this->assertSame( [ $other->id() ], array_map( 'intval', $wpdb->get_col( "SELECT account_id FROM {$table}" ) ) );
+		$this->assertSame( 200, $this->fetch( $other )[0]->get_status() );
+
+		$root = dirname( $this->files( $other )->path( 'published' ), 2 );
+		Uninstaller::remember_tables( $this->schema, 'feed-test' );
+		$base_schema = new Schema( $this->adapter->id() );
+		Uninstaller::run( $wpdb, $base_schema, 'feed-test' );
+		$this->assertDirectoryExists( $root );
+		update_option( 'woodev_feed-test_' . Uninstaller::DELETE_DATA_SETTING, 'yes' );
+		Uninstaller::run( $wpdb, $base_schema, 'feed-test' );
+		$this->assertDirectoryDoesNotExist( $root );
+		$this->assertNull( $this->storage()->token( $other->id() ) );
 	}
 
 	public function test_ten_thousand_products_are_assembled_in_bounded_memory(): void {
@@ -225,13 +362,17 @@ class FeedPublicationTest extends TestCase {
 			memory_reset_peak_usage();
 		}
 		$before = memory_get_peak_usage();
+		$start  = microtime( true );
+		$steps  = 0;
 
-		for ( $step = 0; $step <= 50; ++$step ) {
-			$this->build( $account );
+		while ( [] !== $this->pending( $account ) ) {
+			$this->assertLessThan( 4, ++$steps, 'Continuation uses the current queue-runner window.' );
+			$this->assertSame( 'complete', $this->build( $account ) );
 		}
 
+		$runtime     = microtime( true ) - $start;
 		$peak_growth = memory_get_peak_usage() - $before;
-		$published   = glob( $this->directory . '/woodev-feed-*/published' )[0];
+		$published   = $this->files( $account )->path( 'published' );
 		$document    = new \XMLReader();
 		$this->assertTrue( $document->open( $published ) );
 		$count = 0;
@@ -242,10 +383,44 @@ class FeedPublicationTest extends TestCase {
 		}
 		$document->close();
 
+		$this->assertSame( [], $this->pending( $account, true ) );
 		$this->assertSame( 10_000, $count );
 		$this->assertGreaterThan( 20_000_000, filesize( $published ) );
 		$this->assertLessThan( 16 * 1024 * 1024, $peak_growth, 'The file must exceed the build peak-memory growth bound.' );
-		fwrite( STDERR, sprintf( "\nAF1 build: %d items, %d file bytes, %d bytes of PHP peak-memory growth.\n", $count, filesize( $published ), $peak_growth ) );
+		$this->assertLessThan( 15.0, $runtime );
+		fwrite( STDERR, sprintf( "\nAF1 build: %d items, %d file bytes, %d bytes of PHP peak-memory growth, %d Action Scheduler actions in %.3f seconds.\n", $count, filesize( $published ), $peak_growth, $steps, $runtime ) );
+	}
+
+	private function storage(): Feed_Storage {
+		return new Feed_Storage( $GLOBALS['wpdb'], Uninstaller::option_prefix( 'feed-test' ) );
+	}
+
+	private function files( Account $account ): Feed_Files {
+		return $this->storage()->files( $account->id() );
+	}
+
+	private function pending( Account $account, bool $watchdog = false ): array {
+		return as_get_scheduled_actions(
+			[
+				'hook'   => 'woodev_feed_test_feed_build',
+				'args'   => $watchdog ? [ $account->id(), 'watchdog' ] : [ $account->id() ],
+				'group'  => 'woodev-feed-test',
+				'status' => 'pending',
+			],
+			'ids'
+		);
+	}
+
+	private function advance_backoff( Account $account ): void {
+		$this->assertCount( 1, $this->pending( $account ) );
+		$args = [ $account->id() ];
+		$this->assertGreaterThan( time(), as_next_scheduled_action( 'woodev_feed_test_feed_build', $args, 'woodev-feed-test' ) );
+		as_unschedule_all_actions( 'woodev_feed_test_feed_build', $args, 'woodev-feed-test' );
+		$files        = $this->files( $account );
+		$state        = $files->read( 'build.json' );
+		$state['due'] = time();
+		$files->write( 'build.json', $state );
+		as_schedule_single_action( time(), 'woodev_feed_test_feed_build', $args, 'woodev-feed-test' );
 	}
 
 	private function account( string $cabinet ): Account {
@@ -265,8 +440,16 @@ class FeedPublicationTest extends TestCase {
 		$this->assertSame( '', $gateway->submit( $account, $items, 'export_batch' ) );
 	}
 
-	private function build( Account $account ): void {
-		do_action( 'woodev_feed_test_feed_build', $account->id() );
+	private function build( Account $account ): string {
+		$pending = $this->pending( $account );
+		$this->assertNotEmpty( $pending );
+		$id    = reset( $pending );
+		$store = \ActionScheduler::store();
+		$due   = $store->fetch_action( $id )->get_schedule()->get_date()->getTimestamp();
+		$this->assertLessThanOrEqual( time(), $due );
+		\ActionScheduler_QueueRunner::instance()->process_action( $id, 'AF1 test' );
+
+		return $store->get_status( $id );
 	}
 
 	private function status( Account $account ): array {
@@ -278,10 +461,15 @@ class FeedPublicationTest extends TestCase {
 	}
 
 	private function fetch( Account $account, string $method = 'GET', ?string $token = null ): array {
-		$route = substr( $this->url( $account ), strlen( rest_url() ) - 1 );
+		$url = $this->url( $account );
 		if ( null !== $token ) {
-			$route = substr( $route, 0, -64 ) . $token;
+			$url = substr( $url, 0, -64 ) . $token;
 		}
+		return $this->request( $url, $method );
+	}
+
+	private function request( string $url, string $method = 'GET' ): array {
+		$route   = substr( $url, strlen( rest_url() ) - 1 );
 		$request = new \WP_REST_Request( $method, $route );
 		$request->set_header( 'User-Agent', 'AF1 test' );
 		$response = $this->server->dispatch( $request );
@@ -302,6 +490,7 @@ final class Fake_File_Adapter extends Fake_Marketplace_Adapter implements Feed_D
 
 	public int $limit = 50_000;
 	public int $byte_limit = 500_000_000;
+	public bool $temporary_tail_failure = false;
 
 	public function __construct() {
 		parent::__construct(
@@ -328,6 +517,9 @@ final class Fake_File_Adapter extends Fake_Marketplace_Adapter implements Feed_D
 	}
 
 	public function feed_tail( Account $account ): string {
+		if ( $this->temporary_tail_failure ) {
+			throw new \RuntimeException( 'Temporary storage failure.' );
+		}
 		return '</catalogue>';
 	}
 
@@ -351,6 +543,10 @@ final class Fake_File_Adapter extends Fake_Marketplace_Adapter implements Feed_D
 final class Fake_File_Gateway extends Feed_Export_Gateway {
 
 	protected function build_feed_item( Link_Record $link, \WC_Product $product, Mapping $mapping, array $overrides, Profile $profile, Validation_Context $context ): array {
-		return [ 'item' => [ 'text' => $product->get_name() ], 'price' => '17.25' ];
+		$name = $product->get_name();
+		return [
+			'item'  => [ 'text' => 'invalid snapshot' === $name ? NAN : $name ],
+			'price' => 'invalid price' === $name ? '' : '17.25',
+		];
 	}
 }

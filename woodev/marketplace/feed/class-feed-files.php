@@ -18,17 +18,26 @@ final class Feed_Files {
 
 	private const FETCH_LIMIT = 25;
 
+	private string $root;
+
 	private string $directory;
+
+	/** @var callable():bool */
+	private $active;
 
 	/**
 	 * Points to a private per-account directory.
 	 *
 	 * @since 2.1.56
 	 *
-	 * @param string $directory The private filesystem path.
+	 * @param string          $root      Plugin storage root.
+	 * @param string          $directory Private account directory.
+	 * @param callable():bool $active    Whether this account still has its token.
 	 */
-	public function __construct( string $directory ) {
+	public function __construct( string $root, string $directory, callable $active ) {
+		$this->root      = $root;
 		$this->directory = $directory;
+		$this->active    = $active;
 	}
 
 	/**
@@ -38,10 +47,10 @@ final class Feed_Files {
 	 *
 	 * @template T
 	 * @param callable():T $work Submission or assembly step.
-	 * @return T
+	 * @return T|null Null when this account was removed while waiting.
 	 */
 	public function with_build_lock( callable $work ) {
-		return $this->locked( 'build.lock', $work );
+		return $this->with_account_lock( 'build.lock', $work );
 	}
 
 	/**
@@ -85,7 +94,7 @@ final class Feed_Files {
 	 * @return void
 	 */
 	public function record_fetch( string $agent, int $status, int $bytes ): void {
-		$this->locked(
+		$this->with_account_lock(
 			'fetches.lock',
 			function () use ( $agent, $status, $bytes ): void {
 				$fetches   = $this->read( 'fetches.json' );
@@ -144,40 +153,120 @@ final class Feed_Files {
 		$json = wp_json_encode( $data, JSON_INVALID_UTF8_SUBSTITUTE );
 
 		// phpcs:disable WordPress.WP.AlternativeFunctions, WordPress.PHP.NoSilencedErrors.Discouraged -- Local filesystem with explicit error checks. Warnings must stay out of the public response.
-		if ( false === $json || @file_put_contents( $temp, $json ) !== strlen( $json ) || ! @rename( $temp, $path ) ) {
+		if ( false === $json || @file_put_contents( $temp, $json ) !== strlen( $json ) ) {
 			throw new \RuntimeException( 'Cannot save the catalogue file state.' );
+		}
+		self::share_with_group( $temp );
+		if ( ! @rename( $temp, $path ) ) {
+			throw new \RuntimeException( 'Cannot replace the catalogue file state.' );
 		}
 		// phpcs:enable WordPress.WP.AlternativeFunctions, WordPress.PHP.NoSilencedErrors.Discouraged
 	}
 
 	/**
-	 * Executes a callback with an exclusive filesystem lock.
+	 * Serializes per-account writes and excludes account removal.
 	 *
 	 * @template T
-	 * @param string       $name Internal lock filename.
+	 * @param string       $name Internal account lock filename.
 	 * @param callable():T $work Callback.
-	 * @return T
+	 * @return T|null
 	 */
-	private function locked( string $name, callable $work ) {
-		// phpcs:disable WordPress.WP.AlternativeFunctions, WordPress.PHP.NoSilencedErrors.Discouraged -- Direct local access is required for locks. Failures are handled here.
-		if ( ( ! is_dir( $this->directory ) && ! @mkdir( $this->directory, 0700, true ) && ! is_dir( $this->directory ) ) || is_link( $this->directory ) ) {
+	private function with_account_lock( string $name, callable $work ) {
+		return self::locked(
+			$this->root,
+			'storage.lock',
+			LOCK_SH,
+			function () use ( $name, $work ) {
+				if ( ! ( $this->active )() ) {
+					return null;
+				}
+
+				return self::locked( $this->directory, $name, LOCK_EX, $work );
+			},
+			false
+		);
+	}
+
+	/**
+	 * Locks a private directory. WordPress inherits the parent directory's permissions.
+	 *
+	 * @since 2.1.56
+	 *
+	 * @template T
+	 * @param string       $directory Private directory.
+	 * @param string       $name      Internal lock filename.
+	 * @param int          $mode      Shared or exclusive lock.
+	 * @param callable():T $work      Callback.
+	 * @param bool         $create    Whether a missing directory can be created.
+	 * @return T|null
+	 */
+	public static function locked( string $directory, string $name, int $mode, callable $work, bool $create = true ) {
+		// phpcs:disable WordPress.WP.AlternativeFunctions, WordPress.PHP.NoSilencedErrors.Discouraged -- Locks require local streams. Errors are handled explicitly.
+		if ( ! $create && ! is_dir( $directory ) ) {
+			return null;
+		}
+
+		if ( is_link( $directory ) || ( $create && ! wp_mkdir_p( $directory ) ) ) {
 			throw new \RuntimeException( 'Cannot create the private catalogue directory.' );
 		}
 
-		$lock = @fopen( $this->path( $name ), 'c' );
+		$path = $directory . '/' . $name;
+		$lock = @fopen( $path, 'c' );
 		if ( false === $lock ) {
 			throw new \RuntimeException( 'Cannot open the catalogue file lock.' );
 		}
 
 		try {
-			if ( ! flock( $lock, LOCK_EX ) ) {
+			self::share_with_group( $path );
+			if ( ! flock( $lock, $mode ) ) {
 				throw new \RuntimeException( 'Cannot lock the catalogue file.' );
 			}
 
+			if ( 'storage.lock' === $name ) {
+				self::protect_root( $directory );
+			}
 			return $work();
 		} finally {
 			fclose( $lock );
 		}
 		// phpcs:enable WordPress.WP.AlternativeFunctions, WordPress.PHP.NoSilencedErrors.Discouraged
+	}
+
+	/**
+	 * Keeps files writable across CLI and HTTP workers when the operator shares their directory by group.
+	 *
+	 * @since 2.1.56
+	 *
+	 * @param string $path File whose directory permissions determine group access.
+	 * @return void
+	 */
+	public static function share_with_group( string $path ): void {
+		// phpcs:disable WordPress.WP.AlternativeFunctions, WordPress.PHP.NoSilencedErrors.Discouraged
+		$directory_mode = @fileperms( dirname( $path ) );
+		$file_mode      = @fileperms( $path );
+
+		if ( false !== $directory_mode && false !== $file_mode && ( $directory_mode & 0020 ) && 0060 !== ( $file_mode & 0060 ) ) {
+			@chmod( $path, ( $file_mode & 0777 ) | 0060 );
+		}
+		// phpcs:enable WordPress.WP.AlternativeFunctions, WordPress.PHP.NoSilencedErrors.Discouraged
+	}
+
+	/**
+	 * Adds the usual uploads-directory guards. The opaque path also works on servers that ignore .htaccess.
+	 *
+	 * @param string $root Private root.
+	 * @return void
+	 */
+	private static function protect_root( string $root ): void {
+		foreach ( [
+			'index.html' => '',
+			'.htaccess' => "Deny from all\n",
+		] as $name => $contents ) {
+			$path = $root . '/' . $name;
+			if ( ! file_exists( $path ) ) {
+				// phpcs:ignore WordPress.WP.AlternativeFunctions, WordPress.PHP.NoSilencedErrors.Discouraged -- These guards are supplemental to the random path.
+				@file_put_contents( $path, $contents );
+			}
+		}
 	}
 }
