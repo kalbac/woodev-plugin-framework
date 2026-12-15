@@ -404,7 +404,7 @@ probe:
 | Part | Read | Refused when | The merchant reads |
 |---|---|---|---|
 | Keys | `POST /token` and `GET /core/v1/accounts/self` | explicit authentication rejection after any applicable renewal | the keys are not accepted. Transport and service errors use their own diagnostics |
-| Publication, report, ids of an earlier feed | `GET /autoload/v2/profile` | 401 or 403 while the keys check answers 200 | Avito's sentence, then: «Обычно это значит, что не подключена подписка «Расширенная» или «Максимальная» либо автозагрузка не включена в кабинете.» |
+| Publication, report, ids of an earlier feed | `GET /autoload/v2/profile` and v4 report reads when needed | 401 or 403 while the keys check answers 200 | Avito's sentence, then: «Обычно это значит, что не подключена подписка «Расширенная» или «Максимальная» либо автозагрузка не включена в кабинете.» |
 | Orders, labels, marking | `GET /order-management/1/orders?limit=1` | 403 | Avito's sentence as it is — it names the cause (company data, delivery for business) |
 | Prices, listing list | `GET /core/v1/items` | no 200 | Avito's sentence |
 | Stock | `POST /stock-management/1/info` for one known listing | a 200 with `{}` supplies no quantity or access verdict | `unknown`: show the requirement and the merchant switch |
@@ -425,7 +425,8 @@ Rules that follow from the probe:
 
 ### 7.1 Categories (D4)
 
-Tree and fields come from `autoload/v1/user-docs/…` (readable without the subscription — MEASURED), cached by the
+Tree and fields come from `autoload/v1/user-docs/…` (the tree remained readable when private autoload reads were
+refused — MEASURED), cached by the
 catalogue job; a field Avito adds appears after the next refresh, **without a plugin update** (P8). Only the goods
 sections of D4 are offered (their node list comes from M2). The category screen and the merchant docs name the 2–3
 categories the plugin was checked on and say that others are served from Avito's directory as it is (T16).
@@ -850,7 +851,7 @@ in an uploads folder of the plugin under unguessable names and are removed on un
 
 | Answer | Class | Merchant sees |
 |---|---|---|
-| 401, and the keys check fails after one token renewal | auth failed → account paused | the keys are not accepted |
+| Explicit credential rejection by the token or account check after any applicable renewal | auth failed → account paused | the keys are not accepted |
 | 401 or 403 on a part's method while the keys check passes | that part refused (§6); the account keeps running | the reason at the part |
 | 403 otherwise | permanent for the call | Avito's text |
 | 404 on a report or a listing | «none yet» / gone | nothing, or the state |
@@ -937,7 +938,7 @@ and the discount-mailing API (unresearched).
 | I18 | Prices re-compared after each processed upload | §9 |
 | I19 | Upload history every 15 minutes | §10 |
 | I20 | Only an upload started after the served version settles an export | §10 |
-| I21 | Import deadlines 8 days | §10 |
+| I21 | Proposed import deadlines of 8 days, pending S0 | §10 |
 | I22 | D5's «automatically» is the merchant-started linking run, the account's `Id` source chooses the match key | §11.1 |
 | I23 | A duplicate warning before the first publication | §11.1 |
 | I24 | Reconciliation is a list with an action; the automatic switch is off by default | §11.3 |
