@@ -13,10 +13,22 @@ use Woodev\Framework\Marketplace\Admin\Pages\Products\Site_Products_Bulk;
 use Woodev\Framework\Marketplace\Admin\Pages\Products\Site_Products_Run_Line;
 use Woodev\Framework\Marketplace\Admin\Shared\Detach_Warning;
 use Woodev\Framework\Marketplace\Admin\Shared\Detach_Warning_Text;
+use Woodev\Framework\Marketplace\Admin\Guard\Admin_Guard;
+use Woodev\Framework\Marketplace\Admin\Pages\Products\Site_Products_Filter;
+use Woodev\Framework\Marketplace\Admin\Pages\Products\Site_Products_Module;
+use Woodev\Framework\Marketplace\Admin\Pages\Products\Site_Products_Reader;
+use Woodev\Framework\Marketplace\Admin\Product\Embedded_Screens;
+use Woodev\Framework\Marketplace\Admin\Product\Product_Tab_Facts;
+use Woodev\Framework\Marketplace\Admin\Product\Variation_Bulk_Actions;
+use Woodev\Framework\Marketplace\Admin\Product\Screen_Names;
 use Woodev\Framework\Marketplace\Capabilities\Capability;
+use Woodev\Framework\Marketplace\Catalog\Export_Validator;
 use Woodev\Framework\Marketplace\Catalog\Mapping;
 use Woodev\Framework\Marketplace\Catalog\Profile;
 use Woodev\Framework\Marketplace\Catalog\Validation_Context;
+use Woodev\Framework\Marketplace\Catalog\Validation_Report;
+use Woodev\Framework\Marketplace\Catalog\Validation_Rule;
+use Woodev\Framework\Marketplace\Catalog\Rules\Selling_Price_Rule;
 use Woodev\Framework\Marketplace\Data\Feed_Item_Store;
 use Woodev\Framework\Marketplace\Data\Link_Record;
 use Woodev\Framework\Marketplace\Data\Schema;
@@ -33,6 +45,8 @@ use Woodev\Framework\Marketplace\Feed\Feed_Files;
 use Woodev\Framework\Marketplace\Feed\Feed_Storage;
 use Woodev\Framework\Marketplace\Flow_Wiring;
 use Woodev\Framework\Marketplace\Flows\Link_Detacher;
+use Woodev\Framework\Marketplace\Flows\Export_Service;
+use Woodev\Framework\Marketplace\Jobs\Export_Scheduler;
 use Woodev\Framework\Marketplace\Jobs\Job_Names;
 use Woodev\Framework\Marketplace\Jobs\License_Gate;
 use Woodev\Framework\Marketplace\Ledger\Wpdb_Task_Ledger;
@@ -505,11 +519,6 @@ class FeedPublicationTest extends TestCase {
 		$this->assertSame( $active, $this->fetch( $account )[1] );
 	}
 
-	private function links(): Wpdb_Link_Store {
-		global $wpdb;
-		return new Wpdb_Link_Store( $wpdb, $this->schema->table_name( 'links', $wpdb->prefix ), $this->schema->table_name( 'link_ids', $wpdb->prefix ) );
-	}
-
 	private function managed_item( Account $account, string $article, string $listing ): array {
 		$product = new \WC_Product_Simple();
 		$product->set_name( $article );
@@ -845,6 +854,90 @@ class FeedPublicationTest extends TestCase {
 		return $wpdb->get_row( $wpdb->prepare( 'SELECT id, article, item, price FROM %i WHERE account_id = %d AND link_id = %d', $this->schema->table_name( 'feed_items', $wpdb->prefix ), $account->id(), $link_id ), ARRAY_A );
 	}
 
+	public function test_feed_tab_and_products_preview_reject_the_same_unresolved_currency_as_refresh(): void {
+		global $wpdb;
+
+		$account = $this->account( 'one' );
+		$product = new \WC_Product_Simple();
+		$link_id = $this->manage( $account, $product, 'unresolved-currency' );
+		update_option( 'woocommerce_currency', 'USD' );
+		$product->set_regular_price( '42.75' );
+		$product->set_price( '42.75' );
+		$product->save();
+		$this->refresh( $account );
+		$reason = $this->links()->last_error( $link_id )['text'];
+		$this->assertStringContainsString( 'Курс валюты', $reason );
+
+		$plugin = $this->createMock( Marketplace_Plugin::class );
+		$plugin->method( 'get_id' )->willReturn( 'feed-test' );
+		$plugin->method( 'get_version' )->willReturn( '1.0' );
+		$plugin->method( 'get_marketplace_adapter' )->willReturn( $this->adapter );
+		$tab_builder = new \ReflectionMethod( Embedded_Screens::class, 'product_tab' );
+		$context_builder = new \ReflectionMethod( Site_Products_Module::class, 'export_contexts' );
+		$variation_actions = ( new \ReflectionClass( Variation_Bulk_Actions::class ) )->newInstanceWithoutConstructor();
+		if ( PHP_VERSION_ID < 80100 ) {
+			$tab_builder->setAccessible( true );
+			$context_builder->setAccessible( true );
+		}
+		$tab = $tab_builder->invoke( null, $plugin, $this->adapter, $this->accounts, $wpdb, new Admin_Guard(), new Screen_Names( 'feed-test', 'Feed' ), '', $variation_actions );
+		$reader = new \ReflectionProperty( $tab, 'reader' );
+		if ( PHP_VERSION_ID < 80100 ) {
+			$reader->setAccessible( true );
+		}
+		$block = $reader->getValue( $tab )->offer_block( $account, $product );
+		$this->assertSame( [ $reason ], array_column( $block['validation']['errors'], 'message' ) );
+
+		$table = fn( string $name ): string => $this->schema->table_name( $name, $wpdb->prefix );
+		$ledger = new Wpdb_Task_Ledger( $wpdb, $table( 'tasks' ), $table( 'task_items' ) );
+		foreach ( [ $this->adapter, new Fake_Marketplace_Adapter() ] as $adapter ) {
+			$contexts = $context_builder->invoke( null, $adapter, $wpdb, $this->links(), $ledger, $table );
+			$service  = new Export_Service( $this->links(), $contexts, new Export_Scheduler( new Job_Names( 'feed-test' ) ), $adapter->export_facts(), new Export_Validator( [] ) );
+			$preview  = $service->preview( $account, [ $product->get_id() ] );
+			$this->assertSame( $adapter instanceof Feed_Document ? [ $product->get_id() ] : [], $preview->blocked_ids() );
+		}
+	}
+
+	public function test_rejected_prices_preserve_the_snapshot_and_are_filterable(): void {
+		global $wpdb;
+
+		$account = $this->account( 'one' );
+		$product = new \WC_Product_Simple();
+		$link_id = $this->manage( $account, $product, 'price-error' );
+		$before  = $this->stored_item( $account, $link_id );
+		$links   = $this->links();
+		$this->adapter->validate_selling_price = true;
+		$links->set_price_override( $link_id, [ 'old_price' => [ 'kind' => 'fixed', 'value' => '18.00' ] ] );
+		$product->set_regular_price( '22.00' );
+		$product->set_price( '22.00' );
+		$product->save();
+		$this->refresh( $account );
+		$this->assertSame( $before, $this->stored_item( $account, $link_id ) );
+		$this->assertSame( [], $this->pending( $account ) );
+		$this->assertStringContainsString( 'Старая цена', $links->last_error( $link_id )['text'] );
+
+		$table  = fn( string $name ): string => $this->schema->table_name( $name, $wpdb->prefix );
+		$reader = new Site_Products_Reader( $wpdb, $table( 'links' ), $table( 'sync_state' ), null, new Feed_Item_Store( $wpdb, $table( 'feed_items' ) ) );
+		$filter = new Site_Products_Filter( $account->id(), '', 0, true );
+		$this->assertSame( [ $product->get_id() ], $reader->page( $filter, 1, 25 )['ids'] );
+
+		$this->adapter->validate_selling_price = false;
+		$links->set_price_override( $link_id, null );
+		$product->set_regular_price( '' );
+		$product->set_price( '' );
+		$product->save();
+		$this->adapter->export_gateway()->fallback_price = '0.00';
+		$this->refresh( $account );
+		$this->assertSame( $before, $this->stored_item( $account, $link_id ) );
+		$this->assertSame( [], $this->pending( $account ) );
+		$this->assertSame( 'feed_rebuild_failed', $links->last_error( $link_id )['code'] );
+
+		$this->adapter->export_gateway()->fallback_price = '25.50';
+		update_post_meta( $product->get_id(), '_af2b_test_value', 'new fallback' );
+		$this->refresh( $account );
+		$this->assertSame( array_replace( $before, [ 'price' => '25.50' ] ), $this->stored_item( $account, $link_id ) );
+		$this->assertSame( [], $reader->page( $filter, 1, 25 )['ids'] );
+	}
+
 	private function links(): Wpdb_Link_Store {
 		global $wpdb;
 
@@ -1114,20 +1207,31 @@ class FeedPublicationTest extends TestCase {
 	}
 }
 
-final class Fake_File_Adapter extends Fake_Marketplace_Adapter implements Feed_Document, Detach_Warning {
+final class Fake_File_Adapter extends Fake_Marketplace_Adapter implements Feed_Document, Detach_Warning, Product_Tab_Facts {
 
 	public int $limit = 50_000;
 	public int $byte_limit = 500_000_000;
 	public bool $temporary_tail_failure = false;
 	public bool $headerless = false;
 	public string $custom_detach_warning = '';
+	public bool $validate_selling_price = false;
 
 	public function __construct() {
 		parent::__construct(
 			null,
 			[
 				'capabilities'   => [ Capability::IMPORT_PRODUCTS ],
-				'export_rules'   => [],
+				'export_rules'   => [ new class( $this ) implements Validation_Rule {
+					private Fake_File_Adapter $adapter;
+
+					public function __construct( Fake_File_Adapter $adapter ) {
+						$this->adapter = $adapter;
+					}
+
+					public function check( \WC_Product $product, Mapping $mapping, Profile $profile, Validation_Context $context, Validation_Report $report ): Validation_Report {
+						return $this->adapter->validate_selling_price ? ( new Selling_Price_Rule() )->check( $product, $mapping, $profile, $context, $report ) : $report;
+					}
+				} ],
 				'export_gateway' => new Fake_File_Gateway(),
 				'card_lifecycle' => new Scripted_Article_Lifecycle(),
 			]
@@ -1144,6 +1248,18 @@ final class Fake_File_Adapter extends Fake_Marketplace_Adapter implements Feed_D
 
 	public function detach_warning(): string {
 		return $this->custom_detach_warning;
+	}
+
+	public function card_url( Link_Record $link ): string {
+		return '';
+	}
+
+	public function identifier_summary( Link_Record $link ): string {
+		return '';
+	}
+
+	public function supports_oversize(): bool {
+		return false;
 	}
 
 	public function feed_head( Account $account ): string {
@@ -1176,13 +1292,14 @@ final class Fake_File_Adapter extends Fake_Marketplace_Adapter implements Feed_D
 
 final class Fake_File_Gateway extends Feed_Export_Gateway {
 	public int $builds = 0;
+	public string $fallback_price = '17.25';
 
 	protected function build_feed_item( Link_Record $link, \WC_Product $product, Mapping $mapping, array $overrides, Profile $profile, Validation_Context $context ): array {
 		++$this->builds;
 		$name = $product->get_name();
 		return [
 			'item'  => [ 'text' => 'invalid snapshot' === $name ? NAN : $name, 'id' => $link->offer_id() ],
-			'price' => 'invalid price' === $name ? '' : '17.25',
+			'price' => 'invalid price' === $name ? '' : $this->fallback_price,
 		];
 	}
 }

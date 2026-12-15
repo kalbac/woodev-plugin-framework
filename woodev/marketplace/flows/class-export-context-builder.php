@@ -195,6 +195,9 @@ final class Export_Context_Builder implements Price_Context {
 			],
 			$this->price_facts( $account, $profile, $link, $product )
 		);
+		if ( $this->require_price_currency ) {
+			$facts['require_price_currency'] = true;
+		}
 
 		if ( null !== $this->catalog_schema && $mapping->has_category() ) {
 			$schema = ( $this->catalog_schema )();

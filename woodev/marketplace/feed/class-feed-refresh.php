@@ -10,6 +10,8 @@ namespace Woodev\Framework\Marketplace\Feed;
 use Woodev\Framework\Marketplace\Account\Account;
 use Woodev\Framework\Marketplace\Account\Account_Part;
 use Woodev\Framework\Marketplace\Catalog\Export_Validator;
+use Woodev\Framework\Marketplace\Catalog\Rules\Currency_Rule;
+use Woodev\Framework\Marketplace\Catalog\Rules\Selling_Price_Rule;
 use Woodev\Framework\Marketplace\Data\Feed_Item_Store;
 use Woodev\Framework\Marketplace\Data\Persistence_Exception;
 use Woodev\Framework\Marketplace\Data\Wpdb_Account_Store;
@@ -467,13 +469,21 @@ final class Feed_Refresh {
 			}
 
 			$context = $this->contexts->build( $account, $product, $link, $mapping );
-			$pair    = $context->context()->price_pair();
-			$price   = null === $pair ? null : $this->contexts->payload( $pair )['price'];
 			$report  = $this->validator->validate( $product, $context->mapping(), $context->profile(), $context->raw_context() );
+			$errors  = $report->errors();
+			$pair    = $context->context()->price_pair();
+			$price_errors = [ Selling_Price_Rule::CODE_PRICE, Selling_Price_Rule::CODE_OLD_PRICE, Selling_Price_Rule::CODE_RULE, Currency_Rule::CODE ];
+			if ( null !== $pair && [] === array_intersect( $price_errors, array_column( $errors, 'code' ) ) ) {
+				$decimal = $this->contexts->payload( $pair )['price'];
+				$price   = Feed_Item_Store::valid_price( $decimal ) ? $decimal : null;
+			}
+
 			if ( $report->is_valid() ) {
-				$item = Feed_Item_Store::encode_item( $this->gateway->build_item( $link, $product, $mapping, $context->overrides(), $context->profile(), $context->context() ) );
+				$built = $this->gateway->build_item( $link, $product, $mapping, $context->overrides(), $context->profile(), $context->context() );
+				$item  = Feed_Item_Store::encode_item( $built );
+				$price = $built['price'];
 			} else {
-				$error = implode( "\n", array_column( $report->errors(), 'message' ) );
+				$error = implode( "\n", array_column( $errors, 'message' ) );
 			}
 		} catch ( Persistence_Exception $exception ) {
 			throw $exception;

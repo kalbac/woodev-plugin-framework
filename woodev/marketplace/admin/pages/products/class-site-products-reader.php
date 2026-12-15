@@ -397,9 +397,10 @@ final class Site_Products_Reader {
 		}
 
 		if ( $filter->only_errors() ) {
-			// What a row calls an error: the card's own, or a price the marketplace did not take.
+			// Use the same error sources as the product rows.
 			$price   = $this->db->prepare( "EXISTS (SELECT 1 FROM %i AS s WHERE s.account_id = l.account_id AND s.link_id = l.link_id AND s.kind = 'price' AND s.error_code IS NOT NULL)", $this->sync_table ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Prepared here.
-			$parts[] = $this->member( $account, "AND ((l.last_error_text IS NOT NULL AND l.last_error_text <> '') OR " . $price . ')' );
+			$feed    = null === $this->feed ? '' : ' OR ' . $this->feed->offer_has_error();
+			$parts[] = $this->member( $account, "AND ((l.last_error_text IS NOT NULL AND l.last_error_text <> '') OR " . $price . $feed . ')' );
 		}
 
 		if ( $filter->category() > 0 ) {

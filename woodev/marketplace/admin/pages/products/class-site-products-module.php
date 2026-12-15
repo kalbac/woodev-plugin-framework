@@ -664,7 +664,8 @@ final class Site_Products_Module {
 			null,
 			$ledger,
 			! $adapter->supports( Capability::NO_MIN_PRICE ),
-			[ $adapter, 'catalog_schema' ]
+			[ $adapter, 'catalog_schema' ],
+			$adapter instanceof Feed_Document
 		);
 	}
 

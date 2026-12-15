@@ -94,7 +94,7 @@ final class Feed_Item_Store {
 		$price   = $row['price'] ?? null;
 		$item    = $row['item'] ?? null;
 
-		if ( ! is_string( $article ) || '' === $article || ! is_string( $price ) || strlen( $price ) > 64 || ! preg_match( '/^\d+(?:\.\d+)?$/D', $price ) || ! is_array( $item ) ) {
+		if ( ! is_string( $article ) || '' === $article || ! self::valid_price( $price ) || ! is_array( $item ) ) {
 			throw new \InvalidArgumentException( 'A catalogue file item requires an article, an item snapshot and a decimal price.' );
 		}
 
@@ -104,6 +104,17 @@ final class Feed_Item_Store {
 		} catch ( \JsonException $error ) {
 			throw new \InvalidArgumentException( 'The catalogue item snapshot is invalid.', 0, $error );
 		}
+	}
+
+	/**
+	 * Checks the positive decimal format used in stored file items.
+	 *
+	 * @since 2.1.57
+	 * @param mixed $price Price from the calculation or the adapter.
+	 * @return bool
+	 */
+	public static function valid_price( $price ): bool {
+		return is_string( $price ) && strlen( $price ) <= 64 && 1 === preg_match( '/^\d+(?:\.\d+)?$/D', $price ) && false !== strpbrk( $price, '123456789' );
 	}
 
 	/**
@@ -165,6 +176,9 @@ final class Feed_Item_Store {
 			$columns['item'] = $item;
 		}
 		if ( null !== $price ) {
+			if ( ! self::valid_price( $price ) ) {
+				throw new \InvalidArgumentException( 'A catalogue file item requires a positive decimal price.' );
+			}
 			$columns['price'] = $price;
 		}
 
@@ -210,6 +224,19 @@ final class Feed_Item_Store {
 		}
 
 		return $errors;
+	}
+
+	/**
+	 * Returns a prepared SQL condition for the catalogue error of the current offer, aliased as l.
+	 *
+	 * @since 2.1.57
+	 * @return string
+	 */
+	public function offer_has_error(): string {
+		return $this->db->prepare(
+			"EXISTS (SELECT 1 FROM %i AS f WHERE f.account_id = l.account_id AND f.link_id = l.link_id AND f.article_hash = SHA2(l.offer_id, 256) AND f.refresh_error IS NOT NULL AND f.refresh_error <> '')",
+			$this->table
+		);
 	}
 
 	/**
