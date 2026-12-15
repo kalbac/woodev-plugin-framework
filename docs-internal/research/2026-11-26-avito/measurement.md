@@ -191,7 +191,7 @@ The other required slots are `Id`, location (`Address` or both coordinate fields
 
 The draft uses illustrative coordinates and a direct [public CC0 product photo](https://commons.wikimedia.org/wiki/File:Porta_Pro_Koss_Headphones.jpg).
 The photo URL returned HTTP 200 and a JPEG under 25 MB. The file passed local XML structure and field checks.
-Avito checker acceptance is unverified. Real publication requires a stable merchant item ID, truthful saleable
+Avito checker acceptance of this one-row draft is unverified. Real publication requires a stable merchant item ID, truthful saleable
 goods and condition, the actual offer type, origin, price, location and product images, plus any applicable
 delivery, documentation, and tariff requirements.
 
@@ -222,22 +222,50 @@ that setting on an update is unverified. These gaps prevent a documented round t
 existing settings. No documented manual-mode switch, zero-feed transition with proven preservation, or
 validation-only API was found in the Autoload operations. The synthetic fixture remains local.
 
-The last verified state was **scheduler enabled with the single empty test URL**. Manual mode and URL removal
-remain unverified. The worker made no changes to listings, settings, billing or hosting.
+On 11.12.2026 the scheduler was enabled with the single empty test URL. The worker made no changes to
+listings, settings, billing or hosting. The access comparison, one-row draft and preflight were recorded in
+[PR #2314](https://github.com/kalbac/woodev-plugin-framework/pull/2314).
+
+### Scheduler stop readback (15.12.2026)
+
+The owner disabled scheduled autoload in Avito Pro. The follow-up `GET /autoload/v2/profile` returned HTTP 200
+with `autoload_enabled=false`, one feed and one schedule entry still recorded. This confirms the scheduler stop
+on this profile. Full restoration to the original manual mode and removal of the test URL remain unverified.
+The [sanitized response fixture](m0b-read-shapes.json) records the readback separately from the preflight.
+
+### Two-row public format check (15.12.2026)
+
+The owner submitted two versions of a synthetic headphones file through the standalone
+[Avito XML v3 checker](https://autoload.avito.ru/format/xmlcheck/) using «Из файла». Both receipts show
+two rows checked. Times below are local as displayed by the checker.
+
+| Version | Receipt time | Overall status | Per-row messages |
+|---|---|---|---|
+| v1 | 12:19:35 | «XML не полностью соответствует формату» | Orange messages inferred `Vendor=Sony` for Sony MDR-CD580 and `Vendor=KOSS` and `Model=Porta Pro` for Koss Porta Pro. Both rows also had an informational condition message. |
+| [v2](avito-m0b-manual-v2.xml) | 13:24:10 | «XML соответствует формату» | Both rows showed only the informational inferred condition «Отличное». |
+
+The exact v2 fixture supplies those three inferred values explicitly and preserves the two synthetic IDs and
+`Condition=Б/у` on both rows. It leaves the Sony model field unset. The earlier 09.12.2026 zero-row checker
+receipt and the 11.12.2026 API `Url` report remain separate observations.
+
+The v2 result establishes format acceptance for this file. The checker excludes photo verification, so image
+fetching and acceptance by Avito remain unverified. Live manual import, publication, billing and stock and price
+experiments remain unverified. Neither M0b nor M0p is complete.
 
 ### Remaining prerequisites for live tests
 
-Confirm manual-mode restoration and verify a supported readback and rollback before any new trial. Use an approved
-fixture route and retain the original bytes. Select eligible, saleable goods. Confirm the tariff's publication cost,
-how each test listing will be closed, and which category requirements apply. Record every intended write before
-sending it. The immediate upload needs separate authorization for that run.
+Confirm the owner profile's intended manual-mode state and verify a supported readback and rollback before any
+live trial. For a URL trial, use an approved fixture route and retain the original bytes. Select eligible, saleable
+goods with accurate listing data and authorized photos. Confirm the tariff's publication cost, how each test listing
+will be closed, and which category requirements apply. Record every intended write before sending it. The immediate
+upload needs separate authorization for that run.
 
 ### §3.3 outcomes
 
 | Row | Outcome on this run |
 |---|---|
 | M1 | **Proven** that the credential works for account and listing reads, that an expired listing can return 200 with no stock records, and that private autoload reads succeeded after the URL setup. **Still open** positive order-access control and a stock read on an active eligible listing with and without access. |
-| M3 | **Proven** that the assigned static HTTPS fixture was reachable and the URL-configured profile was readable with one feed and one schedule entry after the owner saved the link. **Still open** a state-preserving scheduler stop and manual-mode restoration, adding a second link, `agreement`, schedule `rate`, and Avito's PHP/query/REST/`.xml` fetch behavior, timing, user agent and compression. |
+| M3 | **Proven** that the assigned static HTTPS fixture was reachable and the URL-configured profile was readable with one feed and one schedule entry after the owner saved the link. The owner stopped scheduling through Avito Pro and the API readback confirmed it. The standalone checker accepted the two-row v2 file. **Still open** full manual-mode restoration, test URL removal, live manual import, adding a second link, `agreement`, schedule `rate`, and Avito's PHP/query/REST/`.xml` fetch behavior, timing, user agent and compression. |
 | M4 | **Proven** that v4 history can show a `Url` report in `error` while the current report and its items return 404. **Still open** the exact cause of that load error, the 2–3-ad report, fetch-to-report timing, v4 success and line shapes, `avito_status`, message codes, both ID lookup directions and batch limit, and the shape of a large-catalogue report. |
 | M5 | **Still open** scheduled versus immediate upload, publication cost, and `ListingFee: Package` with no purchased package. |
 | M6 | **Still open** omission-to-archive timing, same-ID reactivation and cost, and past `DateEnd` closure before and after manual reactivation. |
