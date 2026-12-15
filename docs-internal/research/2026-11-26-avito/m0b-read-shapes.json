@@ -232,6 +232,52 @@
       }
     }
   },
+  "stock_and_feed_preflight": {
+    "pass_started_at": ["2026-12-15T19:37:54Z", "2026-12-15T19:38:39Z"],
+    "account_statuses": [200, 200],
+    "autoload_profile": {
+      "statuses": [200, 200],
+      "autoload_enabled": false,
+      "feed_count": 1,
+      "schedule_count": 1,
+      "single_schedule_rate": -1,
+      "agreement_field_present": false,
+      "report_email_is_null": true,
+      "allow_pay_over_limit_field_type": "boolean"
+    },
+    "active_first_page_counts": [0, 0],
+    "test_id_mapping": { "status": 200, "matched_count": 2, "distinct_listing_count": 2 },
+    "test_listing_detail": { "status": 200, "listing_statuses": ["old", "old"] },
+    "stock_info": {
+      "requests_per_pass": 4,
+      "item_ids_per_request": 1,
+      "strong_consistency_modes_for_each_id": [true, false],
+      "status_for_all_eight_requests": 200,
+      "body_for_all_eight_requests": {}
+    },
+    "headphones_xml_metadata": {
+      "status": 200,
+      "distinct_field_tags": 68,
+      "stock_or_multiple_quantity_tags": []
+    },
+    "order_access_probe_statuses": [403, 403],
+    "direct_fixture_reads": {
+      "plain_status": 200,
+      "inert_query_status": 200,
+      "identical_bytes": true,
+      "ad_count": 0
+    },
+    "current_report": {
+      "statuses": [200, 200],
+      "source": "Url",
+      "state": "success",
+      "started_at": "2026-12-15T12:19:02Z",
+      "inspected_completion_timestamp_field_names": []
+    },
+    "last_successful_summary_status": 404,
+    "business_writes_sent": 0,
+    "spend_rub": 0
+  },
   "scheduled_trial_direct_price_and_stock": {
     "price_target_label": "KOSS",
     "price_reads_rub": [1800, 1801, 1800],

@@ -322,13 +322,77 @@ goods with accurate listing data and authorized photos. Confirm the tariff's pub
 will be closed, and which category requirements apply. Record every intended write before sending it. The immediate
 upload needs separate authorization for that run.
 
+### Read-only stock and feed preflight (15.12.2026)
+
+Two short passes at **19:37–19:39 UTC** used the existing owner credentials. Account, profile, active-listing
+and exact test-ID mapping reads returned 200. The owner had zero active listings. Both trial IDs still mapped
+to distinct listings in `old` status. Each ID was passed individually to `POST /stock-management/1/info` with
+`strong_consistency` set to both `true` and `false`. All eight calls returned HTTP 200 and exactly `{}`. This
+extends the earlier observations to individual requests and both cache modes after closure. The
+[sanitized fixture](m0b-read-shapes.json) records the response shapes.
+
+**Write journal: empty. Measurement spend: 0 RUB.** The passes issued bearer tokens and used the documented
+read-only stock POST. They sent no business writes and created no cleanup work.
+
+#### Stock prerequisites and the positive control (M1/M10)
+
+- The [Avito stock help](https://support.avito.ru/articles/2678) reviewed in November describes automatic stock
+  management with a tariff, the «Расширенная» or «Максимальная» subscription, company status, and connected
+  Autoload. The [Avito quantity help](https://support.avito.ru/sections/139?articleId=2664) describes listing-level
+  quantity under «Несколько штук в наличии». The listed exclusions include animals, water transport and
+  ready-made businesses. Only new mobile phones qualify within their category. These requirements come from
+  the November [official-page review](api-map.md#5-stocks-остатки). On this pass the old quantity-help URL
+  redirected to a generic help shell, the stock-help page exposed its title, and the Developers schema
+  endpoint returned an IP restriction. The [mirrored Avito OpenAPI](https://github.com/MissiaL/avito-api/blob/main/references/avito-api-openapi.json)
+  supplies the request and response contract.
+- Headphones are outside those listed exclusions. The authenticated public XML metadata for `nausniki`
+  returned 68 distinct tags including `Condition`, `AdType`, `ListingFee` and `Delivery`, with no listing
+  quantity or multiple-quantity tag. The trial XML did not set a finite stock baseline. The stock help
+  documents a separate stock file. The stock API write schema accepts an integer quantity by listing ID
+  and exposes no switch to set or restore `is_multiple` or `is_unlimited`.
+- Owner-side Autoload access still works with the scheduler off. A one-row order access probe with a current
+  creation cutoff still returned 403, consistent with the earlier explicit business-delivery refusal. Company
+  stock entitlement and the listing-level switch remain unverified. The order refusal cannot diagnose either
+  stock prerequisite. A stock 200 with no matching row leaves stock access and quantity unknown.
+
+The smallest positive control is **one already active, explicitly designated listing** on a stock-enabled
+business profile, in an eligible category, with the switch on and a known finite quantity (for example, two
+actual units and no open reservations). Call `info` with the exact Avito listing ID and `strong_consistency: true`.
+Require a matched row with `is_multiple=true`, `is_unlimited=false` and an integer `quantity` equal to the
+unreserved baseline. Repeat the read independently before planning a write. This control can use an
+owner-designated listing when one becomes available, or a consented M0p partner listing whose stock read is
+explicitly in scope. It requires no new placement and no test order. A positive read for a manually published
+listing also answers that part of M10 if its publication origin is confirmed.
+
+A write trial needs a separately authorized disposable listing with finite unreserved stock, a documented
+way to close it without owner intervention, and confirmed zero incremental cost. Journal a one-unit change and
+its rollback before either write, check the per-row result and a fresh strong read after each, and confirm the
+original quantity and flags. No active positive control or documented self-contained goods create/close route
+is available under this dispatch. The delivery sandbox is for logistics, and the public XML checker creates
+no listings. The prior trial used two included slots and required owner-side closure. Whether a quantity PUT
+enables the switch, how writes interact with reservations, and restoration after an order remain unmeasured.
+
+#### Feed design evidence independent of stock (M3)
+
+| Question | Evidence and next check |
+|---|---|
+| Schedule `rate` | Both profile reads showed one saved schedule entry with **`rate: -1`**. OpenAPI describes the count per period and gives an integer schema without a minimum or sentinel definition. Preserve the observed value in a read/merge design and leave its publication-limit meaning unresolved. Earlier reads did not record the rate, so rollback equality is still unknown. |
+| `agreement` and round-trip safety | OpenAPI requires `agreement` when creating a missing profile. The existing profile GET omitted it. The GET also returned a null report email and exposed a boolean `allow_pay_over_limit`, while the documented update requires a string email and omits the over-limit field. An existing-profile POST and a second-link round trip remain unverified. Seek Avito confirmation of field-preserving updates or a disposable profile with a documented rollback. M0p read-only can establish how a real multi-feed profile reads. |
+| URL shape and transport | The saved HTTPS fixture and the same path with an inert query parameter each returned identical empty XML bytes to our HTTP client. The official [public XML checker](https://autoload.avito.ru/format/xmlcheck/) exposes «По ссылке» independently of the seller profile. The checker can test URL reachability with approved staging endpoints serving the same known-good XML over plain `.xml`, PHP with a query string, and a REST path. Capture origin timestamp, method, user agent, `Accept-Encoding`, response encoding and bytes with a distinct path per run. This needs an approved instrumented HTTPS route. The existing fixture is static and empty. |
+| Production downloader | Checker traffic would establish checker behavior. The scheduled downloader's URL acceptance, headers, compression and fetch-to-report timing still need a separately authorized production-path fetch against the instrumented route, with publishing and cleanup covered. The prior production trial establishes ingestion from one static HTTPS URL. |
+
+The same `Url` report that began at **12:19:02 UTC** returned `success` from the current-report endpoint in
+the pass that began at **19:37 UTC**, after still reporting `processing` at cleanup. It exposed no recognized completion timestamp in
+the inspected fields, and `last_successful` still returned 404 on the follow-up. Neither response supplies the
+downloader fetch time or an exact processing duration.
+
 ### §3.3 outcomes
 
 | Row | Outcome on this run |
 |---|---|
 | M1 | **Proven** account, listing and private autoload reads, plus HTTP 200 empty stock responses for the sampled expired and active listings. **Still open** positive order access and a stock response with a usable quantity on an eligible listing, with and without access. |
-| M3 | **Proven** scheduled ingestion from the assigned static HTTPS fixture and owner-side scheduler stop with the saved test URL and schedule days and hours preserved. **Still open** full manual-mode restoration, test URL removal, live manual import, a second link, `agreement`, schedule `rate`, and alternate URL variants and downloader timing, user agent and compression. |
-| M4 | **Proven** the earlier v4 error/404 combination and a newer two-row `Url` report with readable current items, per-row messages and active listings mapped in both directions during overall processing. **Still open** the earlier error cause, the settled result, fetch-to-report timing, mapping batch limit and a large-catalogue report. |
+| M3 | **Proven** scheduled ingestion from one static HTTPS fixture, scheduler stop with the saved URL and schedule days and hours preserved, and a later profile read of `rate: -1`. **Documented** creation-only condition for `agreement`. **Still open** the sentinel's meaning, rate rollback equality, live profile rewrite and second link, manual-mode restoration, URL removal, live manual import and production downloader URL and transport behavior. |
+| M4 | **Proven** the earlier v4 error/404 combination and a newer two-row `Url` report with readable current items, per-row messages and active listings mapped in both directions during processing. The current report later returned `success` while the last-successful summary still returned 404. **Still open** the earlier error cause, exact settle and fetch-to-report timing, mapping batch limit and a large-catalogue report. |
 | M5 | **Observed** two included category slots consumed and no wallet entries in the measured window. **Still open** immediate versus scheduled upload, later charges and `ListingFee: Package` without a purchased package. |
 | M6 | **Observed** that individual cabinet closure left both exact test listings in `old` with their mappings intact. **Still open** omission-to-archive timing, same-ID reactivation and cost, and past `DateEnd` closure before and after manual reactivation. |
 | M7 | **Still open** 404, 500 and timeout handling on the only feed and beside a healthy feed. |
