@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Синтетические данные для проверки формата перед ручной загрузкой. -->
+<Ads target="Avito.ru" formatVersion="3">
+  <Ad>
+    <Id>m0b-manual-koss-porta-pro-01</Id>
+    <Vendor>KOSS</Vendor>
+    <Model>Porta Pro</Model>
+    <Category>Аудио и видео</Category>
+    <GoodsType>Наушники</GoodsType>
+    <AdType>Продаю своё</AdType>
+    <Condition>Б/у</Condition>
+    <CountryExpedition>Россия</CountryExpedition>
+    <Latitude>55.7500</Latitude>
+    <Longitude>37.6200</Longitude>
+    <Title>Наушники Koss Porta Pro</Title>
+    <Description>Проводные накладные наушники со складным оголовьем и штекером 3,5 мм. Пример для проверки формата.</Description>
+    <Price>1800</Price>
+    <Images>
+      <Image url="https://upload.wikimedia.org/wikipedia/commons/b/b7/Porta_Pro_Koss_Headphones.jpg"/>
+    </Images>
+  </Ad>
+  <Ad>
+    <Id>m0b-manual-sony-mdr-cd580-01</Id>
+    <Vendor>Sony</Vendor>
+    <Category>Аудио и видео</Category>
+    <GoodsType>Наушники</GoodsType>
+    <AdType>Продаю своё</AdType>
+    <Condition>Б/у</Condition>
+    <CountryExpedition>Россия</CountryExpedition>
+    <Latitude>55.7500</Latitude>
+    <Longitude>37.6200</Longitude>
+    <Title>Наушники Sony MDR-CD580</Title>
+    <Description>Проводные полноразмерные наушники с мягкими амбушюрами. На фото съёмный кабель отсоединён. Пример для проверки формата.</Description>
+    <Price>3200</Price>
+    <Images>
+      <Image url="https://upload.wikimedia.org/wikipedia/commons/f/ff/Sony-MDR-CD580-Headphones.jpg"/>
+    </Images>
+  </Ad>
+</Ads>

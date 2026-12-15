@@ -134,5 +134,13 @@
     "assigned_fixture_root": "Ads",
     "assigned_fixture_child_count": 0,
     "profile_write_sent": false
+  },
+  "scheduler_stop_readback": {
+    "date": "2026-12-15",
+    "owner_disabled_autoload_in_ui": true,
+    "autoload_profile_read_status": 200,
+    "enabled": false,
+    "feed_count": 1,
+    "schedule_entry_count": 1
   }
 }
