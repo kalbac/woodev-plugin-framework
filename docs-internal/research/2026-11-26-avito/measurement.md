@@ -248,9 +248,71 @@ The exact v2 fixture supplies those three inferred values explicitly and preserv
 `Condition=Б/у` on both rows. It leaves the Sony model field unset. The earlier 09.12.2026 zero-row checker
 receipt and the 11.12.2026 API `Url` report remain separate observations.
 
-The v2 result establishes format acceptance for this file. The checker excludes photo verification, so image
-fetching and acceptance by Avito remain unverified. Live manual import, publication, billing and stock and price
-experiments remain unverified. Neither M0b nor M0p is complete.
+The v2 result establishes format acceptance for this file. The checker excludes photo verification and leaves
+live import, publication, billing, stock and price behavior to later trials. The two-row fixture and the earlier
+scheduler readback were recorded in [PR #2317](https://github.com/kalbac/woodev-plugin-framework/pull/2317).
+
+### Scheduled URL trial and publication (15.12.2026)
+
+The owner authorized replacing the existing test fixture with the exact checker-approved v2 file and enabled
+scheduled autoload for that saved link. The HTTPS check returned HTTP 200 with the expected file digest and
+`Last-Modified` at **12:08:59 UTC**. The first matching v4 `Url` report started at **12:19:02 UTC (15:19:02 MSK)**.
+The current summary matched the history entry and its filtered items contained both exact synthetic file IDs.
+This establishes scheduled ingestion of the two test rows. The interval of 10 minutes and 3 seconds is from
+the fixture's modification timestamp to the report start. Downloader requests were unlogged, so the exact fetch
+time, headers, byte count and transport details remain unverified. The trial used the saved schedule.
+
+| Observation | Matching report and test rows |
+|---|---|
+| 12:21 UTC API read | History and current summary showed `processing`. Current items returned 200 with both rows and informational code `1504`. Neither file ID mapped to a listing, the profile had zero active listings, and the last-successful summary and items returned 404. The older sampled `Url` reports were in `error`. |
+| 15:24–15:25 MSK owner receipts | Both test rows were published, with activation around 15:22 MSK. The cabinet showed two publications, zero listing errors and zero paid services. The report as a whole was still processing. |
+| Post-publication and 12:40 UTC API reads | The exact rows were `active` and their two distinct mappings agreed in both directions. Each row carried codes `2303`, `3002` and `1504` (one warning and two informational messages). The same overall report still showed `processing` at the last read. A settled report result and time remain unverified. |
+
+The cabinet showed **1498 of 1500** included category placements remaining after the two publications. The
+observed wallet cash and bonus balances stayed unchanged within the read passes. Wallet operations history
+returned HTTP 200 with zero entries for **12:08:59–12:40:47 UTC**. This measures the included slots and the
+wallet window. Tariff-advance, per-view and later charges remain outside that evidence.
+
+### Scheduler stop, direct price and stock readback (15.12.2026)
+
+The owner's 15:38 MSK receipt showed «Загрузка по ссылке остановлена» while both test listings were published.
+At 12:40 UTC, the profile GET returned HTTP 200 with `autoload_enabled=false`, the same sole saved test URL,
+and matching schedule days and hours. The earlier capture omitted the rate value, so rate equality is unverified.
+The test URL entry remained configured and full restoration to the original manual mode remains unverified.
+
+The KOSS test listing's owner-side price was 1800 RUB on two independent baseline reads. With scheduling off
+and both exact rows active, the worker journaled the two price requests and expected 0 RUB before sending.
+At 12:40:46 UTC, `POST /core/v1/items/{item_id}/update_price` set the KOSS row to 1801 RUB, and a separate
+`GET /core/v1/items?status=active` read returned 1801. The rollback on the same endpoint set it back to 1800 RUB,
+confirmed by a separate read at 12:40:47 UTC. Both writes returned HTTP 200 with `result.success=true`.
+Both test listings were still active after the rollback. This measures the direct price round trip for one
+headphones listing. A later import with an older price remains a separate experiment.
+
+Strong-consistency `POST /stock-management/1/info` for the two active test listings returned HTTP 200 with an
+empty object during both the post-publication and price passes. No quantity or reservation baseline was visible,
+and no stock write was sent.
+
+### Cleanup readback (15.12.2026)
+
+The owner took down both test listings. At **12:45 UTC**, the two exact own-item detail reads returned HTTP 200
+with status `old`. The filtered current report rows also showed `old`, while both ID mappings still agreed in
+both directions. The active owner list returned to its pre-trial count of zero. The same overall report remained
+`processing`, the last-successful summary returned 404, and the sampled history showed no newer run.
+
+The original HTTPS fixture was restored and independently verified as HTTP 200 with an `Ads` root, zero ads and a
+digest matching the original bytes. The last profile read confirmed scheduling off, the same saved test URL and
+the same days and hours. The saved URL and schedule entry remained in the profile. Full restoration to the
+initial manual-only state and equality of the schedule rate remain unverified.
+
+The final wallet read returned both cash and bonus fields. Numeric balances were excluded from the retained
+evidence, so equality against the earlier raw balances could not be checked across passes. Wallet operations
+history had zero entries through **12:45:02 UTC**, from 12:08:59 UTC. The return of the two included slots and any
+tariff-advance adjustments remain unverified.
+
+[#2090](https://github.com/kalbac/woodev-plugin-framework/issues/2090) remains open for the outstanding M0b
+measurements, including a usable stock baseline and round trip. The independent partner measurement
+[#2089](https://github.com/kalbac/woodev-plugin-framework/issues/2089) still lacks access. M0b and M0p remain
+incomplete.
 
 ### Remaining prerequisites for live tests
 
@@ -264,16 +326,16 @@ upload needs separate authorization for that run.
 
 | Row | Outcome on this run |
 |---|---|
-| M1 | **Proven** that the credential works for account and listing reads, that an expired listing can return 200 with no stock records, and that private autoload reads succeeded after the URL setup. **Still open** positive order-access control and a stock read on an active eligible listing with and without access. |
-| M3 | **Proven** that the assigned static HTTPS fixture was reachable and the URL-configured profile was readable with one feed and one schedule entry after the owner saved the link. The owner stopped scheduling through Avito Pro and the API readback confirmed it. The standalone checker accepted the two-row v2 file. **Still open** full manual-mode restoration, test URL removal, live manual import, adding a second link, `agreement`, schedule `rate`, and Avito's PHP/query/REST/`.xml` fetch behavior, timing, user agent and compression. |
-| M4 | **Proven** that v4 history can show a `Url` report in `error` while the current report and its items return 404. **Still open** the exact cause of that load error, the 2–3-ad report, fetch-to-report timing, v4 success and line shapes, `avito_status`, message codes, both ID lookup directions and batch limit, and the shape of a large-catalogue report. |
-| M5 | **Still open** scheduled versus immediate upload, publication cost, and `ListingFee: Package` with no purchased package. |
-| M6 | **Still open** omission-to-archive timing, same-ID reactivation and cost, and past `DateEnd` closure before and after manual reactivation. |
+| M1 | **Proven** account, listing and private autoload reads, plus HTTP 200 empty stock responses for the sampled expired and active listings. **Still open** positive order access and a stock response with a usable quantity on an eligible listing, with and without access. |
+| M3 | **Proven** scheduled ingestion from the assigned static HTTPS fixture and owner-side scheduler stop with the saved test URL and schedule days and hours preserved. **Still open** full manual-mode restoration, test URL removal, live manual import, a second link, `agreement`, schedule `rate`, and alternate URL variants and downloader timing, user agent and compression. |
+| M4 | **Proven** the earlier v4 error/404 combination and a newer two-row `Url` report with readable current items, per-row messages and active listings mapped in both directions during overall processing. **Still open** the earlier error cause, the settled result, fetch-to-report timing, mapping batch limit and a large-catalogue report. |
+| M5 | **Observed** two included category slots consumed and no wallet entries in the measured window. **Still open** immediate versus scheduled upload, later charges and `ListingFee: Package` without a purchased package. |
+| M6 | **Observed** that individual cabinet closure left both exact test listings in `old` with their mappings intact. **Still open** omission-to-archive timing, same-ID reactivation and cost, and past `DateEnd` closure before and after manual reactivation. |
 | M7 | **Still open** 404, 500 and timeout handling on the only feed and beside a healthy feed. |
 | M8 | **Still open** the same file ID in two feeds of one profile. |
 | M9 | **Still open** adoption by `AvitoId`, overwritten fields, and the fate of pre-existing paid options. |
 | M10 | **Still open** an eligible listing's stock round trip, reservation behavior, the multiple-quantity switch, manually published listings and restoration after an order. Order-dependent cases require the separate order gate. |
-| M11 | **Still open** accepted price-update categories and what an autoload of an older price does after an API edit. |
+| M11 | **Proven** a direct 1800 → 1801 → 1800 RUB round trip for one active headphones listing with scheduling off. **Still open** broader category coverage and what an autoload of an older price does after an API edit. |
 | M12 | **Still open** category photo limits and whether Avito refetches an unchanged photo URL. |
 | M16 | **Proven** that the observed token responses did not advertise a numerical limit. **Still open** the token quota and autoload-write limits. No live API 429 was observed or sought. |
 
