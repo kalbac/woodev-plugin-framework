@@ -118,6 +118,8 @@ final class Export_Context_Builder implements Price_Context {
 	 */
 	private $has_min_price;
 
+	private bool $require_price_currency;
+
 	/**
 	 * Category schema used to read opt-in rules from the local catalog.
 	 *
@@ -143,9 +145,10 @@ final class Export_Context_Builder implements Price_Context {
 	 * @param Task_Ledger|null      $ledger         Task ledger; without it only the link row decides whether the article is frozen.
 	 * @param bool                  $has_min_price  Whether the marketplace uses a minimum price floor.
 	 * @param callable|null         $catalog_schema Provides the category schema for conditional fields.
+	 * @param bool                  $require_price_currency Whether export must reject an unresolved cabinet currency.
 	 * @phpstan-param (callable():Catalog_Schema)|null $catalog_schema
 	 */
-	public function __construct( Link_Context_Resolver $resolver, Wpdb_Profile_Store $profiles, Wpdb_Link_Store $links, Export_Facts $facts, Article_Policy $article_policy, Pinned_Offer_Id $pinned, ?Price_Source $price_source = null, ?callable $term_ids = null, ?callable $load = null, ?Task_Ledger $ledger = null, bool $has_min_price = true, ?callable $catalog_schema = null ) {
+	public function __construct( Link_Context_Resolver $resolver, Wpdb_Profile_Store $profiles, Wpdb_Link_Store $links, Export_Facts $facts, Article_Policy $article_policy, Pinned_Offer_Id $pinned, ?Price_Source $price_source = null, ?callable $term_ids = null, ?callable $load = null, ?Task_Ledger $ledger = null, bool $has_min_price = true, ?callable $catalog_schema = null, bool $require_price_currency = false ) {
 		$this->resolver       = $resolver;
 		$this->profiles       = $profiles;
 		$this->links          = $links;
@@ -157,6 +160,7 @@ final class Export_Context_Builder implements Price_Context {
 		$this->ledger         = $ledger;
 		$this->has_min_price  = $has_min_price;
 		$this->catalog_schema = $catalog_schema;
+		$this->require_price_currency = $require_price_currency;
 		$this->load           = $load ?? static function ( int $id ): ?\WC_Product {
 			$product = wc_get_product( $id );
 
@@ -385,6 +389,9 @@ final class Export_Context_Builder implements Price_Context {
 
 		try {
 			$currency = $this->currency_of( $account, $profile, $product );
+			if ( $this->require_price_currency && $currency->is_unresolved() ) {
+				throw new \InvalidArgumentException( 'The shop and the cabinet differ in currency and the profile has no currency rule.' );
+			}
 		} catch ( \InvalidArgumentException $e ) {
 			return [ 'price_error' => __( 'Курс валюты или цена для маркетплейса не заданы либо записаны неверно — проверьте правило валюты в профиле и поле у товара.', 'woodev-plugin-framework' ) ];
 		}

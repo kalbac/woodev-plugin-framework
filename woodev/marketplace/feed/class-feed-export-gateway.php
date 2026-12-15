@@ -135,6 +135,10 @@ abstract class Feed_Export_Gateway implements Export_Gateway, Receives_Export_Cl
 			throw new \InvalidArgumentException( 'A catalogue file item requires an article.' );
 		}
 
+		if ( null !== $context->price_error() ) {
+			throw new \InvalidArgumentException( $context->price_error() );
+		}
+
 		$item = $this->build_feed_item( $link, $product, $mapping, $overrides, $profile, $context );
 		$pair = $context->price_pair();
 		$row  = [

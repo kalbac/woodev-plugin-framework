@@ -52,6 +52,7 @@ class FeedPublicationTest extends TestCase {
 	private \WP_REST_Server $server;
 	private bool $licensed = true;
 	private array $fixture_links = [];
+	private array $flow_errors = [];
 
 	protected function setUp(): void {
 		global $wpdb, $wp_rest_server;
@@ -64,6 +65,7 @@ class FeedPublicationTest extends TestCase {
 		require_once ABSPATH . 'wp-admin/includes/upgrade.php';
 		dbDelta( array_values( $this->schema->statements( $wpdb->prefix, $wpdb->get_charset_collate() ) ) );
 		parent::setUp();
+		update_option( 'woocommerce_currency', 'RUB' );
 
 		$directory = $this->directory;
 		add_filter(
@@ -85,7 +87,9 @@ class FeedPublicationTest extends TestCase {
 			$wpdb,
 			$wpdb->prefix,
 			new License_Gate( fn(): bool => $this->licensed ),
-			static function (): void {},
+			function ( string $message ): void {
+				$this->flow_errors[] = $message;
+			},
 			static function (): void {}
 		) )->register();
 
@@ -693,23 +697,20 @@ class FeedPublicationTest extends TestCase {
 		$this->refresh( $account );
 
 		$this->assertSame( 2, $gateway->builds );
-		$loads = 0;
-		$spy   = static function ( string $class ) use ( &$loads ): string {
-			++$loads;
-			return $class;
-		};
-		add_filter( 'woocommerce_product_class', $spy );
-		$this->build( $account );
-		remove_filter( 'woocommerce_product_class', $spy );
+		$this->assertSame( 'complete', $this->build_without_product_reads( $account ) );
 		$this->assertSame( 2, $gateway->builds, 'Assembly only reads stored items.' );
-		$this->assertSame( 0, $loads );
 		$this->assertStringContainsString( 'price="42.75">new name', $this->fetch( $account )[1] );
+		$predecessor = $this->stored_item( $account, $link_id );
+		$published   = $this->fetch( $account )[1];
 
 		$product->set_name( 'invalid snapshot' );
 		$product->set_regular_price( '51.25' );
 		$product->set_price( '51.25' );
 		$product->save();
 		$this->refresh( $account );
+		$after = $this->stored_item( $account, $link_id );
+		$this->assertSame( array_replace( $predecessor, [ 'price' => '51.25' ] ), $after );
+		$this->assertSame( $published, $this->fetch( $account )[1] );
 		$this->assertSame( 3, $gateway->builds );
 		$this->assertSame( 'feed_rebuild_failed', $links->last_error( $link_id )['code'] );
 		$this->assertStringContainsString( 'snapshot is invalid', $links->last_error( $link_id )['text'] );
@@ -760,6 +761,13 @@ class FeedPublicationTest extends TestCase {
 		$this->refresh( $other );
 		$this->assertSame( $builds, $gateway->builds );
 
+		$mappings->replace_terms( $mapping, [] );
+		$this->refresh( $account );
+		$this->assertSame( ++$builds, $gateway->builds, 'Removing a binding refreshes a product that used it.' );
+		$mappings->replace_terms( $mapping, [ $term ] );
+		$this->refresh( $account );
+		$this->assertSame( ++$builds, $gateway->builds, 'Adding a binding refreshes the product without a parent edit.' );
+
 		$mappings->update( $mapping, 'Changed mapping', [ 'id' => 73 ], $profile, [] );
 		$this->refresh( $account );
 		$this->assertSame( ++$builds, $gateway->builds );
@@ -768,17 +776,73 @@ class FeedPublicationTest extends TestCase {
 		$this->assertSame( ++$builds, $gateway->builds );
 
 		update_option( Effective_Settings::option_name( $this->adapter->id() ), [ Effective_Settings::EXTRA_KEY => [ 'example' => 'default' ] ] );
+		$this->refresh( $account );
+		$this->assertSame( ++$builds, $gateway->builds, 'Defaults independently trigger refresh.' );
+		do_action( 'woodev_feed_test_account_price_rules_changed', $account->id() );
 		do_action( 'woodev_feed_test_account_price_rules_changed', $account->id() );
 		$this->refresh( $account );
-		$this->assertSame( ++$builds, $gateway->builds, 'Defaults and account price events coalesce.' );
+		$this->assertSame( ++$builds, $gateway->builds, 'Repeat account price events coalesce.' );
 
 		$this->links()->update_settings( $link_id, [ 'is_oversize' => true ] );
+		$this->refresh( $account );
+		$this->assertSame( ++$builds, $gateway->builds, 'Per-product settings independently trigger refresh.' );
 		$this->links()->set_price_override( $link_id, [ 'price' => [ 'kind' => 'percent', 'value' => 100 ] ] );
 		$this->refresh( $account );
-		$this->assertSame( ++$builds, $gateway->builds, 'Per-product settings and price override coalesce.' );
+		$this->assertSame( ++$builds, $gateway->builds, 'A price override independently triggers refresh.' );
 		$this->assertSame( [], $this->pending_refreshes( $account ) );
 		$this->build( $account );
 		$this->assertStringContainsString( 'price="34.50"', $this->fetch( $account )[1] );
+	}
+
+	public function test_stored_price_matches_the_api_intent_after_a_price_only_edit(): void {
+		global $wpdb;
+
+		$account = $this->account( 'one' );
+		$this->accounts->update_fields( $account->id(), [ 'price_direction' => Wpdb_Account_Store::PRICE_TO_MARKETPLACE ] );
+		$product = new \WC_Product_Simple();
+		$link_id = $this->manage( $account, $product, 'price-only' );
+		$links   = $this->links();
+		$links->set_state( $link_id, Link_Record::STATE_CREATED );
+		$links->update_settings( $link_id, [ 'sync_price' => true ] );
+		$links->set_price_override( $link_id, [ 'price' => [ 'kind' => 'percent', 'value' => 15 ] ] );
+		$this->assertTrue( $links->get( $link_id )->sync_price() );
+		$this->assertSame( Link_Record::STATE_CREATED, $links->get( $link_id )->card_state() );
+		$this->refresh( $account );
+		$this->build( $account );
+		$before = $this->stored_item( $account, $link_id );
+		$builds = $this->adapter->export_gateway()->builds;
+
+		$product->set_regular_price( '42.75' );
+		$product->set_price( '42.75' );
+		$product->save();
+		$this->refresh( $account );
+
+		$payload = $wpdb->get_var( $wpdb->prepare( 'SELECT pending_payload FROM %i WHERE account_id = %d AND link_id = %d AND kind = %s', $this->schema->table_name( 'sync_state', $wpdb->prefix ), $account->id(), $link_id, 'price' ) );
+		$this->assertIsString( $payload, implode( "\n", $this->flow_errors ) );
+		$api_price = json_decode( $payload, true, 512, JSON_THROW_ON_ERROR )['price'];
+		$this->assertSame( '49.16', $api_price );
+		$this->assertSame( array_replace( $before, [ 'price' => $api_price ] ), $this->stored_item( $account, $link_id ) );
+		$this->assertSame( $builds + 1, $this->adapter->export_gateway()->builds );
+		$this->assertSame( 'complete', $this->build_without_product_reads( $account ) );
+		$this->assertStringContainsString( 'price="49.16">price-only', $this->fetch( $account )[1] );
+
+		$before = $this->stored_item( $account, $link_id );
+		update_option( 'woocommerce_currency', 'USD' );
+		$product->set_regular_price( '60.00' );
+		$product->set_price( '60.00' );
+		$product->save();
+		$this->refresh( $account );
+
+		$this->assertSame( $before, $this->stored_item( $account, $link_id ) );
+		$this->assertSame( [], $this->pending( $account ) );
+		$this->assertStringContainsString( 'Курс валюты', $links->last_error( $link_id )['text'] );
+		$this->assertStringContainsString( 'price="49.16">price-only', $this->fetch( $account )[1] );
+	}
+
+	private function stored_item( Account $account, int $link_id ): array {
+		global $wpdb;
+
+		return $wpdb->get_row( $wpdb->prepare( 'SELECT id, article, item, price FROM %i WHERE account_id = %d AND link_id = %d', $this->schema->table_name( 'feed_items', $wpdb->prefix ), $account->id(), $link_id ), ARRAY_A );
 	}
 
 	private function links(): Wpdb_Link_Store {
@@ -985,6 +1049,35 @@ class FeedPublicationTest extends TestCase {
 		\ActionScheduler_QueueRunner::instance()->process_action( $id, 'AF1 test' );
 
 		return $store->get_status( $id );
+	}
+
+	private function build_without_product_reads( Account $account ): string {
+		$woocommerce = WC();
+		$factory     = $woocommerce->product_factory;
+		$spy         = new class( $factory ) extends \WC_Product_Factory {
+			public int $loads = 0;
+
+			private \WC_Product_Factory $original;
+
+			public function __construct( \WC_Product_Factory $original ) {
+				$this->original = $original;
+			}
+
+			public function get_product( $product_id = false, $deprecated = [] ) {
+				++$this->loads;
+				return $this->original->get_product( $product_id, $deprecated );
+			}
+		};
+
+		$woocommerce->product_factory = $spy;
+		try {
+			$status = $this->build( $account );
+		} finally {
+			$woocommerce->product_factory = $factory;
+		}
+
+		$this->assertSame( 0, $spy->loads, 'Document assembly only reads stored snapshots.' );
+		return $status;
 	}
 
 	private function status( Account $account ): array {

@@ -966,7 +966,8 @@ if ( ! class_exists( '\\Woodev\\Framework\\Marketplace\\Flow_Wiring' ) ) :
 				null,
 				new Wpdb_Task_Ledger( $this->db, $this->table( 'tasks' ), $this->table( 'task_items' ) ),
 				! $adapter->supports( Capability::NO_MIN_PRICE ),
-				[ $adapter, 'catalog_schema' ]
+				[ $adapter, 'catalog_schema' ],
+				$adapter instanceof Feed_Document
 			);
 		}
 
