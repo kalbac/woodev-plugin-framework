@@ -163,7 +163,7 @@ final class Mapping_List_Provider extends List_Provider {
 	 * «3 из 12» as a badge: orange with a «!» when a required attribute of the category is still empty, green otherwise. A mapping whose
 	 * category fields are not cached is a dash that says how to get them: the form loads them.
 	 *
-	 * @param array{filled:int,total:int,required_missing:int}|null $counts The mapping's counts; null when the fields are not cached.
+	 * @param array{filled:int,total:int,required_missing:int|null}|null $counts The mapping's counts; null when the fields are not cached.
 	 * @return array{label:string,tone:string,tooltip:string}
 	 */
 	private static function attributes_cell( ?array $counts ): array {
@@ -178,6 +178,14 @@ final class Mapping_List_Provider extends List_Provider {
 		/* translators: 1: attributes the mapping fills, 2: attributes its category has. */
 		$label   = sprintf( __( '%1$d из %2$d', 'woodev-plugin-framework' ), $counts['filled'], $counts['total'] );
 		$missing = $counts['required_missing'];
+
+		if ( null === $missing ) {
+			return [
+				'label'   => $label,
+				'tone'    => 'neutral',
+				'tooltip' => '',
+			];
+		}
 
 		if ( 0 === $missing ) {
 			return [

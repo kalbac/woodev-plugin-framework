@@ -234,7 +234,8 @@ final class Embedded_Screens {
 			null,
 			null,
 			$ledger,
-			! $adapter->supports( Capability::NO_MIN_PRICE )
+			! $adapter->supports( Capability::NO_MIN_PRICE ),
+			[ $adapter, 'catalog_schema' ]
 		);
 		$warehouses = new Warehouse_Options( new Wpdb_Catalog_Cache( $db, $table( 'catalog_cache' ) ) );
 		$validator  = new Export_Validator( $adapter->export_rules() );

@@ -24,6 +24,8 @@ defined( 'ABSPATH' ) || exit;
  * - `parent_product`: the parent of a variation (`parent_name`, description / weight / dimension fallbacks); absent = none.
  * - `unsupported_image_sources`: profile image-source values that name no image list; each is an error.
  * - `scope`: `Export_Validator::SCOPE_FULL` (default) or `SCOPE_MAPPING` (only the category and the field sources).
+ * - `field_rules`: optional normalized conditions from the category schema.
+ * - `field_states`: evaluated visibility and requiredness of the product's conditional fields.
  * - `fields`: `Field_Definition[]` of the mapped category; absent = unknown, which the full scope reports as an error.
  * - `remote_category_exists`: bool, whether the mapped category is still in the marketplace tree; absent = unknown, not checked.
  * - `dictionary_lookup`: `callable( Field_Definition, string $label ): ?string` turning a label into a dictionary value id from
@@ -125,11 +127,22 @@ final class Validation_Context {
 		return array_values(
 			array_filter(
 				(array) ( $this->data['fields'] ?? [] ),
-				static function ( $field ): bool {
-					return $field instanceof Field_Definition;
+				function ( $field ): bool {
+					return $field instanceof Field_Definition && ( $this->data['field_states'][ $field->id() ]['visible'] ?? true );
 				}
 			)
 		);
+	}
+
+	/**
+	 * Tells whether a visible field is required for this product.
+	 *
+	 * @since 2.1.57
+	 * @param Field_Definition $field Category field.
+	 * @return bool
+	 */
+	public function field_is_required( Field_Definition $field ): bool {
+		return $field->is_required() || ( $this->data['field_states'][ $field->id() ]['required'] ?? false );
 	}
 
 	/**

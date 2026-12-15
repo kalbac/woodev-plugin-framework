@@ -1,0 +1,389 @@
+{
+  "naushniki_strelkovye": {
+    "path": [
+      "Хобби и отдых",
+      "Спорт и отдых",
+      "Стрелковый спорт",
+      "Наушники"
+    ],
+    "fields": {
+      "Delivery": {
+        "field_type": "checkbox",
+        "required": false,
+        "required_by_dependency": false,
+        "values": [
+          "Выключена",
+          "ПВЗ",
+          "Курьер",
+          "Постамат",
+          "Свой курьер",
+          "Свой партнер СДЭК",
+          "Свой партнер Деловые Линии",
+          "Свой партнер ПЭК",
+          "Свой партнер Почта России",
+          "Самовывоз с онлайн-оплатой"
+        ]
+      },
+      "ReturnPolicy": {
+        "field_type": "select",
+        "required": false,
+        "required_by_dependency": false,
+        "dependencies": [
+          {
+            "action": "hidden",
+            "clause": "or",
+            "pairs": [
+              {
+                "clause": "empty",
+                "source_field_tag": "Delivery"
+              }
+            ]
+          },
+          {
+            "action": "visible",
+            "clause": "or",
+            "pairs": [
+              {
+                "clause": "value",
+                "source_field_tag": "Delivery",
+                "values": [
+                  "ПВЗ"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "DeliverySubsidy": {
+        "field_type": "input",
+        "required": false,
+        "required_by_dependency": false,
+        "dependencies": [
+          {
+            "action": "hidden",
+            "clause": "or",
+            "pairs": [
+              {
+                "clause": "empty",
+                "source_field_tag": "Delivery"
+              }
+            ]
+          },
+          {
+            "action": "visible",
+            "clause": "or",
+            "pairs": [
+              {
+                "clause": "value",
+                "source_field_tag": "Delivery",
+                "values": [
+                  "ПВЗ",
+                  "Постамат"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "WholesaleType": {
+        "field_type": "select",
+        "required": false,
+        "required_by_dependency": false
+      },
+      "WholesaleMinOrderType": {
+        "field_type": "select",
+        "required": false,
+        "required_by_dependency": true,
+        "dependencies": [
+          {
+            "action": "required",
+            "clause": "or",
+            "pairs": [
+              {
+                "clause": "value",
+                "source_field_tag": "WholesaleType",
+                "values": [
+                  "Да"
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "obuv_2304199": {
+    "path": [
+      "Животные",
+      "Товары для животных",
+      "Собаки и кошки",
+      "Для содержания и обустройства",
+      "Одежда и обувь",
+      "Обувь"
+    ],
+    "fields": {
+      "Delivery": {
+        "field_type": "checkbox",
+        "required": false,
+        "required_by_dependency": false,
+        "values": [
+          "Выключена",
+          "ПВЗ",
+          "Курьер",
+          "Постамат",
+          "Свой курьер",
+          "Свой партнер СДЭК",
+          "Свой партнер Деловые Линии",
+          "Свой партнер ПЭК",
+          "Свой партнер Почта России",
+          "Самовывоз с онлайн-оплатой"
+        ]
+      },
+      "ReturnPolicy": {
+        "field_type": "select",
+        "required": false,
+        "required_by_dependency": false,
+        "dependencies": [
+          {
+            "action": "hidden",
+            "clause": "or",
+            "pairs": [
+              {
+                "clause": "empty",
+                "source_field_tag": "Delivery"
+              }
+            ]
+          },
+          {
+            "action": "visible",
+            "clause": "or",
+            "pairs": [
+              {
+                "clause": "value",
+                "source_field_tag": "Delivery",
+                "values": [
+                  "ПВЗ"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "WholesalePackingCount": {
+        "field_type": "input",
+        "required": false,
+        "required_by_dependency": false
+      },
+      "WholesalePacking": {
+        "field_type": "select",
+        "required": false,
+        "required_by_dependency": true,
+        "dependencies": [
+          {
+            "action": "required",
+            "clause": "or",
+            "pairs": [
+              {
+                "clause": "filled",
+                "source_field_tag": "WholesalePackingCount"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "xolodilniki": {
+    "path": [
+      "Для дома и дачи",
+      "Бытовая техника",
+      "Для кухни",
+      "Холодильники и морозильные камеры",
+      "Холодильники"
+    ],
+    "fields": {
+      "Condition": {
+        "field_type": "select",
+        "required": true,
+        "required_by_dependency": false,
+        "values": [
+          "Новое",
+          "Б/у"
+        ]
+      },
+      "ProductSubType": {
+        "field_type": "select",
+        "required": false,
+        "required_by_dependency": false,
+        "values": [
+          "Отдельностоящий",
+          "Встраиваемый",
+          "Другой"
+        ]
+      },
+      "MultiItem": {
+        "field_type": "select",
+        "required": false,
+        "required_by_dependency": false,
+        "dependencies": [
+          {
+            "action": "visible",
+            "clause": "and",
+            "pairs": [
+              {
+                "clause": "value",
+                "source_field_tag": "Condition",
+                "values": [
+                  "Новое"
+                ]
+              },
+              {
+                "clause": "value",
+                "source_field_tag": "ProductSubType",
+                "values": [
+                  "Отдельностоящий"
+                ]
+              }
+            ]
+          }
+        ],
+        "values": [
+          "Да",
+          "Нет"
+        ]
+      },
+      "MultiName": {
+        "field_type": "input",
+        "required": false,
+        "required_by_dependency": false,
+        "dependencies": [
+          {
+            "action": "visible",
+            "clause": "or",
+            "pairs": [
+              {
+                "clause": "value",
+                "source_field_tag": "MultiItem",
+                "values": [
+                  "Да"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "Shelf": {
+        "field_type": "select",
+        "required": true,
+        "required_by_dependency": false,
+        "dependencies": [
+          {
+            "action": "visible",
+            "clause": "and",
+            "pairs": [
+              {
+                "clause": "value",
+                "source_field_tag": "Condition",
+                "values": [
+                  "Б/у"
+                ]
+              },
+              {
+                "clause": "value",
+                "source_field_tag": "ProductSubType",
+                "values": [
+                  "Отдельностоящий",
+                  "Встраиваемый"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "Delivery": {
+        "field_type": "checkbox",
+        "required": false,
+        "required_by_dependency": false,
+        "values": [
+          "Выключена",
+          "ПВЗ",
+          "Курьер",
+          "Постамат",
+          "Свой курьер",
+          "Свой партнер СДЭК",
+          "Свой партнер Деловые Линии",
+          "Свой партнер ПЭК",
+          "Свой партнер Почта России",
+          "Самовывоз с онлайн-оплатой"
+        ]
+      },
+      "ReturnPolicy": {
+        "field_type": "select",
+        "required": false,
+        "required_by_dependency": false,
+        "dependencies": [
+          {
+            "action": "hidden",
+            "clause": "or",
+            "pairs": [
+              {
+                "clause": "empty",
+                "source_field_tag": "Delivery"
+              }
+            ]
+          },
+          {
+            "action": "visible",
+            "clause": "or",
+            "pairs": [
+              {
+                "clause": "value",
+                "source_field_tag": "Delivery",
+                "values": [
+                  "ПВЗ"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "Model": {
+        "field_type": "select",
+        "required": false,
+        "required_by_dependency": false,
+        "dependencies": [
+          {
+            "action": "visible",
+            "clause": "and",
+            "pairs": [
+              {
+                "clause": "value",
+                "source_field_tag": "ProductSubType",
+                "values": [
+                  "Отдельностоящий"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "Color": {
+        "field_type": "select",
+        "required": false,
+        "required_by_dependency": false,
+        "dependencies": [
+          {
+            "action": "visible",
+            "clause": "or",
+            "pairs": [
+              {
+                "clause": "filled",
+                "source_field_tag": "Model"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  }
+}

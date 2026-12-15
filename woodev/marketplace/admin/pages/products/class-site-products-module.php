@@ -657,7 +657,8 @@ final class Site_Products_Module {
 			null,
 			null,
 			$ledger,
-			! $adapter->supports( Capability::NO_MIN_PRICE )
+			! $adapter->supports( Capability::NO_MIN_PRICE ),
+			[ $adapter, 'catalog_schema' ]
 		);
 	}
 

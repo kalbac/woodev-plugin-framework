@@ -18,6 +18,7 @@ to `api.avito.ru`.
 | [spec-input.md](spec-input.md) | Input pack for the specification (28.11.2026): what the framework already has per gap, the API facts per scope part, open questions |
 | [spec-draft.md](spec-draft.md) | Draft design by Sonnet — input for the specification, superseded by [the design](../../specs/2026-11-30-avito-plugin-design.md) |
 | [measurement.md](measurement.md) | Read-only probe of one owner profile (28.11.2026): per method status, what the answer says, whether missing access can be detected |
+| [m2-directory-evidence.md](m2-directory-evidence.md) | Measured category dependency fixtures for AF7 and the remaining Avito import questions |
 
 ## Verdict
 

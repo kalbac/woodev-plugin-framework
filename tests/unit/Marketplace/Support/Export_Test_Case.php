@@ -9,6 +9,7 @@ namespace Woodev\Tests\Unit\Marketplace\Support;
 
 use Brain\Monkey\Functions;
 use Woodev\Framework\Marketplace\Account\Account;
+use Woodev\Framework\Marketplace\Catalog\Catalog_Schema;
 use Woodev\Framework\Marketplace\Catalog\Export_Validator;
 use Woodev\Framework\Marketplace\Data\Link_Record;
 use Woodev\Framework\Marketplace\Data\Link_Report_Store;
@@ -317,9 +318,10 @@ abstract class Export_Test_Case extends Sync_Test_Case {
 	/**
 	 * Export inputs (and the price answers of the sync).
 	 *
+	 * @param Catalog_Schema|null $schema Optional schema for field rules.
 	 * @return Export_Context_Builder
 	 */
-	protected function contexts(): Export_Context_Builder {
+	protected function contexts( ?Catalog_Schema $schema = null ): Export_Context_Builder {
 		return new Export_Context_Builder(
 			new Link_Context_Resolver( $this->links(), $this->mappings() ),
 			$this->profiles(),
@@ -332,7 +334,11 @@ abstract class Export_Test_Case extends Sync_Test_Case {
 				return [ self::TERM ];
 			},
 			null,
-			$this->ledger()
+			$this->ledger(),
+			true,
+			null === $schema ? null : static function () use ( $schema ): Catalog_Schema {
+				return $schema;
+			}
 		);
 	}
 

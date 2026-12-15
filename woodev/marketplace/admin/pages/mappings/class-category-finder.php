@@ -9,6 +9,7 @@ namespace Woodev\Framework\Marketplace\Admin\Pages\Mappings;
 
 use Woodev\Framework\Marketplace\Catalog\Cached_Catalog_Fields;
 use Woodev\Framework\Marketplace\Catalog\Catalog_Schema;
+use Woodev\Framework\Marketplace\Catalog\Conditional_Catalog_Schema;
 use Woodev\Framework\Marketplace\Catalog\Field_Definition;
 
 defined( 'ABSPATH' ) || exit;
@@ -30,6 +31,8 @@ defined( 'ABSPATH' ) || exit;
  * whether `categories()` reads a cache is the adapter's business.
  *
  * @since 2.1.0
+ *
+ * @phpstan-import-type Catalog_Rules from Conditional_Catalog_Schema
  */
 final class Category_Finder {
 	/**
@@ -175,6 +178,17 @@ final class Category_Finder {
 	 */
 	public function fields( array $identity ): array {
 		return $this->schema->fields( $identity );
+	}
+
+	/**
+	 * Reads rules when the schema opts in to conditional category fields.
+	 *
+	 * @since 2.1.57
+	 * @param array<string,mixed> $identity Category identity.
+	 * @return Catalog_Rules
+	 */
+	public function field_rules( array $identity ): array {
+		return $this->schema instanceof Conditional_Catalog_Schema ? $this->schema->field_rules( $identity ) : [];
 	}
 
 	/**

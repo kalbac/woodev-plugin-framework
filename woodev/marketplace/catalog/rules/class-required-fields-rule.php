@@ -74,7 +74,7 @@ final class Required_Fields_Rule implements Validation_Rule {
 		}
 
 		foreach ( $context->fields() as $field ) {
-			if ( ! $field->is_required() ) {
+			if ( ! $context->field_is_required( $field ) ) {
 				continue;
 			}
 

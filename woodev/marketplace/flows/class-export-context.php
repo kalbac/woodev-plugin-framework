@@ -7,6 +7,7 @@
 
 namespace Woodev\Framework\Marketplace\Flows;
 
+use Woodev\Framework\Marketplace\Catalog\Field_Conditions;
 use Woodev\Framework\Marketplace\Catalog\Mapping;
 use Woodev\Framework\Marketplace\Catalog\Profile;
 use Woodev\Framework\Marketplace\Catalog\Validation_Context;
@@ -67,6 +68,22 @@ final class Export_Context {
 	 * @param array<string,mixed>                          $context   Raw validator context.
 	 */
 	public function __construct( \WC_Product $product, Mapping $mapping, array $overrides, Profile $profile, array $context ) {
+		if ( ! empty( $context['field_rules'] ) ) {
+			$parent                  = ( new Validation_Context( $context ) )->parent_product();
+			$context['field_states'] = Field_Conditions::for_product( $context['field_rules'], $mapping, $product, $parent, $overrides );
+			$hidden                  = array_filter(
+				$context['field_states'],
+				static function ( array $state ): bool {
+					return ! $state['visible'];
+				}
+			);
+
+			if ( [] !== $hidden ) {
+				$mapping   = new Mapping( $mapping->id(), $mapping->remote_category(), $mapping->profile_id(), array_diff_key( $mapping->sources(), $hidden ) );
+				$overrides = array_diff_key( $overrides, $hidden );
+			}
+		}
+
 		$this->product   = $product;
 		$this->mapping   = $mapping;
 		$this->overrides = $overrides;

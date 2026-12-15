@@ -9,6 +9,8 @@ namespace Woodev\Framework\Marketplace\Flows;
 
 use Woodev\Framework\Marketplace\Account\Account;
 use Woodev\Framework\Marketplace\Catalog\Article_Policy;
+use Woodev\Framework\Marketplace\Catalog\Catalog_Schema;
+use Woodev\Framework\Marketplace\Catalog\Conditional_Catalog_Schema;
 use Woodev\Framework\Marketplace\Catalog\Dictionary_Label_Lookup;
 use Woodev\Framework\Marketplace\Catalog\Mapping;
 use Woodev\Framework\Marketplace\Catalog\Profile;
@@ -117,6 +119,13 @@ final class Export_Context_Builder implements Price_Context {
 	private $has_min_price;
 
 	/**
+	 * Category schema used to read opt-in rules from the local catalog.
+	 *
+	 * @var (callable():Catalog_Schema)|null
+	 */
+	private $catalog_schema;
+
+	/**
 	 * Creates the builder.
 	 *
 	 * @since 2.1.0
@@ -133,8 +142,10 @@ final class Export_Context_Builder implements Price_Context {
 	 * @param callable|null         $load           `function ( int $id ): ?\WC_Product`; `wc_get_product()` when null.
 	 * @param Task_Ledger|null      $ledger         Task ledger; without it only the link row decides whether the article is frozen.
 	 * @param bool                  $has_min_price  Whether the marketplace uses a minimum price floor.
+	 * @param callable|null         $catalog_schema Provides the category schema for conditional fields.
+	 * @phpstan-param (callable():Catalog_Schema)|null $catalog_schema
 	 */
-	public function __construct( Link_Context_Resolver $resolver, Wpdb_Profile_Store $profiles, Wpdb_Link_Store $links, Export_Facts $facts, Article_Policy $article_policy, Pinned_Offer_Id $pinned, ?Price_Source $price_source = null, ?callable $term_ids = null, ?callable $load = null, ?Task_Ledger $ledger = null, bool $has_min_price = true ) {
+	public function __construct( Link_Context_Resolver $resolver, Wpdb_Profile_Store $profiles, Wpdb_Link_Store $links, Export_Facts $facts, Article_Policy $article_policy, Pinned_Offer_Id $pinned, ?Price_Source $price_source = null, ?callable $term_ids = null, ?callable $load = null, ?Task_Ledger $ledger = null, bool $has_min_price = true, ?callable $catalog_schema = null ) {
 		$this->resolver       = $resolver;
 		$this->profiles       = $profiles;
 		$this->links          = $links;
@@ -145,6 +156,7 @@ final class Export_Context_Builder implements Price_Context {
 		$this->term_ids       = $term_ids ?? [ Category_Ancestry::class, 'for_product' ];
 		$this->ledger         = $ledger;
 		$this->has_min_price  = $has_min_price;
+		$this->catalog_schema = $catalog_schema;
 		$this->load           = $load ?? static function ( int $id ): ?\WC_Product {
 			$product = wc_get_product( $id );
 
@@ -178,6 +190,14 @@ final class Export_Context_Builder implements Price_Context {
 			],
 			$this->price_facts( $account, $profile, $link, $product )
 		);
+
+		if ( null !== $this->catalog_schema && $mapping->has_category() ) {
+			$schema = ( $this->catalog_schema )();
+
+			if ( $schema instanceof Conditional_Catalog_Schema ) {
+				$facts['field_rules'] = $schema->field_rules( $mapping->remote_category() );
+			}
+		}
 
 		return new Export_Context(
 			$product,

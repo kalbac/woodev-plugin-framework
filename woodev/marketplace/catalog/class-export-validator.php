@@ -79,6 +79,11 @@ final class Export_Validator {
 	 * @return Validation_Report
 	 */
 	public function validate( \WC_Product $product, Mapping $mapping, Profile $profile, array $context ): Validation_Report {
+		if ( ! isset( $context['field_states'] ) && ! empty( $context['field_rules'] ) ) {
+			$parent                  = ( new Validation_Context( $context ) )->parent_product();
+			$context['field_states'] = Field_Conditions::for_product( $context['field_rules'], $mapping, $product, $parent );
+		}
+
 		$context = new Validation_Context( $context );
 		$report  = new Validation_Report();
 
