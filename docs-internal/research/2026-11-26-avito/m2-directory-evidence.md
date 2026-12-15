@@ -21,6 +21,10 @@ The [sanitized fixture](m2-directory-fields.json) records selected fields from t
 directory responses. It keeps the dependency groups and relevant inline value labels.
 It omits unrelated fields, dictionaries, and the rest of each response.
 
+Decoded response byte counts and per-request timings were not retained, so the largest field
+response by decoded size cannot be identified. During the next already authorized read, record
+both metrics for the tree GET and every sampled field GET.
+
 | D4 category | Leaf | Measured dependency |
 |---|---|---|
 | Sporting headphones | `naushniki_strelkovye` | `WholesaleMinOrderType` becomes required when `WholesaleType` is «Да». `DeliverySubsidy` is visible for «ПВЗ» or «Постамат». |
