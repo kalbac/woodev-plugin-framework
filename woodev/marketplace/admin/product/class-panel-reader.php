@@ -25,6 +25,8 @@ use Woodev\Framework\Marketplace\Diagnostics\Why_Not_Syncing;
 use Woodev\Framework\Marketplace\Flows\Export_Context_Builder;
 use Woodev\Framework\Marketplace\Flows\Export_Facts;
 use Woodev\Framework\Marketplace\Jobs\License_Gate;
+use Woodev\Framework\Marketplace\Settings\Catalog_Value_Fields;
+use Woodev\Framework\Marketplace\Settings\Catalog_Value_Settings;
 use Woodev\Framework\Marketplace\Settings\Warehouse_Options;
 use Woodev\Framework\Marketplace\Stock\Sync_State_Store;
 use Woodev\Framework\Marketplace\Sync\Stock_Model;
@@ -169,31 +171,40 @@ final class Panel_Reader {
 	private $model;
 
 	/**
+	 * Catalog fields declared by the adapter.
+	 *
+	 * @var Catalog_Value_Fields
+	 */
+	private $catalog_values;
+
+	/**
 	 * Creates the reader.
 	 *
 	 * @since 2.1.2
 	 *
-	 * @param Wpdb_Link_Store        $links          Links.
-	 * @param Export_Context_Builder $contexts       Export inputs.
-	 * @param Export_Facts           $facts          The marketplace's facts about a product.
-	 * @param Export_Validator       $validator      Validator over the adapter's rules.
-	 * @param Wpdb_Mapping_Store     $mappings       Mappings.
-	 * @param Warehouse_Options      $warehouses     Warehouses.
-	 * @param Sync_State_Store       $sync_state     Intents and readbacks.
-	 * @param Wpdb_Account_Store     $accounts       Accounts.
-	 * @param License_Gate           $license        Licence.
-	 * @param Logging                $logging        «Логирование».
-	 * @param Pinned_Offer_Id        $pinned         The chosen articles.
-	 * @param Article_Policy         $article_policy The marketplace's article rules.
-	 * @param Product_Tab_Facts      $tab_facts      The marketplace-specific answers of the tab.
-	 * @param callable|null          $clock          `function (): int`; the system clock when null.
-	 * @param bool                   $renames_articles Whether the adapter changes the article of a sent card ({@see \Woodev\Framework\Marketplace\Flows\Offer_Id_Renamer}).
-	 * @param Article_Display|null   $articles       How an article is shown; as it is when null.
-	 * @param Link_Notes|null        $notes          What the plugin says about a link, shown at the product.
-	 * @param Stock_Model|null       $model          How the marketplace holds stock ({@see Stock_Model::of()}); warehouses when null. Added in 2.1.36.
+	 * @param Wpdb_Link_Store             $links          Links.
+	 * @param Export_Context_Builder      $contexts       Export inputs.
+	 * @param Export_Facts                $facts          The marketplace's facts about a product.
+	 * @param Export_Validator            $validator      Validator over the adapter's rules.
+	 * @param Wpdb_Mapping_Store          $mappings       Mappings.
+	 * @param Warehouse_Options           $warehouses     Warehouses.
+	 * @param Sync_State_Store            $sync_state     Intents and readbacks.
+	 * @param Wpdb_Account_Store          $accounts       Accounts.
+	 * @param License_Gate                $license        Licence.
+	 * @param Logging                     $logging        «Логирование».
+	 * @param Pinned_Offer_Id             $pinned         The chosen articles.
+	 * @param Article_Policy              $article_policy The marketplace's article rules.
+	 * @param Product_Tab_Facts           $tab_facts      The marketplace-specific answers of the tab.
+	 * @param callable|null               $clock          `function (): int`; the system clock when null.
+	 * @param bool                        $renames_articles Whether the adapter changes the article of a sent card ({@see \Woodev\Framework\Marketplace\Flows\Offer_Id_Renamer}).
+	 * @param Article_Display|null        $articles       How an article is shown; as it is when null.
+	 * @param Link_Notes|null             $notes          What the plugin says about a link, shown at the product.
+	 * @param Stock_Model|null            $model          How the marketplace holds stock ({@see Stock_Model::of()}); warehouses when null. Added in 2.1.36.
+	 * @param Catalog_Value_Settings|null $adapter Adapter opt-in (since 2.1.57).
 	 */
-	public function __construct( Wpdb_Link_Store $links, Export_Context_Builder $contexts, Export_Facts $facts, Export_Validator $validator, Wpdb_Mapping_Store $mappings, Warehouse_Options $warehouses, Sync_State_Store $sync_state, Wpdb_Account_Store $accounts, License_Gate $license, Logging $logging, Pinned_Offer_Id $pinned, Article_Policy $article_policy, Product_Tab_Facts $tab_facts, ?callable $clock = null, bool $renames_articles = false, ?Article_Display $articles = null, ?Link_Notes $notes = null, ?Stock_Model $model = null ) {
+	public function __construct( Wpdb_Link_Store $links, Export_Context_Builder $contexts, Export_Facts $facts, Export_Validator $validator, Wpdb_Mapping_Store $mappings, Warehouse_Options $warehouses, Sync_State_Store $sync_state, Wpdb_Account_Store $accounts, License_Gate $license, Logging $logging, Pinned_Offer_Id $pinned, Article_Policy $article_policy, Product_Tab_Facts $tab_facts, ?callable $clock = null, bool $renames_articles = false, ?Article_Display $articles = null, ?Link_Notes $notes = null, ?Stock_Model $model = null, ?Catalog_Value_Settings $adapter = null ) {
 		$this->model    = $model ?? new Stock_Model();
+		$this->catalog_values = new Catalog_Value_Fields( $adapter );
 		$this->notes    = $notes;
 		$this->articles = $articles ?? new Article_Display();
 		$this->links          = $links;
@@ -257,6 +268,7 @@ final class Panel_Reader {
 			'warehouse'   => $this->warehouse( $account, $shown ),
 			'price'       => $this->price( $account, $product, $shown ),
 			'mapping'     => $this->mapping( $account, $product, $shown ),
+			'catalog_values' => $this->catalog_values( $shown ),
 			'sync_facts'  => $overview,
 			'reasons'     => $this->reasons( $account, $record, $overview ),
 			'can_detach'  => null !== $record && Link_Record::STATE_UNLINKED !== $state,
@@ -304,6 +316,7 @@ final class Panel_Reader {
 			'product_id'  => (int) $product->get_id(),
 			'account'     => $account,
 			'mapping'     => $this->mapping( $account, $product, $parent_row ),
+			'catalog_values' => $this->catalog_values( $parent_row ),
 			'counts'      => $this->state_counts( $records ),
 			'rows'        => $this->variation_rows( $account, $children, $records, $overview ),
 			'any_created' => $this->any_in_state(
@@ -320,6 +333,28 @@ final class Panel_Reader {
 			),
 			'any_unsent'  => $this->any_variation_without_card( $records ),
 		];
+	}
+
+	/**
+	 * Reads the product's own values for the account block.
+	 *
+	 * @param Link_Record $row Link row.
+	 * @return array<int,array{field:\Woodev\Framework\Marketplace\Settings\Extension_Field,own:bool,value:string|bool|string[]}>
+	 */
+	private function catalog_values( Link_Record $row ): array {
+		$values    = [];
+		$overrides = (array) $row->attribute_overrides();
+
+		foreach ( $this->catalog_values->fields() as $attribute => $field ) {
+			$own      = array_key_exists( $attribute, $overrides );
+			$values[] = [
+				'field' => $field,
+				'own'   => $own,
+				'value' => $own ? Catalog_Value_Fields::form_value( $field, (array) $overrides[ $attribute ] ) : $field->default(),
+			];
+		}
+
+		return $values;
 	}
 
 	/**

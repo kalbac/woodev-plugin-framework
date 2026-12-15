@@ -14,6 +14,8 @@ use Woodev\Framework\Marketplace\Admin\Shared\Detach_Warning_Text;
 use Woodev\Framework\Marketplace\Admin\Shared\Link_Note;
 use Woodev\Framework\Marketplace\Price\Price_Override;
 
+use Woodev\Framework\Marketplace\Settings\Extension_Field;
+
 defined( 'ABSPATH' ) || exit;
 
 /**
@@ -181,6 +183,7 @@ final class Panel_View {
 			$this->link_note( $block );
 			$this->identifiers( $block, $base, $id );
 			$this->settings_fields( $block, $base, $id, false );
+			$this->catalog_values( $block, $base, $id );
 			$this->variation_buttons( $block, $screen );
 			echo '</div>';
 		}
@@ -270,6 +273,65 @@ final class Panel_View {
 	}
 
 	/**
+	 * Prints catalog overrides using the same rows as the existing product controls.
+	 *
+	 * @param array<string,mixed> $block Account block.
+	 * @param string              $base  Form field prefix.
+	 * @param string              $id    Input ID prefix.
+	 * @return void
+	 */
+	private function catalog_values( array $block, string $base, string $id ): void {
+		$values = $block['catalog_values'] ?? [];
+		if ( [] === $values ) {
+			return;
+		}
+
+		echo '<h4 class="woodev-mp-block__title">' . esc_html__( 'Значения полей товаров', 'woodev-plugin-framework' ) . '</h4>';
+
+		foreach ( $values as $entry ) {
+			$field   = $entry['field'];
+			$name    = $base . '[catalog_values][' . $field->id() . ']';
+			$target  = $id . 'catalog_value_' . $field->id();
+			$input   = $this->catalog_input( $field, $name . '[value]', $target, $entry['value'], $entry['own'] );
+			$own     = $this->checkbox( $name . '[own]', $target . '_own', $entry['own'], __( 'Своё значение', 'woodev-plugin-framework' ) );
+
+			$this->row( $target, $field->label(), '<span class="woodev-mp-catalog-value">' . $input . $own . '</span>', $field->tooltip() );
+		}
+	}
+
+	/**
+	 * Builds an escaped catalog value control, retaining stored options the adapter no longer offers.
+	 *
+	 * @param Extension_Field      $field  Field declaration.
+	 * @param string               $name   Form name.
+	 * @param string               $id     Input ID.
+	 * @param string|bool|string[] $value Stored value.
+	 * @param bool                 $own   Whether the value is overridden.
+	 * @return string
+	 */
+	private function catalog_input( Extension_Field $field, string $name, string $id, $value, bool $own ): string {
+		$disabled = $own ? '' : ' disabled';
+
+		if ( Extension_Field::TYPE_TEXT === $field->type() ) {
+			return sprintf( '<input class="short" type="text" name="%s" id="%s" value="%s"%s />', esc_attr( $name ), esc_attr( $id ), esc_attr( (string) $value ), $disabled );
+		}
+
+		$multi   = Extension_Field::TYPE_MULTISELECT === $field->type();
+		$values  = (array) $value;
+		$choices = $field->options();
+		foreach ( $values as $stored ) {
+			$choices[ (string) $stored ] = $choices[ (string) $stored ] ?? (string) $stored;
+		}
+		$options = '';
+
+		foreach ( $choices as $key => $label ) {
+			$options .= sprintf( '<option value="%s"%s>%s</option>', esc_attr( (string) $key ), selected( in_array( (string) $key, $values, true ), true, false ), esc_html( $label ) );
+		}
+
+		return sprintf( '<select class="select short woodev-mp-wide" name="%s" id="%s"%s%s>%s</select>', esc_attr( $name . ( $multi ? '[]' : '' ) ), esc_attr( $id ), $disabled, $multi ? ' multiple' : '', $options );
+	}
+
+	/**
 	 * Prints one account's block: the title with the state badge, the «?», then the fields.
 	 *
 	 * @param array<string,mixed> $block   Block of {@see Panel_Reader}.
@@ -294,6 +356,7 @@ final class Panel_View {
 			$this->link_note( $block );
 			$this->identifiers( $block, $base, $id );
 			$this->settings_fields( $block, $base, $id, true, $screen );
+			$this->catalog_values( $block, $base, $id );
 			$this->buttons( $block, $screen );
 		}
 
@@ -368,6 +431,7 @@ final class Panel_View {
 		echo '<p class="form-field woodev-mp-intro"><span class="woodev-mp-note">' . esc_html__( 'Остатки, цены и проверка — у каждого варианта, во вкладке «Вариации».', 'woodev-plugin-framework' ) . '</span></p>';
 
 		$this->mapping_field( $block['mapping'], $base, $id, $screen );
+		$this->catalog_values( $block, $base, $id );
 		$this->buttons( $block, $screen );
 		$this->variation_table( $block, $screen, null !== $shared_note );
 	}

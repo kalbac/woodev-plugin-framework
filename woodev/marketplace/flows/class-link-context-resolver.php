@@ -7,21 +7,25 @@
 
 namespace Woodev\Framework\Marketplace\Flows;
 
+use Woodev\Framework\Marketplace\Account\Account;
 use Woodev\Framework\Marketplace\Catalog\Mapping;
 use Woodev\Framework\Marketplace\Catalog\Source;
 use Woodev\Framework\Marketplace\Data\Link_Record;
 use Woodev\Framework\Marketplace\Data\Wpdb_Link_Store;
 use Woodev\Framework\Marketplace\Data\Wpdb_Mapping_Store;
+use Woodev\Framework\Marketplace\Settings\Catalog_Value_Fields;
+use Woodev\Framework\Marketplace\Settings\Catalog_Value_Settings;
 
 defined( 'ABSPATH' ) || exit;
 
 /**
  * What the validator and the card builder need to know about one product: its remote category, and the value of each
- * attribute. Three layers decide, most specific first (`attribute_overrides`):
+ * attribute. Four layers decide, most specific first (`attribute_overrides`):
  *
  * 1. the product's own link row (a variation's own overrides),
  * 2. its parent row (a variable product's overrides),
  * 3. the mapping: the link's explicit `mapping_id`, else the parent row's, else the mapping of the product's categories.
+ * 4. the account defaults declared by an opt-in adapter.
  *
  * The result is an **effective mapping**: the mapping's own sources with each override laid over them as a fixed source. A product
  * migrated with a category, type and attribute values and no mapping instance therefore validates and builds from its
@@ -45,16 +49,61 @@ final class Link_Context_Resolver {
 	private $mappings;
 
 	/**
+	 * Catalog fields supplied by the adapter.
+	 *
+	 * @var Catalog_Value_Fields
+	 */
+	private $fields;
+
+	/**
 	 * Creates the resolver.
 	 *
 	 * @since 2.1.0
 	 *
-	 * @param Wpdb_Link_Store    $links    Links.
-	 * @param Wpdb_Mapping_Store $mappings Mappings.
+	 * @param Wpdb_Link_Store             $links    Links.
+	 * @param Wpdb_Mapping_Store          $mappings Mappings.
+	 * @param Catalog_Value_Settings|null $adapter Adapter opt-in (since 2.1.57).
 	 */
-	public function __construct( Wpdb_Link_Store $links, Wpdb_Mapping_Store $mappings ) {
+	public function __construct( Wpdb_Link_Store $links, Wpdb_Mapping_Store $mappings, ?Catalog_Value_Settings $adapter = null ) {
 		$this->links    = $links;
 		$this->mappings = $mappings;
+		$this->fields   = new Catalog_Value_Fields( $adapter );
+	}
+
+	/**
+	 * Resolves the mapping and all override entries from the same link rows.
+	 *
+	 * @since 2.1.57
+	 * @param Account $account       Account.
+	 * @param int     $wc_product_id  Product or variation ID.
+	 * @param int[]   $term_ids       Category term IDs, closest first.
+	 * @param int     $wc_parent_id   WooCommerce parent ID when known.
+	 * @return array{Mapping|null,array<string,array<int,array<string,mixed>>>}
+	 */
+	public function resolve( Account $account, int $wc_product_id, array $term_ids, int $wc_parent_id = 0 ): array {
+		list( $own, $parent_row ) = $this->rows( $account->id(), $wc_product_id, $wc_parent_id );
+		$base      = $this->base_mapping( $own, $parent_row, $term_ids );
+		$overrides = $this->override_layers( $own, $parent_row );
+
+		if ( null === $base ) {
+			return [ null, $overrides ];
+		}
+
+		$sources = $base->sources();
+		$saved   = (array) $account->setting( Catalog_Value_Fields::ACCOUNT_KEY, [] );
+
+		foreach ( $this->fields->fields() as $attribute => $field ) {
+			if ( array_key_exists( $attribute, $overrides ) || array_key_exists( $attribute, $sources ) ) {
+				continue;
+			}
+
+			$value = Catalog_Value_Fields::account_value( $account, $field );
+			if ( $field->accepts( $saved[ $field->id() ] ?? null ) || ( '' !== $value && [] !== $value ) ) {
+				$overrides[ (string) $attribute ] = Catalog_Value_Fields::entries( $value );
+			}
+		}
+
+		return [ self::apply_overrides( $base, $overrides ), $overrides ];
 	}
 
 	/**
@@ -87,10 +136,23 @@ final class Link_Context_Resolver {
 	 * @return Mapping|null Null when no layer names a mapping.
 	 */
 	public function mapping_of_rows( ?Link_Record $own, ?Link_Record $parent_row, array $term_ids ): ?Mapping {
-		$mapping_id = $this->mapping_id_of_rows( $own, $parent_row, $term_ids );
-		$base       = null === $mapping_id ? null : $this->mappings->get( $mapping_id );
+		$base = $this->base_mapping( $own, $parent_row, $term_ids );
 
 		return null === $base ? null : $this->with_overrides( $base, $own, $parent_row );
+	}
+
+	/**
+	 * Reads the selected mapping before any values are overlaid.
+	 *
+	 * @param Link_Record|null $own Product row.
+	 * @param Link_Record|null $parent_row Parent row.
+	 * @param int[]            $term_ids Category term IDs.
+	 * @return Mapping|null
+	 */
+	private function base_mapping( ?Link_Record $own, ?Link_Record $parent_row, array $term_ids ): ?Mapping {
+		$mapping_id = $this->mapping_id_of_rows( $own, $parent_row, $term_ids );
+
+		return null === $mapping_id ? null : $this->mappings->get( $mapping_id );
 	}
 
 	/**
@@ -133,10 +195,21 @@ final class Link_Context_Resolver {
 	 * @return Mapping
 	 */
 	public function with_overrides( Mapping $base, ?Link_Record $own, ?Link_Record $parent_row ): Mapping {
+		return self::apply_overrides( $base, $this->override_layers( $own, $parent_row ) );
+	}
+
+	/**
+	 * Overlays fixed values while keeping the mapping's category and profile.
+	 *
+	 * @param Mapping                                      $base Chosen mapping.
+	 * @param array<string,array<int,array<string,mixed>>> $overrides Override entries.
+	 * @return Mapping
+	 */
+	private static function apply_overrides( Mapping $base, array $overrides ): Mapping {
 		$sources = $base->sources();
 
-		foreach ( $this->override_layers( $own, $parent_row ) as $attribute_id => $entries ) {
-			$sources[ (string) $attribute_id ] = $this->fixed_source( $entries );
+		foreach ( $overrides as $attribute_id => $entries ) {
+			$sources[ (string) $attribute_id ] = self::fixed_source( $entries );
 		}
 
 		return new Mapping( $base->id(), $base->remote_category(), $base->profile_id(), $sources );
@@ -185,7 +258,12 @@ final class Link_Context_Resolver {
 	 */
 	private function rows( int $account_id, int $wc_product_id, int $wc_parent_id = 0 ): array {
 		$own        = $this->links->find( $account_id, $wc_product_id );
-		$parent_id  = null !== $own ? $own->wc_parent_id() : $wc_parent_id;
+		$parent_id = null !== $own ? $own->wc_parent_id() : $wc_parent_id;
+
+		if ( 0 === $parent_id && [] !== $this->fields->fields() ) {
+			$parent_id = $wc_parent_id;
+		}
+
 		$parent_row = $parent_id > 0 ? $this->links->find( $account_id, $parent_id ) : null;
 
 		return [ $own, $parent_row ];
@@ -216,7 +294,7 @@ final class Link_Context_Resolver {
 	 * @param array<int,array<string,mixed>> $entries Override entries.
 	 * @return Source
 	 */
-	private function fixed_source( array $entries ): Source {
+	private static function fixed_source( array $entries ): Source {
 		$first         = (array) reset( $entries );
 		$dictionary_id = isset( $first['dictionary_value_id'] ) && 0 !== (int) $first['dictionary_value_id'] ? (string) $first['dictionary_value_id'] : null;
 

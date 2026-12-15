@@ -30,6 +30,7 @@ use Woodev\Framework\Marketplace\Data\Wpdb_Profile_Store;
 use Woodev\Framework\Marketplace\Flows\Export_Context_Builder;
 use Woodev\Framework\Marketplace\Flows\Export_Service;
 use Woodev\Framework\Marketplace\Flows\Link_Context_Resolver;
+use Woodev\Framework\Marketplace\Settings\Catalog_Value_Settings;
 use Woodev\Framework\Marketplace\Flows\Link_Detacher;
 use Woodev\Framework\Marketplace\Flows\Offer_Id_Renamer;
 use Woodev\Framework\Marketplace\Flows\Offer_Id_Renames;
@@ -223,8 +224,9 @@ final class Embedded_Screens {
 		$ledger     = new Wpdb_Task_Ledger( $db, $table( 'tasks' ), $table( 'task_items' ) );
 		$mappings   = new Wpdb_Mapping_Store( $db, $table( 'mappings' ), $table( 'mapping_terms' ) );
 		$pinned     = new Pinned_Offer_Id( $adapter->id(), $adapter->article_policy() );
+		$catalog_values = $adapter instanceof Catalog_Value_Settings ? $adapter : null;
 		$contexts   = new Export_Context_Builder(
-			new Link_Context_Resolver( $links, $mappings ),
+			new Link_Context_Resolver( $links, $mappings, $catalog_values ),
 			new Wpdb_Profile_Store( $db, $table( 'profiles' ), Wpdb_Profile_Store::price_changed_action( $adapter->id() ) ),
 			$links,
 			$adapter->export_facts(),
@@ -277,10 +279,10 @@ final class Embedded_Screens {
 			$guard,
 			$accounts,
 			$links,
-			new Panel_Reader( $links, $contexts, $adapter->export_facts(), $validator, $mappings, $warehouses, $store, $accounts, $license, Logging::for_plugin( $plugin ), $pinned, $adapter->article_policy(), $facts, null, null !== $renames, new Article_Display( $adapter instanceof Sellable_Units ? $adapter : null, new Wpdb_Card_Store( $db, $table( 'cards' ), $table( 'links' ), Uninstaller::option_prefix( $plugin->get_id() ) ) ), $adapter instanceof Link_Notes ? $adapter : null, $model ),
+			new Panel_Reader( $links, $contexts, $adapter->export_facts(), $validator, $mappings, $warehouses, $store, $accounts, $license, Logging::for_plugin( $plugin ), $pinned, $adapter->article_policy(), $facts, null, null !== $renames, new Article_Display( $adapter instanceof Sellable_Units ? $adapter : null, new Wpdb_Card_Store( $db, $table( 'cards' ), $table( 'links' ), Uninstaller::option_prefix( $plugin->get_id() ) ) ), $adapter instanceof Link_Notes ? $adapter : null, $model, $catalog_values ),
 			new Panel_View( $names, $facts->supports_oversize(), null !== $adapter->price_pusher(), null !== $renames, $read_only_article, $model->has_warehouses(), Detach_Warning_Text::own( $adapter ), ! $adapter->supports( Capability::NO_MIN_PRICE ) ),
-			new Link_Settings_Writer( $links, $intents, $mappings, $warehouses, $stock, $pinned, $renames, '' !== $read_only_article ),
-			new Link_Form_Input( $pinned, ! $adapter->supports( Capability::NO_MIN_PRICE ) ),
+			new Link_Settings_Writer( $links, $intents, $mappings, $warehouses, $stock, $pinned, $renames, '' !== $read_only_article, $catalog_values ),
+			new Link_Form_Input( $pinned, ! $adapter->supports( Capability::NO_MIN_PRICE ), $catalog_values ),
 			new Export_Service( $links, $contexts, new Export_Scheduler( $job_names ), $adapter->export_facts(), $validator ),
 			new Link_Scheduler( $job_names ),
 			$license,

@@ -58,6 +58,7 @@ use Woodev\Framework\Marketplace\Flows\Label_Download;
 use Woodev\Framework\Marketplace\Flows\Legacy_Order_Lines;
 use Woodev\Framework\Marketplace\Flows\Label_Service;
 use Woodev\Framework\Marketplace\Flows\Link_Context_Resolver;
+use Woodev\Framework\Marketplace\Settings\Catalog_Value_Settings;
 use Woodev\Framework\Marketplace\Flows\Offer_Id_Renamer;
 use Woodev\Framework\Marketplace\Flows\Offer_Id_Renames;
 use Woodev\Framework\Marketplace\Flows\Link_Detacher;
@@ -948,7 +949,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Marketplace\\Flow_Wiring' ) ) :
 			$adapter = $this->adapter;
 
 			return new Export_Context_Builder(
-				new Link_Context_Resolver( $this->links, new Wpdb_Mapping_Store( $this->db, $this->table( 'mappings' ), $this->table( 'mapping_terms' ) ) ),
+				new Link_Context_Resolver( $this->links, new Wpdb_Mapping_Store( $this->db, $this->table( 'mappings' ), $this->table( 'mapping_terms' ) ), $adapter instanceof Catalog_Value_Settings ? $adapter : null ),
 				new Wpdb_Profile_Store( $this->db, $this->table( 'profiles' ), Wpdb_Profile_Store::price_changed_action( $adapter->id() ) ),
 				$this->links,
 				$adapter->export_facts(),

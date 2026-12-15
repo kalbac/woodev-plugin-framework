@@ -35,6 +35,7 @@ use Woodev\Framework\Marketplace\Flows\Export_Grouping;
 use Woodev\Framework\Marketplace\Flows\Export_Service;
 use Woodev\Framework\Marketplace\Flows\Group_Assembler;
 use Woodev\Framework\Marketplace\Flows\Link_Context_Resolver;
+use Woodev\Framework\Marketplace\Settings\Catalog_Value_Settings;
 use Woodev\Framework\Marketplace\Flows\Link_Detacher;
 use Woodev\Framework\Marketplace\Flows\Product_Id_Matching;
 use Woodev\Framework\Marketplace\Flows\Product_Writer;
@@ -647,7 +648,7 @@ final class Site_Products_Module {
 		$mappings = new Wpdb_Mapping_Store( $db, $table( 'mappings' ), $table( 'mapping_terms' ) );
 
 		return new Export_Context_Builder(
-			new Link_Context_Resolver( $links, $mappings ),
+			new Link_Context_Resolver( $links, $mappings, $adapter instanceof Catalog_Value_Settings ? $adapter : null ),
 			new Wpdb_Profile_Store( $db, $table( 'profiles' ), Wpdb_Profile_Store::price_changed_action( $adapter->id() ) ),
 			$links,
 			$adapter->export_facts(),

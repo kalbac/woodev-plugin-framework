@@ -175,7 +175,13 @@ final class Export_Context_Builder implements Price_Context {
 	 * @return Export_Context
 	 */
 	public function build( Account $account, \WC_Product $product, ?Link_Record $link ): Export_Context {
-		$mapping = $this->mapping( $account, $product );
+		list( $mapping, $overrides ) = $this->resolver->resolve(
+			$account,
+			(int) $product->get_id(),
+			(array) call_user_func( $this->term_ids, $product ),
+			(int) $product->get_parent_id()
+		);
+		$mapping = $mapping ?? new Mapping( null, [], null );
 		$profile = $this->profile( $mapping );
 		$link    = $link ?? Link_Record::offer( $account->id(), (int) $product->get_id(), (int) $product->get_parent_id(), '' );
 		$article = $this->facts->offer_id_for( $this->frozen_offer_id( $link ) ?? $this->pinned->of( $product, $account->id() ), $product, $profile );
@@ -202,7 +208,7 @@ final class Export_Context_Builder implements Price_Context {
 		return new Export_Context(
 			$product,
 			$mapping,
-			$this->resolver->override_values( $account->id(), (int) $product->get_id(), (int) $product->get_parent_id() ),
+			$overrides,
 			$profile,
 			$facts
 		);

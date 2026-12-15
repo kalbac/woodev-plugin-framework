@@ -93,21 +93,56 @@ final class Extension_Defaults {
 	 */
 	public function register( Settings_Handler $handler ): void {
 		foreach ( $this->fields() as $field ) {
-			$id = self::setting_id( $field->id() );
-
-			if ( Extension_Field::TYPE_TOGGLE === $field->type() ) {
-				Field_Kit::add_toggle( $handler, $id, $field->label(), (bool) $field->default(), $field->tooltip() );
-				continue;
-			}
-
-			$options = [];
-
-			foreach ( $field->options() as $value => $label ) {
-				$options[] = Field_Kit::option( (string) $value, $label );
-			}
-
-			Field_Kit::add_select( $handler, $id, $field->label(), $options, $field->tooltip(), [ 'default' => $field->default() ] );
+			self::register_field( $handler, self::setting_id( $field->id() ), $field );
 		}
+	}
+
+	/**
+	 * Registers the standard settings control for an adapter-declared field.
+	 *
+	 * @since 2.1.57
+	 * @param Settings_Handler $handler Handler.
+	 * @param string           $id      Setting ID.
+	 * @param Extension_Field  $field   Field declaration.
+	 * @return void
+	 */
+	public static function register_field( Settings_Handler $handler, string $id, Extension_Field $field ): void {
+		if ( Extension_Field::TYPE_TOGGLE === $field->type() ) {
+			Field_Kit::add_toggle( $handler, $id, $field->label(), (bool) $field->default(), $field->tooltip() );
+			return;
+		}
+
+		if ( Extension_Field::TYPE_TEXT === $field->type() ) {
+			Field_Kit::add_text( $handler, $id, $field->label(), (string) $field->default(), $field->tooltip(), '' );
+			return;
+		}
+
+		$options = [];
+		foreach ( $field->options() as $value => $label ) {
+			$options[] = Field_Kit::option( (string) $value, $label );
+		}
+
+		if ( Extension_Field::TYPE_MULTISELECT === $field->type() ) {
+			Field_Kit::add(
+				$handler,
+				$id,
+				\Woodev_Setting::TYPE_STRING,
+				[
+					'name'     => $field->label(),
+					'default'  => $field->default(),
+					'options'  => $options,
+					'is_multi' => true,
+				],
+				\Woodev_Control::TYPE_MULTISELECT,
+				[
+					'options' => $options,
+					'tooltip' => $field->tooltip(),
+				]
+			);
+			return;
+		}
+
+		Field_Kit::add_select( $handler, $id, $field->label(), $options, $field->tooltip(), [ 'default' => $field->default() ] );
 	}
 
 	/**
@@ -168,7 +203,7 @@ final class Extension_Defaults {
 	 * @since 2.1.7
 	 *
 	 * @param string $setting_id Setting id.
-	 * @return string|bool
+	 * @return string|bool|string[]
 	 */
 	public function read( string $setting_id ) {
 		$field = $this->field_of( $setting_id );

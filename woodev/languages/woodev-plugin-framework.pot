@@ -14852,3 +14852,15 @@ msgstr ""
 #: marketplace/settings/class-accounts-sections.php
 msgid "Сохраняйте учётные данные одного кабинета за раз."
 msgstr ""
+
+#: marketplace/admin/product/class-link-settings-writer.php
+msgid "Выберите допустимые значения полей товара."
+msgstr ""
+
+#: marketplace/admin/product/class-panel-view.php marketplace/settings/class-accounts-sections.php
+msgid "Значения полей товаров"
+msgstr ""
+
+#: marketplace/admin/product/class-panel-view.php
+msgid "Своё значение"
+msgstr ""

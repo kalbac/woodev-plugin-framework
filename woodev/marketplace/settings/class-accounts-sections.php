@@ -94,6 +94,18 @@ final class Accounts_Sections implements Connection_Section_Provider, Table_Back
 	private $adapter;
 
 	/**
+	 * Prefix for catalog fields within an existing account's parameters.
+	 */
+	private const CATALOG_VALUE_PREFIX = 'catalog_value_';
+
+	/**
+	 * Declared catalog fields.
+	 *
+	 * @var Catalog_Value_Fields
+	 */
+	private $catalog_values;
+
+	/**
 	 * Stored connection status builder.
 	 *
 	 * @var Account_Status
@@ -204,6 +216,7 @@ final class Accounts_Sections implements Connection_Section_Provider, Table_Back
 		$this->deletion                 = $deletion;
 		$this->store                    = $store;
 		$this->adapter                  = $adapter;
+		$this->catalog_values           = new Catalog_Value_Fields( $adapter instanceof Catalog_Value_Settings ? $adapter : null );
 		$this->status                   = $status;
 		$this->warehouses               = $warehouses;
 		$this->price_rules_changed_hook = ( new Job_Names( $plugin_id ) )->hook( 'account_price_rules_changed' );
@@ -426,7 +439,9 @@ final class Accounts_Sections implements Connection_Section_Provider, Table_Back
 			return $this->is_boolean_field( $parsed['field'] ) ? false : '';
 		}
 
-		return $this->value_of( $account, $parsed['field'] );
+		$field = $this->catalog_field( $parsed['field'] );
+
+		return null === $field ? $this->value_of( $account, $parsed['field'] ) : Catalog_Value_Fields::account_value( $account, $field );
 	}
 
 	/**
@@ -450,7 +465,36 @@ final class Accounts_Sections implements Connection_Section_Provider, Table_Back
 			return;
 		}
 
-		$this->write_account( (int) $parsed['key'], $parsed['field'], $value );
+		$field = $this->catalog_field( $parsed['field'] );
+		if ( null === $field ) {
+			$this->write_account( (int) $parsed['key'], $parsed['field'], $value );
+			return;
+		}
+
+		if ( ! $field->accepts( $value ) ) {
+			return;
+		}
+
+		$value = $field->normalize( $value );
+		$id    = (int) $parsed['key'];
+		if ( ! isset( $this->accounts()[ $id ] ) ) {
+			return;
+		}
+
+		if ( ! $this->store->update_settings(
+			$id,
+			static function ( array $settings ) use ( $field, $value ): array {
+				$defaults                        = (array) ( $settings[ Catalog_Value_Fields::ACCOUNT_KEY ] ?? [] );
+				$defaults[ $field->id() ]        = $value;
+				$settings[ Catalog_Value_Fields::ACCOUNT_KEY ] = $defaults;
+
+				return $settings;
+			}
+		) ) {
+			throw new \RuntimeException( 'The catalog value could not be saved.' );
+		}
+
+		$this->refresh( $id );
 	}
 
 	/**
@@ -1129,6 +1173,10 @@ final class Accounts_Sections implements Connection_Section_Provider, Table_Back
 	}
 
 	private function register_parameter_fields( Settings_Handler $handler, string $key, int $account_id ): void {
+		foreach ( $this->catalog_values->fields() as $field ) {
+			Extension_Defaults::register_field( $handler, self::setting_id( $key, self::CATALOG_VALUE_PREFIX . $field->id() ), $field );
+		}
+
 		$marketplace = $this->adapter->settings_descriptor()->marketplace_name();
 		$id_for      = static function ( string $field ) use ( $key ): string {
 			return self::setting_id( $key, $field );
@@ -1412,6 +1460,16 @@ final class Accounts_Sections implements Connection_Section_Provider, Table_Back
 
 			$all_ids  = array_merge( $all_ids, $status_ids );
 			$groups[] = Settings_Group::create( 'order_status_' . $key, __( 'Новые заказы', 'woodev-plugin-framework' ) )->with_fields( $status_ids );
+		}
+
+		$catalog_ids = [];
+		foreach ( $this->catalog_values->fields() as $field ) {
+			$catalog_ids[] = self::setting_id( $key, self::CATALOG_VALUE_PREFIX . $field->id() );
+		}
+
+		if ( [] !== $catalog_ids ) {
+			$all_ids  = array_merge( $all_ids, $catalog_ids );
+			$groups[] = Settings_Group::create( 'catalog_values_' . $key, __( 'Значения полей товаров', 'woodev-plugin-framework' ) )->with_fields( $catalog_ids );
 		}
 
 		return Settings_Section::create(
@@ -2421,7 +2479,7 @@ final class Accounts_Sections implements Connection_Section_Provider, Table_Back
 			return null;
 		}
 
-		if ( '0' === $m[1] || ! in_array( $m[2], $this->known_fields(), true ) ) {
+		if ( '0' === $m[1] || ( ! in_array( $m[2], $this->known_fields(), true ) && ( self::NEW_KEY === $m[1] || null === $this->catalog_field( $m[2] ) ) ) ) {
 			return null;
 		}
 
@@ -2429,6 +2487,18 @@ final class Accounts_Sections implements Connection_Section_Provider, Table_Back
 			'key'   => $m[1],
 			'field' => $m[2],
 		];
+	}
+
+	/**
+	 * Looks up a catalog field by its account setting suffix.
+	 *
+	 * @param string $suffix Account setting suffix.
+	 * @return Extension_Field|null
+	 */
+	private function catalog_field( string $suffix ): ?Extension_Field {
+		return 0 === strpos( $suffix, self::CATALOG_VALUE_PREFIX )
+			? $this->catalog_values->field( substr( $suffix, strlen( self::CATALOG_VALUE_PREFIX ) ) )
+			: null;
 	}
 
 	/**
