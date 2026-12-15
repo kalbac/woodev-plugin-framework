@@ -142,5 +142,108 @@
     "enabled": false,
     "feed_count": 1,
     "schedule_entry_count": 1
+  },
+  "scheduled_url_trial": {
+    "fixture_read": {
+      "status": 200,
+      "matches_v2_fixture_digest": true,
+      "last_modified": "2026-12-15T12:08:59Z",
+      "downloader_request_logged": false
+    },
+    "first_report_read": {
+      "source": "Url",
+      "started_at": "2026-12-15T12:19:02Z",
+      "history_matches_current_summary": true,
+      "status": "processing",
+      "current_items_status": 200,
+      "matched_fixture_row_count": 2,
+      "row_message_codes": [1504],
+      "mapped_listing_count": 0,
+      "active_listing_count": 0,
+      "last_successful_summary_status": 404,
+      "last_successful_items_status": 404
+    },
+    "owner_publication_receipts": {
+      "display_timezone": "Europe/Moscow",
+      "activation_approximate_time": "15:22",
+      "published_count": 2,
+      "listing_error_count": 0,
+      "paid_services_count": 0,
+      "included_category_slots_before": 1500,
+      "included_category_slots_after": 1498
+    },
+    "post_publication_read": {
+      "current_items_status": 200,
+      "active_fixture_listing_count": 2,
+      "two_distinct_mappings_agree_in_both_directions": true,
+      "row_message_codes": [2303, 3002, 1504],
+      "message_levels_per_row": { "warning": 1, "info": 2 },
+      "report_status": "processing",
+      "settled_report_verified": false
+    },
+    "scheduler_after_owner_stop": {
+      "ui_receipt_displayed_at": "2026-12-15T15:38:42+03:00",
+      "profile_read_status": 200,
+      "enabled": false,
+      "same_sole_test_url": true,
+      "schedule_days_and_hours_preserved": true,
+      "schedule_rate_comparable": false,
+      "original_manual_mode_restoration_verified": false
+    },
+    "wallet": {
+      "operations_history_status": 200,
+      "window_start": "2026-12-15T12:08:59Z",
+      "window_end": "2026-12-15T12:40:47Z",
+      "operation_count": 0,
+      "real_and_bonus_fields_equal_within_passes": true,
+      "tariff_advance_in_scope": false
+    },
+    "cleanup": {
+      "verified_at": "2026-12-15T12:45:02Z",
+      "own_item_detail_statuses": [200, 200],
+      "test_listing_statuses": ["old", "old"],
+      "active_owner_listing_count": 0,
+      "mappings_still_agree_in_both_directions": true,
+      "current_report": {
+        "status": "processing",
+        "item_statuses": ["old", "old"],
+        "row_message_codes": [1504, 2303, 3013],
+        "last_successful_summary_status": 404,
+        "newer_report_in_history_sample": false
+      },
+      "scheduler_off": true,
+      "same_saved_test_url": true,
+      "same_schedule_days_and_hours": true,
+      "restored_fixture": {
+        "status": 200,
+        "xml_root": "Ads",
+        "ad_count": 0,
+        "digest_matches_original": true
+      },
+      "wallet": {
+        "balance_status": 200,
+        "real_and_bonus_fields_present": true,
+        "raw_balances_compared_across_passes": false,
+        "operations_history_status": 200,
+        "window_start": "2026-12-15T12:08:59Z",
+        "window_end": "2026-12-15T12:45:02Z",
+        "operation_count": 0,
+        "included_slots_return_verified": false
+      }
+    }
+  },
+  "scheduled_trial_direct_price_and_stock": {
+    "price_target_label": "KOSS",
+    "price_reads_rub": [1800, 1801, 1800],
+    "price_write_statuses": [200, 200],
+    "price_write_success_flags": [true, true],
+    "final_independent_price_read_at": "2026-12-15T12:40:47Z",
+    "fixture_listings_active_after_restoration": 2,
+    "strong_consistency_stock": {
+      "queried_active_fixture_listing_count": 2,
+      "statuses": [200, 200],
+      "bodies": [{}, {}],
+      "write_sent": false
+    }
   }
 }
