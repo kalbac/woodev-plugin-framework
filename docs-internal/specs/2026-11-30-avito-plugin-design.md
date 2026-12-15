@@ -1,7 +1,8 @@
 # Avito ↔ WooCommerce 1.0 Plugin Design (working name «Listings Seller»)
 
 **Date:** 2026-11-30  
-**Status:** draft — amended on 30.11.2026 after the critic review of PR #2086 and the owner's answers to all thirteen questions of §22 («всё по рекомендациям»). Written before the paid-access measurement (§3); card S0 amends it again.  
+**Status:** draft — includes the owner's 30.11.2026 decisions (§22) and the measured portion of S0 as of 15.12.2026 (§3). The final 1.0 scope, unmeasured limits and deadlines, and card re-estimates remain open.
+
 **Target:** the first release, **1.0.0**, of a NEW plugin for WooCommerce shops that sell goods on Avito, built on the
 framework module `woodev/marketplace/` the way Ozon Seller 2.0.0 and Wildberries Seller 1.0 are. Card
 [#1986](https://github.com/kalbac/woodev-plugin-framework/issues/1986).  
@@ -12,7 +13,7 @@ framework module `woodev/marketplace/` the way Ozon Seller 2.0.0 and Wildberries
 [spec-input.md](../research/2026-11-26-avito/spec-input.md), **P n** = requirement n of the design partner
 (§14, from #1986). The [Sonnet draft](../research/2026-11-26-avito/spec-draft.md) was used as input and is superseded by this file.
 Labels: **SOURCED** (Avito's OpenAPI text or an official page, through the API map), **MEASURED** (the read-only probe
-of 28.11.2026, [measurement.md](../research/2026-11-26-avito/measurement.md)), **READ** (framework code read for this
+of 28.11.2026 and the owner-profile trials of 11–15.12.2026, [measurement.md](../research/2026-11-26-avito/measurement.md)), **READ** (framework code read for this
 spec at `9a739379`, release 2.1.29, through Serena on this worktree), **M n** (to be measured, §3.3), **I n**
 (interpretation: a gap this spec closed, §20.2), **T n** (tension, §20.3), **Q n** (a question only the owner can
 answer, §22). No request was sent to Avito for this spec.
@@ -28,8 +29,8 @@ framework extensions, §16 plugin parts, §17 admin pages, §18 data model, §19
 
 **Five facts the reader must know.**
 
-1. **Goods listings are created and edited only through a file Avito downloads** (API §3–4). The file is the whole
-   list: a listing missing from it is **archived**. No API call creates, edits, stops or deletes a listing.
+1. **The feed creates goods listings and supplies their content** (API §3–4, scheduled creation measured in §3.3).
+   The API also supports direct price changes (§9). Archiving by omission is sourced and remains to be measured (M6).
 2. **Access is paid and split by part** (API §1.2), and **no API tells a goods seller's tariff or subscription**. A
    token was issued to a profile whose tariff and subscription state the probe could not read, and the same token was
    refused **per method**, mostly without a cause (MEASURED).
@@ -62,7 +63,7 @@ recommendation**; the answers are final like D1–D13 and are recorded in §22, 
 | D10 | No chats | §2; T6 |
 | D11 | ТН ВЭД, ОКПД 2 and document fields from product properties; «Честный знак» entered in the order | §7.2, §13.4 |
 | D12 | Wildberries first; shared extensions designed for both; the measurement may be earlier | §4, §21 |
-| D13 | Measurement and spec now; the 1.0 scope confirmed after them. **Owner, 30.11.2026 (Q12):** the scope is D1 plus §14; a test build for the partner after wave 1; 1.0 after wave 3 | §3, §21 |
+| D13 | **Owner, 30.11.2026 (Q12):** plan 1.0 around D1 plus §14 and the Q4 tracking-number flow; a test build after wave 1; release after wave 3. Final confirmation follows S0 | §3, §21 |
 | R1–R6 | Non-domain logic in `woodev/marketplace/`; PHP-driven React; the «Заказы доставки» table mechanisms; adapter contracts change only by new optional interfaces; licence gate by default; merchant-visible conveniences ship now | every section |
 
 Project rules that also bind: the admin trusts the merchant and no protection is invented without a real case (KISS);
@@ -97,7 +98,7 @@ The marketplace id sets the table prefix, so no site outside the project install
 The name of the marketplace reaches every screen from **one place**, the settings descriptor, so that the answer on
 terms 2.7 changes one value (T10).
 
-**In 1.0.** Connection by the seller's own keys · goods categories and fields with their dependencies, mappings and
+**Planned for 1.0 (D13).** Connection by the seller's own keys · goods categories and fields with their dependencies, mappings and
 profiles · listing texts assembled by rules · the file and the autoload profile · load report at the product ·
 existing listings: list, link, take under management, reconcile · stock · prices · Avito Delivery orders of partner
 delivery, courier time, labels, «Честный знак» · orders of the seller's own delivery with a
@@ -161,12 +162,46 @@ stock; any write; orders, labels, report shapes.
 7. On somebody else's cabinet (written consent) only read calls are made. No scoped key is documented, so this is
    discipline: the brief lists the allowed methods one by one.
 
-### 3.3 Still to measure
+### 3.3 Measured and open
 
-Three sources, in the order they become available. **M0p** — the design partner's cabinet, read-only (the owner approved asking
-him, Q11; his written consent is still needed): it has autoload and real listings, which the owner's profile lacks. **M0b** — the owner's profile after the
-access of the [access list](../research/2026-11-26-avito/access-needed.ru.md) is paid (approved, Q10: one month, right before the measurement). **M0c** — one order, only
-after Avito support allows it (Q13).
+**M0p** ([#2089](https://github.com/kalbac/woodev-plugin-framework/issues/2089)) is blocked. Framework item 53
+records on 07.12.2026 that the partner declined to share access. A substitute profile needs its own written consent
+and read-only brief under §3.2. **M0b** ([#2090](https://github.com/kalbac/woodev-plugin-framework/issues/2090))
+has partial evidence from the owner's profile. **M0c** ([#2091](https://github.com/kalbac/woodev-plugin-framework/issues/2091))
+remains conditional on Avito support's approval and separate owner permission (Q13).
+
+- **Access (M1, M3).** With working keys and manual mode, profile and v4 history reads returned 403 and 401.
+  Both returned 200 after the owner saved the sole empty static HTTPS feed. The sampled `Url` report showed
+  `error` and current summary/items returned 404. The cause and receipt of the empty file remain unverified.
+  This transition is evidence for one profile. The earlier, separate empty-file checker receipt supplies no
+  diagnostic for the API error.
+  [PR #2314](https://github.com/kalbac/woodev-plugin-framework/pull/2314)
+- **Standalone format check (M4).** The v1 two-row headphones file produced three inferred vendor/model
+  messages. After those values were made explicit, the exact
+  [v2 fixture](../research/2026-11-26-avito/avito-m0b-manual-v2.xml) passed with only informational condition
+  messages. This verifies the format of those rows. The checker excludes photo verification, and live manual
+  import remains open. [PR #2317](https://github.com/kalbac/woodev-plugin-framework/pull/2317)
+- **Scheduled import (M3–M4).** A scheduled `Url` run from the single static HTTPS fixture ingested both v2
+  rows. The current report exposed the rows during overall `processing`, first without listing mappings and
+  later as `active` with mappings agreeing in both directions. The report still showed `processing` after
+  closure, and the last-successful summary still returned 404. The 10 min 03 s interval was from the fixture's
+  modification to report start. Downloader timing and final report latency were unobserved.
+  [PR #2318](https://github.com/kalbac/woodev-plugin-framework/pull/2318)
+- **Price and stock (M10–M11).** With scheduling off, one active listing's direct price changed
+  **1800 → 1801 → 1800 RUB**. Each successful write was confirmed by a separate listing read. An older
+  scheduled file overwriting an API price and wider category support remain open. Strong-consistency stock reads
+  for both active rows returned HTTP 200 with `{}`, as the expired-listing read had. There was no quantity or
+  reservation baseline and no stock write. [PR #2318](https://github.com/kalbac/woodev-plugin-framework/pull/2318)
+- **Tariff and cleanup (M5–M6).** The cabinet showed **1498/1500** included category placements remaining.
+  Wallet history showed zero operations from **12:08:59 to 12:45:02 UTC**. Tariff-advance, per-view and later
+  charges, final balance equality against the earlier raw balances, and recovery of the two placement slots
+  remain unverified. The owner closed both listings individually. Both read back as `old` with mappings intact,
+  active listings returned to zero, and the original empty XML was restored byte for byte. Scheduling read back
+  disabled, with the sole test URL and schedule days and hours still present. Rate equality, URL removal and
+  return to manual-only mode remain open. [PR #2318](https://github.com/kalbac/woodev-plugin-framework/pull/2318)
+
+The table gives the full measurement scope. The observations above settle only the sampled cases. See the
+[outcome register](../research/2026-11-26-avito/measurement.md#33-outcomes) for the remaining controls.
 
 | # | Measure | Source | Settles |
 |---|---|---|---|
@@ -188,8 +223,8 @@ after Avito support allows it (Q13).
 | M16 | Limits of the token call and of the autoload **writes**. No 429 is provoked | M0b | §19.2 |
 | M17 | An own-delivery (`dbs`) order: what `delivery` carries — the service, the pickup point's code and address text, the recipient — and whether that is enough to choose the same destination in our CDEK or Yandex plugin; whether Avito accepts the tracking number of a shipment the shop made itself | M0p (read, if his accounts are companies), M0c | §13.6, AP12 |
 
-Output: the same `measurement.md`, every item **proven**, **refuted** or **still open**, with fixtures. What M0c cannot
-run becomes the residual risks of §20.4.
+Record each result with fixtures in `measurement.md`. §20.4 carries any M0c cases left open under Q13.
+The [S0 implementation gates](#s0-implementation-gates) describe where these results constrain individual cards.
 
 ## 4. Capability → seam map
 
@@ -283,6 +318,9 @@ product in several categories is excluded when any of them is (I33).
 
 ### 5.4 Leaving and coming back (D6)
 
+The Avito column describes expected behavior from the sources. M6 still needs to verify omission, timing and
+reactivation. The sampled `old` responses followed individual cabinet closure (§3.3).
+
 | In the shop | The file | Avito |
 |---|---|---|
 | Out of stock | item stays | stock 0 by API (§8); without stock access — T1 |
@@ -336,9 +374,11 @@ The same mechanism serves reconciliation (§11.3).
 Served at an unguessable per-account address, without a login, `no-store`; every fetch is recorded (time, user agent,
 answer, bytes) in a capped log, which is how the page shows «Авито скачал файл …». Before the first complete file the
 address answers 404, never an empty file. Avito needs ports 80 or 443 and no self-signed certificate (SOURCED): the
-connection check says so. Whether Avito accepts an address served by PHP is M3; if it does not, the file is written
-under an unguessable name into the uploads folder and the fetch log is lost (I10). A changed site address or a new
-token needs a profile update, which the daily profile check reports (§12).
+connection check says so. M3 confirms ingestion from a static HTTPS file. The proposed PHP/REST address and its
+query string and path variants need a live fetch check before selection for Avito. A static HTTPS file under
+an unguessable name in the uploads folder is the fallback (I10). It needs server logs to confirm a fetch and
+cannot promise the plugin's fetch log. A changed site address or a new token needs a profile update, which the
+daily profile check reports (§12).
 
 ### 5.8 When the shop stops
 
@@ -357,17 +397,17 @@ the answer. Jobs skip a refused part; its buttons and settings stay visible, off
 доставки» mechanism); diagnostics list every part; the connection line is a warning while any part is refused
 (`Credential_Limits`). An adapter without the interface behaves as today.
 
-**How the plugin learns it** (MEASURED for the refusals; the positive half is M1). Only from read calls it makes
+**How the plugin learns it** (measured and open cases in §3.3, M1). Only from read calls it makes
 anyway — on «Проверить подключение», on the button «Проверить доступ» and once a day — never from a write made to
 probe:
 
 | Part | Read | Refused when | The merchant reads |
 |---|---|---|---|
-| Keys | `GET /core/v1/accounts/self` | no 200 | the keys are not accepted |
-| Publication, report, ids of an earlier feed | `GET /autoload/v2/profile` | 401 or 403 while the keys check answers 200 | Avito's sentence, then: «Обычно это значит, что не подключена подписка «Расширенная» или «Максимальная» либо автозагрузка не включена в кабинете.» |
+| Keys | `POST /token` and `GET /core/v1/accounts/self` | explicit authentication rejection after any applicable renewal | the keys are not accepted. Transport and service errors use their own diagnostics |
+| Publication, report, ids of an earlier feed | `GET /autoload/v2/profile` and v4 report reads when needed | 401 or 403 while the keys check answers 200 | Avito's sentence, then: «Обычно это значит, что не подключена подписка «Расширенная» или «Максимальная» либо автозагрузка не включена в кабинете.» |
 | Orders, labels, marking | `GET /order-management/1/orders?limit=1` | 403 | Avito's sentence as it is — it names the cause (company data, delivery for business) |
 | Prices, listing list | `GET /core/v1/items` | no 200 | Avito's sentence |
-| Stock | `POST /stock-management/1/info` for one known listing — **unmeasured** | to be defined by M1 | until then: `unknown` |
+| Stock | `POST /stock-management/1/info` for one known listing | a 200 with `{}` supplies no quantity or access verdict | `unknown`: show the requirement and the merchant switch |
 
 Rules that follow from the probe:
 
@@ -375,10 +415,9 @@ Rules that follow from the probe:
   once on a 401; if the keys check then answers 200, the 401 is the part's refusal.
 - **The cause is not inferred.** The API states no tariff and no subscription; the reason shown is Avito's own text
   plus the usual causes, worded as usual causes (T2).
-- **`unknown` is honest.** While stock access cannot be read — before a listing exists, or if M1 shows the stock call
-  answers success and does nothing — the stock part shows the requirement in words («Остатки Авито принимает только
-  от компаний и ИП с подпиской …») and a switch the merchant sets himself. If M1 shows a silent success, the owner is
-  told that D1 holds for stock only in that form.
+- **Stock stays `unknown` without a usable read.** Before a listing exists or when a read returns `{}`, show the
+  requirement («Остатки Авито принимает только от компаний и ИП с подпиской …») and the merchant switch. M1 and
+  M10 still need an eligible listing to establish a positive quantity response and any detectable refusal.
 - A refusal is read again at most daily and by the button; a part that turns available starts working without a
   reconnect.
 
@@ -386,7 +425,8 @@ Rules that follow from the probe:
 
 ### 7.1 Categories (D4)
 
-Tree and fields come from `autoload/v1/user-docs/…` (readable without the subscription — MEASURED), cached by the
+Tree and fields come from `autoload/v1/user-docs/…` (the tree remained readable when private autoload reads were
+refused — MEASURED), cached by the
 catalogue job; a field Avito adds appears after the next refresh, **without a plugin update** (P8). Only the goods
 sections of D4 are offered (their node list comes from M2). The category screen and the merchant docs name the 2–3
 categories the plugin was checked on and say that others are served from Avito's directory as it is (T16).
@@ -464,7 +504,8 @@ is refused in «Дополнительные поля» with the sentence «Пл
   DEFAULT 0`, so no schema change.
 - **Write** `PUT /stock-management/1/stocks`, ≤ 200 lines, by `listing_id` (0…999 999). Without a listing number yet,
   the line waits (`NOT_READY`). **Read** `…/info`, 10 ids per request (C4: the smaller figure), through
-  `Reports_Read_Requests`.
+  `Reports_Read_Requests`. A 200 with `{}` leaves the quantity unknown (§3.3). The live write trial needs a
+  readable baseline that can be restored.
 - **A product without stock management (P10).** In stock → the account's number «Количество для товаров без учёта
   остатков» (default 10, I15); out of stock → 0. AF5 adds the optional seam: today such a product is no stock source.
 - **Formula `wc_only`** (I16): the WooCommerce order created for an Avito order already takes the units from the shop
@@ -482,8 +523,9 @@ is refused in «Дополнительные поля» with the sentence «Пл
 
 The module's price rule gives markup (none, fixed, percent) and rounding; Avito takes whole rubles, the adapter rounds
 **up** (I17). API: `update_price`, one listing per call, 150 a minute, for any linked listing whose price sync is on —
-it needs keys only, so it works for sellers without the subscription. File: the same figure, a column of the item
-(§5.3). No old price is sent.
+the documented requirement is keys. M11 verifies the write and rollback for one active listing with scheduling
+off. Operation without a subscription and support across categories remain unverified. File: the same figure,
+a column of the item (§5.3). No old price is sent.
 
 Sources disagree whether an API edit survives the next load (C7), and a file downloaded before a change may be
 processed after it. So after each processed upload the plugin runs the module's price read-back for that account and
@@ -495,13 +537,16 @@ switches, «sync on link» included; the confirmation of linking already names t
 ## 10. Load report and listing states
 
 - A job reads the upload history every 15 minutes (I19; autoload reads are limited to 10 a minute, refusals counted —
-  MEASURED). For each newly processed upload it reads the ads of `current` / `last_successful` (100 a page) and stores,
+  MEASURED on v4 report reads). It reads the ads of `current` / `last_successful` (100 a page) as reports become
+  readable and revisits a processing report for row changes. In M4 both rows changed state while the overall
+  report remained `processing`. It stores,
   per link: section, `avito_status`, messages, public URL, listing number, end date. Per-ad detail exists **only** for
   those two uploads (SOURCED), so each is read when it appears.
 - `read_import_by_articles()` answers **from that store**, without a request. An entry settles an export only when its
   upload started after the item's current version was first served (I20).
 - **Deadlines.** A schedule may run on few weekdays and processing may take 24 hours longer (SOURCED): the adapter
-  declares `Import_Deadlines`, 8 days for both (I21; S0 fixes the value), and `Releases_Reset_Imports`.
+  proposes `Import_Deadlines` of 8 days for both (I21), and `Releases_Reset_Imports`. The trial yielded no
+  settled report latency. The deadline remains provisional in S0.
 - **Cadence (AF4).** A task is polled every minute for ten minutes, then every five, until its deadline (READ
   `jobs/class-poll-task-runner.php`): 10 000 ads are 100 tasks and about 28 800 idle runs a day for 8 days. An
   optional interface beside the lifecycle — the shape of `Price_Task_Schedule` — names a slow cadence, and the report
@@ -561,8 +606,11 @@ cabinet.
 
 ## 12. Autoload profile and money (D9)
 
-- The profile is **read, merged and written back**: our link is added or updated, no other link or setting of the
-  merchant is removed. Three links already taken → nothing changes and the page says so.
+- The proposed profile update is **read, merge and write back**, preserving all other links and settings.
+  Keep profile writes gated until M3 demonstrates a reversible round trip. The read returned an unset
+  `report_email` as `null`, while the write schema requires a string, and the behavior of
+  `allow_pay_over_limit` on update is undocumented (§3.3, PR #2314). The cabinet offered five links, an
+  earlier reference gave three, and the trial used one. The effective limit remains open.
 - The schedule is shown as it is. It is written only after the merchant confirms the exact days, hours and number per
   slot; the plugin never changes an existing schedule by itself.
 - No profile yet → the merchant creates it and accepts Avito's rules in the cabinet; the plugin does not send
@@ -803,7 +851,7 @@ in an uploads folder of the plugin under unguessable names and are removed on un
 
 | Answer | Class | Merchant sees |
 |---|---|---|
-| 401, and the keys check fails after one token renewal | auth failed → account paused | the keys are not accepted |
+| Explicit credential rejection by the token or account check after any applicable renewal | auth failed → account paused | the keys are not accepted |
 | 401 or 403 on a part's method while the keys check passes | that part refused (§6); the account keeps running | the reason at the part |
 | 403 otherwise | permanent for the call | Avito's text |
 | 404 on a report or a listing | «none yet» / gone | nothing, or the state |
@@ -819,7 +867,7 @@ Per minute. MEASURED where the probe saw the header, otherwise SOURCED; counters
 
 | Group | Limit | Note |
 |---|---|---|
-| Autoload reads (profile, reports, id lookup) | **10** | MEASURED; refusals are counted |
+| Autoload reads (profile, reports, id lookup) | **10** | MEASURED for v4 report reads, including refusals. Use as the conservative budget for the wider group pending verification |
 | Listing list | 25 | MEASURED |
 | Listing info | 500 | MEASURED |
 | Order list | 500 | MEASURED |
@@ -861,12 +909,10 @@ about 67 minutes). Every automatic call backs off and stops at a cap; nothing he
 
 ### 20.1 Unverified facts
 
-Everything 1.0 depends on and nobody has seen is an item M1–M16 of §3.3. Outside them: the legal reading of terms 1.1,
+Open measurements for 1.0 are tracked in M1–M17 of §3.3. Outside them: the legal reading of terms 1.1,
 2.2 and 2.7 (the support letter); category specifics beyond the checked ones; the manual-linking path with this
 adapter (AP6, on the rig); the storage key of WooCommerce's variation gallery (AP3, from the WooCommerce source);
-whether the partner's accounts are companies (it decides what M0p can read about orders); the discount-mailing API
-(not read at all); what an Avito `dbs` order gives a carrier, and whether Avito takes the shop's own tracking number
-(M17).
+and the discount-mailing API (unresearched).
 
 ### 20.2 Interpretations (the coordinator may revisit)
 
@@ -892,7 +938,7 @@ whether the partner's accounts are companies (it decides what M0p can read about
 | I18 | Prices re-compared after each processed upload | §9 |
 | I19 | Upload history every 15 minutes | §10 |
 | I20 | Only an upload started after the served version settles an export | §10 |
-| I21 | Import deadlines 8 days | §10 |
+| I21 | Proposed import deadlines of 8 days, pending S0 | §10 |
 | I22 | D5's «automatically» is the merchant-started linking run, the account's `Id` source chooses the match key | §11.1 |
 | I23 | A duplicate warning before the first publication | §11.1 |
 | I24 | Reconciliation is a list with an action; the automatic switch is off by default | §11.3 |
@@ -916,7 +962,7 @@ reopen them. The other rows wait for a measurement or are the coordinator's.
 | # | Tension | Proposed resolution | Who decides |
 |---|---|---|---|
 | T1 | **D6 «out of stock → stock 0» against a seller who may publish but may not send stock** (no company status). Nothing can write 0, so a sold-out listing stays orderable. The only other tool is leaving the file, which archives and — on return — may cost a new placement (M6), against D9 | An account setting shown only without stock access: keep the listing (default, D6's letter, no spending) or withdraw it and bring it back. The default is confirmed once M6 shows what a return costs | **Settled by the owner, 30.11.2026 (Q1): as proposed** |
-| T2 | **D1 «switched off with a clear reason» against an API that states no cause.** The probe shows a refusal per method is detectable; for autoload its cause is not; the tariff and subscription are unreadable; stock is unmeasured | A per-part state learned from ordinary reads; the reason is Avito's own sentence plus the usual causes, worded as such; a part's 401/403 never reads as a bad key; stock is `unknown` with a merchant switch until M1 | coordinator (wording). **Owner** only if M1 shows stock refusals are silent: D1 then holds for stock as a stated requirement, not a detected state |
+| T2 | **D1 «switched off with a clear reason».** Autoload refusals carry no cause; tariff and subscription remain unreadable. The measured empty stock responses leave access unknown | Read per-part state and show Avito's own sentence with usual causes worded as such. Stock uses `unknown` and the merchant switch (§6) | Coordinator (wording); M1 still needs a positive quantity response and any detectable stock refusal |
 | T3 | **D9 «the plugin does not spend money» against what publication itself costs**: a view or placement tariff charges for a published listing, a package runs out, «Загрузить сейчас» ignores limits, a returned or adopted listing may be charged or lose paid options (M5, M6, M9) | The promise is defined in §12 as three things the plugin never does by itself; the tariff's own charges are said in words before the first export; auto-add is off by default | **Settled by the owner, 30.11.2026 (Q2): as proposed** |
 | T4 | **D9 against the partner's P8**: he sets paid placement and paid service per category in his feed, and free «field = value» pairs could carry any paid tag | 1.0 refuses paid tags everywhere, with a sentence pointing to the cabinet. A paid-options section would be its own decision later | **Settled by the owner, 30.11.2026 (Q3): as proposed** |
 | T5 | **D3 (final: own-delivery orders are view-only) against the only practising seller we have**, whose orders are mostly own delivery with CDEK waybills typed by hand — and against R6, now that WF9, WD1 and WF10 are released and make the tracking-number flow one plugin card | Card AP12 adds `dbs` in two levels (§13.6): the tracking number, and «Оформить доставку» as far as M17 shows the order gives a carrier enough; own courier and self-pickup stay later | **Settled by the owner, 30.11.2026 (Q4):** `dbs` is in 1.0; D3 stands for own courier and self-pickup |
@@ -943,26 +989,82 @@ reopen them. The other rows wait for a measurement or are the coordinator's.
 | RR3 | Marking before confirmation | The same | the same |
 | RR4 | The stock formula against real reservations | One adapter value; reconcile shows drift | — |
 | RR5 | Behaviour of absence, outages and two feeds beyond what M6–M8 show | Closed items, the hold, warnings, the atomic file | docs |
-| RR6 | Access detection on a profile that differs from the two measured | Parts fall back to `unknown` with the requirement in words; a refusal never pauses the account | docs |
+| RR6 | Access detection on a profile that differs from the measured owner profile | Parts fall back to `unknown` with the requirement in words; a refusal never pauses the account | docs |
 | RR7 | Categories outside the checked ones | Fields and rules come from Avito's directory; «Дополнительные поля» covers a gap | category screen, docs |
 
 ## 21. Implementation card list
 
-**Not filed** — the coordinator files them; the owner's answers of 30.11.2026 are folded in. S / M / L are relative size. Model tiers follow
+The owner's answers of 30.11.2026 are folded in. S / M / L are provisional relative sizes pending S0. Model tiers follow
 the project rule (Haiku 5.5 for bounded work with a detailed brief, Sonnet 5.5 for routine work against this plan,
 Fable 5.2 for the hardest correctness work and for the specification, one at a time); every card gets a critic of
 another lineage. Every framework card carries the delivery-untouched invariant. Every card that touches a cabinet
-carries the rules of §3.2. **Implementation starts after Wildberries 1.0 (D12); phase 0 may run before it.**
+carries the rules of §3.2. D12's sequencing gate was met with
+[Wildberries Seller 1.0.0 on 08.12.2026](https://github.com/kalbac/woocommerce-wildberries-seller/releases/tag/v1.0.0).
 
 ### Phase 0
 
 | Id | Size · tier | Depends on | Scope · acceptance |
 |---|---|---|---|
 | M0a — Read-only probe | S | — | **Done** (28.11.2026, #2080) |
-| M0p — The partner's cabinet, read-only | S · Sonnet 5.5 | his written consent (the owner approved asking, Q11); his keys in a file outside the repository | §3.3 items marked M0p. Accept: only the methods the brief lists; no write in the request log; no seller data in any file |
-| M0b — File, stock, price on the owner's profile | M · Sonnet 5.5 | paid access (approved, Q10); a public HTTPS address | §3.3 items marked M0b. Accept: every write listed before it was sent; money reported; the profile restored; test ads closed |
-| M0c — One order | S · Sonnet 5.5 | M0b; Avito support's permission (Q13) | M13–M15, M17, or the items declared open |
-| S0 — Amend this spec, confirm the scope | S · Fable 5.2 | M0p, M0b, (M0c); the owner's answers | Measurements folded in; limits and deadlines fixed; **the 1.0 scope confirmed (D13)**; cards re-estimated |
+| M0p — The partner's cabinet, read-only ([#2089](https://github.com/kalbac/woodev-plugin-framework/issues/2089)) | S · Sonnet 5.5 | written consent and keys outside the repository; access declined (§3.3) | §3.3 items marked M0p. Accept: only the methods the brief lists; no write in the request log; no seller data in any file |
+| M0b — File, stock, price on the owner's profile ([#2090](https://github.com/kalbac/woodev-plugin-framework/issues/2090)) | M · Sonnet 5.5 | paid access (approved, Q10); a public HTTPS address | Partial (§3.3). Accept: every write listed before it was sent; money reported; the profile restored; test ads closed |
+| M0c — One order ([#2091](https://github.com/kalbac/woodev-plugin-framework/issues/2091)) | S · Sonnet 5.5 | M0b; Avito support's permission (Q13) | M13–M15, M17, or the items declared open |
+| S0 — Amend this spec, confirm the scope ([#2092](https://github.com/kalbac/woodev-plugin-framework/issues/2092)) | S · Fable 5.2 | M0p, M0b, (M0c); the owner's answers | Partial (§3.3). Accept: measurements folded in; limits and deadlines fixed; **the 1.0 scope confirmed (D13)**; cards re-estimated |
+
+### S0 implementation gates
+
+**AF1 — generic file publication is ready to implement within its existing acceptance.**
+[#2093](https://github.com/kalbac/woodev-plugin-framework/issues/2093) points to S0 specifically for M3.
+The [scheduled trial](../research/2026-11-26-avito/measurement.md#scheduled-url-trial-and-publication-15122026)
+establishes that Avito can ingest a whole document from one static HTTPS URL. AF1 can implement stored export items,
+streamed assembly to a temporary file, atomic replacement and the per-account address with a fake marketplace.
+Verify that an interrupted build serves the previous file, that 10,000 products fit the memory limit and that an
+API-push adapter gets no table write, route or job. The 10,000-product check is local AF1 acceptance. Avito's
+large-report behavior is M4.
+
+The Avito adapter's choice of a PHP/REST address requires M3 proof that Avito fetches and ingests the exact route
+format shipped, including its query string or `.xml` path if used. Claims about fetch timing, user agent and
+compression need request logs. The static HTTPS delivery choice has evidence already. AP4's automated
+registration and schedule edits require the separate profile-write part of M3: preserve another feed, the schedule
+and rate, report email and billing flag on readback and rollback, and establish the applicable link limit and
+`agreement` behavior before sending writes. Immediate upload belongs to M5. Report settlement, omission and
+reactivation, broken URLs, duplicate IDs across feeds and adoption (M4, M6–M9) gate the corresponding Avito
+behavior and acceptance. They do not gate AF1's local build and serving contract.
+
+**[AP1](https://github.com/kalbac/woocommerce-listings-seller/issues/1) — the bounded skeleton and access handling
+are ready to implement.** The S0 evidence AP1 needs is the access contract in §6, within the owner's D1/Q12
+starting scope. AF6 is already delivered
+([PR #2151](https://github.com/kalbac/woodev-plugin-framework/pull/2151)).
+
+- Implement the §16 skeleton, token cache, one renewal on a 401, the account health check, and AF6 part states.
+  Use a fixture for explicitly rejected credentials because the live probe exercised valid keys. Start with an
+  empty cache and cover changed keys with a previously cached token.
+  [Credential test reference](../gotchas/a-cached-token-makes-an-invalid-credential-test-pass.md)
+  Keep transport and service failures distinct from rejection. Verify that credentials and tokens never appear
+  in logs or reports, including on failure.
+- Use the measured manual-mode profile 403 and report 401 alongside the account 200, and the post-save profile
+  and history 200, as access fixtures. When renewal leaves the account check healthy but autoload still returns
+  401, show a publication-part refusal in plain words and keep other parts running. Use Avito's message without
+  inferring the subscription or tariff. A current-report 404 after a healthy profile and history read is a
+  missing report case.
+- Use the measured order-list 403 for the orders refusal and explain Avito's stated business-delivery
+  requirement. Positive order access and live order flow stay with M1 and M13–M15/M17. Preserve `unknown` and the
+  merchant switch for stock with no listing or an empty read. M1/M10 still need positive quantity and write
+  evidence. The list read verifies listing access, while the single M11 write trial leaves general price-write
+  access unverified. AP1 needs no write probes for these states.
+
+Partner-profile coverage remains blocked under M0p. Category dependencies (M2), delivery route and profile
+writes (M3), reports and other feed behavior (M4–M9/M12), stock/price synchronization (M10–M11), order flow
+(M13–M15/M17), and write/token quotas (M16) remain with their respective cards or S0 decisions. They supply no
+additional prerequisite for AP1's skeleton, refusal handling or secret-redaction tests.
+
+**Next step.** Use this S0 amendment as the access brief for AP1 and the static-feed brief for AF1. Keep both
+cards' existing acceptance. For the proposed Avito PHP/REST route,
+record a narrowly scoped M3 follow-up under [#2090](https://github.com/kalbac/woodev-plugin-framework/issues/2090):
+with approval under §3.2 and a verified rollback, run a scheduled fetch of the exact candidate address on a
+controlled endpoint and correlate its request log with the report and row IDs. If using static HTTPS, carry
+forward the proven delivery shape and scope fetch diagnostics to available server logs. Keep the profile
+restoration and stock trials in #2090 and the owner decision on the remaining S0 evidence in #2092.
 
 ### Framework (`woodev-plugin-framework`)
 
@@ -971,7 +1073,7 @@ carries the rules of §3.2. **Implementation starts after Wildberries 1.0 (D12);
 
 | Id | Size · tier | Depends on | Files | Scope · acceptance |
 |---|---|---|---|---|
-| AF1 — File publication | L · Fable 5.2 | S0 (M3) | new `feed/**`, `data/**`, `jobs/**`, `class-flow-wiring.php` | §5.2, §5.6–5.7. Accept: a fake marketplace exports into a file at an address; an interrupted build serves the old one; 10 000 items; an API-push marketplace gets no table write, route or job |
+| AF1 — File publication ([#2093](https://github.com/kalbac/woodev-plugin-framework/issues/2093)) | L · Fable 5.2 | S0 (M3 static delivery, see gates above) | new `feed/**`, `data/**`, `jobs/**`, `class-flow-wiring.php` | §5.2, §5.6–5.7. Accept: a fake marketplace exports into a file at an address; an interrupted build serves the old one; 10 000 items; an API-push marketplace gets no table write, route or job |
 | AF2a — Leaving and returning | L · Sonnet 5.5 | AF1 | `feed/**`, `flows/**`, `sync/**` (removal events) | §5.4–5.5, §5.8. Accept: the table of §5.4, category exclusion included, on the product events of both order storages; the emptied file carries closed items; return after trash and draft; **clean-up, then a later hand activation** — after a closure report and the clean-up, after an unlink and after a permanent deletion the tombstone still names the listing |
 | AF2b — Fresh content and price | M · Sonnet 5.5 | AF1 | `feed/**`, `flows/**`, `sync/class-price-intents.php` | §5.3. Accept: each source of change rebuilds the item once; a failed rebuild keeps the last good item and shows the reason; the price column follows a price change and assembly loads no product |
 | AF2c — New products by themselves | S · Sonnet 5.5 | AF2a | `feed/**`, `settings/**` | §5.3. Accept: off — nothing is exported by itself; on — a newly published product of a mapped category is exported once; an excluded category refuses the export, takes its stored items out and returns them when it is included again |
@@ -993,7 +1095,7 @@ carries the rules of §3.2. **Implementation starts after Wildberries 1.0 (D12);
 
 | Id | Size · tier | Depends on | Scope · acceptance |
 |---|---|---|---|
-| AP1 — Skeleton, connection, parts | M · Sonnet 5.5 | S0, AF6 | §16, §6. Accept: wrong keys; each refused part in plain words from the measured pairs; a 401 on autoload pauses nothing; no token in a log or report |
+| AP1 — Skeleton, connection, parts ([plugin #1](https://github.com/kalbac/woocommerce-listings-seller/issues/1)) | M · Sonnet 5.5 | S0 (access contract, see gates above), AF6 (delivered) | §16, §6. Accept: wrong keys; each refused part in plain words from the measured pairs; a 401 on autoload pauses nothing; no token in a log or report |
 | AP2 — Categories, mappings, values, validation | L · Sonnet 5.5 | AP1, AF7, AF8 | §7.1–7.2, §7.5–7.6, §5.1. Accept: checked categories end to end; `Id` source and prefix; «Дополнительные поля»; no paid field can be saved |
 | AP3 — Items, texts, photos, document | L · Sonnet 5.5 | AP2, AF1, AF2b, AF2c, AF12 | §5, §7.3–7.5. Accept: golden documents incl. a variable product with grouping; a live load of the test ads; conversion and stable URLs; the variation gallery read from WooCommerce's own key; auto-add and a category exclusion on the rig |
 | AP4 — Profile, schedule, upload | M · Sonnet 5.5 | AP3, AF3 | §12. Accept: a foreign link and schedule survive every operation; the confirmations; the first-export sentence |
@@ -1029,6 +1131,9 @@ S0, AF6 ─► AP1 ─(AF7, AF8)─► AP2 ─(AF1, AF2b, AF2c, AF12)─► AP3 
 AP6, AP7 ─(AF10)─► AP8 ─► AP9, AP12 (its level 2 after M17)
 AF3, AF5 ─► AF11 ;  support answer or Q9 ─► AP10 ;  all ─► AP11
 ```
+
+The AF1 and AP1 arrows take their respective contracts from S0 as described above. The full Phase 0 row still
+tracks S0's scope and release decisions.
 
 Framework cards that share files (AF5, AF6 and AF8 in `settings/**` and `admin/**`; AF8 and AF12 in `settings/**`)
 are taken one after another; the AF2 slices share `feed/**` and follow the arrows above. **Owner, Q12 (30.11.2026):**
@@ -1109,12 +1214,13 @@ the partner gets a test build after wave 1; 1.0 is released after wave 3.
 | 30.11.2026 | First version: from the owner's decisions D1–D13, the research, the read-only probe of 28.11 and the design partner's requirements (#1986); framework read at `9a739379` (2.1.29). Supersedes the Sonnet draft of 28.11 |
 | 30.11.2026 | **The owner's answers:** all thirteen questions of §22 by their recommendations — recorded in §22, §20.3 and decisions.md (A1–A13). Own-delivery orders with a tracking number move into 1.0 (Q4, amending D3): AP12 is no longer conditional, new §13.6. **Critic review of PR #2086** (no owner decision changed): (1) matching an old `Id` built from the WooCommerce id is not delivered by WF3 — new card AF13, the collision case in AF13 and AP6; (2) «Оформить доставку» for `dbs` rests on three unverified assumptions — two levels in §13.6, new measurement item M17; (3) reconciliation gets a tombstone that survives the clean-up, an unlink and a deletion — §5.5, §11.3, §18; (4) category exclusion applies to items already in the file — §5.3–5.4; (5) AF2 split into AF2a–AF2e, dependencies re-pointed; (6) the probe's account state is stated as unknown — §0, §2, §3.1. Cards: 17 framework, 12 plugin, 4 phase-0 left |
 | 30.11.2026 | Second critic round of PR #2086 (no owner decision changed): the hold of AF2e is one stated calculation with four examples — §5.4, §15, §21; confirmation and cancellation of a `dbs` order are the plugin's and belong to AP12 — §13.3, §13.6; the card graph draws M0p → S0 and S0 → AP1 |
+| 15.12.2026 | Partial S0 records owner-profile access, format validation, scheduled import, price rollback, tariff and cleanup observations. §21 records the AF1 and AP1 implementation gates. D13 confirmation and re-estimates remain open |
 
 ## Related
 
 - [Owner decisions](../research/2026-11-26-avito/decisions.md) — D1–D13, final
 - [Research index](../research/2026-11-26-avito/README.md) — API map, gap map, access list
-- [Read-only measurement](../research/2026-11-26-avito/measurement.md) — the probe of 28.11.2026
+- [Owner-profile measurements](../research/2026-11-26-avito/measurement.md) — the baseline probe and the December trials
 - [Input pack for the specification](../research/2026-11-26-avito/spec-input.md) — the gap map against the framework
 - [Sonnet draft](../research/2026-11-26-avito/spec-draft.md) — input, superseded by this file
 - [Wildberries Seller 1.0 plugin design](2026-11-26-wildberries-seller-plugin-design.md) — the shape followed and the extensions reused
