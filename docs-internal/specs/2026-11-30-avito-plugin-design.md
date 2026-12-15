@@ -998,7 +998,8 @@ The owner's answers of 30.11.2026 are folded in. S / M / L are provisional relat
 the project rule (Haiku 5.5 for bounded work with a detailed brief, Sonnet 5.5 for routine work against this plan,
 Fable 5.2 for the hardest correctness work and for the specification, one at a time); every card gets a critic of
 another lineage. Every framework card carries the delivery-untouched invariant. Every card that touches a cabinet
-carries the rules of §3.2. **Implementation starts after Wildberries 1.0 (D12); phase 0 may run before it.**
+carries the rules of §3.2. D12's sequencing gate was met with
+[Wildberries Seller 1.0.0 on 08.12.2026](https://github.com/kalbac/woocommerce-wildberries-seller/releases/tag/v1.0.0).
 
 ### Phase 0
 
@@ -1057,8 +1058,8 @@ writes (M3), reports and other feed behavior (M4–M9/M12), stock/price synchron
 (M13–M15/M17), and write/token quotas (M16) remain with their respective cards or S0 decisions. They supply no
 additional prerequisite for AP1's skeleton, refusal handling or secret-redaction tests.
 
-**Next step.** Use this S0 amendment as the access brief for AP1 and the static-feed brief for AF1, subject to
-the program's D12 sequencing. Keep both cards' existing acceptance. For the proposed Avito PHP/REST route,
+**Next step.** Use this S0 amendment as the access brief for AP1 and the static-feed brief for AF1. Keep both
+cards' existing acceptance. For the proposed Avito PHP/REST route,
 record a narrowly scoped M3 follow-up under [#2090](https://github.com/kalbac/woodev-plugin-framework/issues/2090):
 with approval under §3.2 and a verified rollback, run a scheduled fetch of the exact candidate address on a
 controlled endpoint and correlate its request log with the report and row IDs. If using static HTTPS, carry
