@@ -14832,3 +14832,23 @@ msgstr ""
 #: shipping-method/admin/orders/class-order-row-builder.php
 msgid "%s при получении"
 msgstr ""
+
+#: marketplace/settings/class-accounts-sections.php
+msgid "Не удалось подтвердить, к какому кабинету относятся эти учётные данные."
+msgstr ""
+
+#: marketplace/settings/class-accounts-sections.php
+msgid "Этот кабинет уже подключён. Чтобы сменить ключи, откройте существующее подключение."
+msgstr ""
+
+#: marketplace/settings/class-accounts-sections.php
+msgid "Эти учётные данные относятся к другому кабинету. Добавьте его отдельным подключением."
+msgstr ""
+
+#: marketplace/settings/class-accounts-sections.php
+msgid "Не удалось сохранить подключение. Обновите страницу и попробуйте ещё раз."
+msgstr ""
+
+#: marketplace/settings/class-accounts-sections.php
+msgid "Сохраняйте учётные данные одного кабинета за раз."
+msgstr ""

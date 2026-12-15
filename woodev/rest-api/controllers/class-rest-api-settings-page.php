@@ -280,7 +280,14 @@ if ( ! class_exists( 'Woodev_REST_API_Settings_Page' ) ) :
 				);
 			}
 
-			// Pass 2 — persist. A throw here is unexpected (already validated) → 500.
+			if ( $handler instanceof \Woodev\Framework\Settings\Coupled_Settings_Save ) {
+				$values = $handler->save_coupled_values( $values );
+				if ( is_wp_error( $values ) ) {
+					return $values;
+				}
+			}
+
+			// Persist the individual fields. A throw here is unexpected (already validated) → 500.
 			foreach ( $values as $setting_id => $value ) {
 				try {
 					$handler->update_value( (string) $setting_id, $value );

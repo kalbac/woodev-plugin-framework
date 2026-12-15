@@ -65,7 +65,7 @@ final class Schema {
 	 *
 	 * @var int
 	 */
-	public const REVISION = 10;
+	public const REVISION = 11;
 
 	/**
 	 * The columns that a table of an earlier revision lacks and a revision above added, by table name without any prefix. {@see Lifecycle}
@@ -86,7 +86,7 @@ final class Schema {
 	 * @var array<string,string[]>
 	 */
 	private const REQUIRED_COLUMNS = [
-		'accounts'   => [ 'parts' ],
+		'accounts'   => [ 'parts', 'seller_confirmed' ],
 		'sync_state' => [ 'pending_source', 'task_id', 'refused_payload', 'error_code' ],
 		'links'      => [ 'pending_offer_id', 'rename_error', 'rename_confirmed' ],
 		'postings'   => [ 'processing_since', 'scheme' ],
@@ -251,6 +251,7 @@ final class Schema {
 	/**
 	 * One row per seller cabinet. `external_id` is the cabinet's identifier from the adapter's credential fields (unique);
 	 * `secret_enc` is the encrypted JSON of its secret fields, and `secret_fingerprint` identifies that set without opening it.
+	 * The nullable `seller_confirmed` flag constrains authenticated seller claims without constraining legacy seller ids.
 	 * `claim_*` is the account-level claim of the run model (the single stock / price flusher and the validator).
 	 *
 	 * @param string $table   Full table name.
@@ -270,6 +271,7 @@ final class Schema {
 			health_checked_at datetime NULL DEFAULT NULL,
 			key_expires_at datetime NULL DEFAULT NULL,
 			seller_id bigint(20) unsigned NULL DEFAULT NULL,
+			seller_confirmed tinyint(1) NULL DEFAULT NULL,
 			currency char(3) NOT NULL DEFAULT '',
 			warehouse_id bigint(20) unsigned NULL DEFAULT NULL,
 			stock_mode varchar(16) NOT NULL DEFAULT 'site',
@@ -283,7 +285,8 @@ final class Schema {
 			claim_token char(32) NULL DEFAULT NULL,
 			claim_until datetime NULL DEFAULT NULL,
 			PRIMARY KEY  (account_id),
-			UNIQUE KEY external_id (external_id)
+			UNIQUE KEY external_id (external_id),
+			UNIQUE KEY confirmed_seller (seller_id,seller_confirmed)
 		) {$charset};";
 	}
 

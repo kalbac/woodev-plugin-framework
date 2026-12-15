@@ -20,7 +20,10 @@ namespace Woodev\Tests\Integration\Marketplace;
 
 use Woodev\Framework\Marketplace\Account\Account;
 use Woodev\Framework\Marketplace\Account\Credential_Fields;
+use Woodev\Framework\Marketplace\Account\Credential_Health;
+use Woodev\Framework\Marketplace\Account\Health_Result;
 use Woodev\Framework\Marketplace\Account\Secret_Cipher;
+use Woodev\Framework\Marketplace\Capabilities\Capability;
 use Woodev\Framework\Marketplace\Data\Claim_Fence;
 use Woodev\Framework\Marketplace\Data\Lifecycle;
 use Woodev\Framework\Marketplace\Data\Link_Record;
@@ -29,6 +32,7 @@ use Woodev\Framework\Marketplace\Data\Schema;
 use Woodev\Framework\Marketplace\Data\Schema_Exception;
 use Woodev\Framework\Marketplace\Data\Uninstaller;
 use Woodev\Framework\Marketplace\Data\Wpdb_Account_Store;
+use Woodev\Framework\Marketplace\Data\Wpdb_Catalog_Cache;
 use Woodev\Framework\Marketplace\Data\Wpdb_Label_Store;
 use Woodev\Framework\Marketplace\Data\Wpdb_Link_Store;
 use Woodev\Framework\Marketplace\Data\Wpdb_Seller_Action_Store;
@@ -39,7 +43,13 @@ use Woodev\Framework\Marketplace\Shipments\Shipment_Requirement;
 use Woodev\Framework\Marketplace\Shipments\Shipment_Unit;
 use Woodev\Framework\Marketplace\Ledger\Async_Task;
 use Woodev\Framework\Marketplace\Links\Product_Link;
+use Woodev\Framework\Marketplace\Settings\Account_Status;
+use Woodev\Framework\Marketplace\Settings\Accounts_Sections;
+use Woodev\Framework\Marketplace\Settings\Settings_Handler;
+use Woodev\Framework\Marketplace\Settings\Warehouse_Options;
+use Woodev\Framework\Settings\Settings_Page_Registry;
 use Woodev\Tests\Integration\TestCase;
+use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace_Adapter;
 
 class PersistenceTest extends TestCase {
 
@@ -582,6 +592,153 @@ class PersistenceTest extends TestCase {
 			'itest',
 			new Credential_Fields( 'cabinet', [ 'token' ] )
 		);
+	}
+
+	public function test_settings_save_confirms_seller_and_rotates_only_for_the_same_connection(): void {
+		global $wpdb;
+
+		$store = $this->accounts();
+		$id    = $store->save( $this->account( 'old-client' ) );
+		$this->assertNull( $store->get( $id )->setting( 'seller_id' ) );
+		$this->assertFalse( $store->get( $id )->setting( 'seller_confirmed' ) );
+
+		$saved = $this->save_connection( (string) $id, 'rotated-client', 'rotated-secret' );
+		$this->assertTrue( $saved->get_data()['saved'] );
+		$account = $store->get( $id );
+		$this->assertSame( 421, $account->setting( 'seller_id' ) );
+		$this->assertTrue( $account->setting( 'seller_confirmed' ) );
+		$this->assertSame( 'rotated-client', $account->credentials()['cabinet'] );
+		$this->assertSame( 'rotated-secret', $account->credentials()['token'] );
+		$this->assertSame( Health_Result::OK, $store->health( $id )->status() );
+		$this->assertStringNotContainsString( 'rotated-secret', $store->health( $id )->message() );
+		$this->assertStringNotContainsString( 'rotated-secret', $wpdb->get_var( $wpdb->prepare( 'SELECT secret_enc FROM %i WHERE account_id = %d', $store->table(), $id ) ) );
+
+		$duplicate = $this->save_connection( 'new', 'different-client', 'different-secret' );
+		$this->assertSame( 'woodev_settings_seller_identity', $duplicate->get_error_code() );
+		$this->assertStringNotContainsString( 'different-secret', $duplicate->get_error_message() );
+
+		$invalid = $this->save_connection( (string) $id, 'rejected-client', 'invalid-secret' );
+		$this->assertSame( 'woodev_settings_credentials', $invalid->get_error_code() );
+		$this->assertStringNotContainsString( 'invalid-secret', $invalid->get_error_message() );
+		$missing = $this->save_connection( 'new', 'missing-seller', 'unconfirmed-secret' );
+		$this->assertSame( 'woodev_settings_seller_identity', $missing->get_error_code() );
+		$other   = $this->save_connection( (string) $id, 'other-seller', 'unrelated-secret' );
+		$this->assertSame( 'woodev_settings_seller_identity', $other->get_error_code() );
+		$this->assertSame( 'rotated-client', $store->get( $id )->credentials()['cabinet'] );
+		$this->assertSame( 'rotated-secret', $store->get( $id )->credentials()['token'] );
+		$failed_update = static function ( string $sql ) use ( $store ): string {
+			return 0 === strpos( $sql, 'UPDATE `' . $store->table() . '`' ) ? '' : $sql;
+		};
+		add_filter( 'query', $failed_update );
+		try {
+			$failure = $this->save_connection( (string) $id, 'fresh-client', 'fresh-secret' );
+		} finally {
+			remove_filter( 'query', $failed_update );
+		}
+		$this->assertSame( 'woodev_settings_connection_save', $failure->get_error_code() );
+		$this->assertSame( 'rotated-client', $store->get( $id )->credentials()['cabinet'] );
+		$this->assertSame( 'rotated-secret', $store->get( $id )->credentials()['token'] );
+		$this->assertSame( 421, $store->get( $id )->setting( 'seller_id' ) );
+
+		$reconnected = $this->save_connection( (string) $id, 'fresh-client', 'fresh-secret' );
+		$this->assertTrue( $reconnected->get_data()['saved'] );
+		$this->assertSame( 421, $store->get( $id )->setting( 'seller_id' ) );
+		$this->assertSame( 'fresh-client', $store->get( $id )->credentials()['cabinet'] );
+		$this->assertSame( 'fresh-secret', $store->get( $id )->credentials()['token'] );
+		$this->assertCount( 1, $store->all( 'itest', false ) );
+	}
+
+	public function test_racing_settings_saves_commit_only_one_connection_for_a_seller(): void {
+		global $wpdb;
+
+		$original  = $wpdb;
+		$first     = new \wpdb( DB_USER, DB_PASSWORD, DB_NAME, DB_HOST );
+		$second    = new \wpdb( DB_USER, DB_PASSWORD, DB_NAME, DB_HOST );
+		$first->set_prefix( $original->prefix );
+		$second->set_prefix( $original->prefix );
+		$winner    = null;
+		$prefix    = 'INSERT INTO `' . $this->accounts()->table() . '`';
+		$intercept = function ( string $sql ) use ( &$intercept, &$winner, $prefix, $first, $second ): string {
+			if ( 0 === strpos( $sql, $prefix ) ) {
+				// The first request already passed its seller lookup. Commit a competing write before its INSERT runs.
+				remove_filter( 'query', $intercept );
+				$GLOBALS['wpdb'] = $second;
+				try {
+					$winner = $this->save_connection( 'new', 'winning-client', 'winning-secret' );
+				} finally {
+					$GLOBALS['wpdb'] = $first;
+				}
+			}
+			return $sql;
+		};
+
+		$GLOBALS['wpdb'] = $first;
+		add_filter( 'query', $intercept );
+		try {
+			$loser = $this->save_connection( 'new', 'losing-client', 'losing-secret' );
+			$store = $this->accounts();
+			$this->assertInstanceOf( \WP_REST_Response::class, $winner );
+			$this->assertTrue( $winner->get_data()['saved'] );
+			$this->assertSame( 'woodev_settings_seller_identity', $loser->get_error_code() );
+			$this->assertCount( 1, $store->all( 'itest', false ) );
+			$account = $store->get( $store->seller_owner( 421 ) );
+			$this->assertSame( 'winning-client', $account->credentials()['cabinet'] );
+			$this->assertSame( 'winning-secret', $account->credentials()['token'] );
+		} finally {
+			remove_filter( 'query', $intercept );
+			$GLOBALS['wpdb'] = $original;
+			$first->close();
+			$second->close();
+		}
+	}
+
+	/**
+	 * Calls the settings REST save with its normal validation and field routing.
+	 *
+	 * @param string $key       Account block key.
+	 * @param string $client_id Submitted credential identifier.
+	 * @param string $token     Submitted token.
+	 * @return \WP_REST_Response|\WP_Error
+	 */
+	private function save_connection( string $key, string $client_id, string $token ) {
+		global $wpdb;
+
+		$health = new class() implements Credential_Health {
+			public function check( Account $account ): Health_Result {
+				$credentials = $account->credentials();
+				if ( 'invalid-secret' === $credentials['token'] ) {
+					return new Health_Result( Health_Result::AUTH_FAILED, 'Rejected ' . $credentials['token'] );
+				}
+				$seller = 'other-seller' === $credentials['cabinet'] ? 422 : 421;
+				return new Health_Result( Health_Result::OK, 'Connected ' . $credentials['token'], null, [], 'missing-seller' === $credentials['cabinet'] ? null : $seller );
+			}
+		};
+		$adapter = new Fake_Marketplace_Adapter(
+			null,
+			[
+				'id'                => 'itest',
+				'credential_fields' => new Credential_Fields( 'cabinet', [ 'token' ] ),
+				'credential_health' => $health,
+				'capabilities'      => [ Capability::CONFIRMED_SELLER_ID ],
+			]
+		);
+		$store   = $this->accounts();
+		$cache   = new Wpdb_Catalog_Cache( $wpdb, $this->schema->table_name( 'catalog_cache', $wpdb->prefix ) );
+		$section = new Accounts_Sections( $store, $adapter, new Account_Status( $store, $adapter ), new Warehouse_Options( $cache ), 'itest' );
+		$handler = new Settings_Handler( 'itest', [ $section ] );
+
+		$registry = new Settings_Page_Registry();
+		$registry->register_service( $handler->get_settings_provider() );
+		$request = new \WP_REST_Request( 'POST' );
+		$request->set_param( 'provider_id', 'itest' );
+		$request->set_param(
+			'values',
+			[
+				Accounts_Sections::setting_id( $key, 'cabinet' ) => $client_id,
+				Accounts_Sections::setting_id( $key, 'token' )   => $token,
+			]
+		);
+		return ( new \Woodev_REST_API_Settings_Page( $registry ) )->save( $request );
 	}
 
 	/**

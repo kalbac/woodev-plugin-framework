@@ -618,6 +618,7 @@ return [
 	'Woodev\\Framework\\Marketplace\\Sync\\Unmanaged_Stock' => 'woodev/marketplace/sync/interface-unmanaged-stock.php',
 	'Woodev\\Framework\\Payment_Gateway\\Api\\Pending_Notification_Response' => 'woodev/payment-gateway/api/interface-pending-notification-response.php',
 	'Woodev\\Framework\\Settings\\Composite_Settings_Handler' => 'woodev/settings-page/class-composite-settings-handler.php',
+	'Woodev\\Framework\\Settings\\Coupled_Settings_Save' => 'woodev/settings-page/interface-coupled-settings-save.php',
 	'Woodev\\Framework\\Settings\\Field_Schema' => 'woodev/settings-page/class-field-schema.php',
 	'Woodev\\Framework\\Settings\\Records_Table' => 'woodev/settings-page/class-records-table.php',
 	'Woodev\\Framework\\Settings\\Settings_Action' => 'woodev/settings-page/class-settings-action.php',

@@ -522,12 +522,66 @@ final class Accounts_Sections implements Connection_Section_Provider, Table_Back
 			return \Woodev_Connection_Result::failure( __( 'Неизвестный блок аккаунта.', 'woodev-plugin-framework' ) );
 		}
 
+		$id       = self::NEW_KEY === $key ? 0 : (int) $key;
+		$existing = $id > 0 ? $this->store->get( $id ) : null;
+		$probe    = $this->connection_probe( $key, $values, $existing );
+		if ( $probe instanceof \Woodev_Connection_Result ) {
+			return $probe;
+		}
+
+		$tested_credentials = $probe->credentials();
+		$secrets            = $this->adapter->credential_fields()->secrets_of( $tested_credentials );
+		$secret_fields      = array_keys( $secrets );
+		if ( $this->adapter->supports( Capability::CONFIRMED_SELLER_ID ) ) {
+			return $this->test_confirmed_connection( $probe, $this->check_confirmed_credentials( $probe ), $existing );
+		}
+
+		$result = $this->adapter->credential_health()->check( $probe );
+
+		if ( $id > 0 && null !== $existing ) {
+			$currency = trim( (string) ( $result->extra()['currency'] ?? '' ) );
+			if ( '' !== $currency ) {
+				$this->store->update_fields( $id, [ 'currency' => $currency ] );
+			}
+
+			$this->store->set_health_for_credentials( $id, $tested_credentials, $result );
+
+			if ( $result->is_ok() ) {
+				$probe = $this->check_parts( $probe );
+			}
+
+			$this->refresh( $id );
+
+			if ( $result->is_ok() ) {
+				$this->announce_connected( $id );
+			}
+		}
+
+		$safe_message = Report_Redactor::redact_text(
+			$result->message(),
+			$secret_fields,
+			array_values( $secrets )
+		);
+
+		return $result->is_ok()
+			? $this->status->connected( $probe, $safe_message )
+			: \Woodev_Connection_Result::failure( '' !== $safe_message ? $safe_message : __( 'Проверка подключения не прошла.', 'woodev-plugin-framework' ) );
+	}
+
+	/**
+	 * Builds the exact credential set to check, filling untouched secrets from the current row.
+	 *
+	 * @param string              $key      Account block key.
+	 * @param array<string,mixed> $values   Submitted values.
+	 * @param Account|null        $existing Current account.
+	 * @return Account|\Woodev_Connection_Result
+	 */
+	private function connection_probe( string $key, array $values, ?Account $existing ) {
 		$descriptor    = $this->adapter->settings_descriptor();
 		$fields        = $this->adapter->credential_fields();
 		$id_field      = $fields->identifier();
 		$secret_fields = $fields->secrets();
 		$id            = self::NEW_KEY === $key ? 0 : (int) $key;
-		$existing      = $id > 0 ? $this->store->get( $id ) : null;
 
 		$external_id = trim( (string) ( $values[ self::setting_id( $key, $id_field ) ] ?? '' ) );
 		if ( '' === $external_id && null !== $existing ) {
@@ -576,41 +630,243 @@ final class Accounts_Sections implements Connection_Section_Provider, Table_Back
 		$name               = trim( (string) ( $values[ self::setting_id( $key, 'name' ) ] ?? '' ) );
 		$enabled            = self::to_bool( $values[ self::setting_id( $key, 'enabled' ) ] ?? true );
 
-		$probe  = new Account( $id, $this->adapter->id(), $name, $enabled, $tested_credentials );
-		$result = $this->adapter->credential_health()->check( $probe );
+		return new Account( $id, $this->adapter->id(), $name, $enabled, $tested_credentials );
+	}
 
-		if ( $id > 0 && null !== $existing ) {
-			$currency = trim( (string) ( $result->extra()['currency'] ?? '' ) );
-			if ( '' !== $currency ) {
-				$this->store->update_fields( $id, [ 'currency' => $currency ] );
-			}
+	/**
+	 * Validates the authenticated identity against the saved connections.
+	 *
+	 * @param Account|null  $existing Existing connection.
+	 * @param Health_Result $result   Successful credential check.
+	 * @return string|null Safe merchant-facing error.
+	 */
+	private function seller_identity_error( ?Account $existing, Health_Result $result ): ?string {
+		$seller_id = $result->seller_id();
+		if ( null === $seller_id ) {
+			return __( 'Не удалось подтвердить, к какому кабинету относятся эти учётные данные.', 'woodev-plugin-framework' );
+		}
 
-			$this->store->set_health_for_credentials( $id, $tested_credentials, $result );
+		$owner = $this->store->seller_owner( $seller_id, null === $existing ? 0 : $existing->id() );
+		if ( null !== $owner ) {
+			return __( 'Этот кабинет уже подключён. Чтобы сменить ключи, откройте существующее подключение.', 'woodev-plugin-framework' );
+		}
 
-			if ( $result->is_ok() ) {
-				$probe = $this->check_parts( $probe );
-			}
+		$prior_seller = null === $existing ? null : $existing->setting( 'seller_id' );
+		if ( null !== $prior_seller && $seller_id !== $prior_seller ) {
+			return __( 'Эти учётные данные относятся к другому кабинету. Добавьте его отдельным подключением.', 'woodev-plugin-framework' );
+		}
 
-			$this->refresh( $id );
+		return null;
+	}
 
-			if ( $result->is_ok() && null !== $this->on_connected ) {
-				call_user_func( $this->on_connected, $id );
-			}
+	/**
+	 * Checks credentials for an adapter that opted in to authenticated seller identity.
+	 *
+	 * @param Account $probe Account with proposed credentials.
+	 * @return Health_Result
+	 */
+	private function check_confirmed_credentials( Account $probe ): Health_Result {
+		try {
+			return $this->adapter->credential_health()->check( $probe );
+		} catch ( \Throwable $e ) {
+			// Unexpected adapter failures can include submitted secrets.
+			return new Health_Result( Health_Result::UNREACHABLE );
+		}
+	}
 
-			if ( $result->is_ok() ) {
-				do_action( $this->account_connected_hook, $id ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.DynamicHooknameFound -- Built by Job_Names (`woodev_{plugin_id}_account_connected`).
+	/**
+	 * Redacts the authenticated check message before either storage or display.
+	 *
+	 * @param Account       $probe  Account with the tested credentials.
+	 * @param Health_Result $result Check result.
+	 * @return string
+	 */
+	private function safe_connection_message( Account $probe, Health_Result $result ): string {
+		$secrets = $this->adapter->credential_fields()->secrets_of( $probe->credentials() );
+		$message = $result->message();
+		foreach ( $secrets as $secret ) {
+			// The shared redactor ignores short literals to avoid corrupting unrelated text.
+			if ( '' !== $secret && strlen( $secret ) < 4 && false !== strpos( $message, $secret ) ) {
+				return '';
 			}
 		}
 
-		$safe_message = Report_Redactor::redact_text(
-			$result->message(),
-			$secret_fields,
-			array_values( $secrets )
-		);
+		return Report_Redactor::redact_text( $message, array_keys( $secrets ), array_values( $secrets ) );
+	}
+
+	/**
+	 * Checks a proposed connection. Writes health only for the exact saved credentials.
+	 *
+	 * @param Account       $probe    Account with the tested credentials.
+	 * @param Health_Result $result   Check result.
+	 * @param Account|null  $existing Existing connection.
+	 * @return \Woodev_Connection_Result
+	 */
+	private function test_confirmed_connection( Account $probe, Health_Result $result, ?Account $existing ): \Woodev_Connection_Result {
+		$message = $this->safe_connection_message( $probe, $result );
+		$safe    = new Health_Result( $result->status(), $message, $result->expires_at(), $result->extra(), $result->seller_id() );
+		if ( $result->is_ok() ) {
+			$error = $this->seller_identity_error( $existing, $result );
+			if ( null !== $error ) {
+				return \Woodev_Connection_Result::failure( $error );
+			}
+		}
+
+		if ( null !== $existing && $this->store->holds_credentials( $existing->id(), $probe->credentials() ) ) {
+			$id = $existing->id();
+			if ( $result->is_ok() && ! $existing->setting( 'seller_confirmed' ) ) {
+				// Backfill an older row only when the check used its saved credentials.
+				if ( null === $this->store->save_confirmed_connection( $probe, $safe, $existing ) ) {
+					return \Woodev_Connection_Result::failure( $this->confirmed_save_error( $existing, $result )->get_error_message() );
+				}
+			} else {
+				$this->store->set_health_for_credentials( $id, $probe->credentials(), $safe );
+			}
+
+			if ( $result->is_ok() ) {
+				$probe = $this->check_parts( $probe );
+				$this->announce_connected( $id );
+			}
+			$this->refresh( $id );
+		}
 
 		return $result->is_ok()
-			? $this->status->connected( $probe, $safe_message )
-			: \Woodev_Connection_Result::failure( '' !== $safe_message ? $safe_message : __( 'Проверка подключения не прошла.', 'woodev-plugin-framework' ) );
+			? $this->status->connected( $probe, $message )
+			: \Woodev_Connection_Result::failure( '' !== $message ? $message : __( 'Проверка подключения не прошла.', 'woodev-plugin-framework' ) );
+	}
+
+	/**
+	 * Rechecks seller ownership after a refused write to distinguish a concurrent claim from a storage failure.
+	 *
+	 * @param Account|null  $existing Existing connection.
+	 * @param Health_Result $result   Successful check.
+	 * @return \WP_Error
+	 */
+	private function confirmed_save_error( ?Account $existing, Health_Result $result ): \WP_Error {
+		$error = $this->seller_identity_error( $existing, $result );
+
+		return null !== $error
+			? new \WP_Error( 'woodev_settings_seller_identity', $error, [ 'status' => 409 ] )
+			: new \WP_Error( 'woodev_settings_connection_save', __( 'Не удалось сохранить подключение. Обновите страницу и попробуйте ещё раз.', 'woodev-plugin-framework' ), [ 'status' => 500 ] );
+	}
+
+	/**
+	 * Announces a connection after its credential check has been persisted.
+	 *
+	 * @param int $id Saved account id.
+	 * @return void
+	 */
+	private function announce_connected( int $id ): void {
+		if ( null !== $this->on_connected ) {
+			call_user_func( $this->on_connected, $id );
+		}
+		do_action( $this->account_connected_hook, $id ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.DynamicHooknameFound -- Built by Job_Names.
+	}
+
+	/**
+	 * Handles a submitted credential set as a unit for marketplaces that require confirmed seller identity.
+	 *
+	 * @since 2.1.56
+	 *
+	 * @param array<string,mixed> $values Validated submitted values.
+	 * @return array<string,mixed>|\WP_Error
+	 */
+	public function save_coupled_values( array $values ) {
+		if ( ! $this->adapter->supports( Capability::CONFIRMED_SELLER_ID ) ) {
+			return $values;
+		}
+
+		$key         = null;
+		$credentials = [];
+		$fields      = $this->credential_field_names();
+		foreach ( $values as $setting_id => $value ) {
+			$parsed = $this->parse( $setting_id );
+			if ( null === $parsed || ! in_array( $parsed['field'], $fields, true ) ) {
+				continue;
+			}
+
+			if ( null !== $key && $key !== $parsed['key'] ) {
+				return new \WP_Error( 'woodev_settings_connection_save', __( 'Сохраняйте учётные данные одного кабинета за раз.', 'woodev-plugin-framework' ), [ 'status' => 400 ] );
+			}
+			$key = $parsed['key'];
+			$credentials[ $setting_id ] = $value;
+		}
+
+		if ( null === $key ) {
+			return $values;
+		}
+
+		$id = $this->save_confirmed_block( $key, $values );
+		if ( $id instanceof \WP_Error ) {
+			return $id;
+		}
+
+		// An insert includes its label, description and enabled switch as well as credentials.
+		if ( self::NEW_KEY === $key ) {
+			foreach ( [ 'name', self::DESCRIPTION, 'enabled' ] as $field ) {
+				unset( $values[ self::setting_id( $key, $field ) ] );
+			}
+		}
+
+		return array_diff_key( $values, $credentials );
+	}
+
+	/**
+	 * Authenticates and writes one complete connection. An error leaves its saved row untouched.
+	 *
+	 * @param string              $key    Account block key.
+	 * @param array<string,mixed> $values Submitted settings.
+	 * @return int|\WP_Error
+	 */
+	private function save_confirmed_block( string $key, array $values ) {
+		$is_new   = self::NEW_KEY === $key;
+		$existing = $is_new ? null : $this->store->get( (int) $key );
+		if ( ! $is_new && null === $existing ) {
+			return new \WP_Error( 'woodev_settings_connection_save', __( 'Аккаунт не найден.', 'woodev-plugin-framework' ), [ 'status' => 404 ] );
+		}
+
+		$probe = $this->connection_probe( $key, $values, $existing );
+		if ( $probe instanceof \Woodev_Connection_Result ) {
+			return new \WP_Error( 'woodev_settings_credentials', $probe->get_message(), [ 'status' => 400 ] );
+		}
+
+		$result  = $this->check_confirmed_credentials( $probe );
+		$message = $this->safe_connection_message( $probe, $result );
+		if ( ! $result->is_ok() ) {
+			return new \WP_Error( 'woodev_settings_credentials', '' !== $message ? $message : __( 'Проверка подключения не прошла.', 'woodev-plugin-framework' ), [ 'status' => 400 ] );
+		}
+
+		$error = $this->seller_identity_error( $existing, $result );
+		if ( null !== $error ) {
+			return new \WP_Error( 'woodev_settings_seller_identity', $error, [ 'status' => 409 ] );
+		}
+
+		if ( $is_new ) {
+			$settings = [ Effective_Settings::OVERRIDES_KEY => Effective_Settings::default_overrides() ];
+			$note     = self::clean_description( $values[ self::setting_id( $key, self::DESCRIPTION ) ] ?? '' );
+			if ( '' !== $note ) {
+				$settings[ self::DESCRIPTION ] = $note;
+			}
+
+			$probe = new Account( 0, $probe->adapter_id(), $probe->name(), $probe->is_enabled(), $probe->credentials(), null, $settings );
+		}
+
+		$safe = new Health_Result( $result->status(), $message, $result->expires_at(), $result->extra(), $result->seller_id() );
+		$id   = $this->store->save_confirmed_connection( $probe, $safe, $existing );
+
+		if ( null === $id ) {
+			return $this->confirmed_save_error( $existing, $result );
+		}
+
+		$saved = $this->store->get( $id );
+		if ( null !== $saved ) {
+			$this->check_parts( $saved );
+		}
+		$this->refresh( $id );
+		$this->announce_saved( $id );
+		$this->announce_connected( $id );
+
+		return $id;
 	}
 
 	/**
@@ -1357,6 +1613,10 @@ final class Accounts_Sections implements Connection_Section_Provider, Table_Back
 		$this->pending[ $field ] = $value;
 
 		if ( null !== $this->created_id ) {
+			if ( $this->adapter->supports( Capability::CONFIRMED_SELLER_ID ) ) {
+				$this->write_account( $this->created_id, $field, $value );
+				return;
+			}
 			$this->persist_field( $this->created_id, $field, $value );
 			$this->refresh( $this->created_id );
 			return;
@@ -1388,6 +1648,20 @@ final class Accounts_Sections implements Connection_Section_Provider, Table_Back
 
 		if ( '' !== $note ) {
 			$settings[ self::DESCRIPTION ] = $note;
+		}
+
+		if ( $this->adapter->supports( Capability::CONFIRMED_SELLER_ID ) ) {
+			$values = [];
+			foreach ( $this->pending as $pending_field => $pending_value ) {
+				$values[ self::setting_id( self::NEW_KEY, $pending_field ) ] = $pending_value;
+			}
+			$id = $this->save_confirmed_block( self::NEW_KEY, $values );
+			if ( $id instanceof \WP_Error ) {
+				throw new \RuntimeException( $id->get_error_message() ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Safe connection message.
+			}
+
+			$this->created_id = $id;
+			return;
 		}
 
 		$this->created_id = $this->store->save( new Account( 0, $this->adapter->id(), $name, $enabled, $credentials, null, $settings ) );
@@ -1427,6 +1701,14 @@ final class Accounts_Sections implements Connection_Section_Provider, Table_Back
 		$account = $this->accounts()[ $id ] ?? null;
 
 		if ( null === $account || $this->is_unchanged( $account, $field, $value ) ) {
+			return;
+		}
+
+		if ( $this->adapter->supports( Capability::CONFIRMED_SELLER_ID ) && in_array( $field, $this->credential_field_names(), true ) ) {
+			$result = $this->save_confirmed_block( (string) $id, [ self::setting_id( (string) $id, $field ) => $value ] );
+			if ( $result instanceof \WP_Error ) {
+				throw new \RuntimeException( $result->get_error_message() ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Safe connection message.
+			}
 			return;
 		}
 

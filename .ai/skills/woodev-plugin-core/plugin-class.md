@@ -153,6 +153,10 @@ public function posting_noun(): Posting_Noun {
   `Capability::CATALOG`: export, linking, the cabinet's cards and the catalogue refresh. `Capability::IMPORT_PRODUCTS`: cards
   become shop products through a `Flows\Card_Importer` (it implies a catalogue). A plugin with a catalogue and no import
   declares `CATALOG` only.
+- **Several credential IDs can identify the same seller** (#2321). Keep the credential ID in `Credential_Fields`. Declare
+  `Capability::CONFIRMED_SELLER_ID` and pass the seller's positive integer ID from the authenticated account response as
+  the fifth argument of a successful `Health_Result`. Framework 2.1.56 checks ownership when saving the complete credential
+  set, and stores `seller_id` alongside it. Require a Framework version containing this contract before enabling the adapter.
 - **A marketplace that announces no cards** returns `[]` from `Card_Importer::import_event_types()`; the account settings then
   offer no «Импортировать новые карточки автоматически» switch.
 - `order_source()` and `card_exporter()` are deprecated and never called: throw a `\LogicException`.
