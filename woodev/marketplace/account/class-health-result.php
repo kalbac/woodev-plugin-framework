@@ -51,21 +51,35 @@ final class Health_Result {
 	private $extra;
 
 	/**
+	 * Seller identifier established by the authenticated request.
+	 *
+	 * @var int|null
+	 */
+	private $seller_id;
+
+	/**
 	 * Creates a result.
 	 *
 	 * @since 2.0.29
+	 * @since 2.1.56 Accepts a confirmed seller identifier.
 	 *
 	 * @param string                  $status     One of the status constants.
 	 * @param string                  $message    Message for the merchant.
 	 * @param \DateTimeImmutable|null $expires_at Credential expiry.
 	 * @param array<string,mixed>     $extra      Adapter-specific data.
-	 * @throws \InvalidArgumentException On an unknown status.
+	 * @param int|null                $seller_id  Positive authenticated seller identifier on success.
+	 * @throws \InvalidArgumentException On an unknown status or invalid seller identifier.
 	 */
-	public function __construct( string $status, string $message = '', ?\DateTimeImmutable $expires_at = null, array $extra = [] ) {
+	public function __construct( string $status, string $message = '', ?\DateTimeImmutable $expires_at = null, array $extra = [], ?int $seller_id = null ) {
 		if ( ! in_array( $status, self::statuses(), true ) ) {
 			throw new \InvalidArgumentException( 'Unknown health status.' );
 		}
 
+		if ( null !== $seller_id && ( self::OK !== $status || $seller_id < 1 ) ) {
+			throw new \InvalidArgumentException( 'Only a successful check can confirm a positive seller identifier.' );
+		}
+
+		$this->seller_id  = $seller_id;
 		$this->status     = $status;
 		$this->message    = $message;
 		$this->expires_at = $expires_at;
@@ -136,5 +150,16 @@ final class Health_Result {
 	 */
 	public function extra(): array {
 		return $this->extra;
+	}
+
+	/**
+	 * Returns the seller identifier confirmed by this check.
+	 *
+	 * @since 2.1.56
+	 *
+	 * @return int|null
+	 */
+	public function seller_id(): ?int {
+		return $this->seller_id;
 	}
 }

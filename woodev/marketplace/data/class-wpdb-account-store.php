@@ -89,7 +89,7 @@ final class Wpdb_Account_Store implements Account_Store {
 	 *
 	 * @var string[]
 	 */
-	private const READ_ONLY_COLUMNS = [ 'notification_token', 'notification_state', 'seller_id', 'secret_fingerprint' ];
+	private const READ_ONLY_COLUMNS = [ 'notification_token', 'notification_state', 'seller_id', 'seller_confirmed', 'secret_fingerprint' ];
 
 	/**
 	 * Attempts of a compare-and-swap on the `settings` JSON.
@@ -269,6 +269,106 @@ final class Wpdb_Account_Store implements Account_Store {
 		return null === $existing
 			? $this->insert( $account, $external_id, $secrets )
 			: $this->update( $account, $existing, $external_id, $secrets );
+	}
+
+	/**
+	 * Finds another connection already holding the seller identifier.
+	 *
+	 * @since 2.1.56
+	 *
+	 * @param int $seller_id  Authenticated seller identifier.
+	 * @param int $exclude_id Account to exclude during a rotation.
+	 * @return int|null Account id.
+	 */
+	public function seller_owner( int $seller_id, int $exclude_id = 0 ): ?int {
+		$id = $this->db->get_var(
+			$this->db->prepare( 'SELECT account_id FROM %i WHERE seller_id = %d AND account_id <> %d LIMIT 1', $this->table, $seller_id, $exclude_id )
+		);
+
+		return null === $id ? null : (int) $id;
+	}
+
+	/**
+	 * Writes a checked seller and the exact credentials tested in one statement.
+	 *
+	 * The unique index arbitrates concurrent claims. Rotations compare the previous identity and credentials in the
+	 * same statement, so a slow request cannot silently replace a concurrent edit or move a connection to another seller.
+	 *
+	 * @since 2.1.56
+	 *
+	 * @param Account       $account  Account with the tested credentials.
+	 * @param Health_Result $result   Successful check with a safe message and confirmed seller id.
+	 * @param Account|null  $previous Account snapshot before the check, or null for a new connection.
+	 * @return int|null Saved account id, or null when the operation could not commit.
+	 */
+	public function save_confirmed_connection( Account $account, Health_Result $result, ?Account $previous ): ?int {
+		$seller_id = $result->seller_id();
+		if ( null === $seller_id || $account->id() !== ( null === $previous ? 0 : $previous->id() ) ) {
+			return null;
+		}
+
+		$prior_seller = null === $previous ? null : $previous->setting( 'seller_id' );
+		if ( null !== $prior_seller && $seller_id !== $prior_seller ) {
+			return null;
+		}
+
+		// A site can reach this store before a pending schema upgrade succeeds.
+		if ( ! Schema::has_confirmed_seller_index( $this->db, $this->table ) ) {
+			return null;
+		}
+
+		$credentials = $account->credentials();
+		$external_id = trim( (string) ( $credentials[ $this->fields->identifier() ] ?? '' ) );
+		$secrets     = $this->fields->secrets_of( $credentials );
+		if ( '' === $external_id || in_array( '', $secrets, true ) ) {
+			return null;
+		}
+
+		$fence = $this->credential_fence( $account->id(), $credentials );
+		$credentials_changed = null !== $previous && $fence !== $this->credential_fence( $previous->id(), $previous->credentials() );
+
+		$connection = $this->health_columns( $result ) + [
+			'seller_id'        => $seller_id,
+			'seller_confirmed' => 1,
+			'key_expires_at'   => null,
+		];
+		$suppressed = $this->db->suppress_errors( true );
+		try {
+			if ( null === $previous ) {
+				$id = $this->insert( $account, $external_id, $secrets, $connection );
+			} else {
+				$id    = $previous->id();
+				$where = $this->credential_fence( $id, $previous->credentials() );
+				$where['secret_fingerprint'] = (string) $previous->setting( 'secret_fingerprint', '' );
+				$where['seller_id']           = $prior_seller;
+				if ( $credentials_changed ) {
+					$connection['parts'] = null;
+				}
+
+				$changed = $this->db->update(
+					$this->table,
+					$connection + $this->secret_columns( $secrets ) + [ 'external_id' => $external_id ],
+					$where
+				);
+				if ( 1 !== $changed ) {
+					return null;
+				}
+			}
+		} catch ( \RuntimeException $e ) {
+			return null;
+		} finally {
+			$this->db->suppress_errors( $suppressed );
+		}
+
+		$limits = (array) ( $result->extra()['limits'] ?? [] );
+		if ( [] === $limits && $credentials_changed ) {
+			unset( $fence['account_id'] );
+			$this->forget_limits( $id, $fence );
+		} else {
+			$this->remember_limits( $id, $external_id, $secrets, $limits );
+		}
+
+		return $id;
 	}
 
 	/**
@@ -801,17 +901,19 @@ final class Wpdb_Account_Store implements Account_Store {
 	/**
 	 * Drops the quota snapshot: it described an identifier or secrets the account no longer has.
 	 *
-	 * @param int $id Account id.
+	 * @param int                  $id    Account id.
+	 * @param array<string,string> $fence Optional credential columns to match.
 	 * @return void
 	 */
-	private function forget_limits( int $id ): void {
+	private function forget_limits( int $id, array $fence = [] ): void {
 		$this->update_settings(
 			$id,
 			static function ( array $settings ): array {
 				unset( $settings['limits_snapshot'] );
 
 				return $settings;
-			}
+			},
+			$fence
 		);
 	}
 
@@ -838,15 +940,17 @@ final class Wpdb_Account_Store implements Account_Store {
 	 * @param Account              $account     Account.
 	 * @param string               $external_id Trimmed identifier.
 	 * @param array<string,string> $secrets     Secret fields, in the declared order.
+	 * @param array<string,mixed>  $connection Checked connection columns, when supplied.
 	 * @return int New account id.
 	 * @throws \RuntimeException When the insert fails.
 	 */
-	private function insert( Account $account, string $external_id, array $secrets ): int {
+	private function insert( Account $account, string $external_id, array $secrets, array $connection = [] ): int {
 		list( $columns, $json ) = $this->split_settings( $account->settings() );
 
 		$data = array_merge(
 			$columns,
 			$this->secret_columns( $secrets ),
+			$connection,
 			[
 				'name'               => $account->name(),
 				'external_id'        => $external_id,
@@ -1018,6 +1122,7 @@ final class Wpdb_Account_Store implements Account_Store {
 		$settings['notification_token']  = (string) ( $row['notification_token'] ?? '' );
 		$settings['notification_state']  = $this->decode( $row['notification_state'] ?? null );
 		$settings['seller_id']           = null === ( $row['seller_id'] ?? null ) ? null : (int) $row['seller_id'];
+		$settings['seller_confirmed']    = 1 === (int) ( $row['seller_confirmed'] ?? 0 );
 		$settings['secret_fingerprint']  = (string) ( $row['secret_fingerprint'] ?? '' );
 
 		return new Account(

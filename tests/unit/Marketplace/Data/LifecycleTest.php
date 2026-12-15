@@ -690,7 +690,7 @@ final class LifecycleTest extends TestCase {
 	 * @return object
 	 */
 	private function database_double(): object {
-		return new class() {
+		return new class() extends \wpdb {
 			/**
 			 * Table prefix.
 			 *
@@ -781,9 +781,21 @@ final class LifecycleTest extends TestCase {
 			}
 
 			/**
-			 * Event history lookup of the framework: none stored.
+			 * The live accounts index after a successful dbDelta.
 			 *
-			 * @return null
+			 * @param string $query  Prepared index lookup.
+			 * @param string $format Row format.
+			 * @return array<int,array<string,mixed>>
+			 */
+			public function get_results( string $query, string $format ): array {
+				return [
+					[ 'Seq_in_index' => 1, 'Column_name' => 'seller_id', 'Sub_part' => null ],
+					[ 'Seq_in_index' => 2, 'Column_name' => 'seller_confirmed', 'Sub_part' => null ],
+				];
+			}
+
+			/**
+			 * Looks up a column or first-install lock.
 			 */
 			public function get_var( string $query = '' ) {
 				if ( preg_match( '/^SHOW COLUMNS FROM `([^`]+)` LIKE \'([^\']+)\'$/', $query, $matches ) ) {

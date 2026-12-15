@@ -94,6 +94,13 @@ final class Capability {
 	public const NO_VAT_RATE = 'no_vat_rate';
 
 	/**
+	 * Successful credential checks must confirm a seller identifier before the credentials can be saved.
+	 *
+	 * @since 2.1.56
+	 */
+	public const CONFIRMED_SELLER_ID = 'confirmed_seller_id';
+
+	/**
 	 * Tells whether a marketplace has a catalogue of cards.
 	 *
 	 * @since 2.1.23
@@ -126,6 +133,7 @@ final class Capability {
 			self::NO_WAREHOUSES,
 			self::NO_MIN_PRICE,
 			self::NO_VAT_RATE,
+			self::CONFIRMED_SELLER_ID,
 		];
 	}
 }
