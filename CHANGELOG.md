@@ -1,6 +1,32 @@
 # Changelog
 
 All notable changes to Woodev Plugin Framework are documented here.
+## [2.1.56] — 2026-12-15
+### Documentation
+- **avito**: Record M0b access and scheduler rollback evidence (#2314)
+
+- **avito**: Record successful manual XML format check (#2317)
+
+- **avito**: Record scheduled trial and price rollback (#2318)
+
+- **avito**: Record measured S0 implementation gates (#2320)
+
+- **avito**: Record stock and feed preflight (#2319)
+
+- **avito**: Record dynamic checker evidence (#2322)
+
+
+### Features
+- **marketplace**: Framework 2.1.56 adds opt-in seller ID confirmation and schema revision 11 with legacy adapter compatibility
+
+
+### Build
+- **deps-dev**: Update woocommerce/php-stubs requirement from 2026.12.04.1 to 2026.12.11.11 in the woocommerce-stubs group (#2315)
+
+- **deps**: Bump taiki-e/install-action from 2.90.14 to 2.91.0 (#2316)
+
+
+
 ## [2.1.55] — 2026-12-09
 ### Bug Fixes
 - **payment-gateway**: Do not create dynamic properties when loading settings (#2309) (#2310)
