@@ -362,6 +362,24 @@ final class LifecycleTest extends TestCase {
 		$this->assertArrayNotHasKey( 'woodev_fake-seller_schema_revision', $this->options );
 	}
 
+	public function test_a_later_file_opt_in_adds_the_table_on_an_already_current_site(): void {
+		$this->use_option_store(
+			[
+				'woodev_fake-seller_version'         => '2.0.0',
+				'woodev_fake-seller_schema_revision' => Schema::REVISION,
+			]
+		);
+		$this->use_transient_store();
+		$schema  = new Schema( 'fake', true );
+		$handler = new Lifecycle( $this->plugin, $schema );
+		$handler->bring_schema_up_to_date();
+		$handler->bring_schema_up_to_date();
+
+		$this->assertCount( 1, $this->delta_batches );
+		$this->assertContains( $schema->table_name( 'feed_items', 'wp_' ), $GLOBALS['wpdb']->tables );
+		$this->assertTrue( $this->options['woodev_fake-seller_feed_schema_installed'] );
+	}
+
 	/**
 	 * A database user that cannot create or alter tables stores no revision, tells the merchant, and is not retried by every request.
 	 *

@@ -131,20 +131,24 @@ final class Schema {
 	 */
 	private $marketplace_id;
 
+	private bool $file_publication;
+
 	/**
 	 * Creates the schema of one marketplace.
 	 *
 	 * @since 2.0.29
 	 *
-	 * @param string $marketplace_id The adapter's id: lower-case letters, digits and `_`, starting with a letter.
+	 * @param string $marketplace_id   The adapter's id: lower-case letters, digits and `_`, starting with a letter.
+	 * @param bool   $file_publication Whether the adapter publishes catalogue files.
 	 * @throws \InvalidArgumentException When the id cannot be part of a table name.
 	 */
-	public function __construct( string $marketplace_id ) {
+	public function __construct( string $marketplace_id, bool $file_publication = false ) {
 		if ( 1 !== preg_match( '/^[a-z][a-z0-9_]*$/', $marketplace_id ) || strlen( $marketplace_id ) > self::MAX_ID_LENGTH ) {
 			throw new \InvalidArgumentException( 'A marketplace id is lower-case letters, digits and "_", starts with a letter and has at most ' . (int) self::MAX_ID_LENGTH . ' characters.' ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
 		}
 
-		$this->marketplace_id = $marketplace_id;
+		$this->marketplace_id   = $marketplace_id;
+		$this->file_publication = $file_publication;
 	}
 
 	/**
@@ -193,7 +197,7 @@ final class Schema {
 	public function table_names( string $prefix ): array {
 		$names = [];
 
-		foreach ( self::TABLES as $table ) {
+		foreach ( $this->table_keys() as $table ) {
 			$names[] = $this->table_name( $table, $prefix );
 		}
 
@@ -208,7 +212,7 @@ final class Schema {
 	 * @return string[] e.g. `accounts`.
 	 */
 	public function table_keys(): array {
-		return self::TABLES;
+		return $this->file_publication ? array_merge( self::TABLES, [ 'feed_items' ] ) : self::TABLES;
 	}
 
 	/**
@@ -223,7 +227,7 @@ final class Schema {
 	public function statements( string $prefix, string $charset ): array {
 		$statements = [];
 
-		foreach ( self::TABLES as $table ) {
+		foreach ( $this->table_keys() as $table ) {
 			$name = $this->table_name( $table, $prefix );
 
 			$statements[ $name ] = $this->$table( $name, $charset );
@@ -312,6 +316,28 @@ final class Schema {
 			PRIMARY KEY  (account_id),
 			UNIQUE KEY external_id (external_id),
 			UNIQUE KEY confirmed_seller (seller_id,seller_confirmed)
+		) {$charset};";
+	}
+
+	/**
+	 * Stores the latest submitted item and its price, keyed by byte-exact article.
+	 *
+	 * @param string $table   Full table name.
+	 * @param string $charset Charset clause.
+	 * @return string
+	 */
+	private function feed_items( string $table, string $charset ): string {
+		return "CREATE TABLE {$table} (
+			id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+			account_id bigint(20) unsigned NOT NULL,
+			link_id bigint(20) unsigned NOT NULL,
+			article_hash char(64) NOT NULL,
+			article text NOT NULL,
+			item longtext NOT NULL,
+			price varchar(64) NOT NULL,
+			PRIMARY KEY  (id),
+			UNIQUE KEY account_article (account_id,article_hash),
+			KEY account_cursor (account_id,id)
 		) {$charset};";
 	}
 

@@ -79,7 +79,7 @@ use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace\Scripted_Stock_Pusher
  * - no push, so `inbound_decoder()` is null and `PUSH_NOTIFICATIONS` is unsupported;
  * - a 4xx answer costs ten requests (`bucket_specs()`).
  */
-final class Fake_Marketplace_Adapter implements Marketplace_Adapter, Card_Importer {
+class Fake_Marketplace_Adapter implements Marketplace_Adapter, Card_Importer {
 	/**
 	 * Clock shared by the parts.
 	 *

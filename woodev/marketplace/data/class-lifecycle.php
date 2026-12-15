@@ -7,6 +7,7 @@
 
 namespace Woodev\Framework\Marketplace\Data;
 
+use Woodev\Framework\Marketplace\Feed\Feed_Document;
 use Woodev\Framework\Marketplace\Marketplace_Plugin;
 
 defined( 'ABSPATH' ) || exit;
@@ -41,6 +42,8 @@ final class Lifecycle extends \Woodev_Lifecycle {
 	 * @var string
 	 */
 	public const SCHEMA_REVISION_OPTION = 'schema_revision';
+
+	private const FEED_SCHEMA_OPTION = 'feed_schema_installed';
 
 	/**
 	 * Seconds after which a first-install lock counts as left by a crashed request.
@@ -156,7 +159,7 @@ final class Lifecycle extends \Woodev_Lifecycle {
 	 * @return void
 	 */
 	public function bring_schema_up_to_date(): void {
-		if ( ! $this->is_installed() || $this->stored_schema_revision() >= Schema::REVISION ) {
+		if ( ! $this->is_installed() || $this->schema_is_current() ) {
 			return;
 		}
 
@@ -174,7 +177,7 @@ final class Lifecycle extends \Woodev_Lifecycle {
 
 		try {
 			// Another request may have finished between the check above and the lock.
-			if ( $this->stored_schema_revision() < Schema::REVISION ) {
+			if ( ! $this->schema_is_current() ) {
 				$this->create_tables();
 				$this->store_schema_revision();
 			}
@@ -196,12 +199,31 @@ final class Lifecycle extends \Woodev_Lifecycle {
 	}
 
 	/**
+	 * Checks the base revision and the optional schema, which a later adapter release can opt into.
+	 *
+	 * @return bool
+	 */
+	private function schema_is_current(): bool {
+		if ( $this->stored_schema_revision() < Schema::REVISION ) {
+			return false;
+		}
+
+		return ! in_array( 'feed_items', $this->get_schema()->table_keys(), true )
+			|| (bool) get_option( Uninstaller::option_prefix( $this->get_plugin()->get_id() ) . self::FEED_SCHEMA_OPTION );
+	}
+
+	/**
 	 * Stores the framework's revision, once the tables are proved to exist.
 	 *
 	 * @return void
 	 */
 	private function store_schema_revision(): void {
-		update_option( Uninstaller::option_prefix( $this->get_plugin()->get_id() ) . self::SCHEMA_REVISION_OPTION, Schema::REVISION );
+		$prefix = Uninstaller::option_prefix( $this->get_plugin()->get_id() );
+		update_option( $prefix . self::SCHEMA_REVISION_OPTION, Schema::REVISION );
+
+		if ( in_array( 'feed_items', $this->get_schema()->table_keys(), true ) ) {
+			update_option( $prefix . self::FEED_SCHEMA_OPTION, true );
+		}
 	}
 
 	/**
@@ -405,7 +427,8 @@ final class Lifecycle extends \Woodev_Lifecycle {
 				throw new \LogicException( 'The marketplace lifecycle needs a Schema or a Marketplace_Plugin.' ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
 			}
 
-			$this->schema = new Schema( $plugin->get_marketplace_adapter()->id() );
+			$adapter      = $plugin->get_marketplace_adapter();
+			$this->schema = new Schema( $adapter->id(), $adapter instanceof Feed_Document );
 		}
 
 		return $this->schema;

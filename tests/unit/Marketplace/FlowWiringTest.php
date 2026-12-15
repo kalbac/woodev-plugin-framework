@@ -233,6 +233,18 @@ final class FlowWiringTest extends TestCase {
 		Filters\expectAdded( 'rest_pre_dispatch' )->once();
 	}
 
+	public function test_api_push_does_not_opt_in_to_file_publication(): void {
+		Actions\expectAdded( 'woodev_fake_seller_feed_build' )->never();
+		Actions\expectAdded( 'woodev_fake_seller_feed_daily' )->never();
+		Filters\expectAdded( 'rest_pre_serve_request' )->never();
+		Functions\expect( 'register_rest_route' )->never();
+
+		$adapter = $this->adapter( [ 'inbound_decoder' => null, 'push_protocol' => null, 'capabilities' => [ Capability::IMPORT_PRODUCTS ] ] );
+		$this->assertTrue( $this->wiring( self::PLUGIN, $adapter )->register() );
+		$this->assertNotContains( 'feed_items', ( new Schema( $adapter->id() ) )->table_keys() );
+		$this->assertSame( [], $this->scheduler->of( 'woodev_fake_seller_feed_build' ) );
+	}
+
 	public function test_a_changed_account_price_rule_queues_a_recompute_for_that_account(): void {
 		$listener = null;
 
