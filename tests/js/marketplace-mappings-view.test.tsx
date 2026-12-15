@@ -11,7 +11,7 @@ import { applyFilters } from '@wordpress/hooks';
 import { PAGE_VIEW_FILTER } from '../../src/marketplace-admin/page-view';
 import { MappingsView } from '../../src/marketplace-admin/views/mappings';
 import type { ManifestMenu, ManifestPage } from '../../src/marketplace-admin/types';
-import type { MappingsState } from '../../src/marketplace-admin/views/mappings/types';
+import type { AttributeRow, MappingsState } from '../../src/marketplace-admin/views/mappings/types';
 import type { TableCardProps } from '../../src/admin-records/wc-runtime';
 import { fixtureDefinition, fixtureDefinitionEnvelope, fixtureList } from '../../src/admin-records/testing/fixture';
 import type { AdminRecord, Column, Definition } from '../../src/admin-records/types';
@@ -285,6 +285,37 @@ const ROWS = [
 	{ id: '1', name: 'Бренд', required: true, type: 'string', dictionary: false, multi: false, unit: null, source: { source: '', value: '', key: '', dictionary_value_id: '' } },
 	{ id: '2', name: 'Цвет', required: false, type: 'dictionary', dictionary: true, multi: false, unit: null, source: { source: '', value: '', key: '', dictionary_value_id: '' } },
 ];
+
+test( 'conditional rows react to fixed sources and keep fields configurable when the product decides', async () => {
+	const attributes: AttributeRow[] = [
+		{ ...ROWS[ 0 ], id: 'Condition', name: 'Состояние', source: { ...ROWS[ 0 ].source, source: 'fixed', value: 'Новое' } },
+		{ ...ROWS[ 0 ], id: 'ProductSubType', name: 'Тип', source: { ...ROWS[ 0 ].source, source: 'fixed', value: 'Встраиваемый' } },
+		{
+			...ROWS[ 0 ],
+			id: 'Shelf',
+			name: 'Полки',
+			rules: { visible: { operator: 'and', pairs: [
+				{ field: 'Condition', operator: 'value', values: [ 'Б/у' ] },
+				{ field: 'ProductSubType', operator: 'value', values: [ 'Отдельностоящий', 'Встраиваемый' ] },
+			] } },
+		},
+	];
+	serve( {
+		'GET ': STATE,
+		'GET /mappings/1': { id: 1, name: 'Платья', terms: [ 5 ], profile_id: null, category: { key: 'k1', label: 'Холодильники', available: true }, attributes },
+	} );
+	openView();
+
+	await userEvent.click( await screen.findByRole( 'link', { name: 'Платья' } ) );
+	const condition = await screen.findByLabelText( 'Состояние: Значение' );
+	expect( screen.queryByText( 'Полки' ) ).not.toBeInTheDocument();
+
+	fireEvent.change( condition, { target: { value: 'Б/у' } } );
+	expect( screen.getByText( 'Полки' ).closest( 'tr' ) ).toHaveTextContent( '*' );
+
+	await userEvent.selectOptions( screen.getByLabelText( 'Состояние: Откуда брать' ), 'wc_attribute' );
+	expect( screen.getByText( 'Полки' ).closest( 'tr' ) ).not.toHaveTextContent( '*' );
+} );
 
 const PAGE = { id: 'mappings', title: 'Сопоставление', path: '/ozon/mappings', kind: 'custom', tables: [], view: 'mappings', breadcrumbs: [], analytics: null } as ManifestPage;
 const MENU = { id: 'ozon', pluginId: 'ozon', title: 'Ozon', domId: 'x', pages: [ PAGE ] } as ManifestMenu;

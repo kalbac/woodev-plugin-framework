@@ -7,6 +7,7 @@
 import { useEffect, useState } from '@wordpress/element';
 import { Button, SelectControl, TextControl } from '@wordpress/components';
 import { errorLines, type MappingsApi } from './api';
+import { conditionalRows } from './conditional-rows';
 import { Notices } from './notices';
 import type { AttributeRow, AttributeSource, DictionaryValue, Messages, Option } from './types';
 
@@ -40,9 +41,10 @@ export function AttributeTable( { api, messages, categoryKey, productFields, wcA
 	const update = ( id: string, source: AttributeSource ) =>
 		onChange( rows.map( ( row ) => ( row.id === id ? { ...row, source } : row ) ) );
 	// A long list of characteristics is searched by name; the rows stay in the form, only the view is narrowed.
+	const visible = rows.some( ( row ) => row.rules ) ? conditionalRows( rows ) : rows;
 	const searchable = rows.length > SEARCH_FROM && !! messages.attributeFilter;
 	const needle = term.trim().toLowerCase();
-	const shown = searchable && needle !== '' ? rows.filter( ( row ) => row.name.toLowerCase().includes( needle ) ) : rows;
+	const shown = searchable && needle !== '' ? visible.filter( ( row ) => row.name.toLowerCase().includes( needle ) ) : visible;
 
 	return (
 		<>

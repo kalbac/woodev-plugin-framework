@@ -7,6 +7,7 @@
 
 namespace Woodev\Tests\Unit\Marketplace\Flows;
 
+use Woodev\Framework\Marketplace\Catalog\Conditional_Catalog_Schema;
 use Woodev\Framework\Marketplace\Catalog\Field_Definition;
 use Woodev\Framework\Marketplace\Catalog\Source;
 use Woodev\Framework\Marketplace\Data\Link_Record;
@@ -18,6 +19,23 @@ use Woodev\Tests\Unit\Marketplace\Support\Export_Test_Case;
  * @covers \Woodev\Framework\Marketplace\Flows\Export_Context_Builder
  */
 final class ExportContextBuilderTest extends Export_Test_Case {
+	public function test_opted_in_category_rules_shape_the_normal_builder_input(): void {
+		$schema = \Mockery::mock( Conditional_Catalog_Schema::class );
+		$schema->shouldReceive( 'field_rules' )->once()->with( [ 'category_ref' => 'c-1' ] )->andReturn( [
+			'dependent' => [ 'visible' => [ 'operator' => 'and', 'pairs' => [ [ 'field' => 'driver', 'operator' => 'filled' ] ] ] ],
+		] );
+		$this->mappings()->update( $this->mapping_id, 'Mapped', [ 'category_ref' => 'c-1' ], null, [
+			'dependent' => [ 'source' => Source::FIXED, 'value' => 'saved' ],
+		] );
+		$product = $this->add_product();
+
+		$plain = $this->contexts()->build( $this->account_now(), $product, null );
+		$ruled = $this->contexts( $schema )->build( $this->account_now(), $product, null );
+
+		$this->assertNotNull( $plain->mapping()->source_for( 'dependent' ) );
+		$this->assertNull( $ruled->mapping()->source_for( 'dependent' ) );
+	}
+
 	/**
 	 * The builder is the export-side answer the price sync asks for.
 	 *

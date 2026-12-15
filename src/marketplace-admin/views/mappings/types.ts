@@ -92,6 +92,15 @@ export interface AttributeSource {
 	dictionary_value_id: string;
 }
 
+export interface FieldGroup {
+	operator: 'and' | 'or';
+	pairs: Array< {
+		field: string;
+		operator: 'value' | 'filled' | 'empty';
+		values?: string[];
+	} >;
+}
+
 export interface AttributeRow {
 	id: string;
 	name: string;
@@ -101,6 +110,7 @@ export interface AttributeRow {
 	multi: boolean;
 	unit: string | null;
 	source: AttributeSource;
+	rules?: Partial< Record< 'visible' | 'hidden' | 'required', FieldGroup > >;
 }
 
 export interface MappingDetail {

@@ -135,7 +135,7 @@ final class Mapping_Editor {
 	 *
 	 * @since 2.1.13
 	 *
-	 * @return array<int,array{filled:int,total:int,required_missing:int}> By mapping id; a mapping whose category fields are not cached is left out.
+	 * @return array<int,array{filled:int,total:int,required_missing:int|null}> By mapping id; a mapping whose category fields are not cached is left out.
 	 */
 	public function attribute_counts(): array {
 		$counts = [];
@@ -159,7 +159,7 @@ final class Mapping_Editor {
 	 *
 	 * @param array<string,mixed>|null $entry  The category's catalog entry; null when the category is not in the catalog any more.
 	 * @param array<string,mixed>      $stored Stored sources by attribute id.
-	 * @return array{filled:int,total:int,required_missing:int}|null Null when there is nothing to count: no category, or its fields are not cached.
+	 * @return array{filled:int,total:int,required_missing:int|null}|null Null when there is nothing to count: no category, or its fields are not cached.
 	 */
 	private function attribute_summary( ?array $entry, array $stored ): ?array {
 		if ( null === $entry ) {
@@ -168,6 +168,7 @@ final class Mapping_Editor {
 
 		try {
 			$fields = $this->categories->cached_fields( $entry['identity'] );
+			$rules  = null === $fields ? [] : $this->categories->field_rules( $entry['identity'] );
 		} catch ( \Throwable $e ) {
 			return null;
 		}
@@ -179,7 +180,7 @@ final class Mapping_Editor {
 		$summary = [
 			'filled'           => 0,
 			'total'            => count( $fields ),
-			'required_missing' => 0,
+			'required_missing' => [] === $rules ? 0 : null,
 		];
 
 		foreach ( $fields as $field ) {
@@ -187,7 +188,7 @@ final class Mapping_Editor {
 
 			if ( is_array( $source ) && '' !== (string) ( $source['source'] ?? '' ) ) {
 				++$summary['filled'];
-			} elseif ( $field->is_required() ) {
+			} elseif ( null !== $summary['required_missing'] && $field->is_required() ) {
 				++$summary['required_missing'];
 			}
 		}
@@ -250,12 +251,14 @@ final class Mapping_Editor {
 	 * @throws \Throwable When the adapter cannot give the fields.
 	 */
 	public function attribute_rows( array $identity, array $stored = [] ): array {
-		$rows = [];
+		$rows   = [];
+		$fields = $this->categories->fields( $identity );
+		$rules  = $this->categories->field_rules( $identity );
 
-		foreach ( $this->categories->fields( $identity ) as $field ) {
+		foreach ( $fields as $field ) {
 			$known  = $stored[ $field->id() ] ?? null;
 			$source = is_array( $known ) ? $known : null;
-			$rows[] = [
+			$row    = [
 				'id'         => $field->id(),
 				'name'       => $field->name(),
 				'required'   => $field->is_required(),
@@ -265,6 +268,12 @@ final class Mapping_Editor {
 				'unit'       => $field->unit(),
 				'source'     => self::source_view( $source ),
 			];
+
+			if ( isset( $rules[ $field->id() ] ) ) {
+				$row['rules'] = $rules[ $field->id() ];
+			}
+
+			$rows[] = $row;
 		}
 
 		return $rows;

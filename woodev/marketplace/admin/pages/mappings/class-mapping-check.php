@@ -173,11 +173,16 @@ final class Mapping_Check {
 			return [ 'scope' => Export_Validator::SCOPE_FULL ];
 		}
 
-		return [
+		$identity = $mapping->remote_category();
+
+		$base     = [
 			'scope'                  => Export_Validator::SCOPE_FULL,
-			'fields'                 => $this->categories->fields( $mapping->remote_category() ),
-			'remote_category_exists' => null !== $this->categories->find_by_identity( $mapping->remote_category() ),
+			'fields'                 => $this->categories->fields( $identity ),
+			'remote_category_exists' => null !== $this->categories->find_by_identity( $identity ),
 		];
+		$rules    = $this->categories->field_rules( $identity );
+
+		return [] === $rules ? $base : $base + [ 'field_rules' => $rules ];
 	}
 
 	/**

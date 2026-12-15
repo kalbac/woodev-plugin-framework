@@ -10,8 +10,11 @@ namespace Woodev\Tests\Unit\Marketplace\Admin\Mappings;
 use Brain\Monkey\Functions;
 use Woodev\Framework\Marketplace\Data\Persistence_Exception;
 use Woodev\Framework\Marketplace\Admin\Pages\Mappings\Category_Finder;
+use Woodev\Framework\Marketplace\Admin\Pages\Mappings\Mapping_Editor;
 use Woodev\Framework\Marketplace\Admin\Pages\Mappings\Mapping_Messages;
+use Woodev\Framework\Marketplace\Admin\Pages\Mappings\Mapping_Products;
 use Woodev\Framework\Marketplace\Catalog\Catalog_Schema;
+use Woodev\Framework\Marketplace\Catalog\Conditional_Catalog_Schema;
 use Woodev\Framework\Marketplace\Catalog\Field_Definition;
 use Woodev\Tests\Unit\TestCase;
 use Woodev\Framework\Marketplace\Jobs\Remote_Error;
@@ -594,6 +597,26 @@ final class MappingsEditorTest extends TestCase {
 
 		$this->assertSame( 'Zara', $same->get_data()['attributes'][0]['source']['value'] );
 		$this->assertSame( '', $diff->get_data()['attributes'][0]['source']['source'] );
+	}
+
+	public function test_the_attribute_table_exposes_rules_only_for_opted_in_fields(): void {
+		$identity = [ 'category_id' => 10, 'type_id' => 1 ];
+		$group    = [ 'operator' => 'and', 'pairs' => [ [ 'field' => '1', 'operator' => 'filled' ] ] ];
+		$schema   = \Mockery::mock( Conditional_Catalog_Schema::class );
+		$schema->shouldReceive( 'fields' )->once()->with( $identity )->andReturn( $this->h->schema->fields( $identity ) );
+		$schema->shouldReceive( 'field_rules' )->once()->with( $identity )->andReturn( [ '2' => [ 'visible' => $group ] ] );
+		$editor = new Mapping_Editor(
+			$this->h->mappings,
+			$this->h->profiles,
+			new Category_Finder( $schema ),
+			new Mapping_Products( [ $this->h->mappings, 'terms_by_mapping' ] ),
+			[],
+			'af7_links'
+		);
+
+		$rows = $editor->attribute_rows( $identity );
+		$this->assertArrayNotHasKey( 'rules', $rows[0] );
+		$this->assertSame( [ 'visible' => $group ], $rows[1]['rules'] );
 	}
 
 	/**
