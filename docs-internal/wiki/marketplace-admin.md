@@ -1473,6 +1473,25 @@ still goes); `Export_Service::reset_links()` retires them, under the claim, only
 ledger or `sync_state` work. The next export queues the row from `created` with the same article and identifiers; whether that
 becomes an update is the adapter's call on them. A marketplace without `Releases_Reset_Imports` (Ozon) keeps the task's open item after a reset; `Poll_Task_Runner::apply_import()` now closes it (`skipped`) when the final answer comes for a link that waits for no task (`Wpdb_Link_Store::waits_for_no_task()`), without touching the link, so the row is not locked until the deadline.
 
+## Catalogue file publication (#2093)
+
+A catalogue adapter opts in with `Feed_Document`. Return a `Feed_Export_Gateway` from
+`export_gateway()` and an `Article_Keyed_Lifecycle` from `card_lifecycle()`. The gateway
+stores the built snapshot and decimal price and returns an empty task number. The
+existing poll reads import results by article. The adapter can read the address, build
+status and capped fetch log from the same gateway instance through `feed_status()`.
+
+Assembly reads stored items in bounded pages and checkpoints the draft. One filesystem
+lock per account serializes changes and assembly. A complete build replaces the
+published file with a same-directory rename. A valid address answers 404 until that
+first rename. The REST response streams the open file and sends `Cache-Control: no-store`.
+
+The default storage is a private directory under PHP's system temporary directory.
+To retain files through temporary-directory cleanup, or to share files between job
+workers and HTTP workers, set the `woodev_marketplace_feed_directory` filter to a
+persistent filesystem directory outside the web root. The filesystem must support
+shared locks and atomic rename, and the workers must use the same site path and salts.
+
 ## A marketplace with its own poll cadence (#2100, `2.1.36`)
 
 Card AF4 of the Avito design (§10). A task is polled every minute for ten minutes, then every five; a marketplace whose results

@@ -252,7 +252,7 @@ Gotchas: count in the `GOTCHAS.md` header.
 | Remote-deactivation UX | ✅ DONE | command cycle proven live (push prod + pull rig); B-13/14/15 resolved |
 | Checkout field layer (§8) | ✅ DONE | PR #132 → `957c039` |
 | Shipping SP-track | ✅ DONE | SP-1…SP-11 complete; the carrier plugins are released on v2. Map = `specs/2026-06-25-shipping-module-decisions.md` |
-| Marketplace module | ✅ SHIPPED | `woodev/marketplace/` since 2.0.29, completed over 2.1.x; first consumer Ozon Seller 2.0.0 (25.11.2026). ADR-013, `wiki/marketplace-admin.md` |
+| Marketplace module | ✅ SHIPPED | `woodev/marketplace/` since 2.0.29, completed over 2.1.x; first consumer Ozon Seller 2.0.0 (25.11.2026). ADR-013, `wiki/marketplace-admin.md`. Optional catalogue files (#2093). |
 | Location provider layer | ✅ DONE | 16/16 tasks; record-level defects closed: #334, #330, #336, #328, and in s78 #352 (mixed-provider chain), #350 (settlement typed without picking), #346 + #333 (stale record reads as absent) |
 | S5 React admin | ✅ DONE | React settings, wizard, licenses, plugins and shipping orders shipped |
 | S4 EDD / S6 ecosystem | ⚪ deferred | post-v2.0 |

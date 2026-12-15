@@ -1,0 +1,160 @@
+<?php
+/**
+ * Resumable catalogue file assembly.
+ *
+ * @package Woodev\Framework\Marketplace\Feed
+ */
+
+namespace Woodev\Framework\Marketplace\Feed;
+
+use Woodev\Framework\Marketplace\Account\Account;
+use Woodev\Framework\Marketplace\Data\Feed_Item_Store;
+
+defined( 'ABSPATH' ) || exit;
+
+/**
+ * Writes bounded pages and publishes only a completed document.
+ *
+ * @since 2.1.56
+ */
+final class Feed_Builder {
+
+	private const PAGE_SIZE = 200;
+
+	private Feed_Item_Store $items;
+
+	private Feed_Document $document;
+
+	/**
+	 * Creates the builder for one adapter.
+	 *
+	 * @since 2.1.56
+	 *
+	 * @param Feed_Item_Store $items    Stored snapshots.
+	 * @param Feed_Document   $document Marketplace format.
+	 */
+	public function __construct( Feed_Item_Store $items, Feed_Document $document ) {
+		$this->items    = $items;
+		$this->document = $document;
+	}
+
+	/**
+	 * Appends one page. Caller holds the build lock through the checkpoint or swap.
+	 *
+	 * @since 2.1.56
+	 *
+	 * @param Account      $account Account whose file is being built.
+	 * @param Feed_Files   $files   Its private files.
+	 * @param array<mixed> $state   Last durable checkpoint.
+	 * @return void
+	 */
+	public function step( Account $account, Feed_Files $files, array $state ): void {
+		$draft = $files->path( 'building' );
+		// A crash just after rename leaves a checkpoint with no draft. Restart safely.
+		clearstatcache( true, $draft );
+		$resume = is_file( $draft );
+		$offset = $resume ? (int) ( $state['bytes'] ?? 0 ) : 0;
+		$cursor = $resume ? (int) ( $state['cursor'] ?? 0 ) : 0;
+		$count  = $resume ? (int) ( $state['count'] ?? 0 ) : 0;
+		$rows   = $this->items->page( $account->id(), $cursor, self::PAGE_SIZE );
+
+		if ( 0 === $cursor && [] === $rows ) {
+			$files->write( 'build.json', [] );
+			return;
+		}
+
+		$limits = $this->document->feed_limits();
+		// phpcs:disable WordPress.WP.AlternativeFunctions, WordPress.PHP.NoSilencedErrors.Discouraged -- Direct local streams are needed for a bounded, seekable build. Every failure is handled.
+		$stream = @fopen( $draft, 'c+b' );
+		if ( false === $stream ) {
+			throw new \RuntimeException( 'Cannot open the draft catalogue file.' );
+		}
+
+		try {
+			// Remove bytes written after the previous checkpoint, including a partial item after a crash.
+			$stat = fstat( $stream );
+			if ( false === $stat || $stat['size'] < $offset || ! ftruncate( $stream, $offset ) || 0 !== fseek( $stream, $offset ) ) {
+				throw new \RuntimeException( 'Cannot resume the draft catalogue file.' );
+			}
+
+			if ( 0 === $cursor ) {
+				self::append( $stream, $this->document->feed_head( $account ), $limits['bytes'] );
+			}
+
+			$processed = 0;
+			$deadline  = microtime( true ) + 4;
+			foreach ( $rows as $row ) {
+				if ( ++$count > $limits['items'] ) {
+					throw new \LengthException( 'The catalogue exceeds the document item limit.' );
+				}
+
+				$item = json_decode( $row['item'], true, 512, JSON_THROW_ON_ERROR );
+				if ( ! is_array( $item ) ) {
+					throw new \RuntimeException( 'Invalid stored catalogue item.' );
+				}
+
+				self::append( $stream, $this->document->feed_item( $item, $row['price'] ), $limits['bytes'] );
+				$cursor = (int) $row['id'];
+				++$processed;
+
+				if ( microtime( true ) >= $deadline ) {
+					break;
+				}
+			}
+
+			$complete = $processed === count( $rows ) && $processed < self::PAGE_SIZE;
+			if ( $complete ) {
+				self::append( $stream, $this->document->feed_tail( $account ), $limits['bytes'] );
+			}
+
+			$bytes = ftell( $stream );
+			if ( false === $bytes || ! fflush( $stream ) || ( $complete && 0 === $bytes ) ) {
+				throw new \RuntimeException( 'Cannot finish writing the catalogue file.' );
+			}
+		} finally {
+			fclose( $stream );
+		}
+
+		if ( $complete ) {
+			if ( ! @rename( $draft, $files->path( 'published' ) ) ) {
+				throw new \RuntimeException( 'Cannot publish the completed catalogue file.' );
+			}
+
+			$files->write( 'build.json', [] );
+			return;
+		}
+		// phpcs:enable WordPress.WP.AlternativeFunctions, WordPress.PHP.NoSilencedErrors.Discouraged
+
+		$files->write(
+			'build.json',
+			[
+				'due' => $state['due'],
+				'cursor' => $cursor,
+				'count' => $count,
+				'bytes' => $bytes,
+				'error' => $state['error'] ?? '',
+			]
+		);
+	}
+
+	/**
+	 * Writes a fragment, enforcing the document byte limit including its head and tail.
+	 *
+	 * @param resource $stream Draft file.
+	 * @param string   $data   Document fragment.
+	 * @param int      $limit  Maximum whole document size.
+	 * @return void
+	 */
+	private static function append( $stream, string $data, int $limit ): void {
+		$offset = ftell( $stream );
+		$length = strlen( $data );
+		if ( false === $offset || $length > $limit - $offset ) {
+			throw new \LengthException( 'The catalogue exceeds the document byte limit.' );
+		}
+
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- The raw local stream also supports checkpoint truncation.
+		if ( 0 !== $length && fwrite( $stream, $data ) !== $length ) {
+			throw new \RuntimeException( 'Cannot write the draft catalogue file.' );
+		}
+	}
+}

@@ -1,0 +1,138 @@
+<?php
+/**
+ * Local gateway for file publication.
+ *
+ * @package Woodev\Framework\Marketplace\Feed
+ */
+
+namespace Woodev\Framework\Marketplace\Feed;
+
+use Woodev\Framework\Marketplace\Account\Account;
+use Woodev\Framework\Marketplace\Catalog\Mapping;
+use Woodev\Framework\Marketplace\Catalog\Profile;
+use Woodev\Framework\Marketplace\Catalog\Validation_Context;
+use Woodev\Framework\Marketplace\Data\Link_Record;
+use Woodev\Framework\Marketplace\Flows\Export_Gateway;
+use Woodev\Framework\Marketplace\Flows\Receives_Export_Claim;
+
+defined( 'ABSPATH' ) || exit;
+
+/**
+ * Builds the marketplace's snapshot and submits it to the local catalogue.
+ *
+ * @since 2.1.56
+ */
+abstract class Feed_Export_Gateway implements Export_Gateway, Receives_Export_Claim {
+	private ?Feed_Publication $publication = null;
+
+	private ?int $account_id = null;
+
+	/** @var callable|null */
+	private $hold;
+
+	/**
+	 * Connects this gateway to the framework's publication service.
+	 *
+	 * @since 2.1.56
+	 *
+	 * @param Feed_Publication $publication Publication service.
+	 * @return void
+	 */
+	final public function connect( Feed_Publication $publication ): void {
+		$this->publication = $publication;
+	}
+
+	/**
+	 * Returns the file address and build status after framework wiring.
+	 *
+	 * @since 2.1.56
+	 *
+	 * @param int $account_id Account id.
+	 * @return array{url:string,built_at:int,error:string,fetches:array<int,array<string,mixed>>}|null
+	 */
+	final public function feed_status( int $account_id ): ?array {
+		if ( null === $this->publication ) {
+			return null;
+		}
+
+		return [ 'url' => $this->publication->url( $account_id ) ] + $this->publication->files( $account_id )->status();
+	}
+
+	/**
+	 * Receives the running export's account guard.
+	 *
+	 * @since 2.1.56
+	 *
+	 * @param Account  $account Account receiving the export.
+	 * @param callable $hold    Renews the export claim or throws.
+	 * @return void
+	 */
+	final public function receive_export_claim( Account $account, callable $hold ): void {
+		$this->account_id = $account->id();
+		$this->hold       = $hold;
+	}
+
+	/**
+	 * Wraps the adapter's snapshot with the export article.
+	 *
+	 * @since 2.1.56
+	 *
+	 * @param Link_Record                                  $link      Offer link.
+	 * @param \WC_Product                                  $product   Product or variation.
+	 * @param Mapping                                      $mapping   Effective mapping.
+	 * @param array<string,array<int,array<string,mixed>>> $overrides Link overrides.
+	 * @param Profile                                      $profile   Export profile.
+	 * @param Validation_Context                           $context   Validated export context.
+	 * @return array{article:string,item:array<string,mixed>,price:string}
+	 */
+	final public function build_item( Link_Record $link, \WC_Product $product, Mapping $mapping, array $overrides, Profile $profile, Validation_Context $context ): array {
+		$article = $link->offer_id();
+
+		if ( null === $article || '' === $article ) {
+			throw new \InvalidArgumentException( 'A catalogue file item requires an article.' );
+		}
+
+		$item = $this->build_feed_item( $link, $product, $mapping, $overrides, $profile, $context );
+
+		return [
+			'article' => $article,
+			'item' => $item['item'],
+			'price' => $item['price'],
+		];
+	}
+
+	/**
+	 * Builds a JSON-serializable item and its decimal price.
+	 *
+	 * @since 2.1.56
+	 *
+	 * @param Link_Record                                  $link      Offer link.
+	 * @param \WC_Product                                  $product   Product or variation.
+	 * @param Mapping                                      $mapping   Effective mapping.
+	 * @param array<string,array<int,array<string,mixed>>> $overrides Link overrides.
+	 * @param Profile                                      $profile   Export profile.
+	 * @param Validation_Context                           $context   Validated export context.
+	 * @return array{item:array<string,mixed>,price:string}
+	 */
+	abstract protected function build_feed_item( Link_Record $link, \WC_Product $product, Mapping $mapping, array $overrides, Profile $profile, Validation_Context $context ): array;
+
+	/**
+	 * Stores the batch and leaves its result to article-keyed polling.
+	 *
+	 * @since 2.1.56
+	 *
+	 * @param Account                        $account Account.
+	 * @param array<int,array<string,mixed>> $items   Built items by link id.
+	 * @param string                         $context Calling job.
+	 * @return string Empty remote task id for an accepted submission.
+	 */
+	final public function submit( Account $account, array $items, string $context ): string {
+		if ( null === $this->publication || $this->account_id !== $account->id() || null === $this->hold ) {
+			throw new \LogicException( 'Catalogue file publication requires a connected gateway and an export claim.' );
+		}
+
+		$this->publication->submit( $account, $items, $this->hold );
+
+		return '';
+	}
+}
