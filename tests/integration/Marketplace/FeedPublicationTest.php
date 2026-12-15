@@ -17,11 +17,14 @@ use Woodev\Framework\Marketplace\Capabilities\Capability;
 use Woodev\Framework\Marketplace\Catalog\Mapping;
 use Woodev\Framework\Marketplace\Catalog\Profile;
 use Woodev\Framework\Marketplace\Catalog\Validation_Context;
+use Woodev\Framework\Marketplace\Data\Feed_Item_Store;
 use Woodev\Framework\Marketplace\Data\Link_Record;
 use Woodev\Framework\Marketplace\Data\Schema;
 use Woodev\Framework\Marketplace\Data\Uninstaller;
 use Woodev\Framework\Marketplace\Data\Wpdb_Account_Store;
 use Woodev\Framework\Marketplace\Data\Wpdb_Link_Store;
+use Woodev\Framework\Marketplace\Data\Wpdb_Mapping_Store;
+use Woodev\Framework\Marketplace\Data\Wpdb_Profile_Store;
 use Woodev\Framework\Marketplace\Deletion\Deletion_Module;
 use Woodev\Framework\Marketplace\Feed\Feed_Address;
 use Woodev\Framework\Marketplace\Feed\Feed_Document;
@@ -34,6 +37,7 @@ use Woodev\Framework\Marketplace\Jobs\Job_Names;
 use Woodev\Framework\Marketplace\Jobs\License_Gate;
 use Woodev\Framework\Marketplace\Ledger\Wpdb_Task_Ledger;
 use Woodev\Framework\Marketplace\Marketplace_Plugin;
+use Woodev\Framework\Marketplace\Settings\Effective_Settings;
 use Woodev\Framework\Marketplace\Stock\Sync_State_Queue;
 use Woodev\Tests\Integration\TestCase;
 use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace\Scripted_Article_Lifecycle;
@@ -70,6 +74,7 @@ class FeedPublicationTest extends TestCase {
 			}
 		);
 		add_filter( 'woodev_feed_test_feed_build_pause', '__return_zero' );
+		add_filter( 'woodev_marketplace_feed_refresh_pause', '__return_zero' );
 		$this->accounts = Wpdb_Account_Store::for_adapter( $wpdb, $this->schema->table_name( 'accounts', $wpdb->prefix ), new Secret_Cipher( 'feed-test-salt' ), $this->adapter );
 
 		Flow_Wiring::forget();
@@ -649,7 +654,7 @@ class FeedPublicationTest extends TestCase {
 			$product = new \WC_Product_Simple();
 			$product->set_name( $name );
 			$product->set_sku( sanitize_title( $name ) );
-			$product->set_regular_price( '17.25' );
+			$product->set_regular_price( 'invalid price' === $name ? '' : '17.25' );
 			$product->save();
 			$this->assertTrue( $links->insert_if_absent( Link_Record::offer( $account->id(), $product->get_id(), 0, $product->get_sku(), [ 'card_state' => Link_Record::STATE_QUEUED ] ) ) );
 			$ids[] = (int) $wpdb->insert_id;
@@ -663,6 +668,160 @@ class FeedPublicationTest extends TestCase {
 		$this->build( $account );
 		$this->assertStringContainsString( '>valid</item>', $this->fetch( $account )[1] );
 		$this->assertSame( 1, substr_count( $this->fetch( $account )[1], '<item ' ) );
+	}
+
+	public function test_refresh_coalesces_content_and_price_and_preserves_a_bad_item(): void {
+		$account = $this->account( 'one' );
+		$product = new \WC_Product_Simple();
+		$link_id = $this->manage( $account, $product, 'first' );
+		$links   = $this->links();
+		$gateway = $this->adapter->export_gateway();
+		$this->assertSame( 1, $gateway->builds );
+
+		$product->set_name( 'new name' );
+		$product->set_regular_price( '42.75' );
+		$product->set_price( '42.75' );
+		$product->save();
+		update_post_meta( $product->get_id(), '_af2b_test_value', 'new value' );
+		$this->assertCount( 1, $this->pending_refreshes( $account ) );
+
+		$claim = $this->accounts->claim( $account->id(), 60 );
+		$this->assertNotNull( $claim );
+		$this->refresh( $account );
+		$this->assertSame( 1, $gateway->builds, 'A refresh waits for an ongoing export.' );
+		$this->accounts->release_claim( $account->id(), $claim );
+		$this->refresh( $account );
+
+		$this->assertSame( 2, $gateway->builds );
+		$loads = 0;
+		$spy   = static function ( string $class ) use ( &$loads ): string {
+			++$loads;
+			return $class;
+		};
+		add_filter( 'woocommerce_product_class', $spy );
+		$this->build( $account );
+		remove_filter( 'woocommerce_product_class', $spy );
+		$this->assertSame( 2, $gateway->builds, 'Assembly only reads stored items.' );
+		$this->assertSame( 0, $loads );
+		$this->assertStringContainsString( 'price="42.75">new name', $this->fetch( $account )[1] );
+
+		$product->set_name( 'invalid snapshot' );
+		$product->set_regular_price( '51.25' );
+		$product->set_price( '51.25' );
+		$product->save();
+		$this->refresh( $account );
+		$this->assertSame( 3, $gateway->builds );
+		$this->assertSame( 'feed_rebuild_failed', $links->last_error( $link_id )['code'] );
+		$this->assertStringContainsString( 'snapshot is invalid', $links->last_error( $link_id )['text'] );
+		$links->record_blocked( $link_id, 'remote_failure', 'A separate publication error.' );
+		$this->assertStringContainsString( 'snapshot is invalid', $links->last_error( $link_id )['text'] );
+		$this->assertSame( Link_Record::STATE_SUBMITTED, $links->get( $link_id )->card_state() );
+		$this->build( $account );
+		$this->assertStringContainsString( 'price="51.25">new name', $this->fetch( $account )[1] );
+
+		$product->set_name( 'recovered' );
+		$product->save();
+		$this->refresh( $account );
+		$this->assertSame( 'A separate publication error.', $links->last_error( $link_id )['text'] );
+		$this->build( $account );
+		$this->assertStringContainsString( 'price="51.25">recovered', $this->fetch( $account )[1] );
+	}
+
+	public function test_each_parent_mapping_profile_defaults_and_link_source_refreshes_once(): void {
+		global $wpdb;
+
+		$account   = $this->account( 'one' );
+		$other     = $this->account( 'two' );
+		$gateway   = $this->adapter->export_gateway();
+		$parent    = new \WC_Product_Variable();
+		$parent->set_name( 'Parent' );
+		$parent->save();
+		$variation = new \WC_Product_Variation();
+		$variation->set_parent_id( $parent->get_id() );
+		$link_id = $this->manage( $account, $variation, 'variation' );
+		$this->manage( $other, new \WC_Product_Simple(), 'other' );
+		$builds = $gateway->builds;
+
+		$parent->set_description( 'an inherited edit' );
+		$parent->save();
+		$this->refresh( $account );
+		$this->assertSame( ++$builds, $gateway->builds );
+		$this->assertSame( [], $this->pending_refreshes( $other ) );
+
+		$profiles = new Wpdb_Profile_Store( $wpdb, $this->schema->table_name( 'profiles', $wpdb->prefix ), Wpdb_Profile_Store::price_changed_action( $this->adapter->id() ) );
+		$mappings = new Wpdb_Mapping_Store( $wpdb, $this->schema->table_name( 'mappings', $wpdb->prefix ), $this->schema->table_name( 'mapping_terms', $wpdb->prefix ) );
+		$profile  = $profiles->create( 'Profile', [] );
+		$mapping  = $mappings->create( 'Mapping', null, [], $profile, [] );
+		$term     = self::factory()->term->create( [ 'taxonomy' => 'product_cat' ] );
+		wp_set_object_terms( $parent->get_id(), $term, 'product_cat' );
+		$mappings->replace_terms( $mapping, [ $term ] );
+		$this->refresh( $account );
+		$this->assertSame( ++$builds, $gateway->builds, 'Parent and category events coalesce.' );
+		$this->refresh( $other );
+		$this->assertSame( $builds, $gateway->builds );
+
+		$mappings->update( $mapping, 'Changed mapping', [ 'id' => 73 ], $profile, [] );
+		$this->refresh( $account );
+		$this->assertSame( ++$builds, $gateway->builds );
+		$profiles->update( $profile, 'Changed profile', [ 'example' => 'profile value' ] );
+		$this->refresh( $account );
+		$this->assertSame( ++$builds, $gateway->builds );
+
+		update_option( Effective_Settings::option_name( $this->adapter->id() ), [ Effective_Settings::EXTRA_KEY => [ 'example' => 'default' ] ] );
+		do_action( 'woodev_feed_test_account_price_rules_changed', $account->id() );
+		$this->refresh( $account );
+		$this->assertSame( ++$builds, $gateway->builds, 'Defaults and account price events coalesce.' );
+
+		$this->links()->update_settings( $link_id, [ 'is_oversize' => true ] );
+		$this->links()->set_price_override( $link_id, [ 'price' => [ 'kind' => 'percent', 'value' => 100 ] ] );
+		$this->refresh( $account );
+		$this->assertSame( ++$builds, $gateway->builds, 'Per-product settings and price override coalesce.' );
+		$this->assertSame( [], $this->pending_refreshes( $account ) );
+		$this->build( $account );
+		$this->assertStringContainsString( 'price="34.50"', $this->fetch( $account )[1] );
+	}
+
+	private function links(): Wpdb_Link_Store {
+		global $wpdb;
+
+		$feed = new Feed_Item_Store( $wpdb, $this->schema->table_name( 'feed_items', $wpdb->prefix ) );
+		return new Wpdb_Link_Store( $wpdb, $this->schema->table_name( 'links', $wpdb->prefix ), $this->schema->table_name( 'link_ids', $wpdb->prefix ), null, $feed );
+	}
+
+	private function manage( Account $account, \WC_Product $product, string $sku ): int {
+		$product->set_name( $sku );
+		$product->set_sku( $sku );
+		$product->set_regular_price( '17.25' );
+		$product->set_price( '17.25' );
+		$product->save();
+		$links = $this->links();
+		$this->assertTrue( $links->insert_if_absent( Link_Record::offer( $account->id(), $product->get_id(), $product->get_parent_id(), $sku, [ 'card_state' => Link_Record::STATE_QUEUED ] ) ) );
+		$id = $links->find( $account->id(), $product->get_id() )->link_id();
+		do_action( 'woodev_feed_test_export_batch', $account->id(), [ $id ], 0 );
+		$this->assertSame( Link_Record::STATE_SUBMITTED, $links->get( $id )->card_state() );
+		$this->build( $account );
+
+		return $id;
+	}
+
+	private function pending_refreshes( Account $account ): array {
+		return as_get_scheduled_actions(
+			[
+				'hook'   => 'woodev_feed_test_feed_refresh',
+				'args'   => [ $account->id() ],
+				'group'  => 'woodev-feed-test',
+				'status' => 'pending',
+			],
+			'ids'
+		);
+	}
+
+	private function refresh( Account $account ): void {
+		$pending = $this->pending_refreshes( $account );
+		$this->assertCount( 1, $pending );
+		$id = reset( $pending );
+		\ActionScheduler_QueueRunner::instance()->process_action( $id, 'AF2b test' );
+		$this->assertSame( 'complete', \ActionScheduler::store()->get_status( $id ) );
 	}
 
 	public function test_account_deletion_and_explicit_uninstall_remove_only_their_own_files(): void {
@@ -923,8 +1082,10 @@ final class Fake_File_Adapter extends Fake_Marketplace_Adapter implements Feed_D
 }
 
 final class Fake_File_Gateway extends Feed_Export_Gateway {
+	public int $builds = 0;
 
 	protected function build_feed_item( Link_Record $link, \WC_Product $product, Mapping $mapping, array $overrides, Profile $profile, Validation_Context $context ): array {
+		++$this->builds;
 		$name = $product->get_name();
 		return [
 			'item'  => [ 'text' => 'invalid snapshot' === $name ? NAN : $name, 'id' => $link->offer_id() ],

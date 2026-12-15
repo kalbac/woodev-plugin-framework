@@ -139,7 +139,7 @@ class SchemaRevisionUpgradeTest extends TestCase {
 
 		$this->assertSame( 11, Schema::REVISION );
 		$this->assertSame( '11', (string) get_option( $options . 'schema_revision' ) );
-		$this->assertSame( 2, (int) get_option( $options . 'feed_schema_installed' ) );
+		$this->assertSame( 3, (int) get_option( $options . 'feed_schema_installed' ) );
 		$this->assertTrue( Schema::has_confirmed_seller_index( $this->conn, $accounts ) );
 		$this->assertSame( $feed_items, $this->conn->get_var( $this->conn->prepare( 'SHOW TABLES LIKE %s', $this->conn->esc_like( $feed_items ) ) ) );
 	}
@@ -149,7 +149,7 @@ class SchemaRevisionUpgradeTest extends TestCase {
 		$table        = $this->table( 'feed_items' );
 		$ddl          = $this->schema->statements( $this->conn->prefix, $this->conn->get_charset_collate() );
 		$this->assertNotFalse( $this->conn->query( $ddl[ $table ] ) );
-		$this->assertNotFalse( $this->conn->query( "ALTER TABLE {$table} DROP KEY account_listing, DROP KEY feed_link, DROP COLUMN listing_id, DROP COLUMN removed_at, DROP COLUMN removed_reason, DROP COLUMN closed_at, DROP COLUMN return_error" ) );
+		$this->assertNotFalse( $this->conn->query( "ALTER TABLE {$table} DROP KEY account_listing, DROP KEY feed_link, DROP COLUMN listing_id, DROP COLUMN removed_at, DROP COLUMN removed_reason, DROP COLUMN closed_at, DROP COLUMN return_error, DROP COLUMN refresh_error" ) );
 		$this->assertSame( 1, $this->conn->insert( $table, [ 'account_id' => 1, 'link_id' => 10, 'article_hash' => hash( 'sha256', 'existing' ), 'article' => 'existing', 'item' => '{"text":"legacy"}', 'price' => '17.25' ] ) );
 
 		$options = 'woodev_' . self::PLUGIN_ID . '_';
@@ -159,7 +159,7 @@ class SchemaRevisionUpgradeTest extends TestCase {
 		( new Lifecycle( $this->plugin(), $this->schema ) )->bring_schema_up_to_date();
 
 		$this->assertSame( '11', (string) get_option( $options . 'schema_revision' ) );
-		$this->assertSame( 2, (int) get_option( $options . 'feed_schema_installed' ) );
+		$this->assertSame( 3, (int) get_option( $options . 'feed_schema_installed' ) );
 		$this->assertTrue( Schema::has_feed_indexes( $this->conn, $table ) );
 		$row = $this->conn->get_row( "SELECT * FROM {$table}", ARRAY_A );
 		$this->assertSame( 'existing', $row['article'] );
@@ -167,6 +167,7 @@ class SchemaRevisionUpgradeTest extends TestCase {
 		$this->assertSame( '17.25', $row['price'] );
 		$this->assertSame( 0, (int) $row['removed_at'] );
 		$this->assertSame( '', $row['listing_id'] );
+		$this->assertNull( $row['refresh_error'] );
 	}
 
 	private function table( string $name ): string {

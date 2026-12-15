@@ -141,6 +141,10 @@ final class Wpdb_Mapping_Store {
 			throw Persistence_Exception::database( 'category ' . $term_id . ' of mapping ' . $mapping_id, (string) $this->db->last_error ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
 		}
 
+		if ( 1 === $changed ) {
+			do_action( 'woodev_marketplace_feed_category_changed', $this->table, $term_id );
+		}
+
 		return 1 === $changed;
 	}
 
@@ -259,6 +263,10 @@ final class Wpdb_Mapping_Store {
 			[ 'mapping_id' => $mapping_id ]
 		);
 
+		if ( false !== $done && [ $name, $category, $profile_id, $attributes ] !== [ $row['name'], $row['category'], $row['profile_id'], $row['attributes'] ] ) {
+			do_action( 'woodev_marketplace_feed_mapping_changed', $this->table, $mapping_id );
+		}
+
 		return false !== $done;
 	}
 
@@ -306,8 +314,15 @@ final class Wpdb_Mapping_Store {
 			return false;
 		}
 
+		$bound = has_action( 'woodev_marketplace_feed_category_changed' ) ? ( $this->terms_by_mapping()[ $mapping_id ] ?? [] ) : [];
 		$terms = $this->db->query( $this->db->prepare( 'DELETE FROM %i WHERE mapping_id = %d', $this->terms_table, $mapping_id ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.DirectDatabaseQuery -- Prepared here.
 		$rows  = $this->db->query( $this->db->prepare( 'DELETE FROM %i WHERE mapping_id = %d', $this->table, $mapping_id ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.DirectDatabaseQuery -- Prepared here.
+
+		if ( $terms > 0 ) {
+			foreach ( $bound as $term_id ) {
+				do_action( 'woodev_marketplace_feed_category_changed', $this->table, $term_id );
+			}
+		}
 
 		return false !== $terms && false !== $rows;
 	}
@@ -346,6 +361,10 @@ final class Wpdb_Mapping_Store {
 
 		if ( false === $done ) {
 			throw Persistence_Exception::database( 'category ' . $term_id . ' of mapping ' . $mapping_id, (string) $this->db->last_error ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
+		}
+
+		if ( $done > 0 ) {
+			do_action( 'woodev_marketplace_feed_category_changed', $this->table, $term_id );
 		}
 	}
 

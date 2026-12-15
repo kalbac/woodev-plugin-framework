@@ -69,7 +69,7 @@ final class Feed_Item_Store {
 				"INSERT INTO {$this->table} (account_id, link_id, article_hash, article, item, price) VALUES {$tuples}
 			ON DUPLICATE KEY UPDATE
 				listing_id = IF(link_id = VALUES(link_id), listing_id, ''),
-				link_id = VALUES(link_id), item = VALUES(item), price = VALUES(price), removed_at = 0, removed_reason = '', closed_at = 0, return_error = NULL",
+				link_id = VALUES(link_id), item = VALUES(item), price = VALUES(price), removed_at = 0, removed_reason = '', closed_at = 0, return_error = NULL, refresh_error = NULL",
 				$args
 			)
 		);
@@ -104,6 +104,112 @@ final class Feed_Item_Store {
 		} catch ( \JsonException $error ) {
 			throw new \InvalidArgumentException( 'The catalogue item snapshot is invalid.', 0, $error );
 		}
+	}
+
+	/**
+	 * Reads managed rows for snapshot refresh. Narrow product edits only visit that product and its variations.
+	 *
+	 * @since 2.1.57
+	 * @param int    $account_id Account id.
+	 * @param string $link_table Link table for the same adapter.
+	 * @param int    $after      Last processed item id.
+	 * @param int    $limit      Maximum rows to read.
+	 * @param int[]  $products   Product ids, or an empty list for the entire account.
+	 * @return array<int,array{id:string,link_id:string,article:string,item:string,price:string,refresh_error:string|null}>
+	 */
+	public function refresh_page( int $account_id, string $link_table, int $after, int $limit, array $products ): array {
+		$filter = '';
+		$args   = [ $this->table, $link_table, $account_id, $after ];
+		if ( [] !== $products ) {
+			$ids    = implode( ', ', array_fill( 0, count( $products ), '%d' ) );
+			$filter = " AND (link.wc_product_id IN ({$ids}) OR link.wc_parent_id IN ({$ids}))";
+			$args   = array_merge( $args, $products, $products );
+		}
+		$args[] = $limit;
+
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL -- Identifiers and all values are prepared. The filter contains placeholders only.
+		$rows = $this->db->get_results(
+			$this->db->prepare(
+				"SELECT feed.id, feed.link_id, feed.article, feed.item, feed.price, feed.refresh_error FROM %i AS feed
+				INNER JOIN %i AS link ON link.link_id = feed.link_id AND link.account_id = feed.account_id
+				WHERE feed.account_id = %d AND feed.id > %d{$filter} ORDER BY feed.id LIMIT %d",
+				$args
+			),
+			ARRAY_A
+		);
+		// phpcs:enable WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL
+
+		if ( '' !== $this->db->last_error || ! is_array( $rows ) ) {
+			throw new Persistence_Exception( 'Could not read the catalogue file items for refresh.' );
+		}
+
+		return $rows;
+	}
+
+	/**
+	 * Replaces successful parts of an existing snapshot. Never inserts or restores a removed item.
+	 *
+	 * @since 2.1.57
+	 * @param int         $account_id Account id.
+	 * @param int         $id         Item row id.
+	 * @param int         $link_id    Link that owned the snapshot when read.
+	 * @param string      $article    Its frozen article.
+	 * @param string|null $item       Encoded content or null to retain the last good content.
+	 * @param string|null $price      Valid price or null to retain the last good price.
+	 * @param string|null $error      Last failure, or null after a successful refresh.
+	 * @return void
+	 */
+	public function refresh( int $account_id, int $id, int $link_id, string $article, ?string $item, ?string $price, ?string $error ): void {
+		$columns = [ 'refresh_error' => $error ];
+		if ( null !== $item ) {
+			$columns['item'] = $item;
+		}
+		if ( null !== $price ) {
+			$columns['price'] = $price;
+		}
+
+		$where = [
+			'account_id'   => $account_id,
+			'id'           => $id,
+			'link_id'      => $link_id,
+			'article_hash' => hash( 'sha256', $article ),
+		];
+		if ( false === $this->db->update( $this->table, $columns, $where ) ) {
+			throw new Persistence_Exception( 'Could not refresh the catalogue file item.' );
+		}
+	}
+
+	/**
+	 * Returns local rebuild failures for the current articles of a page of links.
+	 *
+	 * @since 2.1.57
+	 * @param array<int,string> $articles Current articles keyed by link id.
+	 * @return array<int,string>
+	 */
+	public function errors( array $articles ): array {
+		if ( [] === $articles ) {
+			return [];
+		}
+
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL -- The list contains placeholders only.
+		$rows = $this->db->get_results(
+			$this->db->prepare(
+				'SELECT link_id, article, refresh_error FROM %i WHERE refresh_error IS NOT NULL AND link_id IN (' . implode( ', ', array_fill( 0, count( $articles ), '%d' ) ) . ')',
+				array_merge( [ $this->table ], array_keys( $articles ) )
+			),
+			ARRAY_A
+		);
+		// phpcs:enable WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL
+
+		$errors = [];
+		foreach ( is_array( $rows ) ? $rows : [] as $row ) {
+			$link_id = (int) $row['link_id'];
+			if ( $articles[ $link_id ] === $row['article'] ) {
+				$errors[ $link_id ] = (string) $row['refresh_error'];
+			}
+		}
+
+		return $errors;
 	}
 
 	/**

@@ -19,6 +19,8 @@ use Woodev\Framework\Marketplace\Capabilities\Marketplace_Adapter;
 use Woodev\Framework\Marketplace\Catalog\Export_Validator;
 use Woodev\Framework\Marketplace\Catalog\Validation_Report;
 use Woodev\Framework\Marketplace\Data\Bulk_Run_Store;
+use Woodev\Framework\Marketplace\Data\Feed_Item_Store;
+use Woodev\Framework\Marketplace\Feed\Feed_Document;
 use Woodev\Framework\Marketplace\Data\Link_Report_Store;
 use Woodev\Framework\Marketplace\Data\Pinned_Offer_Id;
 use Woodev\Framework\Marketplace\Data\Schema;
@@ -279,7 +281,8 @@ final class Site_Products_Module {
 			return $schema->table_name( $name, $db->prefix );
 		};
 		$links    = new Wpdb_Link_Store( $db, $table( 'links' ), $table( 'link_ids' ) );
-		$reader   = new Site_Products_Reader( $db, $table( 'links' ), $table( 'sync_state' ) );
+		$feed     = $adapter instanceof Feed_Document ? new Feed_Item_Store( $db, $table( 'feed_items' ) ) : null;
+		$reader   = new Site_Products_Reader( $db, $table( 'links' ), $table( 'sync_state' ), null, $feed );
 		$ledger   = new Wpdb_Task_Ledger( $db, $table( 'tasks' ), $table( 'task_items' ) );
 		$license  = License_Gate::for_plugin( $plugin );
 		$bulk     = self::bulk( $plugin, $adapter, $accounts, $db, $links, $ledger, $table );

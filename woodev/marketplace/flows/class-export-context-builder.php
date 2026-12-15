@@ -172,10 +172,11 @@ final class Export_Context_Builder implements Price_Context {
 	 * @param Account          $account Account.
 	 * @param \WC_Product      $product Product or variation.
 	 * @param Link_Record|null $link    Its offer row, null when it has none yet.
+	 * @param Mapping|null     $mapping Already-resolved mapping when selecting items for refresh.
 	 * @return Export_Context
 	 */
-	public function build( Account $account, \WC_Product $product, ?Link_Record $link ): Export_Context {
-		$mapping = $this->mapping( $account, $product );
+	public function build( Account $account, \WC_Product $product, ?Link_Record $link, ?Mapping $mapping = null ): Export_Context {
+		$mapping = $mapping ?? $this->mapping( $account, $product );
 		$profile = $this->profile( $mapping );
 		$link    = $link ?? Link_Record::offer( $account->id(), (int) $product->get_id(), (int) $product->get_parent_id(), '' );
 		$article = $this->facts->offer_id_for( $this->frozen_offer_id( $link ) ?? $this->pinned->of( $product, $account->id() ), $product, $profile );
@@ -452,11 +453,12 @@ final class Export_Context_Builder implements Price_Context {
 	/**
 	 * Resolves the effective mapping; an empty one when nothing maps the product, which the validator reports.
 	 *
+	 * @since 2.1.57
 	 * @param Account     $account Account.
 	 * @param \WC_Product $product Product.
 	 * @return Mapping
 	 */
-	private function mapping( Account $account, \WC_Product $product ): Mapping {
+	public function mapping( Account $account, \WC_Product $product ): Mapping {
 		$terms = (array) call_user_func( $this->term_ids, $product );
 
 		return $this->resolver->effective_mapping( $account->id(), (int) $product->get_id(), $terms, (int) $product->get_parent_id() ) ?? new Mapping( null, [], null );
