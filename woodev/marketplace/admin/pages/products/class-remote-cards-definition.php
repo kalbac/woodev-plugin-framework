@@ -429,7 +429,7 @@ final class Remote_Cards_Definition {
 			'interaction'    => 'dialog',
 			'scope'          => 'selection',
 			'capability'     => 'edit_products',
-			'scope_sentence' => mb_substr( __( 'Сайт забудет карточку: товар можно будет выгрузить заново или связать с другой карточкой. Карточка на маркетплейсе не меняется.', 'woodev-plugin-framework' ) . ' ' . $detach_warning, 0, Records_Definition::MAX_STRING_LENGTH ),
+			'scope_sentence' => mb_substr( __( 'Сайт забудет карточку: товар можно будет выгрузить заново или связать с другой карточкой.', 'woodev-plugin-framework' ) . ' ' . $detach_warning, 0, Records_Definition::MAX_STRING_LENGTH ),
 			'confirm_label'  => __( 'Отвязать', 'woodev-plugin-framework' ),
 		];
 	}

@@ -61,12 +61,13 @@ final class Schema {
 	 * 9: `postings.scheme`, the delivery scheme of an order (#2007).
 	 * 10: `accounts.parts`, what the marketplace said about the parts of an account's access (#2102).
 	 * 11: `accounts.seller_confirmed` and the unique `confirmed_seller` index on `(seller_id, seller_confirmed)` (#2321).
+	 * 12: Optional `feed_items` removal state and independent listing identity (#2094).
 	 *
 	 * @since 2.1.10
 	 *
 	 * @var int
 	 */
-	public const REVISION = 11;
+	public const REVISION = 12;
 
 	/**
 	 * The columns that a table of an earlier revision lacks and a revision above added, by table name without any prefix. {@see Lifecycle}
@@ -251,6 +252,10 @@ final class Schema {
 			$columns[ $this->table_name( $table, $prefix ) ] = $names;
 		}
 
+		if ( $this->file_publication ) {
+			$columns[ $this->table_name( 'feed_items', $prefix ) ] = [ 'removed_at', 'removed_reason', 'listing_id', 'closed_at' ];
+		}
+
 		return $columns;
 	}
 
@@ -335,9 +340,15 @@ final class Schema {
 			article text NOT NULL,
 			item longtext NOT NULL,
 			price varchar(64) NOT NULL,
+			removed_at bigint(20) unsigned NOT NULL DEFAULT 0,
+			removed_reason varchar(24) NOT NULL DEFAULT '',
+			listing_id varchar(191) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL DEFAULT '',
+			closed_at bigint(20) NOT NULL DEFAULT 0,
 			PRIMARY KEY  (id),
 			UNIQUE KEY account_article (account_id,article_hash),
-			KEY account_cursor (account_id,id)
+			KEY account_cursor (account_id,id),
+			KEY account_listing (account_id,listing_id),
+			KEY feed_link (link_id)
 		) {$charset};";
 	}
 

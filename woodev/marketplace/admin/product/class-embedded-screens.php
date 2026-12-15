@@ -283,7 +283,7 @@ final class Embedded_Screens {
 			new Export_Service( $links, $contexts, new Export_Scheduler( $job_names ), $adapter->export_facts(), $validator ),
 			new Link_Scheduler( $job_names ),
 			$license,
-			new Link_Detacher( $links, $queue, $ledger, $accounts ),
+			( new Link_Detacher( $links, $queue, $ledger, $accounts ) )->with_feed( $adapter, $db, $job_names ),
 			$stock,
 			$names,
 			[

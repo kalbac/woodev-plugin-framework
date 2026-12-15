@@ -19,6 +19,8 @@ defined( 'ABSPATH' ) || exit;
  * @since 2.1.5
  */
 final class Account_Deletion_Preview {
+	private bool $has_feed;
+
 	/**
 	 * Counters by what they count: `function ( int $account_id ): int`.
 	 *
@@ -69,8 +71,10 @@ final class Account_Deletion_Preview {
 	 * @param Posting_Noun|null      $noun             The marketplace's word for a posting; null for «отправление».
 	 * @param bool                   $keeps_buyer_data Whether the marketplace's orders may keep the buyer's data (an adapter with delivery schemes).
 	 * @param bool                   $has_warehouses   Whether the marketplace holds stock in warehouses.
+	 * @param bool                   $has_feed         Whether to warn that the catalogue file address will stop working.
 	 */
-	public function __construct( array $counters, bool $has_push, ?Posting_Noun $noun = null, bool $keeps_buyer_data = false, bool $has_warehouses = true ) {
+	public function __construct( array $counters, bool $has_push, ?Posting_Noun $noun = null, bool $keeps_buyer_data = false, bool $has_warehouses = true, bool $has_feed = false ) {
+		$this->has_feed = $has_feed;
 		$this->counters         = $counters;
 		$this->has_push         = $has_push;
 		$this->noun             = $noun ?? Posting_Noun::shipment();
@@ -187,6 +191,10 @@ final class Account_Deletion_Preview {
 
 		if ( $this->has_push ) {
 			$warnings[] = __( 'Адрес уведомлений, зарегистрированный на стороне маркетплейса, может остаться в его личном кабинете. Если плагин не сможет снять его сам, мы скажем об этом после удаления.', 'woodev-plugin-framework' );
+		}
+
+		if ( $this->has_feed ) {
+			$warnings[] = __( 'Ссылка на файл перестанет работать. Перед удалением аккаунта уберите её в личном кабинете маркетплейса.', 'woodev-plugin-framework' );
 		}
 
 		return $warnings;

@@ -7,6 +7,9 @@
 
 namespace Woodev\Framework\Marketplace\Jobs;
 
+use Woodev\Framework\Marketplace\Feed\Feed_Export_Gateway;
+use Woodev\Framework\Marketplace\Feed\Feed_Lifecycle;
+
 use Woodev\Framework\Marketplace\Account\Account;
 use Woodev\Framework\Marketplace\Account\Account_Part;
 use Woodev\Framework\Marketplace\Catalog\Export_Validator;
@@ -368,6 +371,17 @@ final class Export_Batch_Runner {
 			if ( null === $product ) {
 				$this->fail_link( $task_id, $link_id, 'product_missing', __( 'Товар удалён с сайта или недоступен.', 'woodev-plugin-framework' ), $fence );
 				continue;
+			}
+
+			if ( $this->gateway instanceof Feed_Export_Gateway ) {
+				$reason = Feed_Lifecycle::refusal( $account, $link->wc_product_id(), $link->wc_parent_id() );
+				if ( '' !== $reason ) {
+					$text = 'category_excluded' === $reason
+						? __( 'Категория товара исключена из файла.', 'woodev-plugin-framework' )
+						: __( 'Товар или его вариация не опубликованы.', 'woodev-plugin-framework' );
+					$this->fail_link( $task_id, $link_id, $reason, $text, $fence );
+					continue;
+				}
 			}
 
 			$context = $this->contexts->build( $account, $product, $link );

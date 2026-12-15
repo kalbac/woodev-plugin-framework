@@ -7,6 +7,8 @@
 
 namespace Woodev\Framework\Marketplace\Admin\Shared;
 
+use Woodev\Framework\Marketplace\Feed\Feed_Document;
+
 defined( 'ABSPATH' ) || exit;
 
 /**
@@ -24,6 +26,10 @@ final class Detach_Warning_Text {
 	 * @return string Empty when the adapter words none.
 	 */
 	public static function own( object $adapter ): string {
+		if ( $adapter instanceof Feed_Document ) {
+			return __( 'При следующей загрузке объявление уйдёт в архив.', 'woodev-plugin-framework' );
+		}
+
 		return $adapter instanceof Detach_Warning ? trim( $adapter->detach_warning() ) : '';
 	}
 

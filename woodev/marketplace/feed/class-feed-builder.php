@@ -9,6 +9,7 @@ namespace Woodev\Framework\Marketplace\Feed;
 
 use Woodev\Framework\Marketplace\Account\Account;
 use Woodev\Framework\Marketplace\Data\Feed_Item_Store;
+use Woodev\Framework\Marketplace\Data\Wpdb_Link_Store;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -29,17 +30,25 @@ final class Feed_Builder {
 
 	private Feed_Document $document;
 
+	private Wpdb_Link_Store $links;
+
+	private Feed_Lifecycle $lifecycle;
+
 	/**
 	 * Creates the builder for one adapter.
 	 *
 	 * @since 2.1.56
 	 *
-	 * @param Feed_Item_Store $items    Stored snapshots.
-	 * @param Feed_Document   $document Marketplace format.
+	 * @param Feed_Item_Store $items     Stored snapshots.
+	 * @param Feed_Document   $document  Marketplace format.
+	 * @param Wpdb_Link_Store $links     Offer identities.
+	 * @param Feed_Lifecycle  $lifecycle Shop eligibility.
 	 */
-	public function __construct( Feed_Item_Store $items, Feed_Document $document ) {
+	public function __construct( Feed_Item_Store $items, Feed_Document $document, Wpdb_Link_Store $links, Feed_Lifecycle $lifecycle ) {
 		$this->items    = $items;
 		$this->document = $document;
+		$this->links    = $links;
+		$this->lifecycle = $lifecycle;
 	}
 
 	/**
@@ -59,6 +68,7 @@ final class Feed_Builder {
 		$offset = $resume ? (int) ( $state['bytes'] ?? 0 ) : 0;
 		$cursor = $resume ? (int) ( $state['cursor'] ?? 0 ) : 0;
 		$count  = $resume ? (int) ( $state['count'] ?? 0 ) : 0;
+		$marker = ( $resume ? (int) ( $state['closure_marker'] ?? 0 ) : 0 ) ?: -random_int( 1, PHP_INT_MAX );
 		$rows   = $this->items->page( $account->id(), $cursor, self::PAGE_SIZE );
 
 		if ( 0 === $cursor && [] === $rows ) {
@@ -88,18 +98,33 @@ final class Feed_Builder {
 			$deadline = microtime( true ) + self::STEP_SECONDS;
 			$complete = false;
 			for ( $page = 1; $page <= self::MAX_PAGES; ++$page ) {
+				$links = $this->links->by_ids( $account->id(), array_map( 'intval', array_column( $rows, 'link_id' ) ) );
+				$posts = [];
+				foreach ( $links as $link ) {
+					$posts[] = $link->wc_product_id();
+					$posts[] = $link->wc_parent_id();
+				}
+				_prime_post_caches( array_unique( array_filter( $posts ) ), [] !== (array) $account->setting( 'feed_excluded_categories', [] ), false );
+
 				foreach ( $rows as $row ) {
-					if ( ++$count > $limits['items'] ) {
-						throw new \LengthException( 'The catalogue exceeds the document item limit.' );
+					$cursor   = (int) $row['id'];
+					$position = $this->lifecycle->reconcile( $account, $row, $links[ (int) $row['link_id'] ] ?? null, $marker );
+					if ( '' !== $position['item'] ) {
+						if ( ++$count > $limits['items'] ) {
+							throw new \LengthException( 'The catalogue exceeds the document item limit.' );
+						}
+						$item = json_decode( (string) $position['item'], true, 512, JSON_THROW_ON_ERROR );
+						if ( ! is_array( $item ) ) {
+							throw new \InvalidArgumentException( 'Invalid stored catalogue item.' );
+						}
+						$fragment = 0 === (int) $position['removed_at']
+							? $this->document->feed_item( $item, (string) $position['price'] )
+							: $this->document->feed_closed_item( $item, (string) $position['price'] );
+						if ( '' === $fragment ) {
+							throw new \InvalidArgumentException( 'The catalogue position rendered no content.' );
+						}
+						self::append( $stream, $fragment, $limits['bytes'] );
 					}
-
-					$item = json_decode( $row['item'], true, 512, JSON_THROW_ON_ERROR );
-					if ( ! is_array( $item ) ) {
-						throw new \InvalidArgumentException( 'Invalid stored catalogue item.' );
-					}
-
-					self::append( $stream, $this->document->feed_item( $item, $row['price'] ), $limits['bytes'] );
-					$cursor = (int) $row['id'];
 
 					if ( microtime( true ) >= $deadline ) {
 						break 2;
@@ -129,8 +154,16 @@ final class Feed_Builder {
 		}
 
 		if ( $complete ) {
-			if ( ! @rename( $draft, $files->path( 'published' ) ) ) {
+			$published = $files->path( 'published' );
+			if ( 0 === $count ) {
+				// Every closure has settled. Stop serving the dated closures without publishing a blank document.
+				if ( is_file( $published ) && ! @unlink( $published ) ) { // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Failure must keep the existing file and retry.
+					throw new \RuntimeException( 'Cannot retire the completed catalogue file.' );
+				}
+			} elseif ( ! @rename( $draft, $published ) ) {
 				throw new \RuntimeException( 'Cannot publish the completed catalogue file.' );
+			} else {
+				$this->items->closures_published( $account->id(), $marker );
 			}
 
 			$files->write( 'build.json', [] );
@@ -146,6 +179,7 @@ final class Feed_Builder {
 				'count'  => $count,
 				'bytes'  => $bytes,
 				'error'  => $state['error'] ?? '',
+				'closure_marker' => $marker,
 			]
 		);
 		return false;

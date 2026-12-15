@@ -1285,7 +1285,7 @@ final class Panel_View {
 		return [
 			'export'  => __( 'Проверит товар и поставит его в очередь на отправку на маркетплейс. Результат появится в состоянии выше через минуту-две.', 'woodev-plugin-framework' ),
 			'archive' => __( 'Остаток карточки на маркетплейсе станет нулевым, и карточка уйдёт в архив. Товар на сайте не меняется.', 'woodev-plugin-framework' ),
-			'detach'  => __( 'Сайт забудет связь с карточкой маркетплейса. Сама карточка не удаляется и не меняется.', 'woodev-plugin-framework' ) . ' ' . Detach_Warning_Text::text( $this->detach_warning, $this->names->name() ),
+			'detach'  => __( 'Сайт забудет связь с карточкой маркетплейса.', 'woodev-plugin-framework' ) . ' ' . Detach_Warning_Text::text( $this->detach_warning, $this->names->name() ),
 		];
 	}
 

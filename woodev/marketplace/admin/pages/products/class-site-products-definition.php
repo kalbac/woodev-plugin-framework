@@ -317,7 +317,7 @@ final class Site_Products_Definition {
 				[ 'tone' => 'danger' ]
 			),
 			array_merge(
-				self::action( Site_Products_Bulk::DETACH, self::label_of( Site_Products_Bulk::DETACH ), mb_substr( __( 'Сайт забудет карточку: товар можно будет выгрузить заново или связать с другой карточкой. Карточка на маркетплейсе не меняется.', 'woodev-plugin-framework' ) . ' ' . $detach_warning, 0, Records_Definition::MAX_STRING_LENGTH ), $links ),
+				self::action( Site_Products_Bulk::DETACH, self::label_of( Site_Products_Bulk::DETACH ), mb_substr( __( 'Сайт забудет карточку: товар можно будет выгрузить заново или связать с другой карточкой.', 'woodev-plugin-framework' ) . ' ' . $detach_warning, 0, Records_Definition::MAX_STRING_LENGTH ), $links ),
 				[ 'tone' => 'danger' ]
 			),
 			self::action( Site_Products_Bulk::RESET, self::label_of( Site_Products_Bulk::RESET ), __( 'Сбросятся ожидание ответа маркетплейса и ошибка. Товар с уже созданной карточкой останется в «Создан» или вернётся в него, остальные станут «Не связан». На маркетплейсе ничего не меняется. Забыть карточку можно только через «Снять связь».', 'woodev-plugin-framework' ), $links ),

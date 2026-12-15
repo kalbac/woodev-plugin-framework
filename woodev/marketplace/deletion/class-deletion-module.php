@@ -175,7 +175,8 @@ final class Deletion_Module {
 			$has_push,
 			Posting_Noun::for_descriptor( $adapter->settings_descriptor() ),
 			$adapter instanceof Delivery_Schemes,
-			! $adapter->supports( Capability::NO_WAREHOUSES )
+			! $adapter->supports( Capability::NO_WAREHOUSES ),
+			$adapter instanceof Feed_Document
 		);
 
 		return [

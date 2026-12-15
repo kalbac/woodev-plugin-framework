@@ -1445,11 +1445,12 @@ final class Wpdb_Link_Store implements Link_Store {
 	 *
 	 * A row an export is submitting right now is left alone (the request carries its article).
 	 *
-	 * @param int $account_id Account id.
-	 * @param int $link_id    Link id.
+	 * @param int           $account_id Account id.
+	 * @param int           $link_id    Link id.
+	 * @param callable|null $retire Receives the link and ids table before erasing the identifiers, inside the transaction.
 	 * @return bool True when the row was detached.
 	 */
-	public function detach( int $account_id, int $link_id ): bool {
+	public function detach( int $account_id, int $link_id, ?callable $retire = null ): bool {
 		$sql = $this->db->prepare(
 			'UPDATE %i SET card_state = %s, offer_id = NULL, pending_offer_id = NULL, rename_error = NULL, rename_confirmed = 0, is_created = 0, last_task_id = NULL, last_error_code = NULL, last_error_text = NULL, updated_at = %s WHERE link_id = %d AND account_id = %d AND kind = %s AND card_state <> %s',
 			$this->table,
@@ -1462,17 +1463,25 @@ final class Wpdb_Link_Store implements Link_Store {
 		);
 
 		return $this->atomically(
-			function () use ( $sql, $link_id ): bool {
+			function () use ( $sql, $link_id, $retire ): bool {
 				if ( 1 !== $this->affected( $sql ) ) { // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Prepared above.
 					return false;
 				}
 
+				if ( null !== $retire ) {
+					$retire( $link_id, $this->ids_table );
+				}
+
 				foreach ( $this->link_value_tables() as $table ) {
-					$this->db->query( $this->db->prepare( 'DELETE FROM %i WHERE link_id = %d', $table, $link_id ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.DirectDatabaseQuery -- Prepared here.
+					$deleted = $this->db->query( $this->db->prepare( 'DELETE FROM %i WHERE link_id = %d', $table, $link_id ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.DirectDatabaseQuery -- Prepared here.
+					if ( null !== $retire && false === $deleted ) {
+						throw new Persistence_Exception( 'Could not erase the retired link identifiers.' );
+					}
 				}
 
 				return true;
-			}
+			},
+			null !== $retire
 		);
 	}
 
@@ -1482,25 +1491,27 @@ final class Wpdb_Link_Store implements Link_Store {
 	 * it can be imported or linked again.
 	 *
 	 * Two kinds of rows stay: one an export is submitting right now (its request carries the article, as for {@see self::detach()}),
-	 * and a `created` card, whose archive intent the sender is still to send and needs the row for; the sender deletes that row
-	 * when the archive settles ({@see self::delete_link()}).
+	 * and a `created` card, whose archive intent the sender still needs. A managed feed position can release a created link
+	 * immediately because the feed row takes over its closure and keeps its listing number.
 	 *
 	 * @since 2.1.8
 	 *
-	 * @param int $wc_product_id Product or variation id.
+	 * @param int           $wc_product_id Product or variation id.
+	 * @param callable|null $retire        Feed adapter callback preserving listing identity within the link transaction.
+	 * @param callable|null $feed_managed  Whether the feed takes over closure of a created offer.
 	 * @return array<int,int> Account id by link id of every deleted row; empty when the product has no rows (one query).
 	 * @throws \RuntimeException When the database refuses a write; a Persistence_Exception when it refuses the read (since 2.1.31).
 	 */
-	public function delete_product_rows( int $wc_product_id ): array {
+	public function delete_product_rows( int $wc_product_id, ?callable $retire = null, ?callable $feed_managed = null ): array {
 		$rows = $this->rows(
 			$this->db->prepare( // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Prepared here.
-				'SELECT link_id, account_id FROM %i WHERE (wc_product_id = %d OR wc_parent_id = %d) AND (kind = %s OR card_state NOT IN (%s, %s))',
+				'SELECT link_id, account_id, card_state FROM %i WHERE (wc_product_id = %d OR wc_parent_id = %d) AND (kind = %s OR card_state NOT IN (%s, %s))',
 				$this->table,
 				$wc_product_id,
 				$wc_product_id,
 				Link_Record::KIND_PARENT,
 				Link_Record::STATE_SUBMITTED,
-				Link_Record::STATE_CREATED
+				null === $feed_managed ? Link_Record::STATE_CREATED : Link_Record::STATE_SUBMITTED
 			)
 		);
 
@@ -1511,10 +1522,15 @@ final class Wpdb_Link_Store implements Link_Store {
 		$released = [];
 
 		foreach ( $rows as $row ) {
+			if ( null !== $feed_managed && Link_Record::STATE_CREATED === $row['card_state'] && ! $feed_managed( (int) $row['link_id'] ) ) {
+				continue;
+			}
 			$released[ (int) $row['link_id'] ] = (int) $row['account_id'];
 		}
 
-		$this->delete_rows( array_keys( $released ) );
+		if ( [] !== $released ) {
+			$this->delete_rows( array_keys( $released ), $retire );
+		}
 
 		return $released;
 	}
@@ -1525,26 +1541,36 @@ final class Wpdb_Link_Store implements Link_Store {
 	 *
 	 * @since 2.1.8
 	 *
-	 * @param int $link_id Link id.
+	 * @param int           $link_id Link id.
+	 * @param callable|null $retire  Feed adapter callback preserving listing identity within the link transaction.
 	 * @return void
 	 * @throws \RuntimeException When the database refuses a write.
 	 */
-	public function delete_link( int $link_id ): void {
-		$this->delete_rows( [ $link_id ] );
+	public function delete_link( int $link_id, ?callable $retire = null ): void {
+		$this->delete_rows( [ $link_id ], $retire );
 	}
 
 	/**
 	 * Deletes link rows and their remote identifiers as one unit.
 	 *
-	 * @param int[] $link_ids Link ids.
+	 * @param int[]         $link_ids Link ids.
+	 * @param callable|null $retire   Called before erasing the identifiers.
 	 * @return void
 	 * @throws \RuntimeException When the database refuses a write.
 	 */
-	private function delete_rows( array $link_ids ): void {
+	private function delete_rows( array $link_ids, ?callable $retire = null ): void {
 		$in = implode( ', ', array_fill( 0, count( $link_ids ), '%d' ) );
 
 		$this->atomically(
-			function () use ( $link_ids, $in ): void {
+			function () use ( $link_ids, $in, $retire ): void {
+				if ( null !== $retire ) {
+					// Lock the link before copying the ids, as the poll does before writing them.
+					$this->rows( $this->db->prepare( 'SELECT link_id FROM %i WHERE link_id IN (' . $in . ') FOR UPDATE', array_merge( [ $this->table ], $link_ids ) ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- Only placeholders are concatenated.
+					foreach ( $link_ids as $link_id ) {
+						$retire( $link_id, $this->ids_table );
+					}
+				}
+
 				foreach ( array_merge( $this->link_value_tables(), [ $this->table ] ) as $table ) {
 					$deleted = $this->db->query( // phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.NotPrepared -- Prepared here.
 						$this->db->prepare( 'DELETE FROM %i WHERE link_id IN (' . $in . ')', array_merge( [ $table ], $link_ids ) ) // phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- Only placeholders are concatenated.
@@ -1554,7 +1580,8 @@ final class Wpdb_Link_Store implements Link_Store {
 						throw new Persistence_Exception( 'The links of a deleted product could not be removed: ' . $this->db->last_error ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
 					}
 				}
-			}
+			},
+			null !== $retire
 		);
 	}
 
@@ -1968,6 +1995,30 @@ final class Wpdb_Link_Store implements Link_Store {
 	 */
 	public function get( int $link_id ): ?Link_Record {
 		return $this->one( $this->db->prepare( 'SELECT * FROM %i WHERE link_id = %d', $this->table, $link_id ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Prepared here.
+	}
+
+	/**
+	 * Loads the links and remote identifiers of a bounded catalogue page.
+	 *
+	 * @since 2.1.57
+	 *
+	 * @param int   $account_id Account id.
+	 * @param int[] $link_ids   Link ids.
+	 * @return array<int,Link_Record> By link id.
+	 */
+	public function by_ids( int $account_id, array $link_ids ): array {
+		if ( [] === $link_ids ) {
+			return [];
+		}
+
+		$in      = $this->placeholders( $link_ids );
+		$records = $this->records( $this->db->prepare( 'SELECT * FROM %i WHERE account_id = %d AND link_id IN (' . $in . ')', array_merge( [ $this->table, $account_id ], $link_ids ) ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- Only placeholders are concatenated.
+		$by_id   = [];
+		foreach ( $records as $record ) {
+			$by_id[ (int) $record->link_id() ] = $record;
+		}
+
+		return $by_id;
 	}
 
 	/**
