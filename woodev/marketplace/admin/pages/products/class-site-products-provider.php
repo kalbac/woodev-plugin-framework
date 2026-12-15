@@ -106,7 +106,7 @@ final class Site_Products_Provider implements Records_Provider, Provides_Field_O
 	 * marketplace that sells units shows an article, else null), `notes` (what the plugin says about a link, else null),
 	 * `detach_warning` (the adapter's warning of taking a link off, else '').
 	 *
-	 * @var array{adapter_id:string,marketplace:string,withheld:string[],articles:Article_Display|null,notes:Link_Notes|null,detach_warning:string,waiting_rows_open:bool}
+	 * @var array{adapter_id:string,marketplace:string,withheld:string[],articles:Article_Display|null,notes:Link_Notes|null,detach_warning:string,waiting_rows_open:bool,has_feed:bool}
 	 */
 	private $config;
 
@@ -143,6 +143,7 @@ final class Site_Products_Provider implements Records_Provider, Provides_Field_O
 			'articles'    => ( $config['articles'] ?? null ) instanceof Article_Display ? $config['articles'] : null,
 			'notes'       => ( $config['notes'] ?? null ) instanceof Link_Notes ? $config['notes'] : null,
 			'detach_warning' => (string) ( $config['detach_warning'] ?? '' ),
+			'has_feed'       => (bool) ( $config['has_feed'] ?? false ),
 			'waiting_rows_open' => ! empty( $config['waiting_rows_open'] ),
 		];
 	}
@@ -163,7 +164,7 @@ final class Site_Products_Provider implements Records_Provider, Provides_Field_O
 	 * @return array<string,mixed>
 	 */
 	public function get_definition( array $context ): array {
-		return Site_Products_Definition::build( $this->account_options(), $this->config['marketplace'], $this->category_options(), $this->config['withheld'], $this->config['detach_warning'], $this->config['waiting_rows_open'] );
+		return Site_Products_Definition::build( $this->account_options(), $this->config['marketplace'], $this->category_options(), $this->config['withheld'], $this->config['detach_warning'], $this->config['waiting_rows_open'], $this->config['has_feed'] );
 	}
 
 	/**
@@ -419,7 +420,7 @@ final class Site_Products_Provider implements Records_Provider, Provides_Field_O
 			'eligible'       => $total,
 			'skipped'        => 0,
 			'hide_counts'    => true,
-			'scope_sentence' => Site_Products_Run_Line::reach( $total ) . ' ' . Site_Products_Run_Line::effect( $action, $name ) . ' ' . Site_Products_Run_Line::background(),
+			'scope_sentence' => Site_Products_Run_Line::reach( $total ) . ' ' . Site_Products_Run_Line::effect( $action, $name, $this->config['has_feed'] ) . ' ' . Site_Products_Run_Line::background(),
 			'messages'       => [ 'summary' => Site_Products_Run_Line::unchecked() ],
 		];
 

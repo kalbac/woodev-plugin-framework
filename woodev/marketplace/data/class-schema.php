@@ -61,13 +61,19 @@ final class Schema {
 	 * 9: `postings.scheme`, the delivery scheme of an order (#2007).
 	 * 10: `accounts.parts`, what the marketplace said about the parts of an account's access (#2102).
 	 * 11: `accounts.seller_confirmed` and the unique `confirmed_seller` index on `(seller_id, seller_confirmed)` (#2321).
-	 * 12: Optional `feed_items` removal state and independent listing identity (#2094).
 	 *
 	 * @since 2.1.10
 	 *
 	 * @var int
 	 */
-	public const REVISION = 12;
+	public const REVISION = 11;
+
+	/**
+	 * Optional feed schema: 1 installed the table and 2 adds the listing lifecycle.
+	 *
+	 * @since 2.1.57
+	 */
+	public const FEED_REVISION = 2;
 
 	/**
 	 * The columns that a table of an earlier revision lacks and a revision above added, by table name without any prefix. {@see Lifecycle}
@@ -253,7 +259,7 @@ final class Schema {
 		}
 
 		if ( $this->file_publication ) {
-			$columns[ $this->table_name( 'feed_items', $prefix ) ] = [ 'removed_at', 'removed_reason', 'listing_id', 'closed_at' ];
+			$columns[ $this->table_name( 'feed_items', $prefix ) ] = [ 'removed_at', 'removed_reason', 'listing_id', 'closed_at', 'return_error' ];
 		}
 
 		return $columns;
@@ -280,6 +286,35 @@ final class Schema {
 		$columns = array_column( $rows, 'Column_name', 'Seq_in_index' );
 
 		return 'seller_id' === ( $columns[1] ?? null ) && 'seller_confirmed' === ( $columns[2] ?? null );
+	}
+
+	/**
+	 * Checks both full-column indexes added for the optional feed lifecycle.
+	 *
+	 * @since 2.1.57
+	 *
+	 * @param \wpdb  $db    Database connection.
+	 * @param string $table Full feed_items table name.
+	 * @return bool
+	 */
+	public static function has_feed_indexes( \wpdb $db, string $table ): bool {
+		$rows = $db->get_results(
+			$db->prepare( "SHOW INDEX FROM %i WHERE Key_name IN ('account_listing', 'feed_link')", $table ),
+			ARRAY_A
+		);
+		$columns = [];
+		foreach ( (array) $rows as $row ) {
+			if ( null !== $row['Sub_part'] ) {
+				return false;
+			}
+			$columns[ $row['Key_name'] ][ (int) $row['Seq_in_index'] ] = $row['Column_name'];
+		}
+
+		return [
+			1 => 'account_id',
+			2 => 'listing_id',
+		] == ( $columns['account_listing'] ?? [] )
+			&& [ 1 => 'link_id' ] === ( $columns['feed_link'] ?? [] );
 	}
 
 	/**
@@ -344,6 +379,7 @@ final class Schema {
 			removed_reason varchar(24) NOT NULL DEFAULT '',
 			listing_id varchar(191) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL DEFAULT '',
 			closed_at bigint(20) NOT NULL DEFAULT 0,
+			return_error text NULL,
 			PRIMARY KEY  (id),
 			UNIQUE KEY account_article (account_id,article_hash),
 			KEY account_cursor (account_id,id),

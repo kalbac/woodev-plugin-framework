@@ -40,6 +40,8 @@ final class Feed_Publication {
 
 	private Feed_Builder $builder;
 
+	private Feed_Lifecycle $lifecycle;
+
 	private Feed_Jobs $jobs;
 
 	private Feed_Address $address;
@@ -75,7 +77,8 @@ final class Feed_Publication {
 		$this->accounts   = $accounts;
 		$this->gate       = $gate;
 		$this->items      = $items;
-		$this->builder    = new Feed_Builder( $items, $document, $links, $lifecycle );
+		$this->builder    = new Feed_Builder( $items, $document );
+		$this->lifecycle  = $lifecycle;
 		$this->jobs       = new Feed_Jobs( $names );
 		$this->address    = new Feed_Address( $names->group(), $storage, $accounts, $document, $log_error );
 		$this->log_error  = $log_error;
@@ -95,7 +98,7 @@ final class Feed_Publication {
 		$this->jobs->register( [ $this, 'build' ], [ $this, 'daily' ] );
 		$this->address->register();
 		add_action( $this->change_hook, [ $this, 'changed' ] );
-		add_action( $this->account_saved_hook, [ $this, 'changed' ] );
+		add_action( $this->account_saved_hook, [ $this, 'categories_changed' ] );
 		add_action(
 			'transition_post_status',
 			function ( string $new_status, string $old_status, \WP_Post $post ): void {
@@ -172,24 +175,58 @@ final class Feed_Publication {
 	}
 
 	/**
-	 * Lists the offer accounts to recheck after a product or parent changes publication state.
+	 * Queues assembly after an account save and warns about newly excluded managed offers.
+	 *
+	 * @since 2.1.57
+	 *
+	 * @param int $account_id Account id.
+	 * @return void
+	 */
+	public function categories_changed( int $account_id ): void {
+		$this->changed( $account_id );
+		if ( ! is_admin() || ! current_user_can( 'manage_woocommerce' ) ) {
+			return;
+		}
+
+		try {
+			$account = $this->accounts->get( $account_id );
+			if ( null !== $account && $this->lifecycle->has_new_exclusions( $account ) ) {
+				set_transient( $this->notice_key(), 1, MINUTE_IN_SECONDS );
+			}
+		} catch ( \Throwable $error ) {
+			( $this->log_error )( $error->getMessage() );
+		}
+	}
+
+	/**
+	 * Reconciles affected positions and schedules the account's next file.
 	 *
 	 * @param int  $product_id Product or variation id.
-	 * @param bool $withdrawn The product became unpublished.
+	 * @param bool $withdrawn The product became unpublished or is about to be deleted.
 	 * @return void
 	 */
 	private function product_changed( int $product_id, bool $withdrawn = false ): void {
 		try {
 			$accounts = [];
+			$can_warn = is_admin() && current_user_can( 'edit_post', $product_id );
 			foreach ( $this->links->offers_of_product_or_fail( $product_id ) as $link ) {
 				$accounts[ $link->account_id() ] = true;
-				if ( $withdrawn && is_admin() && current_user_can( 'edit_post', $product_id ) && $this->items->is_managed( (int) $link->link_id() ) ) {
+				if ( $withdrawn && $can_warn && $this->items->is_managed( (int) $link->link_id() ) ) {
 					set_transient( $this->notice_key(), 1, MINUTE_IN_SECONDS );
-					$withdrawn = false; // One notice covers all the linked offers of this product.
+					$withdrawn = false;
 				}
 			}
 			foreach ( array_keys( $accounts ) as $account_id ) {
-				$this->changed( $account_id );
+				$this->mutate(
+					$account_id,
+					function () use ( $account_id, $product_id, $can_warn ): void {
+						$account = $this->accounts->get( $account_id );
+						if ( null !== $account && $this->lifecycle->product_changed( $account, $product_id ) && $can_warn ) {
+							set_transient( $this->notice_key(), 1, MINUTE_IN_SECONDS );
+						}
+					},
+					false
+				);
 			}
 		} catch ( \Throwable $error ) {
 			( $this->log_error )( $error->getMessage() );
@@ -245,10 +282,9 @@ final class Feed_Publication {
 	public function confirm_closed( int $account_id, string $article, string $listing_id, int $observed_at ): void {
 		$this->mutate(
 			$account_id,
-			function () use ( $account_id, $article, $listing_id, $observed_at ): void {
-				$this->items->confirm_closed( $account_id, $article, $listing_id, $observed_at );
-			},
-			false
+			fn(): bool => $this->items->confirm_closed( $account_id, $article, $listing_id, $observed_at ),
+			false,
+			true
 		);
 	}
 
@@ -309,21 +345,26 @@ final class Feed_Publication {
 	/**
 	 * Invalidates and queues the draft under the build lock before applying a mutation.
 	 *
-	 * @param int      $id     Account id.
-	 * @param callable $write Runs under the build lock.
-	 * @param bool     $create Whether an explicit export may initialize storage.
+	 * @param int      $id          Account id.
+	 * @param callable $write       Runs under the build lock.
+	 * @param bool     $create      Whether an explicit export may initialize storage.
+	 * @param bool     $conditional Only invalidate when the callback reports a change.
 	 * @return bool Whether storage existed and the callback ran.
 	 */
-	private function mutate( int $id, callable $write, bool $create ): bool {
+	private function mutate( int $id, callable $write, bool $create, bool $conditional = false ): bool {
 		$files = $this->storage->files( $id, $create );
 		if ( null === $files ) {
 			return false;
 		}
 
 		return true === $files->with_build_lock(
-			function () use ( $id, $files, $write ): bool {
+			function () use ( $id, $files, $write, $conditional ): bool {
+				if ( $conditional && ! $write() ) {
+					return true;
+				}
+
 				$due = time() + $this->jobs->pause( $id );
-				// Queue first and invalidate the checkpoint before any item changes. The worker takes the same lock.
+				// Exports queue first. Conditional report writes invalidate only when they changed a position.
 				$this->jobs->queue( $id, $due );
 				$files->write(
 					'build.json',
@@ -332,7 +373,9 @@ final class Feed_Publication {
 						'error' => $files->read( 'build.json' )['error'] ?? '',
 					]
 				);
-				$write();
+				if ( ! $conditional ) {
+					$write();
+				}
 				return true;
 			}
 		);
@@ -373,7 +416,7 @@ final class Feed_Publication {
 
 				$this->jobs->queue( $account_id, time() + self::WATCHDOG_DELAY, true );
 				try {
-					$complete = $this->builder->step( $account, $files, $state );
+					$complete = $this->build_step( $account, $files, $state );
 				} catch ( \Throwable $error ) {
 					$this->after_build_failure( $account_id, $files, $state, $error );
 					throw $error;
@@ -385,6 +428,38 @@ final class Feed_Publication {
 				$this->jobs->cancel_watchdog( $account_id );
 			}
 		);
+	}
+
+	/**
+	 * Completes shop reconciliation before letting the assembler read any snapshots.
+	 *
+	 * @param Account      $account Feed account.
+	 * @param Feed_Files   $files   Account files.
+	 * @param array<mixed> $state   Checkpoint used by the build and its retry handler.
+	 * @return bool Whether publication has finished.
+	 */
+	private function build_step( Account $account, Feed_Files $files, array &$state ): bool {
+		if ( ! isset( $state['closure_marker'] ) ) {
+			// An AF1 checkpoint can still describe a partial file from before lifecycle reconciliation existed.
+			unset( $state['cursor'], $state['count'], $state['bytes'] );
+			$cursor = $this->lifecycle->prepare( $account, (int) ( $state['prepare_cursor'] ?? 0 ) );
+			if ( null !== $cursor ) {
+				$state['prepare_cursor'] = $cursor;
+				unset( $state['retry'] );
+				$files->write( 'build.json', $state );
+				return false;
+			}
+
+			$marker = -random_int( 1, PHP_INT_MAX );
+			$this->items->prepare_closures( $account->id(), $marker );
+			$state['closure_marker'] = $marker;
+		}
+
+		$complete = $this->builder->step( $account, $files, $state );
+		if ( $complete ) {
+			$this->items->closures_published( $account->id(), (int) $state['closure_marker'] );
+		}
+		return $complete;
 	}
 
 	/**

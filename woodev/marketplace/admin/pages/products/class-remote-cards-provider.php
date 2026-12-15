@@ -85,7 +85,7 @@ final class Remote_Cards_Provider implements Records_Provider, Provides_Field_Op
 	/**
 	 * `adapter_id`, `marketplace` (merchant-facing name) and `detach_warning` (the adapter's warning of taking a link off, else '').
 	 *
-	 * @var array{adapter_id:string,marketplace:string,detach_warning:string}
+	 * @var array{adapter_id:string,marketplace:string,detach_warning:string,has_feed:bool}
 	 */
 	private $config;
 
@@ -149,6 +149,7 @@ final class Remote_Cards_Provider implements Records_Provider, Provides_Field_Op
 			'adapter_id'  => (string) ( $config['adapter_id'] ?? '' ),
 			'marketplace' => (string) ( $config['marketplace'] ?? '' ),
 			'detach_warning' => (string) ( $config['detach_warning'] ?? '' ),
+			'has_feed'       => (bool) ( $config['has_feed'] ?? false ),
 		];
 		$this->importer  = $importer;
 		$this->clock     = $clock ?? 'time';
@@ -170,7 +171,7 @@ final class Remote_Cards_Provider implements Records_Provider, Provides_Field_Op
 	 * @return array<string,mixed>
 	 */
 	public function get_definition( array $context ): array {
-		return Remote_Cards_Definition::build( $this->account_options(), $this->config['marketplace'], null !== $this->importer, null !== $this->units, $this->config['detach_warning'] );
+		return Remote_Cards_Definition::build( $this->account_options(), $this->config['marketplace'], null !== $this->importer, null !== $this->units, $this->config['detach_warning'], $this->config['has_feed'] );
 	}
 
 	/**

@@ -14906,3 +14906,7 @@ msgstr ""
 #: marketplace/admin/product/class-panel-view.php
 msgid "Сайт забудет связь с карточкой маркетплейса."
 msgstr ""
+
+#: marketplace/admin/pages/products/class-site-products-run-line.php
+msgid "Сайт забудет карточки всех товаров по фильтру."
+msgstr ""

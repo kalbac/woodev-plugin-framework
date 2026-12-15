@@ -345,8 +345,9 @@ final class LifecycleTest extends TestCase {
 
 		$this->use_option_store(
 			[
-				'woodev_fake-seller_version'         => '2.0.0',
-				'woodev_fake-seller_schema_revision' => Schema::REVISION,
+				'woodev_fake-seller_version'               => '2.0.0',
+				'woodev_fake-seller_schema_revision'       => 11,
+				'woodev_fake-seller_feed_schema_installed' => 1,
 			]
 		);
 		$this->lifecycle->bring_schema_up_to_date();
@@ -377,7 +378,7 @@ final class LifecycleTest extends TestCase {
 
 		$this->assertCount( 1, $this->delta_batches );
 		$this->assertContains( $schema->table_name( 'feed_items', 'wp_' ), $GLOBALS['wpdb']->tables );
-		$this->assertTrue( $this->options['woodev_fake-seller_feed_schema_installed'] );
+		$this->assertSame( Schema::FEED_REVISION, $this->options['woodev_fake-seller_feed_schema_installed'] );
 	}
 
 	/**
@@ -806,6 +807,13 @@ final class LifecycleTest extends TestCase {
 			 * @return array<int,array<string,mixed>>
 			 */
 			public function get_results( string $query, string $format ): array {
+				if ( false !== strpos( $query, 'account_listing' ) ) {
+					return [
+						[ 'Key_name' => 'account_listing', 'Seq_in_index' => 1, 'Column_name' => 'account_id', 'Sub_part' => null ],
+						[ 'Key_name' => 'account_listing', 'Seq_in_index' => 2, 'Column_name' => 'listing_id', 'Sub_part' => null ],
+						[ 'Key_name' => 'feed_link', 'Seq_in_index' => 1, 'Column_name' => 'link_id', 'Sub_part' => null ],
+					];
+				}
 				return [
 					[ 'Seq_in_index' => 1, 'Column_name' => 'seller_id', 'Sub_part' => null ],
 					[ 'Seq_in_index' => 2, 'Column_name' => 'seller_confirmed', 'Sub_part' => null ],

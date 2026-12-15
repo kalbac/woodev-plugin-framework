@@ -289,6 +289,8 @@ final class Sqlite_Wpdb extends \wpdb {
 	private static function to_sqlite( string $sql ): string {
 		$sql = (string) preg_replace( '/^INSERT IGNORE/', 'INSERT OR IGNORE', $sql );
 		$sql = 'START TRANSACTION' === $sql ? 'BEGIN' : $sql;
+		// This fixture has a single connection. MariaDB integration tests cover the row locks.
+		$sql = (string) preg_replace( '/ FOR UPDATE$/', '', $sql );
 		if ( false !== strpos( $sql, 'ON DUPLICATE KEY UPDATE' ) ) {
 			// The conflict target is the table's key: the cards list (#1863) is keyed by the article's hash, the throttle by its bucket.
 			$target = 1 === preg_match( '/^INSERT INTO \S*_cards /', $sql ) ? 'account_id, card_key' : 'account_id, bucket';

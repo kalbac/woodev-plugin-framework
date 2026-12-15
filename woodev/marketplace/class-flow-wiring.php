@@ -582,7 +582,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Marketplace\\Flow_Wiring' ) ) :
 
 				$store       = new Feed_Item_Store( $this->db, $this->table( 'feed_items' ) );
 				$storage     = new Feed_Storage( $this->db, Uninstaller::option_prefix( $this->plugin_id ) );
-				$eligibility = new Feed_Lifecycle( $store, $by_article->card_id_name(), $this->contexts, $validator, $gateway );
+				$eligibility = new Feed_Lifecycle( $store, $this->links, [ $this->table( 'links' ), $this->table( 'link_ids' ), $by_article->card_id_name() ], $this->contexts, $validator, $gateway );
 				$publication = new Feed_Publication( $adapter->id(), $names, $this->accounts, $this->gate, $store, $storage, $adapter, $this->links, $eligibility, $this->log_error );
 				$gateway->connect( $publication );
 				$publication->register();

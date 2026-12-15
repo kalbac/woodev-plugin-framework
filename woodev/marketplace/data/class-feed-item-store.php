@@ -7,6 +7,8 @@
 
 namespace Woodev\Framework\Marketplace\Data;
 
+use Woodev\Framework\Marketplace\Account\Account;
+
 defined( 'ABSPATH' ) || exit;
 
 /**
@@ -67,7 +69,7 @@ final class Feed_Item_Store {
 				"INSERT INTO {$this->table} (account_id, link_id, article_hash, article, item, price) VALUES {$tuples}
 			ON DUPLICATE KEY UPDATE
 				listing_id = IF(link_id = VALUES(link_id), listing_id, ''),
-				link_id = VALUES(link_id), item = VALUES(item), price = VALUES(price), removed_at = 0, removed_reason = '', closed_at = 0",
+				link_id = VALUES(link_id), item = VALUES(item), price = VALUES(price), removed_at = 0, removed_reason = '', closed_at = 0, return_error = NULL",
 				$args
 			)
 		);
@@ -137,7 +139,7 @@ final class Feed_Item_Store {
 		// phpcs:disable WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL -- Table name comes from the framework schema.
 		$rows = $this->db->get_results(
 			$this->db->prepare(
-				"SELECT * FROM {$this->table} WHERE account_id = %d AND id > %d ORDER BY id LIMIT %d",
+				"SELECT id, item, price, removed_at FROM {$this->table} WHERE account_id = %d AND id > %d ORDER BY id LIMIT %d",
 				$account_id,
 				$after,
 				$limit
@@ -154,6 +156,73 @@ final class Feed_Item_Store {
 	}
 
 	/**
+	 * Reads shop eligibility without populating WordPress's post or term caches.
+	 *
+	 * @since 2.1.57
+	 *
+	 * @param Account  $account        Feed account and its exclusion list.
+	 * @param int      $after          Keyset cursor.
+	 * @param int      $limit          Page size.
+	 * @param string[] $link_source    Links table, ids table and the adapter's listing id name.
+	 * @param int      $product_id     Optional product or parent to reconcile.
+	 * @param bool     $new_exclusions Limit to included positions now excluded by category.
+	 * @return array<int,array<string,string|null>>
+	 */
+	public function shop_page( Account $account, int $after, int $limit, array $link_source, int $product_id = 0, bool $new_exclusions = false ): array {
+		$excluded = array_values( array_unique( array_map( 'intval', (array) $account->setting( 'feed_excluded_categories', [] ) ) ) );
+		if ( $new_exclusions && [] === $excluded ) {
+			return [];
+		}
+
+		$category = '0';
+		$args     = [];
+		if ( [] !== $excluded ) {
+			$category = 'EXISTS (SELECT 1 FROM %i AS rel JOIN %i AS tax ON tax.term_taxonomy_id = rel.term_taxonomy_id
+				WHERE rel.object_id = IF(l.wc_parent_id = 0, l.wc_product_id, l.wc_parent_id)
+				AND tax.taxonomy = \'product_cat\' AND tax.term_id IN (' . implode( ', ', array_fill( 0, count( $excluded ), '%d' ) ) . '))';
+			$args = array_merge( [ $this->db->term_relationships, $this->db->term_taxonomy ], $excluded );
+		}
+
+		$args = array_merge( $args, [ $this->table, $link_source[0], $this->db->posts, $this->db->posts, $link_source[1], $link_source[2], $account->id(), $after ] );
+		$product = '';
+		if ( $product_id > 0 ) {
+			$product = ' AND (l.wc_product_id = %d OR l.wc_parent_id = %d)';
+			array_push( $args, $product_id, $product_id );
+		}
+		$filter = $new_exclusions ? " HAVING reason = 'category_excluded' AND removed_at = 0" : '';
+		$args[] = $limit;
+
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL,WordPress.DB.PreparedSQLPlaceholders -- Dynamic fragments are fixed SQL or generated placeholders.
+		$rows = $this->db->get_results(
+			$this->db->prepare(
+				"SELECT f.id, f.link_id, f.removed_at, f.removed_reason, f.listing_id, f.return_error, f.item = '' AS tombstone,
+					l.link_id AS owned_link, r.id_value AS remote_listing,
+					CASE
+						WHEN l.link_id IS NULL THEN NULL
+						WHEN p.ID IS NULL OR (l.wc_parent_id > 0 AND parent.ID IS NULL) THEN 'deleted'
+						WHEN p.post_status <> 'publish' OR (l.wc_parent_id > 0 AND parent.post_status <> 'publish') THEN 'unpublished'
+						WHEN {$category} THEN 'category_excluded'
+						ELSE ''
+					END AS reason
+				FROM %i AS f
+				LEFT JOIN %i AS l ON l.link_id = f.link_id AND l.account_id = f.account_id AND BINARY l.offer_id = BINARY f.article
+				LEFT JOIN %i AS p ON p.ID = l.wc_product_id
+				LEFT JOIN %i AS parent ON parent.ID = l.wc_parent_id
+				LEFT JOIN %i AS r ON r.link_id = l.link_id AND r.id_name = %s
+				WHERE f.account_id = %d AND f.id > %d AND f.link_id > 0{$product}{$filter}
+				ORDER BY f.id LIMIT %d",
+				$args
+			),
+			ARRAY_A
+		);
+		// phpcs:enable WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL,WordPress.DB.PreparedSQLPlaceholders
+		if ( '' !== $this->db->last_error || ! is_array( $rows ) ) {
+			throw new Persistence_Exception( 'Could not read shop eligibility for the catalogue.' );
+		}
+		return $rows;
+	}
+
+	/**
 	 * Finds a removed position by listing number first, then by exact article.
 	 *
 	 * @since 2.1.57
@@ -164,8 +233,31 @@ final class Feed_Item_Store {
 	 * @return array{article:string,listing_id:string,reason:string,removed_at:int,tombstone:bool}|null
 	 */
 	public function removed( int $account_id, string $listing_id, string $article ): ?array {
+		$row = $this->lookup( $account_id, $listing_id, $article );
+		if ( null === $row || 0 === (int) $row['removed_at'] ) {
+			return null;
+		}
+
+		return [
+			'article'    => (string) $row['article'],
+			'listing_id' => (string) $row['listing_id'],
+			'reason'     => (string) $row['removed_reason'],
+			'removed_at' => (int) $row['removed_at'],
+			'tombstone'  => (bool) $row['tombstone'],
+		];
+	}
+
+	/**
+	 * Resolves the number before the article, even when the listing is still active.
+	 *
+	 * @param int    $account_id Account id.
+	 * @param string $listing_id Listing number.
+	 * @param string $article    File Id.
+	 * @return array<string,string>|null
+	 */
+	private function lookup( int $account_id, string $listing_id, string $article ): ?array {
 		foreach ( [
-			'listing_id' => $listing_id,
+			'listing_id'   => $listing_id,
 			'article_hash' => '' === $article ? '' : hash( 'sha256', $article ),
 		] as $column => $value ) {
 			if ( '' === $value ) {
@@ -173,21 +265,15 @@ final class Feed_Item_Store {
 			}
 
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.NotPrepared -- Identifiers and values are prepared here.
-			$row = $this->db->get_row( $this->db->prepare( "SELECT article, listing_id, removed_reason, removed_at, item = '' AS tombstone FROM %i WHERE account_id = %d AND %i = %s AND removed_at > 0 ORDER BY removed_at DESC, id DESC LIMIT 1", $this->table, $account_id, $column, $value ), ARRAY_A );
+			$row = $this->db->get_row( $this->db->prepare( "SELECT id, article, listing_id, removed_reason, removed_at, item = '' AS tombstone FROM %i WHERE account_id = %d AND %i = %s ORDER BY (removed_at = 0) DESC, removed_at DESC, id DESC LIMIT 1", $this->table, $account_id, $column, $value ), ARRAY_A );
 			if ( '' !== $this->db->last_error ) {
-				throw new Persistence_Exception( 'Could not read the removed catalogue file item.' );
+				throw new Persistence_Exception( 'Could not read the catalogue position.' );
 			}
 			if ( is_array( $row ) ) {
-				return [
-					'article'    => (string) $row['article'],
-					'listing_id' => (string) $row['listing_id'],
-					'reason'     => (string) $row['removed_reason'],
-					'removed_at' => (int) $row['removed_at'],
-					'tombstone'  => (bool) $row['tombstone'],
-				];
+				$known = (string) $row['listing_id'];
+				return '' === $listing_id || '' === $known || $listing_id === $known ? $row : null;
 			}
 		}
-
 		return null;
 	}
 
@@ -218,6 +304,9 @@ final class Feed_Item_Store {
 	 * @return bool Whether a catalogue position exists.
 	 */
 	public function is_managed( int $link_id ): bool {
+		if ( $link_id <= 0 ) {
+			return false;
+		}
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.NotPrepared -- Read directly from feed state.
 		$managed = $this->db->get_var( $this->db->prepare( 'SELECT 1 FROM %i WHERE link_id = %d LIMIT 1', $this->table, $link_id ) );
 		if ( '' !== $this->db->last_error ) {
@@ -281,14 +370,67 @@ final class Feed_Item_Store {
 	 * @param string $article     Exact file Id.
 	 * @param string $listing_id  Known listing number, otherwise empty.
 	 * @param int    $observed_at Time of the marketplace observation.
-	 * @return void
+	 * @return bool Whether a published closure was settled.
 	 */
-	public function confirm_closed( int $account_id, string $article, string $listing_id, int $observed_at ): void {
+	public function confirm_closed( int $account_id, string $article, string $listing_id, int $observed_at ): bool {
+		$row = $this->lookup( $account_id, $listing_id, $article );
+		if ( null === $row ) {
+			return false;
+		}
+
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.NotPrepared -- All values and identifiers are prepared here.
-		$result = $this->db->query( $this->db->prepare( "UPDATE %i SET item = '', price = '', listing_id = IF(%s = '', listing_id, %s) WHERE account_id = %d AND article_hash = %s AND removed_at > 0 AND removed_at < %d AND (listing_id = '' OR %s = '' OR listing_id = %s)", $this->table, $listing_id, $listing_id, $account_id, hash( 'sha256', $article ), $observed_at, $listing_id, $listing_id ) );
+		$result = $this->db->query(
+			$this->db->prepare(
+				"UPDATE %i SET item = '', price = '', listing_id = IF(%s = '', listing_id, %s)
+			WHERE id = %d AND removed_at > 0 AND removed_at < %d AND closed_at > 0 AND closed_at < %d AND item <> ''
+			AND (listing_id = '' OR %s = '' OR listing_id = %s)",
+				$this->table,
+				$listing_id,
+				$listing_id,
+				(int) $row['id'],
+				$observed_at,
+				$observed_at,
+				$listing_id,
+				$listing_id
+			)
+		);
 		if ( false === $result ) {
 			throw new Persistence_Exception( 'Could not record the catalogue closure report.' );
 		}
+		return $result > 0;
+	}
+
+	/**
+	 * Discards expired snapshots and tags the unpublished closures for the next complete build.
+	 *
+	 * @since 2.1.57
+	 *
+	 * @param int $account_id Account id.
+	 * @param int $marker     Negative build marker.
+	 * @return void
+	 */
+	public function prepare_closures( int $account_id, int $marker ): void {
+		$cutoff = time() - 30 * DAY_IN_SECONDS;
+		do {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.NotPrepared -- One bounded batch of withdrawn snapshots.
+			$changed = $this->db->query(
+				$this->db->prepare(
+					"UPDATE %i
+				SET item = IF(closed_at > 0, '', item), price = IF(closed_at > 0, '', price), closed_at = IF(closed_at > 0, closed_at, %d)
+				WHERE account_id = %d AND removed_at > 0 AND item <> ''
+				AND ((closed_at <= 0 AND closed_at <> %d) OR (closed_at > 0 AND closed_at <= %d))
+				ORDER BY id LIMIT 1000",
+					$this->table,
+					$marker,
+					$account_id,
+					$marker,
+					$cutoff
+				)
+			);
+			if ( false === $changed ) {
+				throw new Persistence_Exception( 'Could not prepare the catalogue closures.' );
+			}
+		} while ( 1000 === $changed );
 	}
 
 	/**

@@ -26,11 +26,28 @@ final class Detach_Warning_Text {
 	 * @return string Empty when the adapter words none.
 	 */
 	public static function own( object $adapter ): string {
-		if ( $adapter instanceof Feed_Document ) {
+		$own = $adapter instanceof Detach_Warning ? trim( $adapter->detach_warning() ) : '';
+		if ( '' === $own && $adapter instanceof Feed_Document ) {
 			return __( 'При следующей загрузке объявление уйдёт в архив.', 'woodev-plugin-framework' );
 		}
 
-		return $adapter instanceof Detach_Warning ? trim( $adapter->detach_warning() ) : '';
+		return $own;
+	}
+
+	/**
+	 * Returns the scope and warning for unlinking a product from the catalogue table.
+	 *
+	 * @since 2.1.57
+	 *
+	 * @param string $warning  Adapter-specific warning.
+	 * @param bool   $has_feed Whether unlinking withdraws the listing from a feed.
+	 * @return string
+	 */
+	public static function table_scope( string $warning, bool $has_feed ): string {
+		$scope = $has_feed
+			? __( 'Сайт забудет карточку: товар можно будет выгрузить заново или связать с другой карточкой.', 'woodev-plugin-framework' )
+			: __( 'Сайт забудет карточку: товар можно будет выгрузить заново или связать с другой карточкой. Карточка на маркетплейсе не меняется.', 'woodev-plugin-framework' );
+		return $scope . ' ' . $warning;
 	}
 
 	/**

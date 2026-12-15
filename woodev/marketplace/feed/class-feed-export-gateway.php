@@ -53,7 +53,7 @@ abstract class Feed_Export_Gateway implements Export_Gateway, Receives_Export_Cl
 	 */
 	final public function feed_categories_changed( int $account_id ): void {
 		if ( null !== $this->publication ) {
-			$this->publication->changed( $account_id );
+			$this->publication->categories_changed( $account_id );
 		}
 	}
 
