@@ -60,6 +60,7 @@ final class Schema {
 	 * claimed in `seller_actions`.
 	 * 9: `postings.scheme`, the delivery scheme of an order (#2007).
 	 * 10: `accounts.parts`, what the marketplace said about the parts of an account's access (#2102).
+	 * 11: `accounts.seller_confirmed` and the unique `confirmed_seller` index on `(seller_id, seller_confirmed)` (#2321).
 	 *
 	 * @since 2.1.10
 	 *
@@ -80,13 +81,14 @@ final class Schema {
 	 * 6: `sync_state.task_id`, `sync_state.refused_payload`, `sync_state.error_code`.
 	 * 9: `postings.scheme`.
 	 * 10: `accounts.parts`.
+	 * 11: `accounts.seller_confirmed` (the `confirmed_seller` index is checked separately).
 	 *
 	 * @since 2.1.10
 	 *
 	 * @var array<string,string[]>
 	 */
 	private const REQUIRED_COLUMNS = [
-		'accounts'   => [ 'parts' ],
+		'accounts'   => [ 'parts', 'seller_confirmed' ],
 		'sync_state' => [ 'pending_source', 'task_id', 'refused_payload', 'error_code' ],
 		'links'      => [ 'pending_offer_id', 'rename_error', 'rename_confirmed' ],
 		'postings'   => [ 'processing_since', 'scheme' ],
@@ -253,8 +255,32 @@ final class Schema {
 	}
 
 	/**
+	 * Checks the exact full-column unique index for confirmed seller claims.
+	 *
+	 * @since 2.1.56
+	 *
+	 * @param \wpdb  $db    Database connection.
+	 * @param string $table Full accounts table name.
+	 * @return bool
+	 */
+	public static function has_confirmed_seller_index( \wpdb $db, string $table ): bool {
+		$rows = $db->get_results(
+			$db->prepare( "SHOW INDEX FROM %i WHERE Key_name = 'confirmed_seller' AND Non_unique = 0", $table ),
+			'ARRAY_A'
+		);
+		if ( ! is_array( $rows ) || 2 !== count( $rows ) || [ null, null ] !== array_column( $rows, 'Sub_part' ) ) {
+			return false;
+		}
+
+		$columns = array_column( $rows, 'Column_name', 'Seq_in_index' );
+
+		return 'seller_id' === ( $columns[1] ?? null ) && 'seller_confirmed' === ( $columns[2] ?? null );
+	}
+
+	/**
 	 * One row per seller cabinet. `external_id` is the cabinet's identifier from the adapter's credential fields (unique);
 	 * `secret_enc` is the encrypted JSON of its secret fields, and `secret_fingerprint` identifies that set without opening it.
+	 * The nullable `seller_confirmed` flag constrains authenticated seller claims without constraining legacy seller ids.
 	 * `claim_*` is the account-level claim of the run model (the single stock / price flusher and the validator).
 	 *
 	 * @param string $table   Full table name.
@@ -274,6 +300,7 @@ final class Schema {
 			health_checked_at datetime NULL DEFAULT NULL,
 			key_expires_at datetime NULL DEFAULT NULL,
 			seller_id bigint(20) unsigned NULL DEFAULT NULL,
+			seller_confirmed tinyint(1) NULL DEFAULT NULL,
 			currency char(3) NOT NULL DEFAULT '',
 			warehouse_id bigint(20) unsigned NULL DEFAULT NULL,
 			stock_mode varchar(16) NOT NULL DEFAULT 'site',
@@ -287,7 +314,8 @@ final class Schema {
 			claim_token char(32) NULL DEFAULT NULL,
 			claim_until datetime NULL DEFAULT NULL,
 			PRIMARY KEY  (account_id),
-			UNIQUE KEY external_id (external_id)
+			UNIQUE KEY external_id (external_id),
+			UNIQUE KEY confirmed_seller (seller_id,seller_confirmed)
 		) {$charset};";
 	}
 

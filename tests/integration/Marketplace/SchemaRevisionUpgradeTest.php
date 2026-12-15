@@ -15,6 +15,7 @@ namespace Woodev\Tests\Integration\Marketplace;
 
 use Woodev\Framework\Marketplace\Account\Account;
 use Woodev\Framework\Marketplace\Account\Credential_Fields;
+use Woodev\Framework\Marketplace\Account\Health_Result;
 use Woodev\Framework\Marketplace\Account\Secret_Cipher;
 use Woodev\Framework\Marketplace\Data\Claim_Fence;
 use Woodev\Framework\Marketplace\Data\Link_Record;
@@ -367,6 +368,66 @@ class SchemaRevisionUpgradeTest extends TestCase {
 		$this->assertSame( (string) Schema::REVISION, (string) get_option( 'woodev_' . self::PLUGIN_ID . '_schema_revision' ) );
 		$this->assertSame( '{"stock":5}', $this->conn->get_var( 'SELECT pending_payload FROM ' . $this->table( 'sync_state' ) . " WHERE kind = 'stock'" ), 'The queued row is unchanged.' );
 		$this->assertSame( 1, (int) $this->conn->get_var( 'SELECT COUNT(*) FROM ' . $this->table( 'sync_state' ) ) );
+	}
+
+	public function test_revision_ten_retries_a_refused_seller_index_and_preserves_legacy_rows(): void {
+		$table = $this->table( 'accounts' );
+		foreach ( $this->schema->statements( $this->conn->prefix, $this->conn->get_charset_collate() ) as $name => $sql ) {
+			if ( $table === $name ) {
+				$sql = str_replace(
+					[ "seller_confirmed tinyint(1) NULL DEFAULT NULL,\n\t\t\t", ",\n\t\t\tUNIQUE KEY confirmed_seller (seller_id,seller_confirmed)" ],
+					'',
+					$sql
+				);
+				$this->assertStringNotContainsString( 'seller_confirmed', $sql );
+			}
+			$this->assertNotFalse( $this->conn->query( $sql ) );
+		}
+
+		$store = new Wpdb_Account_Store( $this->conn, $table, new Secret_Cipher( 'revision-test' ), self::ADAPTER, new Credential_Fields( 'cabinet', [ 'token' ] ) );
+		$one   = $store->save( new Account( 0, self::ADAPTER, 'One', true, [ 'cabinet' => 'one', 'token' => 'token-one' ] ) );
+		$two   = $store->save( new Account( 0, self::ADAPTER, 'Two', true, [ 'cabinet' => 'two', 'token' => 'token-two' ] ) );
+		foreach ( [ $one, $two ] as $id ) {
+			$this->assertSame( 1, $this->conn->update( $table, [ 'seller_id' => 999 ], [ 'account_id' => $id ] ) );
+		}
+
+		$revision = 'woodev_' . self::PLUGIN_ID . '_schema_revision';
+		$retry    = 'woodev_' . self::PLUGIN_ID . '_schema_retry';
+		update_option( 'woodev_' . self::PLUGIN_ID . '_version', self::VERSION );
+		update_option( $revision, 10 );
+		$blocked   = 0;
+		$refuse    = static function ( string $sql ) use ( &$blocked ): string {
+			if ( 1 === preg_match( '/^ALTER TABLE .* ADD UNIQUE KEY .*confirmed_seller/i', $sql ) ) {
+				++$blocked;
+				return '';
+			}
+
+			return $sql;
+		};
+		$lifecycle = new Lifecycle( $this->plugin(), $this->schema );
+		add_filter( 'query', $refuse );
+		try {
+			$lifecycle->bring_schema_up_to_date();
+			$this->assertSame( 1, $blocked );
+			$this->assertSame( 'seller_confirmed', $this->conn->get_var( $this->conn->prepare( 'SHOW COLUMNS FROM %i LIKE %s', $table, 'seller_confirmed' ) ) );
+			$this->assertSame( 10, (int) get_option( $revision ) );
+			$this->assertNotFalse( get_transient( $retry ) );
+
+			$new = new Account( 0, self::ADAPTER, 'New', true, [ 'cabinet' => 'new', 'token' => 'token-new' ] );
+			$this->assertNull( $store->save_confirmed_connection( $new, new Health_Result( Health_Result::OK, '', null, [], 421 ), null ) );
+			$this->assertCount( 2, $store->all( self::ADAPTER, false ) );
+		} finally {
+			remove_filter( 'query', $refuse );
+			delete_transient( $retry );
+		}
+
+		$lifecycle->bring_schema_up_to_date();
+		$this->assertSame( Schema::REVISION, (int) get_option( $revision ) );
+		$this->assertTrue( Schema::has_confirmed_seller_index( $this->conn, $table ) );
+		foreach ( [ $one, $two ] as $id ) {
+			$this->assertSame( 999, $store->get( $id )->setting( 'seller_id' ) );
+			$this->assertFalse( $store->get( $id )->setting( 'seller_confirmed' ) );
+		}
 	}
 
 	/**

@@ -19,7 +19,7 @@ defined( 'ABSPATH' ) || exit;
  *
  * @since 2.1.2
  */
-final class Settings_Handler extends \Woodev_Abstract_Settings implements \Woodev_Settings_Connection_Test, \Woodev_Settings_Connection_Status {
+final class Settings_Handler extends \Woodev_Abstract_Settings implements \Woodev_Settings_Connection_Test, \Woodev_Settings_Connection_Status, \Woodev\Framework\Settings\Coupled_Settings_Save {
 	/**
 	 * Section providers in display order.
 	 *
@@ -135,6 +135,12 @@ final class Settings_Handler extends \Woodev_Abstract_Settings implements \Woode
 	 * @return array<string,string>
 	 */
 	public function validate_values( array $values ): array {
+		foreach ( $this->providers as $provider ) {
+			if ( $provider instanceof Accounts_Sections ) {
+				$values = $provider->without_unchanged_confirmed_credentials( $values );
+			}
+		}
+
 		$errors = parent::validate_values( $values );
 
 		foreach ( $this->providers as $provider ) {
@@ -150,6 +156,24 @@ final class Settings_Handler extends \Woodev_Abstract_Settings implements \Woode
 		}
 
 		return $errors;
+	}
+
+	/**
+	 * Persists connection fields that must be written together.
+	 *
+	 * @since 2.1.56
+	 *
+	 * @param array<string,mixed> $values Validated submitted values.
+	 * @return array<string,mixed>|\WP_Error
+	 */
+	public function save_coupled_values( array $values ) {
+		foreach ( $this->providers as $provider ) {
+			if ( $provider instanceof Accounts_Sections ) {
+				return $provider->save_coupled_values( $values );
+			}
+		}
+
+		return $values;
 	}
 
 	/**

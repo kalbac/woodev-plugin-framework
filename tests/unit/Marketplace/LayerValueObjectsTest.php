@@ -79,6 +79,20 @@ final class LayerValueObjectsTest extends TestCase {
 		new Health_Result( 'disabled' );
 	}
 
+	/** @dataProvider invalid_seller_confirmations */
+	public function test_only_successful_checks_confirm_positive_seller_ids( string $status, int $seller_id ): void {
+		$this->expectException( \InvalidArgumentException::class );
+
+		new Health_Result( $status, '', null, [], $seller_id );
+	}
+
+	public static function invalid_seller_confirmations(): array {
+		return [
+			[ Health_Result::OK, 0 ],
+			[ Health_Result::AUTH_FAILED, 421 ],
+		];
+	}
+
 	/**
 	 * Account settings are read with a fallback.
 	 *
