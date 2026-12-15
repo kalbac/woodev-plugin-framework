@@ -10,7 +10,7 @@ Direct control GET requests to an isolated dynamic PHP route returned HTTP 200, 
 
 ## Limits and follow-up
 
-This verifies dynamic PHP serving and these URL variants for the public validator. It does not verify scheduled downloader behavior against dynamic PHP or REST, compression, user-agent handling, or profile writes. Scheduled downloading was separately verified against static HTTPS in [#2318](https://github.com/kalbac/woodev-plugin-framework/pull/2318). No live cabinet changes or publication were performed. The temporary route cleanup was requested; removal confirmation is outstanding and must not be inferred from this experiment.
+This verifies dynamic PHP serving and these URL variants for the public validator. It does not verify scheduled downloader behavior against dynamic PHP or REST, compression, user-agent handling, or profile writes. Scheduled downloading was separately verified against static HTTPS in [#2318](https://github.com/kalbac/woodev-plugin-framework/pull/2318). No live cabinet changes or publication were performed. Cleanup is confirmed: the temporary route and its files were removed. Requests to the former routes now redirect to unrelated WordPress RSS or home page content; independently checked redirected bodies differ from the fixture. The demo home still responds successfully, and the original empty test feed still responds successfully with its pre-test SHA-256 and origin modification time unchanged during M3. These checks confirm cleanup and fixture isolation; they do not extend the experiment’s validator-only scope. Production scheduled dynamic downloading remains open.
 
 ## Related
 
