@@ -67,6 +67,24 @@ const width = Number(process.env.AF3_VIEWPORT_WIDTH || 1440);
             await expect(view.getByText(/DEMO-TABLE-03/)).toBeVisible();
             await expect(view.getByRole('button', { name: 'Выпустить файл' })).toHaveCount(0);
         }
+        if (process.env.AF3_EXPECT_DENIED === '1') {
+            expect(initial.file.hold).toBeTruthy();
+            expect(initial.releaseDisabled).toBe(true);
+            expect(initial.loadNow).toBeNull();
+            const release = view.getByRole('button', { name: 'Выпустить файл' });
+            await expect(release).toHaveAttribute('aria-disabled', 'true');
+            await expect(view.getByRole('button', { name: 'Загрузить сейчас' })).toHaveAttribute('aria-disabled', 'true');
+            await release.evaluate(button => button.click());
+            await expect(page.getByRole('dialog')).toHaveCount(0);
+            expect(writes).toHaveLength(0);
+            expect(await post('release', {account: '101', revision: initial.file.hold.candidate_id, confirmed: true})).toBe(403);
+            expect(await post('load-now', {account: '101', revision: 'load-fixture-101', confirmed: true})).toBe(403);
+            expect((await read('101')).file.hold).toEqual(initial.file.hold);
+            expect([...blocked]).toEqual([]);
+            await page.screenshot({path: out + '/08-held-write-denied.png', fullPage: true});
+            console.log('Passed: held file remains readable while both writes are disabled and refused.');
+            return;
+        }
         expect(writes).toHaveLength(0);
         await expect(view.getByRole('row')).toHaveCount(11);
         await expect(view.locator('.woocommerce-pagination:not(.woodev-records__pager)')).toBeHidden();

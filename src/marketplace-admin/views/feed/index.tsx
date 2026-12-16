@@ -42,6 +42,7 @@ interface Confirmation {
 
 interface FeedState {
 	canRelease: boolean;
+	releaseDisabled: boolean;
 	loadNow?: string | null;
 	account: string | null;
 	accounts: { value: string; label: string }[];
@@ -150,7 +151,9 @@ function FileSummary( { data, onConfirm }: { data: FeedState; onConfirm: ( confi
 								{ data.canRelease && (
 									<Button
 										variant="secondary"
-										disabled={ file.frozen }
+										disabled={ data.releaseDisabled }
+										accessibleWhenDisabled
+										title={ data.releaseDisabled ? m.actionDisabled : undefined }
 										onClick={ () => file.hold && onConfirm( { action: 'release', revision: file.hold.candidate_id, title: m.release, prompt: m.releasePrompt, hold: file.hold } ) }
 									>
 										{ m.release }

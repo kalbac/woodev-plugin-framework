@@ -22,7 +22,7 @@ defined( 'ABSPATH' ) || exit;
  * Two more shared checks:
  *
  * - **Writes may wait for the plugin** ({@see self::allows_writes()}). A plugin that must hold an account's remote writes back
- *   — a data migration that is not validated yet — supplies the write gate; reads and polls never ask it. With no gate
+ *   — a data migration that is not validated yet — supplies the write gate; sync reads and polls never ask it. With no gate
  *   supplied every account may write.
  * - **One run per account.** A run takes the account row's claim through the account store — the claim the per-account sender
  *   and every other writer of the account take — and carries it as a {@see Claim_Fence} into every fenced write.

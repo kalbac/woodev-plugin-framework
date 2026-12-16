@@ -36,11 +36,13 @@ use Woodev\Framework\Marketplace\Jobs\License_Gate;
 use Woodev\Framework\Marketplace\Data\Link_Record;
 use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace_Adapter;
 
-if ( ! defined( 'ABSPATH' ) || 'local' !== wp_get_environment_type() ) {
-	return;
+$af3_mu_fixture = defined( 'WPMU_PLUGIN_DIR' ) && __DIR__ === WPMU_PLUGIN_DIR;
+if ( $af3_mu_fixture ) {
+	if ( 'local' !== wp_get_environment_type() ) {
+		return;
+	}
+	require_once __DIR__ . '/vendor/autoload.php';
 }
-
-require_once __DIR__ . '/vendor/autoload.php';
 
 final class AF3_Fixture_Gateway extends Feed_Export_Gateway {
 	protected function build_feed_item( Link_Record $link, WC_Product $product, Mapping $mapping, array $overrides, Profile $profile, Validation_Context $context ): array {
@@ -94,6 +96,9 @@ final class AF3_Fixture_Adapter extends Fake_Marketplace_Adapter implements Loca
 final class AF3_Fixture_Plugin extends Marketplace_Plugin {
 
 	private Marketplace_Adapter $adapter;
+
+	/** The local write policy used by the browser and REST tests. */
+	public bool $allow_writes = true;
 
 	public function __construct( string $id, Marketplace_Adapter $adapter ) {
 		$this->adapter = $adapter;
@@ -153,14 +158,14 @@ final class AF3_Fixture_Plugin extends Marketplace_Plugin {
 				[ $this, 'log_error' ]
 			) );
 		}
-		Feed_Page_Module::register( $this, $accounts, $wpdb, null, $gateway );
+		Feed_Page_Module::register( $this, $accounts, $wpdb, fn( Account $account ): bool => $this->allow_writes && ! $account->setting( 'fixture_write_denied', false ), $gateway );
 	}
 
 	/** Run once with WP-CLI. All rows and files are synthetic. */
-	public function seed( self $other ): void {
+	public function seed( self $other, bool $deny_writes = false ): void {
 		global $wpdb;
 		$id     = $this->adapter->id();
-		$schema = new Schema( $id );
+		$schema = new Schema( $id, $this->adapter instanceof Local_Feed_Page );
 		require_once ABSPATH . 'wp-admin/includes/upgrade.php';
 		dbDelta( $schema->statements( $wpdb->prefix, $wpdb->get_charset_collate() ) );
 
@@ -174,6 +179,7 @@ final class AF3_Fixture_Plugin extends Marketplace_Plugin {
 		$store = $this->get_account_store();
 		$field = $this->adapter->credential_fields()->identifier();
 		$store->save( new Account( 101, $id, 'Демо · мебель', true, [ $field => 'fixture-furniture' ], null, [
+			'fixture_write_denied' => $deny_writes,
 			'fixture_autoload' => [
 				'profile'        => 'Включён, адрес файла совпадает',
 				'foreign_link'   => 'https://other.invalid/catalogue.xml',
@@ -223,6 +229,10 @@ final class AF3_Fixture_Plugin extends Marketplace_Plugin {
 			}
 		} );
 	}
+}
+
+if ( ! $af3_mu_fixture ) {
+	return;
 }
 
 add_action( 'plugins_loaded', static function (): void {

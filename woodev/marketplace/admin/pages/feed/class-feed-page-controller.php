@@ -9,6 +9,7 @@ namespace Woodev\Framework\Marketplace\Admin\Pages\Feed;
 
 use Woodev\Framework\Admin\Records\Records_Error;
 use Woodev\Framework\Admin\Records\Standard_Messages;
+use Woodev\Framework\Marketplace\Account\Account;
 use Woodev\Framework\Marketplace\Account\Account_Part;
 use Woodev\Framework\Marketplace\Account\Account_Store;
 use Woodev\Framework\Marketplace\Capabilities\Marketplace_Adapter;
@@ -148,6 +149,7 @@ final class Feed_Page_Controller {
 				return new \WP_Error( 'woodev_feed_account', __( 'Аккаунт не найден.', 'woodev-plugin-framework' ), [ 'status' => 404 ] );
 			}
 
+			$can_act  = true === $this->check_action_permission();
 			$response = [
 				'accounts' => $accounts,
 				'account'  => null,
@@ -155,8 +157,7 @@ final class Feed_Page_Controller {
 				'local'    => [],
 				'closures' => [],
 				'messages' => self::messages(),
-				'canAct'   => true === $this->check_action_permission(),
-				'canRelease' => true === $this->check_action_permission() && null !== $this->gateway,
+				'canRelease' => $can_act && null !== $this->gateway,
 			];
 
 			if ( null !== $selected ) {
@@ -170,13 +171,17 @@ final class Feed_Page_Controller {
 				];
 
 				[ $enabled, $delay ] = $this->gate->check( $id, Account_Part::PUBLICATION );
+				$hold = self::hold( $state );
+				$offers_load = $can_act && $this->adapter instanceof Load_Now;
+				$can_write = ( $offers_load || ( $response['canRelease'] && null !== $hold ) ) && $this->can_write( $enabled, $delay );
+				$response['releaseDisabled'] = ! $can_write;
 				$response['account']  = (string) $id;
 				$response['file']     = [
 					'url'      => null !== $files && null !== $token ? $this->address->url( $id, $token ) : '',
 					'built_at' => $state['built_at'] ? wp_date( 'd.m.Y H:i:s', $state['built_at'] ) : '',
 					'error'    => $state['error'],
 					'frozen'   => null === $enabled || $delay > 0,
-					'hold'     => self::hold( $state ),
+					'hold'     => $hold,
 					'fetches'  => array_map(
 						static function ( array $fetch ): array {
 							return [
@@ -191,8 +196,8 @@ final class Feed_Page_Controller {
 				];
 				$response['local']    = array_intersect_key( $this->adapter->local_feed_snapshot( $selected ), array_flip( [ 'profile', 'schedule', 'last_load', 'reconciliation' ] ) );
 				$response['closures'] = array_column( $this->items->pending_closures( $id ), 'article' );
-				if ( $response['canAct'] && $this->adapter instanceof Load_Now ) {
-					$response['loadNow'] = null !== $enabled && 0 === $delay ? $this->adapter->load_now_revision( $selected ) : null;
+				if ( $offers_load ) {
+					$response['loadNow'] = $can_write ? $this->adapter->load_now_revision( $selected ) : null;
 				}
 			}
 
@@ -239,7 +244,7 @@ final class Feed_Page_Controller {
 			}
 
 			[ $enabled, $delay ] = $this->gate->check( $account->id(), Account_Part::PUBLICATION );
-			if ( null === $enabled || $delay > 0 || ! $this->gate->allows_writes( $enabled ) ) {
+			if ( null === $enabled || ! $this->can_write( $enabled, $delay ) ) {
 				return Records_Error::forbidden();
 			}
 
@@ -259,6 +264,17 @@ final class Feed_Page_Controller {
 		}
 
 		return new \WP_Error( 'woodev_feed_stale', __( 'Действие больше недоступно. Обновите страницу.', 'woodev-plugin-framework' ), [ 'status' => 409 ] );
+	}
+
+	/**
+	 * Uses the same local publication policy for action availability and confirmation.
+	 *
+	 * @param Account|null $account Eligible account from the job gate.
+	 * @param int          $delay   Publication delay in seconds.
+	 * @return bool
+	 */
+	private function can_write( ?Account $account, int $delay ): bool {
+		return null !== $account && 0 === $delay && $this->gate->allows_writes( $account );
 	}
 
 	/**

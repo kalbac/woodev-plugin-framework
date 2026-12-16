@@ -13,7 +13,8 @@ use Woodev\Framework\Marketplace\Feed\Feed_Document;
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Opts a feed adapter into the autoload page.
+ * Opts a feed adapter into the autoload page. The plugin's write gate must be a local check
+ * without writes or scheduling work, since the page reads it to expose available actions.
  *
  * @since 2.1.61
  */
