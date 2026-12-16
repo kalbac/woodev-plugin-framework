@@ -61,6 +61,14 @@ use Woodev\Framework\Marketplace\Jobs\Job_Names;
 use Woodev\Framework\Marketplace\Jobs\License_Gate;
 use Woodev\Framework\Marketplace\Ledger\Wpdb_Task_Ledger;
 use Woodev\Framework\Marketplace\Marketplace_Plugin;
+use Woodev\Framework\Marketplace\Ledger\Item_Result;
+use Woodev\Framework\Marketplace\Price\Money;
+use Woodev\Framework\Marketplace\Price\Price_Pair;
+use Woodev\Framework\Marketplace\Price\Price_Pusher;
+use Woodev\Framework\Marketplace\Price\Push_Receipt;
+use Woodev\Framework\Marketplace\Stock\Sync_State_Store;
+use Woodev\Framework\Marketplace\Sync\Price_Intents;
+use Woodev\Framework\Marketplace\Sync\Sync_Limits;
 use Woodev\Framework\Marketplace\Settings\Effective_Settings;
 use Woodev\Framework\Marketplace\Settings\Accounts_Sections;
 use Woodev\Framework\Marketplace\Settings\Account_Status;
@@ -94,6 +102,25 @@ class FeedPublicationTest extends TestCase {
 
 		$this->directory = sys_get_temp_dir() . '/framework-af1-test-' . bin2hex( random_bytes( 8 ) );
 		$this->adapter   = 0 === strpos( $this->getName( false ), 'test_assets_' ) ? new Fake_Asset_Adapter() : new Fake_File_Adapter();
+		if ( 'test_destination_ceiling_reaches_the_feed_and_price_sender' === $this->getName( false ) ) {
+			$pusher = $this->createMock( Price_Pusher::class );
+			$pusher->expects( $this->once() )->method( 'submit' )->willReturnCallback(
+				function ( Account $account, array $lines ): Push_Receipt {
+					$this->assertCount( 1, $lines );
+					$this->assertSame( '1482.00', $lines[0]->pair()->price()->to_string() );
+					$link_id = $lines[0]->link()->link_id();
+					return Push_Receipt::immediate( [ $link_id => Item_Result::success( $link_id ) ] );
+				}
+			);
+			$this->adapter = new Fake_File_Adapter(
+				null,
+				[
+					'capabilities' => [ Capability::IMPORT_PRODUCTS, Capability::CEIL_PRICE_TO_UNIT ],
+					'price_pusher' => $pusher,
+					'sync_limits'  => new Sync_Limits( 100, 100, 1.0 ),
+				]
+			);
+		}
 		$this->schema    = new Schema( $this->adapter->id(), true );
 
 		// Make real tables before WP_UnitTestCase starts its transaction.
@@ -1377,6 +1404,79 @@ class FeedPublicationTest extends TestCase {
 		$this->assertStringContainsString( 'price="49.16">price-only', $this->fetch( $account )[1] );
 	}
 
+	public function test_destination_ceiling_reaches_the_feed_and_price_sender(): void {
+		global $wpdb;
+
+		$account = $this->account( 'one' );
+		$this->accounts->update_fields( $account->id(), [ 'price_direction' => Wpdb_Account_Store::PRICE_TO_MARKETPLACE ] );
+		$this->accounts->update_settings(
+			$account->id(),
+			static fn( array $settings ): array => [
+				'price_rule' => [ 'markup_kind' => 'percent', 'markup' => '20', 'rounding' => 'to_1' ],
+			] + $settings
+		);
+		$account = $this->accounts->get( $account->id() );
+		$product = new \WC_Product_Simple();
+		$link_id = $this->manage( $account, $product, 'whole-price', '1234.50' );
+		$this->assertSame( '1482.00', $this->stored_item( $account, $link_id )['price'] );
+		$this->assertStringContainsString( 'price="1482.00">whole-price', $this->fetch( $account )[1] );
+
+		$links = $this->links();
+		$links->set_state( $link_id, Link_Record::STATE_CREATED );
+		$links->update_settings( $link_id, [ 'sync_price' => true ] );
+		$product->set_regular_price( '1233.50' );
+		$product->set_price( '1233.50' );
+		$product->save();
+		$this->refresh( $account );
+		$this->assertSame( '1481.00', $this->stored_item( $account, $link_id )['price'] );
+
+		$product->set_regular_price( '1234.50' );
+		$product->set_price( '1234.50' );
+		$product->save();
+		$this->refresh( $account );
+		$this->assertSame( '1482.00', $this->stored_item( $account, $link_id )['price'] );
+
+		do_action( 'woodev_feed_test_flush_sync', $account->id() );
+		$table = fn( string $name ): string => $this->schema->table_name( $name, $wpdb->prefix );
+		$sync = $wpdb->prepare( 'SELECT sent_payload, pending_rev, sent_rev FROM %i WHERE account_id = %d AND link_id = %d AND kind = %s', $table( 'sync_state' ), $account->id(), $link_id, 'price' );
+		$sent = $wpdb->get_row( $sync, ARRAY_A );
+		$this->assertIsArray( $sent );
+		$this->assertIsString( $sent['sent_payload'], implode( "\n", $this->flow_errors ) );
+		$this->assertSame( '1482.00', json_decode( $sent['sent_payload'], true, 512, JSON_THROW_ON_ERROR )['price'] );
+
+		$context_builder = new \ReflectionMethod( Site_Products_Module::class, 'export_contexts' );
+		if ( PHP_VERSION_ID < 80100 ) {
+			$context_builder->setAccessible( true );
+		}
+		$ledger   = new Wpdb_Task_Ledger( $wpdb, $table( 'tasks' ), $table( 'task_items' ) );
+		$contexts = $context_builder->invoke( null, $this->adapter, $wpdb, $links, $ledger, $table );
+		$link     = $links->get( $link_id );
+		$remote   = new Price_Pair( Money::from_string( '1482', 'RUB' ) );
+
+		// The upload observer compares the read-back with the computed pair before recording an intent.
+		if ( ! $contexts->price_pair( $account, $product, $link )->equals( $remote ) ) {
+			$store = new Sync_State_Store( $wpdb, $table( 'sync_state' ) );
+			( new Price_Intents( $this->accounts, 'feed-test', $links, $contexts, $store, static function (): void {} ) )->record_for_link( $account, $link, $product );
+		}
+		$this->assertTrue( $contexts->price_pair( $account, $product, $link )->equals( $remote ) );
+		$this->assertSame( $sent, $wpdb->get_row( $sync, ARRAY_A ) );
+		do_action( 'woodev_feed_test_flush_sync', $account->id() );
+
+		wp_update_post( [ 'ID' => $product->get_id(), 'post_status' => 'draft' ] );
+		$this->build( $account );
+		$gateway = $this->adapter->export_gateway();
+		$gateway->confirm_feed_closure( $account->id(), 'whole-price', '', $this->closed_at( $account, 'whole-price' ) + 1 );
+		$this->build( $account );
+		$product = wc_get_product( $product->get_id() );
+		$product->set_status( 'publish' );
+		$product->set_regular_price( '1234.51' );
+		$product->set_price( '1234.51' );
+		$product->save();
+		$this->build( $account );
+		$this->assertSame( '1482.00', $this->stored_item( $account, $link_id )['price'] );
+		$this->assertStringContainsString( 'price="1482.00">whole-price', $this->fetch( $account )[1] );
+	}
+
 	public function test_catalog_value_saves_coalesce_into_an_account_scoped_refresh_with_inheritance_and_conditions(): void {
 		global $wpdb;
 
@@ -1614,11 +1714,11 @@ class FeedPublicationTest extends TestCase {
 		return new Wpdb_Link_Store( $wpdb, $this->schema->table_name( 'links', $wpdb->prefix ), $this->schema->table_name( 'link_ids', $wpdb->prefix ), null, $feed );
 	}
 
-	private function manage( Account $account, \WC_Product $product, string $sku ): int {
+	private function manage( Account $account, \WC_Product $product, string $sku, string $price = '17.25' ): int {
 		$product->set_name( $sku );
 		$product->set_sku( $sku );
-		$product->set_regular_price( '17.25' );
-		$product->set_price( '17.25' );
+		$product->set_regular_price( $price );
+		$product->set_price( $price );
 		$product->save();
 		$links = $this->links();
 		$this->assertTrue( $links->insert_if_absent( Link_Record::offer( $account->id(), $product->get_id(), $product->get_parent_id(), $sku, [ 'card_state' => Link_Record::STATE_QUEUED ] ) ) );
@@ -2282,10 +2382,10 @@ class Fake_File_Adapter extends Fake_Marketplace_Adapter implements Feed_Documen
 	public bool $validate_selling_price = false;
 	public ?Catalog_Schema $catalog_override = null;
 
-	public function __construct( ?Feed_Export_Gateway $gateway = null ) {
+	public function __construct( ?Feed_Export_Gateway $gateway = null, array $policies = [] ) {
 		parent::__construct(
 			null,
-			[
+			$policies + [
 				'capabilities'   => [ Capability::IMPORT_PRODUCTS ],
 				'export_rules'   => [ new Required_Fields_Rule( false ), new class( $this ) implements Validation_Rule {
 					private Fake_File_Adapter $adapter;

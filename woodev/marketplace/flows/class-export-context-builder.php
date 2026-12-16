@@ -120,6 +120,13 @@ final class Export_Context_Builder implements Price_Context {
 	 */
 	private $has_min_price;
 
+	/**
+	 * Whether the destination requires a whole selling price.
+	 *
+	 * @var bool
+	 */
+	private $ceil_to_unit;
+
 	private bool $require_price_currency;
 
 	/**
@@ -134,6 +141,7 @@ final class Export_Context_Builder implements Price_Context {
 	 *
 	 * @since 2.1.0
 	 * @since 2.1.49 Added `$has_min_price` so marketplaces declaring {@see \Woodev\Framework\Marketplace\Capabilities\Capability::NO_MIN_PRICE} ignore stored minimum prices.
+	 * @since 2.1.59 Added the optional selling-price ceiling.
 	 *
 	 * @param Link_Context_Resolver $resolver       Mapping resolution.
 	 * @param Wpdb_Profile_Store    $profiles       Profiles.
@@ -148,9 +156,10 @@ final class Export_Context_Builder implements Price_Context {
 	 * @param bool                  $has_min_price  Whether the marketplace uses a minimum price floor.
 	 * @param callable|null         $catalog_schema Provides the category schema for conditional fields.
 	 * @param bool                  $require_price_currency Whether file exports enforce currency and category eligibility.
+	 * @param bool                  $ceil_to_unit Whether the destination requires a whole selling price.
 	 * @phpstan-param (callable():Catalog_Schema)|null $catalog_schema
 	 */
-	public function __construct( Link_Context_Resolver $resolver, Wpdb_Profile_Store $profiles, Wpdb_Link_Store $links, Export_Facts $facts, Article_Policy $article_policy, Pinned_Offer_Id $pinned, ?Price_Source $price_source = null, ?callable $term_ids = null, ?callable $load = null, ?Task_Ledger $ledger = null, bool $has_min_price = true, ?callable $catalog_schema = null, bool $require_price_currency = false ) {
+	public function __construct( Link_Context_Resolver $resolver, Wpdb_Profile_Store $profiles, Wpdb_Link_Store $links, Export_Facts $facts, Article_Policy $article_policy, Pinned_Offer_Id $pinned, ?Price_Source $price_source = null, ?callable $term_ids = null, ?callable $load = null, ?Task_Ledger $ledger = null, bool $has_min_price = true, ?callable $catalog_schema = null, bool $require_price_currency = false, bool $ceil_to_unit = false ) {
 		$this->resolver       = $resolver;
 		$this->profiles       = $profiles;
 		$this->links          = $links;
@@ -163,6 +172,7 @@ final class Export_Context_Builder implements Price_Context {
 		$this->has_min_price  = $has_min_price;
 		$this->catalog_schema = $catalog_schema;
 		$this->require_price_currency = $require_price_currency;
+		$this->ceil_to_unit   = $ceil_to_unit;
 		$this->load           = $load ?? static function ( int $id ): ?\WC_Product {
 			$product = wc_get_product( $id );
 
@@ -271,7 +281,7 @@ final class Export_Context_Builder implements Price_Context {
 			throw new \InvalidArgumentException( 'The shop and the cabinet differ in currency and the profile has no currency rule.' );
 		}
 
-		return Export_Price_Policy::pair( $product, $rule, $link->price_rule_override(), $currency, $this->has_min_price );
+		return Export_Price_Policy::pair( $product, $rule, $link->price_rule_override(), $currency, $this->has_min_price, $this->ceil_to_unit );
 	}
 
 	/**
@@ -415,7 +425,7 @@ final class Export_Context_Builder implements Price_Context {
 		}
 
 		try {
-			$pair = Export_Price_Policy::pair( $product, $rule, $link->price_rule_override(), $currency, $this->has_min_price );
+			$pair = Export_Price_Policy::pair( $product, $rule, $link->price_rule_override(), $currency, $this->has_min_price, $this->ceil_to_unit );
 		} catch ( \InvalidArgumentException $e ) {
 			return [
 				'price_error' => $this->has_min_price

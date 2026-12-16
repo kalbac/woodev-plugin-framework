@@ -1629,7 +1629,8 @@ final class Accounts_Sections implements Connection_Section_Provider, Table_Back
 			$pair = Price_Calculator::calculate(
 				Money::from_string( '1000', $currency ),
 				Money::from_string( '1200', $currency ),
-				$rule
+				$rule,
+				$this->adapter->supports( Capability::CEIL_PRICE_TO_UNIT )
 			);
 		} catch ( \Throwable $e ) {
 			return '';

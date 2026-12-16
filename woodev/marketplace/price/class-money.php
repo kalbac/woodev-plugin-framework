@@ -274,6 +274,24 @@ final class Money {
 	}
 
 	/**
+	 * Rounds up to the nearest whole unit of this currency.
+	 *
+	 * @since 2.1.59
+	 * @return self
+	 * @throws \InvalidArgumentException When the result would exceed the integer range.
+	 */
+	public function ceil_to_unit(): self {
+		$unit      = self::unit_of( $this->currency );
+		$remainder = $this->minor % $unit;
+		$increment = $remainder > 0 ? $unit - $remainder : -$remainder;
+		if ( $this->minor > PHP_INT_MAX - $increment ) {
+			throw new \InvalidArgumentException( 'Rounded price exceeds the integer range.' );
+		}
+
+		return new self( $this->minor + $increment, $this->currency );
+	}
+
+	/**
 	 * Raises the amount to the smallest whole-unit value that ends in `$ending_major` modulo `$modulus_major`.
 	 *
 	 * `round_up_to_ending( 100, 99 )` turns 1234.56 into 1299.00 and leaves 1199.00 alone.

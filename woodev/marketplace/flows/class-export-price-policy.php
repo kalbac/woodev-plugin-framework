@@ -100,16 +100,18 @@ final class Export_Price_Policy {
 	 *
 	 * @since 2.1.0
 	 * @since 2.1.49 Added `$has_min_price`; when false, stored `min_percent` and link `min_price` overrides are ignored.
+	 * @since 2.1.59 Added the optional selling-price ceiling.
 	 *
 	 * @param \WC_Product              $product       Product or variation.
 	 * @param Price_Rule               $rule          Rule in force.
 	 * @param array<string,mixed>|null $override      The link's `price_rule_override`, or null.
 	 * @param Price_Currency           $currency      Currency terms of the product.
 	 * @param bool                     $has_min_price Whether the marketplace uses a minimum price floor.
+	 * @param bool                     $ceil_to_unit  Whether the destination requires a whole selling price.
 	 * @return Price_Pair
 	 * @throws \InvalidArgumentException When the product has no usable price or the override is malformed.
 	 */
-	public static function pair( \WC_Product $product, Price_Rule $rule, ?array $override, Price_Currency $currency, bool $has_min_price = true ): Price_Pair {
+	public static function pair( \WC_Product $product, Price_Rule $rule, ?array $override, Price_Currency $currency, bool $has_min_price = true, bool $ceil_to_unit = false ): Price_Pair {
 		$target    = $currency->target();
 		$rule      = $has_min_price || null === $rule->min_percent()
 			? $rule
@@ -118,8 +120,12 @@ final class Export_Price_Policy {
 		$regular   = $currency->is_one_way() || '' === (string) $product->get_regular_price() ? null : $currency->from_shop( (string) $product->get_regular_price() );
 		$active    = $currency->field_price() ?? $currency->from_shop( (string) $product->get_price() );
 		$effective = self::effective_rule( $rule, $override );
-		$pair      = Price_Calculator::calculate( $active, $regular, $effective );
+		$fixed     = $override->has_fixed_price();
+		$pair      = Price_Calculator::calculate( $active, $regular, $effective, $ceil_to_unit && ! $fixed );
 		$sell      = self::overridden( $override->field_of( Price_Override::FIELD_PRICE ), $pair->price(), $target );
+		if ( $ceil_to_unit && $fixed ) {
+			$sell = $sell->ceil_to_unit();
+		}
 		$old       = self::old_price( $override->field_of( Price_Override::FIELD_OLD_PRICE ), $pair, $regular, $sell, $target );
 		$min       = $has_min_price ? self::min_price( $override->field_of( Price_Override::FIELD_MIN_PRICE ), $effective, $sell, $target ) : null;
 

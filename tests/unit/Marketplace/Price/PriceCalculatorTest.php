@@ -143,6 +143,29 @@ final class PriceCalculatorTest extends TestCase {
 	}
 
 	/**
+	 * @dataProvider whole_destination_prices
+	 */
+	public function test_destination_ceiling( string $price, string $markup, string $mode, string $currency, string $expected ): void {
+		$rule = new Price_Rule( Price_Rule::BASE_ACTIVE, Price_Rule::MARKUP_PERCENT, $markup, $mode );
+
+		$this->assertSame( $expected, Price_Calculator::calculate( Money::from_string( $price, $currency ), null, $rule, true )->price()->to_string() );
+	}
+
+	public function whole_destination_prices(): array {
+		return [
+			'default'             => [ '1234.50', '20', Price_Rule::ROUND_NONE, 'RUB', '1482.00' ],
+			'whole unit'          => [ '1234.50', '20', Price_Rule::ROUND_TO_1, 'RUB', '1482.00' ],
+			'already whole'       => [ '1235.00', '20', Price_Rule::ROUND_TO_1, 'RUB', '1482.00' ],
+			'sub-unit'            => [ '0.40', '0', Price_Rule::ROUND_TO_1, 'RUB', '1.00' ],
+			'sub-minor markup'    => [ '0.01', '-90', Price_Rule::ROUND_NONE, 'RUB', '1.00' ],
+			'tens'                => [ '1234.50', '20', Price_Rule::ROUND_TO_10, 'RUB', '1480.00' ],
+			'tens zero fallback'  => [ '0.40', '0', Price_Rule::ROUND_TO_10, 'RUB', '1.00' ],
+			'ending in 99'        => [ '1234.50', '20', Price_Rule::ROUND_ENDS_99, 'RUB', '1499.00' ],
+			'zero-decimal'        => [ '1482', '0', Price_Rule::ROUND_NONE, 'JPY', '1482' ],
+		];
+	}
+
+	/**
 	 * Rounding must never turn a positive price into zero (4 rubles rounded to tens would be 0).
 	 *
 	 * @return void
