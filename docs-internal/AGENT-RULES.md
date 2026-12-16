@@ -84,11 +84,9 @@ After implementing each logical code block:
 When a task has **3+ independent workstreams each taking > 2 minutes**, use subagent-driven
 execution. Do NOT parallelize simple single-file edits or inherently sequential tasks.
 
-**The shape: a worker, a critic of another lineage, and nobody accepts their own work.** Roles are
-flexible across Claude (primary), Codex and Antigravity / Gemini 4, chosen by task complexity and
-free limits (operator, 05.12.2026 — this lifted the 10.11.2026 «Codex is a critic only» rule).
-Which model gets which task: `CLAUDE.md` → Orca. The invariant under all of it: nobody accepts their
-own work.
+**Use a worker and a critic of a different model lineage. Nobody reviews their own work.**
+Select an eligible provider and model from the [current fleet roster](../CLAUDE.md#orca--the-runtime-this-session-lives-in).
+Before dispatch, check the selected provider's [quota windows and resets](wiki/sizing-agent-waves.md).
 Run it through Orca orchestration, not in-process subagents — the worker keeps its own
 context in its own terminal and the orchestrator reads only the `worker_done` report. Full recipe,
 placement rules and traps: `wiki/orchestrating-agents-with-orca.md`. Never recall an `orca` flag

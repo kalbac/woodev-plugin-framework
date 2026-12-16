@@ -1,8 +1,8 @@
 # gotcha: three agents is the real concurrency cap here — past it, gates fail in ways that look like code bugs
-> **Measured on:** the Windows desktop (15.3 GB RAM). **Does NOT apply to the MacBook** (64 GB,
-> ~33 GB free with four agents live across two projects, s141): there the only concurrency brake is
-> the shared Claude limit — size the wave by [Sizing a wave](../wiki/sizing-agent-waves.md)
-> (operator, 25.11.2026).
+> **Windows desktop measurement (s84):** 15.3 GB RAM with Docker Desktop and WSL running.
+> **MacBook measurement (s141):** 64 GB RAM, with about 33 GB free while four agents ran across two projects.
+> On the Mac, [size each wave by the selected providers' quotas](../wiki/sizing-agent-waves.md)
+> and run at most one local model at a time.
 
 **Namespace:** `[tooling/parallel-agents]`
 **Discovered:** s84 (2026-08-21)
@@ -34,8 +34,8 @@ own.
 ## ✅ Correct
 
 - **On the Windows desktop, cap the wave at three agents** while Docker and WSL are up. On the Mac,
-  size the wave by [Sizing a wave](../wiki/sizing-agent-waves.md), not by RAM. Release and close settled workers
-  BEFORE starting the next wave, not at the end of the session.
+  follow the [quota procedure and local-model cap](../wiki/sizing-agent-waves.md). Release and close
+  settled workers before starting the next wave.
 - **Put the warning in every brief.** The wording that worked: *"several agents share this machine
   and it has been low on memory tonight … if that happens, say so plainly and retry once; never
   report a gate as green if you did not see its aggregate result, and never substitute npx jest."*

@@ -73,7 +73,7 @@ Three plugin repos live **only on Homelab**, at `/home/maksim/Projects/wordpress
 `woocommerce-range-shipping`, `woocommerce-order-tracking-number` and `woodev-vkredit` (`range-shipping`,
 `order-tracking-number`, `vkredit`). The other plugins are on the Mac.
 
-Models and the worker fleet are the same in both modes: `CLAUDE.md` → Orca.
+Both modes follow the fleet and dispatch rules in `~/.agents/AGENTS.md`. See [agent launch examples](orchestrating-agents-with-orca.md).
 
 ## Going back
 

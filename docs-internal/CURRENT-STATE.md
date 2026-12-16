@@ -35,11 +35,11 @@ unwrapped part** — gotcha `a-relation-key-does-not-tell-the-and-wrapper-from-a
 build that committed no bundles, a row rebuilt after an action (legacy CPT only), a probe whose
 selector matches nothing. One line each under the `[rig/*]` and `[build/*]` topic indexes.
 
-✅ **Base minimum is complete; SP-11 (#1078) is closed.** The current queue is in
-`next-session-prompt.md`; priorities live on the board. The «new» orders
-scope and badge mean unexported ∩ `EXPORTABLE_STATUSES` (#1024). Codex model rules live in
-`CLAUDE.md`; launch and durable report-file fallback live in
-`wiki/orchestrating-agents-with-orca.md`.
+✅ **Base minimum is complete; SP-11 (#1078) is closed.** Queue: `next-session-prompt.md`. Priorities: board.
+The «new» orders scope and badge mean unexported ∩ `EXPORTABLE_STATUSES` (#1024).
+
+**Agent dispatch.** See `CLAUDE.md` → Orca, [quota checks](wiki/sizing-agent-waves.md) and
+[launch recipes](wiki/orchestrating-agents-with-orca.md).
 
 ✅ **CI first-try reliability is ENFORCED** (#871): `.githooks/pre-push` rebuilds the bundles and
 runs the catalogue gates by exit code in ~22 s — a worker may not build bundles while

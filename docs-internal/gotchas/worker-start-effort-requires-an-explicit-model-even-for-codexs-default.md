@@ -5,7 +5,7 @@
 ## What happens
 
 `orca orchestration worker-start --agent codex --effort high …` fails validation although `~/.codex/config.toml` already
-names the default model (`gpt-6-luna`). The launch never reaches Codex.
+names a default model. In s204 that model was `gpt-6-luna`. The launch never reaches Codex.
 
 ## Root cause
 
@@ -15,8 +15,9 @@ Orca validates the pair `--effort` / `--model` itself and does not read Codex's 
 
 ❌ Wrong: `worker-start --agent codex --effort high …`
 
-✅ Correct: name the model every time effort is set — `--model gpt-6-luna --effort high` (or `gpt-6.1-sol` for a hard task,
-per the CLAUDE.md model table).
+✅ Correct: name the model every time effort is set. For routine work use
+`--agent codex --model gpt-6.2-sol --effort medium`. See the [current fleet roster](../../CLAUDE.md#orca--the-runtime-this-session-lives-in)
+for other tiers. Astra requires explicit operator approval.
 
 ## Related
 

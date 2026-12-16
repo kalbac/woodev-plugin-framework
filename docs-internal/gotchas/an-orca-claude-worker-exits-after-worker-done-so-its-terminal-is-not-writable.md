@@ -24,8 +24,10 @@ orca terminal send --terminal <handle> --text "Follow-up: read <brief>" --enter 
 
 ## ✅ Correct
 
-Treat a settled Claude worker as gone. For a follow-up round start a FRESH worker in the SAME worktree, with a self-contained brief that
-points at the previous report and the critic's review:
+If the process has exited, start a fresh worker in the same worktree. Give it a self-contained
+brief pointing to the previous report and review. This s149 example restarts the Claude worker.
+Use it for a live Claude dispatch only when eligible under `~/.agents/AGENTS.md`. For routine
+implementation, use [the current Codex launch example](../wiki/orchestrating-agents-with-orca.md#the-adopted-worker-loop--worker-then-a-critic-of-another-lineage).
 
 ```bash
 orca orchestration worker-release --dispatch <old ctx>

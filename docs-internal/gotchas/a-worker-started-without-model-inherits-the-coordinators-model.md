@@ -6,8 +6,8 @@
 
 `orca orchestration worker-start --agent claude` with no `--model` does not fall back to the
 project's worker model — it takes the session default, which is whatever the **coordinator** is
-running. This project's default Claude worker is Sonnet 5.5 (`claude-sonnet-5-5`, never the bare `sonnet` alias), coordinator = Opus 5.5; the launch receipt reports
-the omission honestly and it still reads as harmless:
+running. In the s132 reproduction, the intended worker was Sonnet 5.5 and the coordinator ran Opus. The launch
+receipt records the omission:
 
 ```json
 "launch": { "requested": { "agent": "claude", "model": null, "effort": null },
@@ -27,14 +27,15 @@ orchestration surface.
 
 ## ✅ Correct
 
-Name the model on every dispatch, even when it is «the default»:
+Name the model on every dispatch. This s132 example fixes the Claude-specific case by explicitly
+selecting Sonnet 5.5. For a live Claude dispatch, check eligibility in `~/.agents/AGENTS.md`.
 
 ```text
 ORCA orchestration worker-start --spec "…" --worktree <selector> --agent claude --model claude-sonnet-5-5 --json
 ```
 
-And verify it the same way the project verifies that a worker started at all — by reading the
-terminal, not the receipt:
+For routine implementation, use [the current Codex launch example](../wiki/orchestrating-agents-with-orca.md#the-adopted-worker-loop--worker-then-a-critic-of-another-lineage).
+Verify the worker's model in its terminal status line:
 
 ```text
 ORCA terminal read --terminal <handle> --screen --json     # the status line names the model
