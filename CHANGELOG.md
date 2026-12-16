@@ -1,6 +1,18 @@
 # Changelog
 
 All notable changes to Woodev Plugin Framework are documented here.
+## [2.1.60] — 2026-12-16
+### Documentation
+- **release**: Record published framework 2.1.59 (#2345)
+
+
+### Features
+- **marketplace**: Record first complete XML GET per offer version (#2347)
+
+- **marketplace**: Framework 2.1.60 tracks the first complete XML GET per offer version (#2350)
+
+
+
 ## [2.1.59] — 2026-12-16
 ### Bug Fixes
 - **marketplace**: Ceil opted-in selling prices to whole units (#2342)
