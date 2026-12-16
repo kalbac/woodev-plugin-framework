@@ -1598,17 +1598,26 @@ changes. A change back to an earlier value advances it again. The adapter's frag
 renderers should use the stored item, price and withdrawal state as their inputs.
 
 The generation records every row version it actually writes. The address uses the same
-generation pointer to open the XML and bind its membership to the response. A failed
+generation pointer to open the XML and binds its membership to the response. A failed
 build leaves the previous file available. Its GET can confirm only its own versions.
 Existing XML remains downloadable after upgrade. Its first eligible replacement is
-the next completed build with membership. The framework retains the timestamp across
-rebuilds that deliver the same version and removes the account's data on explicit
-erasure.
+the next completed build with membership.
+
+An eligible GET records one timestamp on the open generation after releasing the
+publication reader lock. The open XML file remains pinned until that write finishes.
+The API combines matching generation timestamps with the first time saved on the
+current offer. Bounded retirement passes preserve that time before deleting old
+membership. Removed XML releases its photo pins before the membership is drained.
+Explicit account erasure removes all exposure evidence. An adapter opting out without
+generated assets switches to its legacy XML after a successful replacement.
 
 Eligibility requires a GET with HTTP 200, the full published byte count passed to
-PHP's output stream, and no abort or timeout reported by PHP. Host and proxy buffers
-can defer detection of a downstream disconnect. The timestamp measures server-side
-response completion and cannot establish client receipt or marketplace import.
+PHP's output layer, and no abort or timeout reported by PHP. The address drains a
+single default PHP buffer that was empty before streaming and checks the connection after flushing.
+Unexpected output, custom handlers and stacked buffers leave the response unconfirmed.
+Host and proxy buffering can delay detection of a downstream disconnect. The timestamp
+measures server-side response completion and cannot establish client receipt or
+marketplace import.
 
 ## A marketplace with its own poll cadence (#2100, `2.1.36`)
 

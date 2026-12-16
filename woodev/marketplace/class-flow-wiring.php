@@ -43,7 +43,6 @@ use Woodev\Framework\Marketplace\Feed\Feed_Refresh;
 use Woodev\Framework\Marketplace\Feed\Feed_Item_Assets;
 use Woodev\Framework\Marketplace\Feed\Feed_References;
 use Woodev\Framework\Marketplace\Feed\Feed_Storage;
-use Woodev\Framework\Marketplace\Feed\Tracks_Feed_Exposure;
 use Woodev\Framework\Marketplace\Flows\Article_Keyed_Lifecycle;
 use Woodev\Framework\Marketplace\Flows\Card_Created_Seeder;
 use Woodev\Framework\Marketplace\Flows\Carrier_Bridge;
@@ -589,8 +588,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Marketplace\\Flow_Wiring' ) ) :
 				$store       = new Feed_Item_Store( $this->db, $this->table( 'feed_items' ) );
 				$storage     = new Feed_Storage( $this->db, Uninstaller::option_prefix( $this->plugin_id ) );
 				$eligibility = new Feed_Lifecycle( $store, $this->links, [ $this->table( 'links' ), $this->table( 'link_ids' ), $by_article->card_id_name() ], $this->contexts, $validator, $gateway );
-				$refs        = $adapter instanceof Feed_Item_Assets || $adapter instanceof Tracks_Feed_Exposure
-					? new Feed_References( $this->db, $this->table( 'feed_refs' ), $this->table( 'feed_items' ) ) : null;
+				$refs        = new Feed_References( $this->db, $this->table( 'feed_refs' ), $this->table( 'feed_items' ) );
 				$publication = new Feed_Publication( $adapter->id(), $names, $this->accounts, $this->gate, $store, $storage, $adapter, $this->links, $eligibility, $this->log_error, $refs );
 				$gateway->connect( $publication );
 				$publication->register();

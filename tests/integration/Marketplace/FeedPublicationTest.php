@@ -296,13 +296,7 @@ class FeedPublicationTest extends TestCase {
 			$first = $gateway->feed_first_served_at( $account->id(), 'offer-2' );
 			$this->assertIsInt( $first );
 			$this->assertNull( $gateway->feed_first_served_at( $account->id(), 'offer-1' ) );
-			ob_start();
-			try {
-				$address->serve( false, $second_response, $second, $this->server );
-				$this->assertSame( $xml, ob_get_contents() );
-			} finally {
-				ob_end_clean();
-			}
+			$this->assertSame( $xml, Feed_Connection_Fixture::capture( 'GET', $second_response->get_headers(), fn() => $address->serve( false, $second_response, $second, $this->server ) ) );
 			$this->assertTrue( flock( $barrier, LOCK_EX | LOCK_NB ) );
 			$this->assertSame( $first, $gateway->feed_first_served_at( $account->id(), 'offer-2' ) );
 		} finally {
@@ -371,6 +365,109 @@ class FeedPublicationTest extends TestCase {
 		$this->assertSame( [], $this->flow_errors );
 	}
 
+	public function test_exposure_finalizes_against_the_open_inode_after_publication_can_move(): void {
+		global $wpdb;
+
+		$account = $this->account( 'delayed-finalizer' );
+		$gateway = $this->adapter->export_gateway();
+		$this->submit( $account, 1, 2, 'old' );
+		$this->build( $account );
+		$files = $this->files( $account );
+		$old = $files->publication()['generation'];
+		$this->submit( $account, 1, 1, 'new' );
+
+		$table = $this->schema->table_name( 'feed_items', $wpdb->prefix );
+		$refs_table = $this->schema->table_name( 'feed_refs', $wpdb->prefix );
+		$refs = new Feed_References( $wpdb, $refs_table, $table );
+		$builder = new Feed_Builder( new Feed_Item_Store( $wpdb, $table ), $this->adapter, $refs );
+		$old_path = $files->path( 'xml-' . $old );
+		$saw_receipt = false;
+		$interleave = function ( string $sql ) use ( &$interleave, &$saw_receipt, $files, $account, $old, $old_path, $refs_table, $builder, $wpdb ): string {
+			if ( 0 !== strpos( $sql, 'UPDATE' ) || false === strpos( $sql, "kind = 'served'" ) || false === strpos( $sql, 'SET stamp =' ) ) {
+				return $sql;
+			}
+
+			remove_filter( 'query', $interleave );
+			$saw_receipt = true;
+			$readers = fopen( $files->path( 'readers.lock' ), 'c' );
+			try {
+				$this->assertTrue( flock( $readers, LOCK_EX | LOCK_NB ), 'Receipt persistence cannot hold the publication reader barrier.' );
+			} finally {
+				fclose( $readers );
+			}
+			$this->assertSame( 'complete', $this->build( $account ) );
+			$this->assertNotSame( $old, $files->publication()['generation'] );
+			$wpdb->update( $refs_table, [ 'stamp' => 0 ], [ 'account_id' => $account->id(), 'kind' => 'generation', 'ref' => $old ] );
+			$files->with_build_lock( fn() => $builder->collect_assets( $account->id(), $files ) );
+			$this->assertFileExists( $old_path, 'Cleanup must leave the open generation while its receipt is pending.' );
+			return $sql;
+		};
+
+		add_filter( 'query', $interleave );
+		try {
+			$this->assertStringNotContainsString( '>new</item>', $this->fetch( $account )[1] );
+		} finally {
+			remove_filter( 'query', $interleave );
+		}
+		$this->assertTrue( $saw_receipt );
+		$this->assertNull( $gateway->feed_first_served_at( $account->id(), 'offer-1' ) );
+		$first = $gateway->feed_first_served_at( $account->id(), 'offer-2' );
+		$this->assertIsInt( $first );
+		$stored = fn() => $wpdb->get_var( $wpdb->prepare( 'SELECT first_served_at FROM %i WHERE account_id = %d AND article = %s', $table, $account->id(), 'offer-2' ) );
+		$this->assertSame( '0', $stored(), 'A GET updates only the generation.' );
+
+		$files->with_build_lock( fn() => $builder->collect_assets( $account->id(), $files ) );
+		$this->assertSame( (string) $first, $stored(), 'Retirement folds the first receipt before removing membership.' );
+		$this->assertFileDoesNotExist( $old_path );
+		$this->assertSame( $first, $gateway->feed_first_served_at( $account->id(), 'offer-2' ) );
+	}
+
+	public function test_exposure_opt_out_discards_an_inherited_checkpoint_after_a_successful_legacy_build(): void {
+		global $wpdb;
+
+		$account = $this->account( 'opt-out' );
+		$this->submit( $account, 1, 2, 'old' );
+		$this->build( $account );
+		$files = $this->files( $account );
+		$previous = $files->published_path();
+		$old_xml = file_get_contents( $previous );
+
+		$this->submit( $account, 1, 1, 'new' );
+		$this->adapter->pause_next_fragment = true;
+		$this->build( $account );
+		$state = $files->read( 'build.json' );
+		$this->assertSame( 1, $state['count'] );
+		$this->assertArrayHasKey( 'generation', $state );
+		file_put_contents( $files->path( 'building' ), '<bad-checkpoint' );
+
+		$table = $this->schema->table_name( 'feed_items', $wpdb->prefix );
+		$refs = new Feed_References( $wpdb, $this->schema->table_name( 'feed_refs', $wpdb->prefix ), $table );
+		$legacy = new Fake_File_Adapter();
+		$builder = new Feed_Builder( new Feed_Item_Store( $wpdb, $table ), $legacy, $refs );
+		$legacy->temporary_tail_failure = true;
+		try {
+			$files->with_build_lock( function () use ( $account, $builder, $files, &$state ): void {
+				$builder->step( $account, $files, $state );
+			} );
+			$this->fail( 'The first legacy build should fail before replacing the served file.' );
+		} catch ( \RuntimeException $error ) {
+			$this->assertSame( 'Temporary storage failure.', $error->getMessage() );
+		}
+		$this->assertSame( $previous, $files->published_path() );
+		$this->assertSame( $old_xml, $this->fetch( $account )[1] );
+
+		$legacy->temporary_tail_failure = false;
+		$files->with_build_lock( function () use ( $account, $builder, $files, &$state ): void {
+			$this->assertTrue( $builder->step( $account, $files, $state ) );
+		} );
+		$this->assertSame( [], $files->publication() );
+		$this->assertSame( $files->path( 'published' ), $files->published_path() );
+		$final = $this->fetch( $account )[1];
+		$this->assertStringContainsString( '>new</item>', $final );
+		$this->assertStringNotContainsString( '<bad-checkpoint', $final );
+		$this->assertSame( 2, substr_count( $final, '<item ' ) );
+	}
+
 	public function test_exposure_requires_a_new_build_for_legacy_xml_and_tracks_a_price_only_edit(): void {
 		$account = $this->account( 'legacy' );
 		$product = new \WC_Product_Simple();
@@ -431,6 +528,7 @@ class FeedPublicationTest extends TestCase {
 		}
 
 		$url = $this->url( $account );
+		$generation = $this->files( $account )->publication()['generation'];
 		$first = $gateway->feed_first_served_at( $other->id(), 'photo-' . $other->id() );
 		$plugin = $this->createMock( Marketplace_Plugin::class );
 		$plugin->method( 'get_id' )->willReturn( 'feed-test' );
@@ -442,6 +540,8 @@ class FeedPublicationTest extends TestCase {
 		$this->assertSame( 404, $this->request( $url )[0]->get_status() );
 		$this->assertSame( $first, $gateway->feed_first_served_at( $other->id(), 'photo-' . $other->id() ) );
 		$table = $this->schema->table_name( 'feed_refs', $wpdb->prefix );
+		$refs = new Feed_References( $wpdb, $table, $this->schema->table_name( 'feed_items', $wpdb->prefix ) );
+		$refs->complete_get( $account->id(), $generation, time() );
 		$this->assertSame( [ $other->id() ], array_map( 'intval', $wpdb->get_col( "SELECT DISTINCT account_id FROM {$table} WHERE kind IN ('offer', 'served')" ) ) );
 	}
 
@@ -451,13 +551,11 @@ class FeedPublicationTest extends TestCase {
 	}
 
 	private function serve_download( \WP_REST_Request $request, \WP_REST_Response $response, bool $served = false ): string {
-		ob_start();
-		try {
-			apply_filters( 'rest_pre_serve_request', $served, $response, $request, $this->server );
-			return ob_get_contents();
-		} finally {
-			ob_end_clean();
-		}
+		return Feed_Connection_Fixture::capture(
+			$request->get_method(),
+			$response->get_headers(),
+			fn() => apply_filters( 'rest_pre_serve_request', $served, $response, $request, $this->server )
+		);
 	}
 
 	public function test_opted_in_export_publishes_to_anonymous_account_address(): void {
@@ -2714,10 +2812,16 @@ class FeedPublicationTest extends TestCase {
 		$this->assertSame( 'complete', $this->build( $account ) );
 		$this->assertSame( 200, $this->request( $old['urls'][0] )[0]->get_status(), 'An expired stage reservation cannot release a retired generation.' );
 
+		// An expired XML's photos can be collected even while a large membership is still being pruned.
+		$refs = new Feed_References( $wpdb, $table, $this->schema->table_name( 'feed_items', $wpdb->prefix ) );
+		foreach ( array_chunk( range( 10001, 11001 ), 200 ) as $ids ) {
+			$refs->include_offers( $account->id(), $generation, array_fill_keys( $ids, '1' ) );
+		}
 		$wpdb->query( $wpdb->prepare( "UPDATE %i SET stamp = 0 WHERE account_id = %d AND kind = 'generation' AND ref <> %s", $table, $account->id(), $files->publication()['generation'] ) );
 		do_action( 'woodev_feed_test_feed_daily' );
 		$this->assertSame( 'complete', $this->build( $account ) );
 		$this->assertSame( 404, $this->request( $old['urls'][0] )[0]->get_status() );
+		$this->assertSame( '1', $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM %i WHERE account_id = %d AND kind = 'offer' AND owner = %s", $table, $account->id(), $generation ) ) );
 		$this->assertFileExists( get_attached_file( $attachment ) );
 	}
 
@@ -3008,15 +3112,7 @@ class FeedPublicationTest extends TestCase {
 		$request->set_header( 'User-Agent', 'AF1 test' );
 		$response = $this->server->dispatch( $request );
 
-		ob_start();
-		try {
-			apply_filters( 'rest_pre_serve_request', false, $response, $request, $this->server );
-			$body = ob_get_contents();
-		} finally {
-			ob_end_clean();
-		}
-
-		return [ $response, $body ];
+		return [ $response, $this->serve_download( $request, $response ) ];
 	}
 }
 
