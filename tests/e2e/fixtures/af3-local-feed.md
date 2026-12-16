@@ -1,0 +1,11 @@
+# AF3 offline autoload page
+
+Use a disposable local WordPress site with WooCommerce active, `WP_ENVIRONMENT_TYPE` set to `local` and external HTTP blocked. From the framework root, run `composer install` and `npm run build:marketplace`. Copy the fixture to `wp-content/mu-plugins/af3-local-feed.php`. Copy `woodev/`, `vendor/` and `tests/unit/Marketplace/Support/` into the same directory, preserving those relative paths so the fixture can load the framework and its fake adapter.
+
+Run `wp eval '$GLOBALS["af3_fixture"]->seed( $GLOBALS["af3_fixture_without"] );'` as the site's filesystem user. The fixture uses accounts 101 and 102 and 13 synthetic downloads. It registers the real admin route and uses actual local feed storage with its public download handler disengaged. Account 103 belongs to a second adapter without the interface and exercises plugin and account isolation. The fixture throws if an AF3 read attempts to use WordPress HTTP.
+
+Run `node tests/e2e/fixtures/af3-local-feed.cjs` from the framework root with Chrome installed. Set `AF3_ORIGIN`, `AF3_ADMIN`, `AF3_PASSWORD` and `AF3_EVIDENCE_DIR` as needed for the local site. The smoke check collapses the WordPress sidebar and captures the existing file, the second download page, and the unbuilt account.
+
+The Delivery Orders counterpart is its orders table in `src/shipping-orders-page/app.tsx`. Both use WooCommerce's runtime `TableCard` and the shared `src/admin-records/pager.tsx` footer with arrows, a page jump and a page-size selector. AF3 sorts its bounded history newest first and pages the local snapshot. The feed storage retains 25 requests, and the existing pending-closures reader returns up to 100 articles.
+
+`AF3_Fixture_Adapter::local_feed_snapshot()` illustrates the optional contract. It returns plain-text profile, schedule, last load and reconciliation data from the selected account's saved settings. Framework reads supply the file address, status, publication pause, build error, downloads and pending closures. The real adapter owns how it loads and stores its snapshot. The held-build state and confirmation depend on #2098, and profile merge, schedule changes and confirmed remote actions stay with the plugin under §12 of the Avito design.

@@ -25,6 +25,8 @@ use Woodev\Framework\Marketplace\Admin\Pages\Orders\Site_Orders_Module;
 use Woodev\Framework\Marketplace\Admin\Pages\Shipments\Shipments_Module;
 use Woodev\Framework\Marketplace\Admin\Pages\Products\Site_Products_Module;
 use Woodev\Framework\Marketplace\Admin\Pages\Diagnostics\Diagnostics_Module;
+use Woodev\Framework\Marketplace\Admin\Pages\Feed\Feed_Page_Module;
+use Woodev\Framework\Marketplace\Admin\Pages\Feed\Local_Feed_Page;
 use Woodev\Framework\Marketplace\Admin\Pages\Tools\Tools_Module;
 use Woodev\Framework\Marketplace\Admin\Product\Embedded_Screens;
 use Woodev\Framework\Marketplace\Data\Lifecycle;
@@ -148,6 +150,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Marketplace\\Marketplace_Plugin' ) ) 
 			Tools_Module::register( $this, $accounts );
 			Deletion_Module::register( $this, $accounts, $wpdb );
 			Diagnostics_Module::register( $this, $accounts );
+			Feed_Page_Module::register( $this, $accounts, $wpdb );
 			Site_Orders_Module::register( $this, $accounts, $wpdb, $write_gate );
 			Shipments_Module::register( $this, $accounts, $wpdb, $write_gate );
 			Order_Source_Filter::register( $this->get_marketplace_adapter(), $accounts, $wpdb );
@@ -241,8 +244,13 @@ if ( ! class_exists( '\\Woodev\\Framework\\Marketplace\\Marketplace_Plugin' ) ) 
 				],
 			];
 
-			if ( Shipments_Module::is_offered( $this->get_marketplace_adapter() ) ) {
-				array_splice( $pages, 2, 0, [ Shipments_Module::page( $this->get_marketplace_adapter() ) ] ); // After «Заказы».
+			$adapter = $this->get_marketplace_adapter();
+			if ( Shipments_Module::is_offered( $adapter ) ) {
+				array_splice( $pages, 2, 0, [ Shipments_Module::page( $adapter ) ] ); // After «Заказы».
+			}
+
+			if ( $adapter instanceof Local_Feed_Page ) {
+				array_splice( $pages, 2, 0, [ Feed_Page_Module::page() ] );
 			}
 
 			return $pages;

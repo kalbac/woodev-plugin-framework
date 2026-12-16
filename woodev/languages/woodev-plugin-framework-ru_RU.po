@@ -14968,3 +14968,87 @@ msgstr ""
 #: marketplace/admin/product/class-panel-view.php
 msgid "Источник артикула задан в настройках кабинета. Нажмите «изменить», чтобы задать артикул для этого товара."
 msgstr ""
+
+#: marketplace/admin/pages/feed/class-feed-page-controller.php:179
+msgid "Не удалось прочитать состояние файла."
+msgstr ""
+
+#: marketplace/admin/pages/feed/class-feed-page-controller.php:191
+msgid "Нет аккаунтов."
+msgstr ""
+
+#: marketplace/admin/pages/feed/class-feed-page-controller.php:192
+msgid "Файл объявлений"
+msgstr ""
+
+#: marketplace/admin/pages/feed/class-feed-page-controller.php:193
+msgid "Адрес файла"
+msgstr ""
+
+#: marketplace/admin/pages/feed/class-feed-page-controller.php:194
+msgid "Последняя успешная сборка"
+msgstr ""
+
+#: marketplace/admin/pages/feed/class-feed-page-controller.php:195
+msgid "Файл доступен"
+msgstr ""
+
+#: marketplace/admin/pages/feed/class-feed-page-controller.php:196
+msgid "Файл ещё не доступен"
+msgstr ""
+
+#: marketplace/admin/pages/feed/class-feed-page-controller.php:197
+msgid "Ошибка сборки"
+msgstr ""
+
+#: marketplace/admin/pages/feed/class-feed-page-controller.php:199
+msgid "Последние скачивания"
+msgstr ""
+
+#: marketplace/admin/pages/feed/class-feed-page-controller.php:200
+msgid "Скачиваний пока нет."
+msgstr ""
+
+#: marketplace/admin/pages/feed/class-feed-page-controller.php:201
+msgid "Дата и время"
+msgstr ""
+
+#: marketplace/admin/pages/feed/class-feed-page-controller.php:202
+msgid "Клиент"
+msgstr ""
+
+#: marketplace/admin/pages/feed/class-feed-page-controller.php:203
+msgid "Код ответа"
+msgstr ""
+
+#: marketplace/admin/pages/feed/class-feed-page-controller.php:204
+msgid "Байт"
+msgstr ""
+
+#: marketplace/admin/pages/feed/class-feed-page-controller.php:206
+msgid "Профиль автозагрузки"
+msgstr ""
+
+#: marketplace/admin/pages/feed/class-feed-page-controller.php:207
+msgid "Расписание"
+msgstr ""
+
+#: marketplace/admin/pages/feed/class-feed-page-controller.php:208
+msgid "Последняя загрузка"
+msgstr ""
+
+#: marketplace/admin/pages/feed/class-feed-page-controller.php:209
+msgid "Объявления к снятию с публикации"
+msgstr ""
+
+#: marketplace/admin/pages/feed/class-feed-page-controller.php:210
+msgid "Сверка объявлений"
+msgstr ""
+
+#: marketplace/admin/pages/feed/class-feed-page-module.php:45
+msgid "Автозагрузка"
+msgstr ""
+
+#: marketplace/admin/pages/feed/class-feed-page-controller.php:198
+msgid "Сборка приостановлена"
+msgstr ""
