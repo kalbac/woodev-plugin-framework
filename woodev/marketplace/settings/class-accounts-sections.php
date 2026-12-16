@@ -481,12 +481,16 @@ final class Accounts_Sections implements Connection_Section_Provider, Table_Back
 			return;
 		}
 
+		$changed = false;
 		if ( ! $this->store->update_settings(
 			$id,
-			static function ( array $settings ) use ( $field, $value ): array {
-				$defaults                        = (array) ( $settings[ Catalog_Value_Fields::ACCOUNT_KEY ] ?? [] );
-				$defaults[ $field->id() ]        = $value;
-				$settings[ Catalog_Value_Fields::ACCOUNT_KEY ] = $defaults;
+			static function ( array $settings ) use ( $field, $value, &$changed ): array {
+				$defaults = (array) ( $settings[ Catalog_Value_Fields::ACCOUNT_KEY ] ?? [] );
+				$changed  = ( $defaults[ $field->id() ] ?? null ) !== $value;
+				if ( $changed ) {
+					$defaults[ $field->id() ]                      = $value;
+					$settings[ Catalog_Value_Fields::ACCOUNT_KEY ] = $defaults;
+				}
 
 				return $settings;
 			}
@@ -495,6 +499,9 @@ final class Accounts_Sections implements Connection_Section_Provider, Table_Back
 		}
 
 		$this->refresh( $id );
+		if ( $changed ) {
+			do_action( ( new Job_Names( $this->plugin_id ) )->hook( 'account_catalog_values_changed' ), $id );
+		}
 	}
 
 	/**

@@ -69,11 +69,11 @@ final class Schema {
 	public const REVISION = 11;
 
 	/**
-	 * Optional feed schema: 1 installed the table and 2 adds the listing lifecycle.
+	 * Optional feed schema: 1 installed the table, 2 adds the listing lifecycle and 3 adds refresh errors.
 	 *
 	 * @since 2.1.57
 	 */
-	public const FEED_REVISION = 2;
+	public const FEED_REVISION = 3;
 
 	/**
 	 * The columns that a table of an earlier revision lacks and a revision above added, by table name without any prefix. {@see Lifecycle}
@@ -259,7 +259,7 @@ final class Schema {
 		}
 
 		if ( $this->file_publication ) {
-			$columns[ $this->table_name( 'feed_items', $prefix ) ] = [ 'removed_at', 'removed_reason', 'listing_id', 'closed_at', 'return_error' ];
+			$columns[ $this->table_name( 'feed_items', $prefix ) ] = [ 'removed_at', 'removed_reason', 'listing_id', 'closed_at', 'return_error', 'refresh_error' ];
 		}
 
 		return $columns;
@@ -380,6 +380,7 @@ final class Schema {
 			listing_id varchar(191) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL DEFAULT '',
 			closed_at bigint(20) NOT NULL DEFAULT 0,
 			return_error text NULL,
+			refresh_error text NULL,
 			PRIMARY KEY  (id),
 			UNIQUE KEY account_article (account_id,article_hash),
 			KEY account_cursor (account_id,id),

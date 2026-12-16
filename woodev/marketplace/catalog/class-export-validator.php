@@ -9,6 +9,7 @@ namespace Woodev\Framework\Marketplace\Catalog;
 
 use Woodev\Framework\Marketplace\Catalog\Rules\Category_Mapped_Rule;
 use Woodev\Framework\Marketplace\Catalog\Rules\Required_Fields_Rule;
+use Woodev\Framework\Marketplace\Catalog\Rules\Selling_Price_Rule;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -84,11 +85,19 @@ final class Export_Validator {
 			$context['field_states'] = Field_Conditions::for_product( $context['field_rules'], $mapping, $product, $parent );
 		}
 
+		$require_price_currency = ! empty( $context['require_price_currency'] );
 		$context = new Validation_Context( $context );
 		$report  = new Validation_Report();
 
 		foreach ( $this->rules( $context->scope() ) as $rule ) {
 			$report = $rule->check( $product, $mapping, $profile, $context, $report );
+		}
+
+		// File prices must be usable even when the adapter omits the standard selling-price rule.
+		$price_error = $context->price_error();
+		if ( $require_price_currency && self::SCOPE_FULL === $context->scope() && null !== $price_error
+			&& ! in_array( Selling_Price_Rule::CODE_RULE, array_column( $report->errors(), 'code' ), true ) ) {
+			return $report->with_issue( Validation_Report::ERROR, Selling_Price_Rule::CODE_RULE, $price_error, null, Validation_Report::FIX_PROFILE );
 		}
 
 		return $report;

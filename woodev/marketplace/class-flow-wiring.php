@@ -39,6 +39,7 @@ use Woodev\Framework\Marketplace\Feed\Feed_Document;
 use Woodev\Framework\Marketplace\Feed\Feed_Export_Gateway;
 use Woodev\Framework\Marketplace\Feed\Feed_Lifecycle;
 use Woodev\Framework\Marketplace\Feed\Feed_Publication;
+use Woodev\Framework\Marketplace\Feed\Feed_Refresh;
 use Woodev\Framework\Marketplace\Feed\Feed_Storage;
 use Woodev\Framework\Marketplace\Flows\Article_Keyed_Lifecycle;
 use Woodev\Framework\Marketplace\Flows\Card_Created_Seeder;
@@ -587,6 +588,8 @@ if ( ! class_exists( '\\Woodev\\Framework\\Marketplace\\Flow_Wiring' ) ) :
 				$publication = new Feed_Publication( $adapter->id(), $names, $this->accounts, $this->gate, $store, $storage, $adapter, $this->links, $eligibility, $this->log_error );
 				$gateway->connect( $publication );
 				$publication->register();
+				( new Feed_Refresh( $adapter->id(), $names, $this->accounts, $this->gate, $storage, $store, $this->links, $publication, $this->contexts, $validator, $gateway, $this->table( 'links' ), $this->log_error ) )
+					->register( $names, $this->table( 'mappings' ), $this->table( 'profiles' ) );
 			}
 
 			( new Export_Batch_Runner( $this->gate, $this->links, $ledger, $this->contexts, $validator, $gateway, $scheduler, $classifier, $this->ring, $this->log_error, $by_article, $schedule ) )->register();
@@ -964,7 +967,8 @@ if ( ! class_exists( '\\Woodev\\Framework\\Marketplace\\Flow_Wiring' ) ) :
 				null,
 				new Wpdb_Task_Ledger( $this->db, $this->table( 'tasks' ), $this->table( 'task_items' ) ),
 				! $adapter->supports( Capability::NO_MIN_PRICE ),
-				[ $adapter, 'catalog_schema' ]
+				[ $adapter, 'catalog_schema' ],
+				$adapter instanceof Feed_Document
 			);
 		}
 

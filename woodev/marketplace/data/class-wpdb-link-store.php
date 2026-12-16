@@ -83,19 +83,23 @@ final class Wpdb_Link_Store implements Link_Store {
 	 */
 	private $article_lock;
 
+	private ?Feed_Item_Store $feed;
+
 	/**
 	 * Creates the store.
 	 *
-	 * @param \wpdb         $db        Database.
-	 * @param string        $table     Full name of the links table.
-	 * @param string        $ids_table Full name of the remote identifiers table (`link_ids`).
-	 * @param callable|null $clock     Returns the Unix time; the system clock when null.
+	 * @param \wpdb                $db        Database.
+	 * @param string               $table     Full name of the links table.
+	 * @param string               $ids_table Full name of the remote identifiers table (`link_ids`).
+	 * @param callable|null        $clock     Returns the Unix time; the system clock when null.
+	 * @param Feed_Item_Store|null $feed Catalogue item errors on product screens.
 	 */
-	public function __construct( \wpdb $db, string $table, string $ids_table, ?callable $clock = null ) {
+	public function __construct( \wpdb $db, string $table, string $ids_table, ?callable $clock = null, ?Feed_Item_Store $feed = null ) {
 		$this->db        = $db;
 		$this->table     = $table;
 		$this->ids_table = $ids_table;
 		$this->clock     = $clock ?? 'time';
+		$this->feed      = $feed;
 
 		$this->article_lock = new Article_Lock( $db, $table );
 
@@ -1375,7 +1379,12 @@ final class Wpdb_Link_Store implements Link_Store {
 			array_merge( [ $this->table, $column, $enabled ? 1 : 0, $this->format_time( $this->now() ), $account_id, Link_Record::KIND_OFFER, $column, $enabled ? 1 : 0 ], $ids )
 		);
 
-		return $this->affected( $sql ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Prepared above.
+		$changed = $this->affected( $sql ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Prepared above.
+		if ( $changed > 0 ) {
+			do_action( 'woodev_marketplace_feed_link_changed', $this->table, $ids );
+		}
+
+		return $changed;
 	}
 
 	/**
@@ -1405,7 +1414,12 @@ final class Wpdb_Link_Store implements Link_Store {
 			array_merge( $args, [ $this->format_time( $this->now() ), $account_id, Link_Record::KIND_OFFER ], $ids )
 		);
 
-		return $this->affected( $sql ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Prepared above.
+		$changed = $this->affected( $sql ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Prepared above.
+		if ( $changed > 0 ) {
+			do_action( 'woodev_marketplace_feed_link_changed', $this->table, $ids );
+		}
+
+		return $changed;
 	}
 
 	/**
@@ -1646,10 +1660,23 @@ final class Wpdb_Link_Store implements Link_Store {
 			return;
 		}
 
+		$before = has_action( 'woodev_marketplace_feed_link_changed' ) ? $this->get( $link_id ) : null;
+		$changed = false;
+		if ( null !== $before ) {
+			foreach ( $columns as $key => $value ) {
+				$old = $before->{$key}();
+				$changed = $changed || ( is_bool( $old ) ? (int) $old : $old ) !== $value;
+			}
+		}
+
 		$columns['updated_at'] = $this->format_time( $this->now() );
 
 		if ( false === $this->db->update( $this->table, $columns, [ 'link_id' => $link_id ] ) ) {
 			throw new \RuntimeException( 'The product settings could not be saved.' );
+		}
+
+		if ( $changed ) {
+			do_action( 'woodev_marketplace_feed_link_changed', $this->table, [ $link_id ] );
 		}
 	}
 
@@ -1697,6 +1724,7 @@ final class Wpdb_Link_Store implements Link_Store {
 			$saved = $this->db->query( $sql ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Both alternatives are prepared above.
 
 			if ( 1 === $saved ) {
+				do_action( 'woodev_marketplace_feed_link_changed', $this->table, [ $link_id ] );
 				return;
 			}
 			if ( false === $saved ) {
@@ -2063,6 +2091,7 @@ final class Wpdb_Link_Store implements Link_Store {
 	 */
 	public function set_price_override( int $link_id, ?array $override ): void {
 		$canonical = Price_Override::from_array( $override )->to_array();
+		$before    = has_action( 'woodev_marketplace_feed_link_changed' ) ? $this->get( $link_id ) : null;
 		$updated   = $this->db->update(
 			$this->table,
 			[
@@ -2075,6 +2104,10 @@ final class Wpdb_Link_Store implements Link_Store {
 		if ( false === $updated ) {
 			throw new \RuntimeException( 'The price override could not be saved.' );
 		}
+
+		if ( null !== $before && $canonical !== $before->price_rule_override() ) {
+			do_action( 'woodev_marketplace_feed_link_changed', $this->table, [ $link_id ] );
+		}
 	}
 
 	/**
@@ -2084,7 +2117,17 @@ final class Wpdb_Link_Store implements Link_Store {
 	 * @return array{code:string,text:string}
 	 */
 	public function last_error( int $link_id ): array {
-		$row = $this->db->get_row( $this->db->prepare( 'SELECT last_error_code, last_error_text FROM %i WHERE link_id = %d', $this->table, $link_id ), 'ARRAY_A' ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Own table.
+		$row = $this->db->get_row( $this->db->prepare( 'SELECT last_error_code, last_error_text, offer_id FROM %i WHERE link_id = %d', $this->table, $link_id ), 'ARRAY_A' ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Own table.
+
+		if ( null !== $this->feed && '' !== (string) ( $row['offer_id'] ?? '' ) ) {
+			$errors = $this->feed->errors( [ $link_id => (string) $row['offer_id'] ] );
+			if ( isset( $errors[ $link_id ] ) ) {
+				return [
+					'code' => 'feed_rebuild_failed',
+					'text' => $errors[ $link_id ],
+				];
+			}
+		}
 
 		return [
 			'code' => (string) ( is_array( $row ) ? $row['last_error_code'] : '' ),

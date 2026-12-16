@@ -187,6 +187,10 @@ final class Wpdb_Profile_Store {
 			do_action( $this->price_changed_action, $profile_id );
 		}
 
+		if ( $done > 0 ) {
+			do_action( 'woodev_marketplace_feed_profile_changed', $this->table, $profile_id );
+		}
+
 		return false !== $done;
 	}
 
