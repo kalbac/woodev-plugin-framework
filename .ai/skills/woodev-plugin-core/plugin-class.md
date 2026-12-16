@@ -245,6 +245,16 @@ For a marketplace whose price belongs to a card and not to a size; the full desi
 - A refused or quarantined price is not sent again until it changes: with one price per group the framework also turns down the
   same price of the group's other links; with size prices it leaves the refused link out of the call. Do not expect it back.
 
+## A marketplace adapter: versioned single orders
+
+Use `Registry_Order_Writer::upsert_versioned( $dto, $map )` for single purchases only when the source provides a verified,
+strictly increasing snapshot instant in `Order_DTO` dates as `updated_at`. An older or equal instant is a no-op. Use the same
+entry point for all writers of the purchase and skip or retry a versioned snapshot with a missing instant. Keep the account
+in the order identity clauses for account-local purchase keys. Without a verified source, continue to use `upsert()`.
+Use the same primary WordPress MySQLi connection for the registry and WooCommerce store. A custom store must implement
+`Versioned_Order_Store` and prevent an interrupted query from being replayed after its claim is lost.
+See the [versioned import contract](../../../docs-internal/wiki/marketplace-admin.md#versioned-single-order-imports-2348).
+
 ## A marketplace adapter: grouped orders and their units
 
 For a marketplace where one cart is several remote orders (one per piece of goods); the full design is

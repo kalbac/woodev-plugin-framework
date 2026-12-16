@@ -33,7 +33,14 @@ The lock decides who *starts*; two more things decide who may *write* (`Bulk_Run
    connection, so the answer is false. Throw a dedicated exception that does not extend `\RuntimeException`: the code around the write
    catches `\RuntimeException` for its own reasons and would swallow it.
 
-What remains is the one write whose own query triggered the retry; keep every per-product write idempotent.
+What remains in the bulk path is the one write whose own query triggered the retry; keep every per-product write idempotent.
+
+Versioned WooCommerce imports (#2348) fence that query as well. If a losing writer replays its SQL after a newer version has
+committed, an equal-version refresh correctly skips the recorded version and would leave the losing WooCommerce data in place.
+Core can skip the `incompatible_sql_modes` filter on the replacement handle when the server's SQL mode is empty.
+The versioned scope instead makes MySQLi throw at the original query, before core can enter the reconnect-and-replay branch.
+Its query guard rejects a changed handle and restores reporting on exit. Keep the two-connection `VersionedOrderWriterTest`
+fixture that kills the connection inside an actual WooCommerce save with empty SQL mode and lets the next writer commit.
 
 Test it on **two real connections** (`tests/integration/Marketplace/BulkRunTwoConnectionsTest.php`): SQLite has no `GET_LOCK` and
 a mocked `wpdb` cannot reconnect.

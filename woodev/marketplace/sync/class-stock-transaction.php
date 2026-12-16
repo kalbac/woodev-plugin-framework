@@ -71,15 +71,22 @@ class Stock_Transaction {
 		try {
 			$result = call_user_func( $work );
 		} catch ( \Throwable $e ) {
-			$this->rollback();
-			self::forget( $touched );
+			$this->rollback_and_forget( $touched );
 
 			throw $e;
 		} finally {
 			--self::$running;
 		}
 
-		if ( ! $this->commit() ) {
+		try {
+			$committed = $this->commit();
+		} catch ( \Throwable $e ) {
+			$this->rollback_and_forget( $touched );
+
+			throw $e;
+		}
+
+		if ( ! $committed ) {
 			self::forget( $touched );
 
 			throw new Persistence_Exception( 'The stock transaction could not be committed: ' . $this->db->last_error ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
@@ -134,15 +141,38 @@ class Stock_Transaction {
 	}
 
 	/**
+	 * Rolls back without replacing the write failure and drops stock caches even if SQL is unavailable.
+	 *
+	 * @param int[] $product_ids Product ids touched by the transaction.
+	 * @return void
+	 */
+	private function rollback_and_forget( array $product_ids ): void {
+		try {
+			$this->rollback();
+		} catch ( \Throwable $rollback_failure ) {
+			self::forget( $product_ids, false );
+			return;
+		}
+
+		self::forget( $product_ids );
+	}
+
+	/**
 	 * Drops the cached stock of products a rolled-back transaction had written.
 	 *
 	 * @param int[] $product_ids Product ids.
+	 * @param bool  $clean_posts Whether to run the full WordPress post-cache cleanup.
 	 * @return void
 	 */
-	private static function forget( array $product_ids ): void {
+	private static function forget( array $product_ids, bool $clean_posts = true ): void {
 		foreach ( $product_ids as $product_id ) {
 			wp_cache_delete( (int) $product_id, 'post_meta' );
-			clean_post_cache( (int) $product_id );
+			if ( $clean_posts ) {
+				clean_post_cache( (int) $product_id );
+			} else {
+				// clean_post_cache() can read from the database, which rejected the rollback.
+				wp_cache_delete( (int) $product_id, 'posts' );
+			}
 			\WC_Cache_Helper::invalidate_cache_group( 'product_' . (int) $product_id );
 		}
 	}

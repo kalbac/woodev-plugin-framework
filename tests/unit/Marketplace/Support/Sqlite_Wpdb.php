@@ -126,8 +126,15 @@ final class Sqlite_Wpdb extends \wpdb {
 	 * Opens an empty in-memory database. The parent constructor would connect to MySQL, so it is not called.
 	 */
 	public function __construct() { // phpcs:ignore Generic.CodeAnalysis.UselessOverridingMethod,Squiz.Commenting.FunctionComment.Missing -- No parent call by design.
-		$this->pdo = new \PDO( 'sqlite::memory:' );
+		$this->pdo = class_exists( \Pdo\Sqlite::class ) ? new \Pdo\Sqlite( 'sqlite::memory:' ) : new \PDO( 'sqlite::memory:' );
+		$create_function = $this->pdo instanceof \Pdo\Sqlite ? 'createFunction' : 'sqliteCreateFunction';
 		$this->pdo->setAttribute( \PDO::ATTR_ERRMODE, \PDO::ERRMODE_EXCEPTION );
+		$this->pdo->$create_function( 'CONCAT', static function ( string $prefix, ?string $token ): ?string {
+			return null === $token ? null : $prefix . $token;
+		}, 2 );
+		$this->pdo->$create_function( 'IS_FREE_LOCK', function ( ?string $name ): ?int {
+			return null === $name ? null : (int) ! isset( $this->locks[ $name ] );
+		}, 1 );
 	}
 
 	/**

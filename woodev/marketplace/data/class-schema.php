@@ -62,12 +62,13 @@ final class Schema {
 	 * 10: `accounts.parts`, what the marketplace said about the parts of an account's access (#2102).
 	 * 11: `accounts.seller_confirmed` and the unique `confirmed_seller` index on `(seller_id, seller_confirmed)` (#2321).
 	 * 12: `links.offer_id_frozen`, set on first export admission for adapters with a configured article source (#2341).
+	 * 13: `postings.snapshot_version`, the last accepted version of an opt-in single-order import (#2348).
 	 *
 	 * @since 2.1.10
 	 *
 	 * @var int
 	 */
-	public const REVISION = 12;
+	public const REVISION = 13;
 
 	/**
 	 * Optional feed schema: 1 installed the table, 2 adds the listing lifecycle 3 adds refresh errors, 4 adds asset references and 5 adds offer exposure.
@@ -91,6 +92,7 @@ final class Schema {
 	 * 10: `accounts.parts`.
 	 * 11: `accounts.seller_confirmed` (the `confirmed_seller` index is checked separately).
 	 * 12: `links.offer_id_frozen`.
+	 * 13: `postings.snapshot_version`.
 	 *
 	 * @since 2.1.10
 	 *
@@ -100,7 +102,7 @@ final class Schema {
 		'accounts'   => [ 'parts', 'seller_confirmed' ],
 		'sync_state' => [ 'pending_source', 'task_id', 'refused_payload', 'error_code' ],
 		'links'      => [ 'pending_offer_id', 'rename_error', 'rename_confirmed', 'offer_id_frozen' ],
-		'postings'   => [ 'processing_since', 'scheme' ],
+		'postings'   => [ 'processing_since', 'scheme', 'snapshot_version' ],
 		'cards'      => [ 'unit_card', 'unit_article', 'unit_data' ],
 	];
 
@@ -638,6 +640,7 @@ final class Schema {
 			external_key varchar(100) NOT NULL,
 			wc_order_id bigint(20) unsigned NULL DEFAULT NULL,
 			members longtext NULL,
+			snapshot_version varchar(40) NULL DEFAULT NULL,
 			status_raw varchar(32) NOT NULL DEFAULT '',
 			is_terminal tinyint(1) NOT NULL DEFAULT 0,
 			claim_token char(32) NULL DEFAULT NULL,

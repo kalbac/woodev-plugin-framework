@@ -9,7 +9,8 @@ namespace Woodev\Framework\Marketplace\Flows;
 
 use Woodev\Framework\Marketplace\Orders\Order_DTO;
 use Woodev\Framework\Marketplace\Orders\Order_Line;
-use Woodev\Framework\Marketplace\Orders\Order_Store;
+use Woodev\Framework\Marketplace\Orders\Order_Claim_Exception;
+use Woodev\Framework\Marketplace\Orders\Versioned_Order_Store;
 use Woodev\Framework\Marketplace\Sync\Stock_Transaction;
 
 defined( 'ABSPATH' ) || exit;
@@ -38,7 +39,7 @@ defined( 'ABSPATH' ) || exit;
  *
  * @since 2.1.0
  */
-final class Wc_Order_Store implements Order_Store {
+final class Wc_Order_Store implements Versioned_Order_Store {
 	/**
 	 * Order meta of the common grouped-order contract (spec 3.2).
 	 */
@@ -110,6 +111,60 @@ final class Wc_Order_Store implements Order_Store {
 	public function __construct( Order_Meta_Contract $contract, ?Stock_Transaction $transaction = null ) {
 		$this->contract    = $contract;
 		$this->transaction = $transaction;
+	}
+
+	/**
+	 * Makes a MySQLi error throw before core wpdb can reconnect and reissue the statement.
+	 *
+	 * @since 2.1.61
+	 *
+	 * @param \wpdb    $claim_db Database connection that will hold the posting claim.
+	 * @param string   $key      Group key.
+	 * @param callable $write    The claimed write, including its registry cleanup.
+	 * @return \WC_Order
+	 * @throws Order_Claim_Exception When the shared connection is lost or replaced.
+	 * @throws \LogicException When the claim and order store do not use the same connection.
+	 */
+	public function with_write_fence( \wpdb $claim_db, string $key, callable $write ): \WC_Order {
+		global $wpdb;
+
+		if ( $wpdb !== $claim_db ) {
+			throw new \LogicException( 'Versioned imports need the claim on the WooCommerce database connection.' );
+		}
+
+		// Core wpdb exposes its handle through its backwards-compatible accessor.
+		$handle = $claim_db->__get( 'dbh' );
+		if ( ! ( $handle instanceof \mysqli ) ) {
+			throw Order_Claim_Exception::busy( $key ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
+		}
+
+		$driver    = new \mysqli_driver(); // phpcs:ignore WordPress.DB.RestrictedFunctions.mysql_mysqli_driver -- Controls error reporting only. SQL still uses wpdb.
+		$reporting = $driver->report_mode;
+		$guard     = static function ( string $query ) use ( $claim_db, $handle, $driver, $key ): string {
+			if ( $claim_db->__get( 'dbh' ) !== $handle ) {
+				throw Order_Claim_Exception::stale( $key ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
+			}
+
+			// wpdb::db_connect() can reset the request-wide mode. Set it before each wpdb query in the fenced scope.
+			$driver->report_mode = MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT;
+
+			return $query;
+		};
+
+		add_filter( 'query', $guard, PHP_INT_MAX );
+		try {
+			return $write();
+		} catch ( \mysqli_sql_exception $failure ) {
+			// Connection loss (including an interrupted server reply) requires a fresh snapshot on retry.
+			if ( in_array( (int) $failure->getCode(), [ 2002, 2003, 2006, 2013, 2055 ], true ) ) {
+				throw Order_Claim_Exception::stale( $key ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
+			}
+
+			throw $failure;
+		} finally {
+			remove_filter( 'query', $guard, PHP_INT_MAX );
+			$driver->report_mode = $reporting;
+		}
 	}
 
 	/**

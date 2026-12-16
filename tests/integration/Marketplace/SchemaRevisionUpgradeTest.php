@@ -140,11 +140,56 @@ class SchemaRevisionUpgradeTest extends TestCase {
 
 		( new Lifecycle( $this->plugin(), $this->schema ) )->bring_schema_up_to_date();
 
-		$this->assertSame( 12, Schema::REVISION );
 		$this->assertSame( Schema::REVISION, (int) get_option( $options . 'schema_revision' ) );
 		$this->assertSame( 5, (int) get_option( $options . 'feed_schema_installed' ) );
 		$this->assertTrue( Schema::has_confirmed_seller_index( $this->conn, $accounts ) );
 		$this->assertSame( $feed_items, $this->conn->get_var( $this->conn->prepare( 'SHOW TABLES LIKE %s', $this->conn->esc_like( $feed_items ) ) ) );
+	}
+
+	public function test_revision_twelve_postings_gain_an_empty_single_order_version(): void {
+		$table = $this->table( 'postings' );
+		$ddl   = $this->schema->statements( $this->conn->prefix, $this->conn->get_charset_collate() );
+		$this->assertNotFalse( $this->conn->query( $ddl[ $table ] ) );
+		$this->assertNotFalse( $this->conn->query( "ALTER TABLE {$table} DROP COLUMN snapshot_version" ) );
+		$legacy = [
+			'account_id'    => 1,
+			'external_key'  => 'legacy-order',
+			'wc_order_id'   => 42,
+			'status_raw'    => 'previous',
+			'first_seen_at' => '2026-12-16 08:00:00',
+		];
+		$this->assertSame( 1, $this->conn->insert( $table, $legacy ) );
+
+		$options = 'woodev_' . self::PLUGIN_ID . '_';
+		update_option( $options . 'version', self::VERSION );
+		update_option( $options . 'schema_revision', 12 );
+		$lifecycle = new Lifecycle( $this->plugin(), $this->schema );
+		$attempts  = 0;
+		$refuse    = static function ( string $sql ) use ( $table, &$attempts ): string {
+			if ( 1 === preg_match( '/^\s*ALTER TABLE `?' . preg_quote( $table, '/' ) . '`?\s+ADD COLUMN `?snapshot_version`?/i', $sql ) ) {
+				++$attempts;
+				return '';
+			}
+
+			return $sql;
+		};
+		add_filter( 'query', $refuse );
+		try {
+			$lifecycle->bring_schema_up_to_date();
+			$this->assertSame( 1, $attempts, 'The fixture refused the snapshot version ALTER.' );
+			$this->assertSame( 12, (int) get_option( $options . 'schema_revision' ) );
+			$this->assertNotFalse( get_transient( $options . 'schema_retry' ) );
+		} finally {
+			remove_filter( 'query', $refuse );
+			delete_transient( $options . 'schema_retry' );
+		}
+		$lifecycle->bring_schema_up_to_date();
+
+		$this->assertSame( Schema::REVISION, (int) get_option( $options . 'schema_revision' ) );
+		$row = $this->conn->get_row( "SELECT * FROM {$table}", ARRAY_A );
+		$this->assertArrayHasKey( 'snapshot_version', $row );
+		$this->assertNull( $row['snapshot_version'] );
+		$this->assertEquals( $legacy, array_intersect_key( $row, $legacy ) );
 	}
 
 	public function test_revision_eleven_feed_item_stays_included_after_upgrade(): void {
