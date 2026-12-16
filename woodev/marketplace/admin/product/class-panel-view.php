@@ -83,6 +83,8 @@ final class Panel_View {
 	 */
 	private $detach_warning;
 
+	private bool $has_feed;
+
 	/**
 	 * Whether the marketplace uses a minimum price floor.
 	 *
@@ -102,10 +104,12 @@ final class Panel_View {
 	 * @param bool         $renames  Whether the adapter changes the article of a sent card ({@see \Woodev\Framework\Marketplace\Flows\Offer_Id_Renamer}).
 	 * @param string       $read_only_article The adapter's sentence for an article that is not typed at the product ({@see Read_Only_Article}), '' for an editable one.
 	 * @param bool         $warehouses Whether the marketplace has warehouses; false speaks of none. Added in 2.1.36.
+	 * @param bool         $has_feed       Whether unlinking withdraws the listing from a feed.
 	 * @param string       $detach_warning The adapter's warning of taking a link off ({@see Detach_Warning_Text}), '' for the framework's. Added in 2.1.44.
 	 * @param bool         $min_price Whether the marketplace offers a minimum price field.
 	 */
-	public function __construct( Screen_Names $names, bool $oversize = false, bool $prices = true, bool $renames = false, string $read_only_article = '', bool $warehouses = true, string $detach_warning = '', bool $min_price = true ) {
+	public function __construct( Screen_Names $names, bool $oversize = false, bool $prices = true, bool $renames = false, string $read_only_article = '', bool $warehouses = true, string $detach_warning = '', bool $min_price = true, bool $has_feed = false ) {
+		$this->has_feed = $has_feed;
 		$this->detach_warning    = $detach_warning;
 		$this->min_price         = $min_price;
 		$this->names             = $names;
@@ -1285,7 +1289,9 @@ final class Panel_View {
 		return [
 			'export'  => __( 'Проверит товар и поставит его в очередь на отправку на маркетплейс. Результат появится в состоянии выше через минуту-две.', 'woodev-plugin-framework' ),
 			'archive' => __( 'Остаток карточки на маркетплейсе станет нулевым, и карточка уйдёт в архив. Товар на сайте не меняется.', 'woodev-plugin-framework' ),
-			'detach'  => __( 'Сайт забудет связь с карточкой маркетплейса. Сама карточка не удаляется и не меняется.', 'woodev-plugin-framework' ) . ' ' . Detach_Warning_Text::text( $this->detach_warning, $this->names->name() ),
+			'detach'  => ( $this->has_feed
+				? __( 'Сайт забудет связь с карточкой маркетплейса.', 'woodev-plugin-framework' )
+				: __( 'Сайт забудет связь с карточкой маркетплейса. Сама карточка не удаляется и не меняется.', 'woodev-plugin-framework' ) ) . ' ' . Detach_Warning_Text::text( $this->detach_warning, $this->names->name() ),
 		];
 	}
 

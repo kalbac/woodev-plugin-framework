@@ -44,12 +44,57 @@ abstract class Feed_Export_Gateway implements Export_Gateway, Receives_Export_Cl
 	}
 
 	/**
+	 * Requests a rebuild after saving the account's `feed_excluded_categories` setting.
+	 *
+	 * @since 2.1.57
+	 *
+	 * @param int $account_id Account id.
+	 * @return void
+	 */
+	final public function feed_categories_changed( int $account_id ): void {
+		if ( null !== $this->publication ) {
+			$this->publication->categories_changed( $account_id );
+		}
+	}
+
+	/**
+	 * Resolves a removed or cleaned-up listing for reconciliation, listing number first.
+	 *
+	 * @since 2.1.57
+	 *
+	 * @param int    $account_id Account id.
+	 * @param string $listing_id Remote listing number.
+	 * @param string $article    File Id.
+	 * @return array{article:string,listing_id:string,reason:string,removed_at:int,tombstone:bool}|null
+	 */
+	final public function feed_removed_listing( int $account_id, string $listing_id = '', string $article = '' ): ?array {
+		return null === $this->publication ? null : $this->publication->removed( $account_id, $listing_id, $article );
+	}
+
+	/**
+	 * Passes an inactive listing observation to the framework after parsing a closure report.
+	 *
+	 * @since 2.1.57
+	 *
+	 * @param int    $account_id  Account id.
+	 * @param string $article     Exact file Id.
+	 * @param string $listing_id  Remote listing number, if known.
+	 * @param int    $observed_at Marketplace report time in Unix seconds.
+	 * @return void
+	 */
+	final public function confirm_feed_closure( int $account_id, string $article, string $listing_id, int $observed_at ): void {
+		if ( null !== $this->publication ) {
+			$this->publication->confirm_closed( $account_id, $article, $listing_id, $observed_at );
+		}
+	}
+
+	/**
 	 * Returns the file address and build status after framework wiring.
 	 *
 	 * @since 2.1.56
 	 *
 	 * @param int $account_id Account id.
-	 * @return array{url:string,built_at:int,error:string,fetches:array<int,array<string,mixed>>}|null
+	 * @return array{url:string,built_at:int,error:string,fetches:array<int,array<string,mixed>>,frozen:bool,pending_closures:array<int,array{article:string,removed_reason:string}>}|null
 	 */
 	final public function feed_status( int $account_id ): ?array {
 		return null === $this->publication ? null : $this->publication->status( $account_id );

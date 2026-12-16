@@ -332,6 +332,7 @@ return [
 	'Woodev\\Framework\\Marketplace\\Feed\\Feed_Document' => 'woodev/marketplace/feed/interface-feed-document.php',
 	'Woodev\\Framework\\Marketplace\\Feed\\Feed_Export_Gateway' => 'woodev/marketplace/feed/class-feed-export-gateway.php',
 	'Woodev\\Framework\\Marketplace\\Feed\\Feed_Files' => 'woodev/marketplace/feed/class-feed-files.php',
+	'Woodev\\Framework\\Marketplace\\Feed\\Feed_Lifecycle' => 'woodev/marketplace/feed/class-feed-lifecycle.php',
 	'Woodev\\Framework\\Marketplace\\Feed\\Feed_Publication' => 'woodev/marketplace/feed/class-feed-publication.php',
 	'Woodev\\Framework\\Marketplace\\Feed\\Feed_Storage' => 'woodev/marketplace/feed/class-feed-storage.php',
 	'Woodev\\Framework\\Marketplace\\Flow_Wiring' => 'woodev/marketplace/class-flow-wiring.php',

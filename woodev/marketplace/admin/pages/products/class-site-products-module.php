@@ -13,6 +13,7 @@ use Woodev\Framework\Marketplace\Account\Account;
 use Woodev\Framework\Marketplace\Capabilities\Capability;
 use Woodev\Framework\Marketplace\Admin\Diagnostics\Logging;
 use Woodev\Framework\Marketplace\Admin\Shared\Detach_Warning_Text;
+use Woodev\Framework\Marketplace\Feed\Feed_Document;
 use Woodev\Framework\Marketplace\Admin\Shared\Link_Notes;
 use Woodev\Framework\Marketplace\Capabilities\Marketplace_Adapter;
 use Woodev\Framework\Marketplace\Catalog\Export_Validator;
@@ -317,6 +318,7 @@ final class Site_Products_Module {
 				'articles'    => $adapter instanceof Sellable_Units ? new Article_Display( $adapter, self::card_store( $plugin, $adapter, $db ) ) : null,
 				'notes'       => $adapter instanceof Link_Notes ? $adapter : null,
 				'detach_warning' => Detach_Warning_Text::own( $adapter ),
+				'has_feed'       => $adapter instanceof Feed_Document,
 			],
 			$runner,
 			$runs
@@ -435,6 +437,7 @@ final class Site_Products_Module {
 				'adapter_id'  => $adapter->id(),
 				'marketplace' => $adapter->settings_descriptor()->marketplace_name(),
 				'detach_warning' => Detach_Warning_Text::own( $adapter ),
+				'has_feed'       => $adapter instanceof Feed_Document,
 			],
 			$importer,
 			null,
@@ -496,7 +499,7 @@ final class Site_Products_Module {
 		$mappings_url = $plugin->get_marketplace_page_url( 'mappings' );
 
 		$released = Capability::has_catalog( $adapter ) && $adapter->card_lifecycle() instanceof Releases_Reset_Imports ? $ledger : null;
-		$detacher = new Link_Detacher( $links, $queue, $ledger, $accounts );
+		$detacher = ( new Link_Detacher( $links, $queue, $ledger, $accounts ) )->with_feed( $adapter, $db, $job_names );
 
 		return new Site_Products_Bulk(
 			new Export_Service( $links, $contexts, new Export_Scheduler( $job_names ), $adapter->export_facts(), new Export_Validator( $adapter->export_rules() ), $released, $detacher ),

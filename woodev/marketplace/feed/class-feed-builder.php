@@ -34,8 +34,8 @@ final class Feed_Builder {
 	 *
 	 * @since 2.1.56
 	 *
-	 * @param Feed_Item_Store $items    Stored snapshots.
-	 * @param Feed_Document   $document Marketplace format.
+	 * @param Feed_Item_Store $items     Stored snapshots.
+	 * @param Feed_Document   $document  Marketplace format.
 	 */
 	public function __construct( Feed_Item_Store $items, Feed_Document $document ) {
 		$this->items    = $items;
@@ -89,17 +89,23 @@ final class Feed_Builder {
 			$complete = false;
 			for ( $page = 1; $page <= self::MAX_PAGES; ++$page ) {
 				foreach ( $rows as $row ) {
-					if ( ++$count > $limits['items'] ) {
-						throw new \LengthException( 'The catalogue exceeds the document item limit.' );
+					$cursor   = (int) $row['id'];
+					if ( '' !== $row['item'] ) {
+						if ( ++$count > $limits['items'] ) {
+							throw new \LengthException( 'The catalogue exceeds the document item limit.' );
+						}
+						$item = json_decode( (string) $row['item'], true, 512, JSON_THROW_ON_ERROR );
+						if ( ! is_array( $item ) ) {
+							throw new \InvalidArgumentException( 'Invalid stored catalogue item.' );
+						}
+						$fragment = 0 === (int) $row['removed_at']
+							? $this->document->feed_item( $item, (string) $row['price'] )
+							: $this->document->feed_closed_item( $item, (string) $row['price'] );
+						if ( '' === $fragment ) {
+							throw new \InvalidArgumentException( 'The catalogue position rendered no content.' );
+						}
+						self::append( $stream, $fragment, $limits['bytes'] );
 					}
-
-					$item = json_decode( $row['item'], true, 512, JSON_THROW_ON_ERROR );
-					if ( ! is_array( $item ) ) {
-						throw new \InvalidArgumentException( 'Invalid stored catalogue item.' );
-					}
-
-					self::append( $stream, $this->document->feed_item( $item, $row['price'] ), $limits['bytes'] );
-					$cursor = (int) $row['id'];
 
 					if ( microtime( true ) >= $deadline ) {
 						break 2;
@@ -121,7 +127,7 @@ final class Feed_Builder {
 			}
 
 			$bytes = ftell( $stream );
-			if ( false === $bytes || ! fflush( $stream ) || ( $complete && 0 === $bytes ) ) {
+			if ( false === $bytes || ! fflush( $stream ) || ( $complete && $count > 0 && 0 === $bytes ) ) {
 				throw new \RuntimeException( 'Cannot finish writing the catalogue file.' );
 			}
 		} finally {
@@ -129,7 +135,16 @@ final class Feed_Builder {
 		}
 
 		if ( $complete ) {
-			if ( ! @rename( $draft, $files->path( 'published' ) ) ) {
+			$published = $files->path( 'published' );
+			if ( 0 === $count ) {
+				// Every closure has settled. Stop serving the dated closures without publishing a blank document.
+				if ( is_file( $draft ) && ! @unlink( $draft ) ) { // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Retry when retiring the draft fails.
+					throw new \RuntimeException( 'Cannot remove the empty catalogue draft.' );
+				}
+				if ( is_file( $published ) && ! @unlink( $published ) ) { // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Failure must keep the existing file and retry.
+					throw new \RuntimeException( 'Cannot retire the completed catalogue file.' );
+				}
+			} elseif ( ! @rename( $draft, $published ) ) {
 				throw new \RuntimeException( 'Cannot publish the completed catalogue file.' );
 			}
 
@@ -138,16 +153,11 @@ final class Feed_Builder {
 		}
 		// phpcs:enable WordPress.WP.AlternativeFunctions, WordPress.PHP.NoSilencedErrors.Discouraged
 
-		$files->write(
-			'build.json',
-			[
-				'due'    => $state['due'],
-				'cursor' => $cursor,
-				'count'  => $count,
-				'bytes'  => $bytes,
-				'error'  => $state['error'] ?? '',
-			]
-		);
+		$state['cursor'] = $cursor;
+		$state['count']  = $count;
+		$state['bytes']  = $bytes;
+		unset( $state['retry'] );
+		$files->write( 'build.json', $state );
 		return false;
 	}
 

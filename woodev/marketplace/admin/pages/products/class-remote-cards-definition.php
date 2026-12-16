@@ -88,10 +88,11 @@ final class Remote_Cards_Definition {
 	 * @param string                                      $marketplace Merchant-facing marketplace name.
 	 * @param bool                                        $importable  Whether the adapter can import cards: only then the table offers «Импортировать» and selects rows.
 	 * @param bool                                        $grouped     Whether the rows are cards over units.
+	 * @param bool                                        $has_feed       Whether unlinking withdraws the listing from a feed.
 	 * @param string                                      $detach_warning The adapter's warning of taking a link off, '' for the framework's. Added in 2.1.44.
 	 * @return array<string,mixed>
 	 */
-	public static function build( array $accounts, string $marketplace, bool $importable = false, bool $grouped = false, string $detach_warning = '' ): array {
+	public static function build( array $accounts, string $marketplace, bool $importable = false, bool $grouped = false, string $detach_warning = '', bool $has_feed = false ): array {
 		$definition = [
 			'context'      => [
 				'label'   => __( 'Аккаунт', 'woodev-plugin-framework' ),
@@ -107,7 +108,7 @@ final class Remote_Cards_Definition {
 				'max_per_page'     => 100,
 				'max_selection'    => $importable ? self::MAX_IMPORT : 1,
 			],
-			'row_actions'  => self::row_actions( $marketplace, $importable, Detach_Warning_Text::text( $detach_warning, $marketplace ) ),
+			'row_actions'  => self::row_actions( $marketplace, $importable, Detach_Warning_Text::table_scope( Detach_Warning_Text::text( $detach_warning, $marketplace ), $has_feed ) ),
 			'bulk_actions' => self::bulk_actions( $marketplace, $importable ),
 			'activity'     => [
 				'refresh_ms'     => 10000,
@@ -429,7 +430,7 @@ final class Remote_Cards_Definition {
 			'interaction'    => 'dialog',
 			'scope'          => 'selection',
 			'capability'     => 'edit_products',
-			'scope_sentence' => mb_substr( __( 'Сайт забудет карточку: товар можно будет выгрузить заново или связать с другой карточкой. Карточка на маркетплейсе не меняется.', 'woodev-plugin-framework' ) . ' ' . $detach_warning, 0, Records_Definition::MAX_STRING_LENGTH ),
+			'scope_sentence' => mb_substr( $detach_warning, 0, Records_Definition::MAX_STRING_LENGTH ),
 			'confirm_label'  => __( 'Отвязать', 'woodev-plugin-framework' ),
 		];
 	}
