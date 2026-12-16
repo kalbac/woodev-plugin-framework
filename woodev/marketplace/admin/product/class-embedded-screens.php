@@ -24,7 +24,6 @@ use Woodev\Framework\Marketplace\Catalog\Export_Validator;
 use Woodev\Framework\Marketplace\Data\Pinned_Offer_Id;
 use Woodev\Framework\Marketplace\Data\Feed_Item_Store;
 use Woodev\Framework\Marketplace\Data\Schema;
-use Woodev\Framework\Marketplace\Feed\Feed_Document;
 use Woodev\Framework\Marketplace\Data\Wpdb_Account_Store;
 use Woodev\Framework\Marketplace\Data\Wpdb_Catalog_Cache;
 use Woodev\Framework\Marketplace\Data\Wpdb_Link_Store;

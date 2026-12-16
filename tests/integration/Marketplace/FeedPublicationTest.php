@@ -39,6 +39,7 @@ use Woodev\Framework\Marketplace\Data\Wpdb_Mapping_Store;
 use Woodev\Framework\Marketplace\Data\Wpdb_Profile_Store;
 use Woodev\Framework\Marketplace\Deletion\Deletion_Module;
 use Woodev\Framework\Marketplace\Feed\Feed_Address;
+use Woodev\Framework\Marketplace\Feed\Feed_Builder;
 use Woodev\Framework\Marketplace\Feed\Feed_Document;
 use Woodev\Framework\Marketplace\Feed\Feed_Export_Gateway;
 use Woodev\Framework\Marketplace\Feed\Feed_Files;
@@ -365,14 +366,14 @@ class FeedPublicationTest extends TestCase {
 		$this->assertTrue( $gateway->feed_removed_listing( $account->id(), '11000' )['tombstone'] );
 
 		wp_update_post( [ 'ID' => $product->get_id(), 'post_status' => 'publish', 'post_title' => 'invalid snapshot' ] );
-		$this->assertSame( 'complete', $this->build( $account ) );
+		$this->assertSame( 'complete', $this->build_without_product_reads( $account, true ) );
 		$this->assertTrue( $gateway->feed_removed_listing( $account->id(), '11000' )['tombstone'] );
 		$table = $this->schema->table_name( 'feed_items', $wpdb->prefix );
 		$this->assertNotEmpty( $wpdb->get_var( $wpdb->prepare( "SELECT return_error FROM {$table} WHERE account_id = %d AND article = 'kept-id'", $account->id() ) ) );
 
 		wp_update_post( [ 'ID' => $product->get_id(), 'post_title' => 'fresh snapshot' ] );
 		do_action( 'woodev_feed_test_feed_daily' );
-		$this->build( $account );
+		$this->assertSame( 'complete', $this->build_without_product_reads( $account, true ) );
 		$this->assertSame( '<catalogue><item price="17.25">fresh snapshot</item></catalogue>', $this->fetch( $account )[1] );
 		$this->assertNull( $gateway->feed_removed_listing( $account->id(), '11000', 'kept-id' ) );
 	}
@@ -381,6 +382,50 @@ class FeedPublicationTest extends TestCase {
 		global $wpdb;
 		$table = $this->schema->table_name( 'feed_items', $wpdb->prefix );
 		return (int) $wpdb->get_var( $wpdb->prepare( "SELECT closed_at FROM {$table} WHERE account_id = %d AND article = %s", $account->id(), $article ) );
+	}
+
+	public function test_removed_snapshots_and_tombstones_ignore_refresh_writes_and_errors(): void {
+		global $wpdb;
+
+		$account = $this->account( 'one' );
+		[ $product, $link_id ] = $this->managed_item( $account, 'withdrawn', '11000' );
+		$category = self::factory()->term->create( [ 'taxonomy' => 'product_cat' ] );
+		wp_set_object_terms( $product->get_id(), $category, 'product_cat' );
+		$this->build( $account );
+		wp_update_post( [ 'ID' => $product->get_id(), 'post_title' => 'invalid snapshot' ] );
+		$this->refresh( $account );
+		$this->assertSame( 'feed_rebuild_failed', $this->links()->last_error( $link_id )['code'] );
+
+		$table = fn( string $name ): string => $this->schema->table_name( $name, $wpdb->prefix );
+		$store = new Feed_Item_Store( $wpdb, $table( 'feed_items' ) );
+		$reader = new Site_Products_Reader( $wpdb, $table( 'links' ), $table( 'sync_state' ), null, $store );
+		$filter = new Site_Products_Filter( $account->id(), '', 0, true );
+		$this->assertSame( [ $product->get_id() ], $reader->page( $filter, 1, 25 )['ids'] );
+
+		$this->accounts->update_settings( $account->id(), static fn( array $settings ): array => [ 'feed_excluded_categories' => [ $category ] ] + $settings );
+		$gateway = $this->adapter->export_gateway();
+		$gateway->feed_categories_changed( $account->id() );
+		$this->build( $account );
+		$this->assertSame( 'category_excluded', $gateway->feed_removed_listing( $account->id(), '11000' )['reason'] );
+		$builds = $gateway->builds;
+
+		foreach ( [ false, true ] as $tombstone ) {
+			if ( $tombstone ) {
+				$gateway->confirm_feed_closure( $account->id(), 'withdrawn', '', $this->closed_at( $account, 'withdrawn' ) + 1 );
+				$this->build( $account );
+			}
+			$this->assertSame( $tombstone, $gateway->feed_removed_listing( $account->id(), '11000' )['tombstone'] );
+			$before = $this->stored_item( $account, $link_id );
+			$store->refresh( $account->id(), (int) $before['id'], $link_id, 'withdrawn', '{"text":"late update"}', '30.00', 'Late refresh failure.' );
+			wp_update_post( [ 'ID' => $product->get_id(), 'post_title' => 'Edited while removed ' . (int) $tombstone ] );
+			$this->refresh( $account );
+
+			$this->assertSame( $before, $this->stored_item( $account, $link_id ) );
+			$this->assertSame( $builds, $gateway->builds );
+			$this->assertSame( [], $store->errors( [ $link_id => 'withdrawn' ] ) );
+			$this->assertSame( [], $reader->page( $filter, 1, 25 )['ids'] );
+			$this->assertSame( [], $this->pending( $account ) );
+		}
 	}
 
 	public function test_settling_a_headerless_file_removes_both_files(): void {
@@ -1144,11 +1189,12 @@ class FeedPublicationTest extends TestCase {
 		return $store->get_status( $id );
 	}
 
-	private function build_without_product_reads( Account $account ): string {
+	private function build_without_product_reads( Account $account, bool $rehydrates = false ): string {
 		$woocommerce = WC();
 		$factory     = $woocommerce->product_factory;
 		$spy         = new class( $factory ) extends \WC_Product_Factory {
 			public int $loads = 0;
+			public int $assembly_loads = 0;
 
 			private \WC_Product_Factory $original;
 
@@ -1158,6 +1204,9 @@ class FeedPublicationTest extends TestCase {
 
 			public function get_product( $product_id = false, $deprecated = [] ) {
 				++$this->loads;
+				if ( in_array( Feed_Builder::class, array_column( debug_backtrace( DEBUG_BACKTRACE_IGNORE_ARGS ), 'class' ), true ) ) {
+					++$this->assembly_loads;
+				}
 				return $this->original->get_product( $product_id, $deprecated );
 			}
 		};
@@ -1169,7 +1218,12 @@ class FeedPublicationTest extends TestCase {
 			$woocommerce->product_factory = $factory;
 		}
 
-		$this->assertSame( 0, $spy->loads, 'Document assembly only reads stored snapshots.' );
+		$this->assertSame( 0, $spy->assembly_loads, 'Document assembly only reads stored snapshots.' );
+		if ( $rehydrates ) {
+			$this->assertGreaterThan( 0, $spy->loads, 'Lifecycle rehydration loads the product before assembly.' );
+		} else {
+			$this->assertSame( 0, $spy->loads );
+		}
 		return $status;
 	}
 

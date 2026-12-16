@@ -198,6 +198,7 @@ final class Feed_Lifecycle {
 							'removed_reason' => '',
 							'closed_at' => 0,
 							'return_error' => '',
+							'refresh_error' => null,
 						];
 					}
 				} catch ( \Throwable $error ) {

@@ -143,7 +143,7 @@ final class Feed_Item_Store {
 			$this->db->prepare(
 				"SELECT feed.id, feed.link_id, feed.article, feed.item, feed.price, feed.refresh_error FROM %i AS feed
 				INNER JOIN %i AS link ON link.link_id = feed.link_id AND link.account_id = feed.account_id
-				WHERE feed.account_id = %d AND feed.id > %d{$filter} ORDER BY feed.id LIMIT %d",
+				WHERE feed.account_id = %d AND feed.id > %d AND feed.removed_at = 0 AND feed.item <> ''{$filter} ORDER BY feed.id LIMIT %d",
 				$args
 			),
 			ARRAY_A
@@ -171,24 +171,27 @@ final class Feed_Item_Store {
 	 * @return void
 	 */
 	public function refresh( int $account_id, int $id, int $link_id, string $article, ?string $item, ?string $price, ?string $error ): void {
-		$columns = [ 'refresh_error' => $error ];
-		if ( null !== $item ) {
-			$columns['item'] = $item;
-		}
-		if ( null !== $price ) {
-			if ( ! self::valid_price( $price ) ) {
-				throw new \InvalidArgumentException( 'A catalogue file item requires a positive decimal price.' );
-			}
-			$columns['price'] = $price;
+		if ( null !== $price && ! self::valid_price( $price ) ) {
+			throw new \InvalidArgumentException( 'A catalogue file item requires a positive decimal price.' );
 		}
 
-		$where = [
-			'account_id'   => $account_id,
-			'id'           => $id,
-			'link_id'      => $link_id,
-			'article_hash' => hash( 'sha256', $article ),
-		];
-		if ( false === $this->db->update( $this->table, $columns, $where ) ) {
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL -- Guard the row inspected by refresh against a concurrent retirement.
+		$result = $this->db->query(
+			$this->db->prepare(
+				"UPDATE %i SET item = COALESCE(NULLIF(%s, ''), item), price = COALESCE(NULLIF(%s, ''), price), refresh_error = NULLIF(%s, '')
+				WHERE account_id = %d AND id = %d AND link_id = %d AND article_hash = %s AND removed_at = 0 AND item <> ''",
+				$this->table,
+				$item ?? '',
+				$price ?? '',
+				$error ?? '',
+				$account_id,
+				$id,
+				$link_id,
+				hash( 'sha256', $article )
+			)
+		);
+		// phpcs:enable WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL
+		if ( false === $result ) {
 			throw new Persistence_Exception( 'Could not refresh the catalogue file item.' );
 		}
 	}
@@ -208,7 +211,7 @@ final class Feed_Item_Store {
 		// phpcs:disable WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL -- The list contains placeholders only.
 		$rows = $this->db->get_results(
 			$this->db->prepare(
-				'SELECT link_id, article, refresh_error FROM %i WHERE refresh_error IS NOT NULL AND link_id IN (' . implode( ', ', array_fill( 0, count( $articles ), '%d' ) ) . ')',
+				"SELECT link_id, article, refresh_error FROM %i WHERE removed_at = 0 AND item <> '' AND refresh_error IS NOT NULL AND link_id IN (" . implode( ', ', array_fill( 0, count( $articles ), '%d' ) ) . ')',
 				array_merge( [ $this->table ], array_keys( $articles ) )
 			),
 			ARRAY_A
@@ -234,7 +237,7 @@ final class Feed_Item_Store {
 	 */
 	public function offer_has_error(): string {
 		return $this->db->prepare(
-			"EXISTS (SELECT 1 FROM %i AS f WHERE f.account_id = l.account_id AND f.link_id = l.link_id AND f.article_hash = SHA2(l.offer_id, 256) AND f.refresh_error IS NOT NULL AND f.refresh_error <> '')",
+			"EXISTS (SELECT 1 FROM %i AS f WHERE f.account_id = l.account_id AND f.link_id = l.link_id AND f.article_hash = SHA2(l.offer_id, 256) AND f.removed_at = 0 AND f.item <> '' AND f.refresh_error IS NOT NULL AND f.refresh_error <> '')",
 			$this->table
 		);
 	}
@@ -454,8 +457,8 @@ final class Feed_Item_Store {
 	 *
 	 * @since 2.1.57
 	 *
-	 * @param array<string,string|null> $row     Observed row, used to fence a concurrent detach.
-	 * @param array<string,int|string>  $changes Changed fields.
+	 * @param array<string,string|null>     $row     Observed row, used to fence a concurrent detach.
+	 * @param array<string,int|string|null> $changes Changed fields.
 	 * @return bool Whether the row still has the observed link.
 	 */
 	public function change( array $row, array $changes ): bool {
