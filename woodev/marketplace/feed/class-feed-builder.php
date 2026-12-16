@@ -227,7 +227,7 @@ final class Feed_Builder {
 	 * Commits a completed candidate previously held under the account build lock.
 	 *
 	 * @internal
-	 * @since 2.1.60
+	 * @since 2.1.61
 	 * @param Feed_Files   $files      Account files.
 	 * @param int          $account_id Account id.
 	 * @param array<mixed> $state      Held checkpoint.

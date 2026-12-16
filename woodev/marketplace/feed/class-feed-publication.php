@@ -365,7 +365,7 @@ final class Feed_Publication {
 	 * Publishes the exact held XML after the caller authorizes confirmation.
 	 *
 	 * @internal
-	 * @since 2.1.60
+	 * @since 2.1.61
 	 * @param int    $account_id   Account id.
 	 * @param string $candidate_id Identity from status().
 	 * @return bool Whether that candidate was released.
@@ -754,7 +754,7 @@ final class Feed_Publication {
 	}
 
 	/**
-	 * Requests the daily build of each enabled account and recovers stranded builds.
+	 * Requests daily builds and recovers stranded builds while preserving held candidates.
 	 *
 	 * @since 2.1.56
 	 *
@@ -772,6 +772,10 @@ final class Feed_Publication {
 				$files->with_build_lock(
 					function () use ( $id, $files ): void {
 						$state = $files->read( 'build.json' );
+						if ( isset( $state['hold'] ) ) {
+							return;
+						}
+
 						$due   = (int) ( $state['due'] ?? 0 );
 						$this->jobs->queue( $id, max( time(), $due ) );
 						if ( $due <= 0 ) {

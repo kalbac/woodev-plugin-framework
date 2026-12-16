@@ -105,6 +105,7 @@ class FeedPublicationTest extends TestCase {
 	private Wpdb_Account_Store $accounts;
 	private \WP_REST_Server $server;
 	private bool $licensed = true;
+	private bool $writes_allowed = true;
 	private array $fixture_links = [];
 	private array $flow_errors = [];
 
@@ -179,7 +180,8 @@ class FeedPublicationTest extends TestCase {
 			function ( string $message ): void {
 				$this->flow_errors[] = $message;
 			},
-			static function (): void {}
+			static function (): void {},
+			fn(): bool => $this->writes_allowed
 		) )->register();
 
 		$wp_rest_server = null;
@@ -331,11 +333,62 @@ class FeedPublicationTest extends TestCase {
 			rmdir( $files->path( 'published.json.tmp' ) );
 		}
 		$this->assertSame( $published, $files->publication() );
+		$staged = $files->read( 'build.json' );
+		$xml = $files->path( 'xml-' . $staged['generation'] );
+		$this->assertFileExists( $xml );
+		do_action( 'woodev_feed_test_feed_daily' );
+		$this->assertSame( $staged, $files->read( 'build.json' ) );
+		$this->assertFileExists( $xml );
+		$this->assertSame( [], $this->pending( $account ) );
 		$this->assertTrue( $gateway->confirm_held_feed( $account->id(), $hold['candidate_id'] ) );
 		$this->assertNull( $gateway->feed_first_served_at( $account->id(), 'offer-1' ) );
 		$this->assertStringContainsString( 'replacement', $this->fetch( $account )[1] );
 		$this->assertIsInt( $gateway->feed_first_served_at( $account->id(), 'offer-1' ) );
 		$this->assertSame( 1, $this->files( $other )->published_active_count() );
+	}
+
+	public function test_daily_preserves_a_held_candidate_and_schedules_other_accounts(): void {
+		$account = $this->account( 'daily-hold' );
+		$other = $this->account( 'daily-normal' );
+		$gateway = $this->adapter->export_gateway();
+		$this->submit( $other, 1, 1 );
+		$this->build( $other );
+		$this->submit( $account, 1, 40 );
+		$this->build( $account );
+		$published = $this->fetch( $account )[1];
+		$this->withdraw_fixture_items( $account, 20 );
+		$this->build( $account );
+		$files = $this->files( $account );
+		$state = $files->read( 'build.json' );
+		$id = $state['hold']['candidate_id'];
+
+		do_action( 'woodev_feed_test_feed_daily' );
+		$this->assertCount( 1, $this->pending( $other ) );
+		$this->assertSame( 'complete', $this->build( $other ) );
+		$this->assertSame( $state, $files->read( 'build.json' ) );
+		$this->assertSame( [], $this->pending( $account ) );
+
+		$this->licensed = false;
+		do_action( 'woodev_feed_test_feed_daily' );
+		$this->assertFalse( $gateway->confirm_held_feed( $account->id(), $id ) );
+		$this->licensed = true;
+		$this->writes_allowed = false;
+		do_action( 'woodev_feed_test_feed_daily' );
+		$this->assertFalse( $gateway->confirm_held_feed( $account->id(), $id ) );
+		$this->writes_allowed = true;
+		$this->assertTrue( $this->accounts->set_part_states_for_credentials( $account->id(), $account->credentials(), [ Part_State::refused( Account_Part::PUBLICATION, 'Fixture access denied' ) ] ) );
+		do_action( 'woodev_feed_test_feed_daily' );
+		$this->assertFalse( $gateway->confirm_held_feed( $account->id(), $id ) );
+		$this->assertTrue( $this->accounts->set_part_states_for_credentials( $account->id(), $account->credentials(), [ Part_State::available( Account_Part::PUBLICATION ) ] ) );
+		$this->accounts->set_enabled( $account->id(), false );
+		do_action( 'woodev_feed_test_feed_daily' );
+		$this->assertFalse( $gateway->confirm_held_feed( $account->id(), $id ) );
+		$this->accounts->set_enabled( $account->id(), true );
+
+		$this->assertSame( $state, $files->read( 'build.json' ) );
+		$this->assertSame( [], $this->pending( $account ) );
+		$this->assertSame( $published, $this->fetch( $account )[1] );
+		$this->assertTrue( $gateway->confirm_held_feed( $account->id(), $id ) );
 	}
 
 	private function withdraw_fixture_items( Account $account, int $first, ?int $last = null ): void {
@@ -2701,6 +2754,46 @@ class FeedPublicationTest extends TestCase {
 		$this->assertTrue( $gateway->confirm_held_feed( $account->id(), $hold['candidate_id'] ) );
 		$this->assertStringContainsString( '<DateEnd>', $this->fetch( $account )[1] );
 		$this->assertSame( 'fixture held', $this->request( $photo )[1] );
+	}
+
+	public function test_assets_dirty_reference_blocks_confirmation_until_refresh_replaces_the_candidate(): void {
+		global $wpdb;
+		add_filter( 'woodev_marketplace_feed_hold_min_removed', static fn(): int => 1 );
+		add_filter( 'woodev_marketplace_feed_hold_removed_fraction', '__return_zero' );
+		$account = $this->account( 'held-dirty-assets' );
+		$source = $this->attachment( 'held-dirty' );
+		$active = new \WC_Product_Simple();
+		$active->set_gallery_image_ids( [ $source ] );
+		$id = $this->manage( $account, $active, 'held-dirty' );
+		$this->refresh( $account );
+		$closed = new \WC_Product_Simple();
+		$this->manage( $account, $closed, 'withdrawn' );
+		$this->refresh( $account );
+		wp_update_post( [ 'ID' => $closed->get_id(), 'post_status' => 'private' ] );
+		$this->build( $account );
+
+		$gateway = $this->adapter->export_gateway();
+		$files = $this->files( $account );
+		$state = $files->read( 'build.json' );
+		$published = $files->publication();
+		$refs = new Feed_References( $wpdb, $this->schema->table_name( 'feed_refs', $wpdb->prefix ), $this->schema->table_name( 'feed_items', $wpdb->prefix ) );
+		file_put_contents( get_attached_file( $source ), 'updated while held' );
+		// Record a durable media event without scheduling a refresh or writing refresh.json.
+		$this->assertSame( [ $account->id() ], $refs->signal( $source ) );
+		$this->assertSame( [], $files->read( 'refresh.json' ) );
+		$this->assertFalse( $gateway->confirm_held_feed( $account->id(), $state['hold']['candidate_id'] ) );
+		$this->assertSame( $state, $files->read( 'build.json' ) );
+		$this->assertSame( $published, $files->publication() );
+
+		do_action( 'woodev_feed_test_feed_refresh', $account->id() );
+		$this->build( $account );
+		$replacement = $gateway->feed_status( $account->id() )['hold'];
+		$this->assertNotSame( $state['hold']['candidate_id'], $replacement['candidate_id'] );
+		$this->assertFalse( $gateway->confirm_held_feed( $account->id(), $state['hold']['candidate_id'] ) );
+		$this->assertTrue( $gateway->confirm_held_feed( $account->id(), $replacement['candidate_id'] ) );
+		$photo = json_decode( $this->stored_item( $account, $id )['item'], true )['urls'][0];
+		$this->assertStringContainsString( $photo, $this->fetch( $account )[1] );
+		$this->assertSame( 'updated while held', $this->request( $photo )[1] );
 	}
 
 	public function test_assets_refresh_own_and_parent_variation_dependencies_and_retain_the_last_good_snapshot(): void {

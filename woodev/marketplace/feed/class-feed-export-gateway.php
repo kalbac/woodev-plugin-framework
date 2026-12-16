@@ -107,7 +107,7 @@ abstract class Feed_Export_Gateway implements Export_Gateway, Receives_Export_Cl
 	 * Releases the held file identified in feed_status() after caller authorization.
 	 *
 	 * @internal
-	 * @since 2.1.60
+	 * @since 2.1.61
 	 * @param int    $account_id   Account id.
 	 * @param string $candidate_id Identity from feed_status().
 	 * @return bool Whether that candidate was released.

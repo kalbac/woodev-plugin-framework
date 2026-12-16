@@ -116,7 +116,7 @@ final class Feed_Files {
 	 * Reads the active count of the actual served file under the build lock.
 	 *
 	 * @internal
-	 * @since 2.1.60
+	 * @since 2.1.61
 	 * @return int|null Null for pre-count publications or when no file has been published.
 	 */
 	public function published_active_count(): ?int {
@@ -133,7 +133,7 @@ final class Feed_Files {
 	 * Records the incoming legacy XML count before its atomic rename.
 	 *
 	 * @internal
-	 * @since 2.1.60
+	 * @since 2.1.61
 	 * @param int $inode        Draft XML inode.
 	 * @param int $active_count Active rows in the draft.
 	 * @return void
@@ -151,7 +151,7 @@ final class Feed_Files {
 	 * Identifies a legacy XML file across its local rename.
 	 *
 	 * @internal
-	 * @since 2.1.60
+	 * @since 2.1.61
 	 * @param string $name Internal XML file name.
 	 * @return int Zero if missing.
 	 */
