@@ -49,6 +49,7 @@ use Woodev\Framework\Marketplace\Deletion\Deletion_Module;
 use Woodev\Framework\Marketplace\Feed\Feed_Address;
 use Woodev\Framework\Marketplace\Feed\Feed_Builder;
 use Woodev\Framework\Marketplace\Feed\Feed_Document;
+use Woodev\Framework\Marketplace\Feed\Feed_Item_Assets;
 use Woodev\Framework\Marketplace\Feed\Feed_Export_Gateway;
 use Woodev\Framework\Marketplace\Feed\Feed_Files;
 use Woodev\Framework\Marketplace\Feed\Feed_Storage;
@@ -92,7 +93,7 @@ class FeedPublicationTest extends TestCase {
 		global $wpdb, $wp_rest_server;
 
 		$this->directory = sys_get_temp_dir() . '/framework-af1-test-' . bin2hex( random_bytes( 8 ) );
-		$this->adapter   = new Fake_File_Adapter();
+		$this->adapter   = 0 === strpos( $this->getName( false ), 'test_assets_' ) ? new Fake_Asset_Adapter() : new Fake_File_Adapter();
 		$this->schema    = new Schema( $this->adapter->id(), true );
 
 		// Make real tables before WP_UnitTestCase starts its transaction.
@@ -1646,7 +1647,8 @@ class FeedPublicationTest extends TestCase {
 		$this->assertCount( 1, $pending );
 		$id = reset( $pending );
 		\ActionScheduler_QueueRunner::instance()->process_action( $id, 'AF2b test' );
-		$this->assertSame( 'complete', \ActionScheduler::store()->get_status( $id ) );
+		$logs = array_map( static fn( $entry ) => $entry->get_message(), \ActionScheduler::logger()->get_logs( $id ) );
+		$this->assertSame( 'complete', \ActionScheduler::store()->get_status( $id ), implode( "\n", $logs ) );
 	}
 
 	public function test_account_deletion_and_explicit_uninstall_remove_only_their_own_files(): void {
@@ -1685,6 +1687,392 @@ class FeedPublicationTest extends TestCase {
 		Uninstaller::run( $wpdb, $base_schema, 'feed-test' );
 		$this->assertDirectoryDoesNotExist( $root );
 		$this->assertNull( $this->storage()->token( $other->id() ) );
+	}
+
+	public function test_assets_refresh_own_and_parent_variation_dependencies_and_retain_the_last_good_snapshot(): void {
+		$account = $this->account( 'asset-refresh' );
+		$shared = $this->attachment( 'shared' );
+		$parent_only = $this->attachment( 'parent-only' );
+		$unrelated = $this->attachment( 'unrelated' );
+		$parent = new \WC_Product_Variable();
+		$parent->set_name( 'Fixture parent' );
+		$parent->set_status( 'publish' );
+		$parent->set_gallery_image_ids( [ $shared, $parent_only ] );
+		$parent->save();
+
+		$own = $this->photo_variation( $parent, [ $shared ] );
+		$fallback = $this->photo_variation( $parent, [] );
+		$removed = $this->photo_variation( $parent, [ $shared ] );
+		$other = $this->photo_variation( $parent, [ $unrelated ] );
+		$ids = [];
+		foreach ( [ $own, $fallback, $removed, $other ] as $index => $product ) {
+			$ids[] = $this->manage( $account, $product, 'photo-' . $index );
+		}
+		$this->refresh( $account );
+		wp_update_post( [ 'ID' => $removed->get_id(), 'post_status' => 'private' ] );
+		$this->assertSame( 'complete', $this->build_without_product_reads( $account ) );
+
+		$gateway = $this->adapter->export_gateway();
+		$gateway->products_built = [];
+		$old = json_decode( $this->stored_item( $account, $ids[0] )['item'], true );
+		$old_fallback = json_decode( $this->stored_item( $account, $ids[1] )['item'], true );
+		$this->assertSame( [ $shared ], $old['attachments'] );
+		$this->assertSame( [ $shared, $parent_only ], $old_fallback['attachments'] );
+		$this->assertSame( $old['urls'][0], $old_fallback['urls'][0] );
+
+		$path = get_attached_file( $shared );
+		$mtime = filemtime( $path );
+		file_put_contents( $path, 'replacement bytes' );
+		touch( $path, $mtime );
+		do_action( 'woodev_marketplace_feed_attachment_changed', $shared );
+		update_post_meta( $shared, '_wp_attachment_metadata', [ 'width' => 999 ] );
+		do_action( 'woodev_marketplace_feed_attachment_changed', $shared );
+		$this->assertCount( 1, $this->pending_refreshes( $account ) );
+		$gateway->refuse_product = $own->get_id();
+		$this->refresh( $account );
+		$this->assertSame( [ $own->get_id(), $fallback->get_id() ], $gateway->products_built );
+		$this->assertSame( $old, json_decode( $this->stored_item( $account, $ids[0] )['item'], true ) );
+		$updated = json_decode( $this->stored_item( $account, $ids[1] )['item'], true );
+		$this->assertNotSame( $old['urls'][0], $updated['urls'][0] );
+		$this->assertSame( 'fixture shared', $this->request( $old['urls'][0] )[1] );
+		$this->assertSame( 'replacement bytes', $this->request( $updated['urls'][0] )[1] );
+		$this->assertSame( 'complete', $this->build_without_product_reads( $account ) );
+
+		$gateway->products_built = [];
+		$gateway->refuse_product = 0;
+		$this->assertInstanceOf( \WP_Post::class, wp_delete_attachment( $shared, true ) );
+		$this->refresh( $account );
+		$this->assertSame( [ $own->get_id(), $fallback->get_id() ], $gateway->products_built );
+		$this->assertSame( [], json_decode( $this->stored_item( $account, $ids[0] )['item'], true )['urls'] );
+		$this->assertSame( [ $updated['urls'][1] ], json_decode( $this->stored_item( $account, $ids[1] )['item'], true )['urls'] );
+		$this->assertStringContainsString( $old['urls'][0], $this->fetch( $account )[1] );
+		$this->assertSame( 'fixture shared', $this->request( $old['urls'][0] )[1] );
+		$this->assertSame( 'complete', $this->build_without_product_reads( $account ) );
+		$this->assertSame( 1, substr_count( $this->fetch( $account )[1], $old['urls'][0] ), 'Only the withdrawn snapshot still prints the old photo.' );
+		$this->assertSame( 'fixture shared', $this->request( $old['urls'][0] )[1], 'A just-retired generation still holds its assets.' );
+		$this->assertFileExists( get_attached_file( $parent_only ) );
+	}
+
+	public function test_assets_revisit_a_source_changed_during_the_first_export_and_skip_a_byte_identical_publication(): void {
+		$account = $this->account( 'asset-race' );
+		$source = $this->attachment( 'race' );
+		$product = new \WC_Product_Simple();
+		$product->set_gallery_image_ids( [ $source ] );
+		$this->adapter->export_gateway()->change_after_stage = $source;
+		$id = $this->manage( $account, $product, 'first-export-race' );
+		$first = json_decode( $this->stored_item( $account, $id )['item'], true );
+		$this->assertSame( 'fixture race', $this->request( $first['urls'][0] )[1] );
+		// Model an auto-admission event already waiting when the raced first snapshot commits.
+		$this->files( $account )->write( 'refresh.json', [ 'pending' => [ 'publish' => [ $product->get_id() => true ] ] ] );
+		$this->refresh( $account );
+		$second = json_decode( $this->stored_item( $account, $id )['item'], true );
+		$this->assertSame( 'raced bytes', $this->request( $second['urls'][0] )[1] );
+		$this->assertNotSame( $first['urls'][0], $second['urls'][0] );
+		$this->assertSame( 'complete', $this->build_without_product_reads( $account ) );
+		$generation = $this->files( $account )->publication();
+
+		update_post_meta( $source, '_wp_attachment_metadata', [ 'width' => 999 ] );
+		$this->refresh( $account );
+		$this->assertSame( [], $this->pending( $account ) );
+		$this->assertSame( $generation, $this->files( $account )->publication() );
+		$this->assertSame( $second, json_decode( $this->stored_item( $account, $id )['item'], true ) );
+	}
+
+	public function test_assets_revisit_a_source_changed_during_restore_without_waiting_for_the_daily_job(): void {
+		$account = $this->account( 'asset-restore-race' );
+		$source = $this->attachment( 'restore-race' );
+		$product = new \WC_Product_Simple();
+		$product->set_gallery_image_ids( [ $source ] );
+		$id = $this->manage( $account, $product, 'restore-race' );
+		$this->refresh( $account );
+		wp_update_post( [ 'ID' => $product->get_id(), 'post_status' => 'private' ] );
+		$this->assertSame( 'complete', $this->build( $account ) );
+		wp_update_post( [ 'ID' => $product->get_id(), 'post_status' => 'publish' ] );
+		as_unschedule_all_actions( 'woodev_feed_test_feed_refresh', [ $account->id() ], 'woodev-feed-test' );
+		$this->files( $account )->write( 'refresh.json', [] );
+
+		$this->adapter->export_gateway()->change_after_stage = $source;
+		$this->assertSame( 'complete', $this->build_without_product_reads( $account, true ) );
+		$this->assertCount( 1, $this->pending_refreshes( $account ) );
+		$restored = json_decode( $this->stored_item( $account, $id )['item'], true );
+		$this->assertSame( 'fixture restore-race', $this->request( $restored['urls'][0] )[1] );
+		$this->refresh( $account );
+		$updated = json_decode( $this->stored_item( $account, $id )['item'], true );
+		$this->assertSame( 'raced bytes', $this->request( $updated['urls'][0] )[1] );
+	}
+
+	public function test_assets_retry_interrupted_staging_with_backoff_and_settle_a_persistent_failure(): void {
+		$account = $this->account( 'asset-storage-retry' );
+		$source = $this->attachment( 'storage-retry' );
+		$product = new \WC_Product_Simple();
+		$product->set_gallery_image_ids( [ $source ] );
+		$id = $this->manage( $account, $product, 'storage-retry' );
+		$this->refresh( $account );
+		$last_good = $this->stored_item( $account, $id )['item'];
+		$files = $this->files( $account );
+		$obstacle = $files->path( 'asset-stage.json.tmp' );
+		mkdir( $obstacle );
+		file_put_contents( get_attached_file( $source ), 'recovered media' );
+		do_action( 'woodev_marketplace_feed_attachment_changed', $source );
+		$this->refresh( $account );
+		$this->assertSame( $last_good, $this->stored_item( $account, $id )['item'] );
+
+		$checkpoint = $files->read( 'refresh.json' );
+		$this->assertSame( 1, $checkpoint['retry_attempt'] );
+		$this->assertGreaterThan( time(), $checkpoint['retry_due'] );
+		rmdir( $obstacle );
+		$checkpoint['retry_due'] = time();
+		$files->write( 'refresh.json', $checkpoint );
+		$this->refresh( $account );
+		$recovered = $this->stored_item( $account, $id )['item'];
+		$this->assertNotSame( $last_good, $recovered );
+		$this->assertSame( 'recovered media', $this->request( json_decode( $recovered, true )['urls'][0] )[1] );
+
+		mkdir( $obstacle );
+		do_action( 'woodev_marketplace_feed_attachment_changed', $source );
+		for ( $attempt = 1; $attempt <= 4; ++$attempt ) {
+			$this->refresh( $account );
+			$this->assertSame( $recovered, $this->stored_item( $account, $id )['item'] );
+			$checkpoint = $files->read( 'refresh.json' );
+			if ( $attempt < 4 ) {
+				$this->assertSame( $attempt, $checkpoint['retry_attempt'] );
+				$checkpoint['retry_due'] = time();
+				$files->write( 'refresh.json', $checkpoint );
+			}
+		}
+		rmdir( $obstacle );
+		$this->assertSame( [], $files->read( 'refresh.json' ) );
+		$this->assertSame( [], $this->pending_refreshes( $account ) );
+	}
+
+	public function test_assets_adopt_only_the_moved_storage_and_remember_it_for_standalone_uninstall(): void {
+		global $wpdb;
+
+		$account = $this->account( 'asset-relocation' );
+		$source = $this->attachment( 'relocation' );
+		$product = new \WC_Product_Simple();
+		$product->set_gallery_image_ids( [ $source ] );
+		$id = $this->manage( $account, $product, 'relocation' );
+		$asset = json_decode( $this->stored_item( $account, $id )['item'], true )['urls'][0];
+		$url = $this->url( $account );
+		$old = dirname( $this->files( $account )->path( 'build.json' ), 2 );
+		$holding = $this->directory . '/archived-storage';
+		$foreign_base = $this->directory . '/foreign';
+		$foreign_root = $foreign_base . '/' . basename( $old );
+		$new_base = $this->directory . '/new-uploads';
+		$moved = $new_base . '/' . basename( $old );
+		mkdir( $foreign_root, 0777, true );
+		touch( $foreign_root . '/storage.lock' );
+		mkdir( $new_base );
+		$this->assertTrue( rename( $old, $holding ) );
+		$filter = static fn(): string => $foreign_base;
+		add_filter( 'woodev_marketplace_feed_directory', $filter );
+		$this->assertSame( 404, $this->request( $asset )[0]->get_status() );
+		$this->assertSame( $old, dirname( $this->files( $account )->path( 'build.json' ), 2 ) );
+		Uninstaller::remember_tables( $this->schema, 'feed-test' );
+		update_option( 'woodev_feed-test_' . Uninstaller::DELETE_DATA_SETTING, 'yes' );
+		try {
+			Uninstaller::run( $wpdb, new Schema( $this->adapter->id() ), 'feed-test' );
+			$this->fail( 'Uninstall must retain the recorded directory when relocation is unproven.' );
+		} catch ( \RuntimeException $error ) {
+			$this->assertStringContainsString( 'recorded catalogue asset directory', $error->getMessage() );
+		}
+		$this->assertDirectoryExists( $foreign_root );
+		remove_filter( 'woodev_marketplace_feed_directory', $filter );
+
+		$this->assertTrue( rename( $holding, $moved ) );
+		$filter = static fn(): string => $new_base;
+		add_filter( 'woodev_marketplace_feed_directory', $filter );
+		$this->assertSame( 'fixture relocation', $this->request( $asset )[1] );
+		$this->assertSame( 200, $this->request( $url )[0]->get_status() );
+		$this->assertSame( $moved, dirname( $this->files( $account )->path( 'build.json' ), 2 ) );
+		remove_filter( 'woodev_marketplace_feed_directory', $filter );
+		Uninstaller::run( $wpdb, new Schema( $this->adapter->id() ), 'feed-test' );
+		$this->assertDirectoryDoesNotExist( $moved );
+		$this->assertDirectoryExists( $foreign_root );
+		$this->assertFileExists( get_attached_file( $source ) );
+	}
+
+	public function test_assets_publish_one_generation_and_collect_only_when_no_snapshot_or_generation_holds_the_file(): void {
+		global $wpdb;
+
+		$account = $this->account( 'asset-generations' );
+		$attachment = $this->attachment( 'generation' );
+		$first = new \WC_Product_Simple();
+		$first->set_gallery_image_ids( [ $attachment ] );
+		$first_id = $this->manage( $account, $first, 'generation-first' );
+		$second = new \WC_Product_Simple();
+		$second->set_gallery_image_ids( [ $attachment ] );
+		$second_id = $this->manage( $account, $second, 'generation-second' );
+		$this->refresh( $account );
+
+		$files = $this->files( $account );
+		$generation = $files->publication()['generation'];
+		$old = json_decode( $this->stored_item( $account, $first_id )['item'], true );
+		$this->assertSame( $old['urls'], json_decode( $this->stored_item( $account, $second_id )['item'], true )['urls'] );
+		$previous_xml = $this->fetch( $account )[1];
+		$request = new \WP_REST_Request( 'GET', substr( $this->url( $account ), strlen( rest_url() ) - 1 ) );
+		$response = $this->server->dispatch( $request );
+		$barrier = fopen( $files->path( 'readers.lock' ), 'c' );
+		try {
+			$this->assertFalse( flock( $barrier, LOCK_EX | LOCK_NB ), 'A dispatched reader pins the generation until streaming finishes.' );
+			ob_start();
+			try {
+				apply_filters( 'rest_pre_serve_request', false, $response, $request, $this->server );
+				$this->assertSame( $previous_xml, ob_get_contents() );
+			} finally {
+				ob_end_clean();
+			}
+			$this->assertTrue( flock( $barrier, LOCK_EX | LOCK_NB ) );
+		} finally {
+			fclose( $barrier );
+		}
+
+		file_put_contents( get_attached_file( $attachment ), 'new generation' );
+		do_action( 'woodev_marketplace_feed_attachment_changed', $attachment );
+		$this->refresh( $account );
+		$this->adapter->pause_next_fragment = true;
+		$this->assertSame( 'complete', $this->build( $account ) );
+		$checkpoint = $files->read( 'build.json' );
+		$this->assertSame( 1, $checkpoint['count'] );
+		$draft = $checkpoint['generation'];
+		$this->assertNotSame( $generation, $draft );
+		$this->assertSame( $previous_xml, $this->fetch( $account )[1] );
+		file_put_contents( $files->path( 'building' ), '<interrupted', FILE_APPEND );
+		$this->adapter->temporary_tail_failure = true;
+		$this->assertSame( 'failed', $this->build( $account ) );
+		$this->assertSame( $previous_xml, $this->fetch( $account )[1] );
+		$this->assertSame( 'fixture generation', $this->request( $old['urls'][0] )[1] );
+
+		$this->adapter->temporary_tail_failure = false;
+		$this->advance_backoff( $account );
+		mkdir( $files->path( 'published.json.tmp' ) ); // Fail the pointer write after completing the draft and manifest.
+		$this->assertSame( 'failed', $this->build( $account ) );
+		$this->assertSame( $generation, $files->publication()['generation'] );
+		$this->assertSame( $previous_xml, $this->fetch( $account )[1] );
+		$this->assertSame( 'fixture generation', $this->request( $old['urls'][0] )[1] );
+
+		rmdir( $files->path( 'published.json.tmp' ) );
+		$this->advance_backoff( $account );
+		$this->assertSame( 'complete', $this->build_without_product_reads( $account ) );
+		$this->assertSame( $draft, $files->publication()['generation'] );
+		$this->assertStringNotContainsString( '<interrupted', $this->fetch( $account )[1] );
+		$this->assertStringNotContainsString( $old['urls'][0], $this->fetch( $account )[1] );
+		$this->assertSame( 'fixture generation', $this->request( $old['urls'][0] )[1] );
+
+		$table = $this->schema->table_name( 'feed_refs', $wpdb->prefix );
+		$wpdb->update( $table, [ 'stamp' => 0 ], [ 'account_id' => $account->id(), 'kind' => 'file', 'ref' => $old['assets'][0] ] );
+		do_action( 'woodev_feed_test_feed_daily' );
+		$this->assertSame( 'complete', $this->build( $account ) );
+		$this->assertSame( 200, $this->request( $old['urls'][0] )[0]->get_status(), 'An expired stage reservation cannot release a retired generation.' );
+
+		$wpdb->query( $wpdb->prepare( "UPDATE %i SET stamp = 0 WHERE account_id = %d AND kind = 'generation' AND ref <> %s", $table, $account->id(), $files->publication()['generation'] ) );
+		do_action( 'woodev_feed_test_feed_daily' );
+		$this->assertSame( 'complete', $this->build( $account ) );
+		$this->assertSame( 404, $this->request( $old['urls'][0] )[0]->get_status() );
+		$this->assertFileExists( get_attached_file( $attachment ) );
+	}
+
+	public function test_assets_explicit_erase_retries_after_revocation_and_uninstall_preserves_other_files(): void {
+		global $wpdb;
+		$account = $this->account( 'asset-erase' );
+		$other = $this->account( 'asset-keep' );
+		$attachment = $this->attachment( 'erase' );
+		$asset_urls = [];
+		foreach ( [ $account, $other ] as $seller ) {
+			$product = new \WC_Product_Simple();
+			$product->set_gallery_image_ids( [ $attachment ] );
+			$id = $this->manage( $seller, $product, 'erase-' . $seller->id() );
+			$asset_urls[] = json_decode( $this->stored_item( $seller, $id )['item'], true )['urls'][0];
+		}
+
+		$this->assertNotSame( $asset_urls[0], $asset_urls[1] );
+		$url = $this->url( $account );
+		$this->accounts->set_enabled( $account->id(), false );
+		$this->assertSame( 200, $this->request( $url )[0]->get_status() );
+		$this->assertSame( 'fixture erase', $this->request( $asset_urls[0] )[1] );
+		$path = $this->files( $account )->path( 'readers.lock' );
+		unlink( $path );
+		mkdir( $path );
+		$plugin = $this->createMock( Marketplace_Plugin::class );
+		$plugin->method( 'get_id' )->willReturn( 'feed-test' );
+		$plugin->method( 'get_marketplace_adapter' )->willReturn( $this->adapter );
+		$job = Deletion_Module::build( $plugin, $this->accounts, $wpdb )['job'];
+		$probe = as_schedule_single_action( time(), 'woodev_feed_test_erase_probe', [ $account->id() ], 'woodev-feed-test' );
+		$seen = [];
+		$observe = function ( int $action_id ) use ( $probe, $url, $asset_urls, &$seen ): void {
+			if ( $probe === $action_id ) {
+				$seen = [ $this->request( $url )[0]->get_status(), $this->request( $asset_urls[0] )[1] ];
+			}
+		};
+		add_action( 'action_scheduler_canceled_action', $observe );
+		try {
+			$job->run( $account->id() );
+		} finally {
+			remove_action( 'action_scheduler_canceled_action', $observe );
+		}
+		$this->assertSame( [ 404, 'fixture erase' ], $seen, 'Revocation precedes even queue cleanup, while media is readable.' );
+		$this->assertNotNull( $this->accounts->get( $account->id() ), 'A failed reader barrier leaves account erasure retryable.' );
+		$this->assertFileExists( dirname( $path ) . '/asset-' . basename( $asset_urls[0] ) );
+
+		rmdir( $path );
+		$job->run( $account->id() );
+		$this->assertNull( $this->accounts->get( $account->id() ) );
+		$this->assertDirectoryDoesNotExist( dirname( $path ) );
+		$this->assertSame( 404, $this->request( $asset_urls[0] )[0]->get_status() );
+		$this->assertSame( 'fixture erase', $this->request( $asset_urls[1] )[1] );
+
+		$original = get_attached_file( $attachment );
+		$foreign  = $this->directory . '/another-plugin.png';
+		file_put_contents( $foreign, 'unrelated file' );
+		Uninstaller::remember_tables( $this->schema, 'feed-test' );
+		$base_schema = new Schema( $this->adapter->id() );
+		Uninstaller::run( $wpdb, $base_schema, 'feed-test' );
+		$this->assertSame( 200, $this->request( $asset_urls[1] )[0]->get_status() );
+		$other_path = dirname( $this->files( $other )->path( 'readers.lock' ) );
+		add_filter( 'woodev_marketplace_feed_directory', fn(): string => $this->directory . '/moved-uploads' );
+		update_option( 'woodev_feed-test_' . Uninstaller::DELETE_DATA_SETTING, 'yes' );
+		$reader_lock = $other_path . '/readers.lock';
+		unlink( $reader_lock );
+		mkdir( $reader_lock );
+		try {
+			Uninstaller::run( $wpdb, $base_schema, 'feed-test' );
+			$this->fail( 'The broken reader lock should leave uninstall retryable.' );
+		} catch ( \RuntimeException $error ) {
+			$this->assertStringContainsString( 'lock', $error->getMessage() );
+		}
+		$this->assertSame( 'fixture erase', $this->request( $asset_urls[1] )[1] );
+		$this->assertFileExists( $other_path . '/asset-' . basename( $asset_urls[1] ) );
+		rmdir( $reader_lock );
+		Uninstaller::run( $wpdb, $base_schema, 'feed-test' );
+		$this->assertDirectoryDoesNotExist( $other_path );
+		$this->assertSame( 404, $this->request( $asset_urls[1] )[0]->get_status() );
+		$this->assertFileExists( $original );
+		$this->assertFileExists( $foreign );
+	}
+
+	private function attachment( string $name ): int {
+		wp_mkdir_p( $this->directory );
+		$path = $this->directory . '/' . $name . '.png';
+		file_put_contents( $path, 'fixture ' . $name );
+		$id = wp_insert_attachment( [ 'post_title' => $name, 'post_mime_type' => 'image/png' ], $path );
+		$this->assertGreaterThan( 0, $id );
+		return $id;
+	}
+
+	private function photo_variation( \WC_Product_Variable $parent, array $gallery ): \WC_Product_Variation {
+		$variation = new \WC_Product_Variation();
+		$variation->set_parent_id( $parent->get_id() );
+		$variation->set_status( 'publish' );
+		$variation->set_regular_price( '17.25' );
+		if ( version_compare( WC_VERSION, '11.3.0', '>=' ) ) {
+			$variation->set_gallery_image_ids( $gallery );
+		}
+		$variation->save();
+		if ( version_compare( WC_VERSION, '11.3.0', '<' ) ) {
+			update_post_meta( $variation->get_id(), '_fixture_variation_gallery', $gallery );
+		}
+		return $variation;
 	}
 
 	public function test_ten_thousand_products_are_assembled_in_bounded_memory(): void {
@@ -1884,7 +2272,7 @@ class FeedPublicationTest extends TestCase {
 	}
 }
 
-final class Fake_File_Adapter extends Fake_Marketplace_Adapter implements Feed_Document, Detach_Warning, Product_Tab_Facts, Catalog_Value_Settings, Account_Catalog_Settings {
+class Fake_File_Adapter extends Fake_Marketplace_Adapter implements Feed_Document, Detach_Warning, Product_Tab_Facts, Catalog_Value_Settings, Account_Catalog_Settings {
 
 	public int $limit = 50_000;
 	public int $byte_limit = 500_000_000;
@@ -1894,7 +2282,7 @@ final class Fake_File_Adapter extends Fake_Marketplace_Adapter implements Feed_D
 	public bool $validate_selling_price = false;
 	public ?Catalog_Schema $catalog_override = null;
 
-	public function __construct() {
+	public function __construct( ?Feed_Export_Gateway $gateway = null ) {
 		parent::__construct(
 			null,
 			[
@@ -1910,7 +2298,7 @@ final class Fake_File_Adapter extends Fake_Marketplace_Adapter implements Feed_D
 						return $this->adapter->validate_selling_price ? ( new Selling_Price_Rule() )->check( $product, $mapping, $profile, $context, $report ) : $report;
 					}
 				} ],
-				'export_gateway' => new Fake_File_Gateway(),
+				'export_gateway' => $gateway ?? new Fake_File_Gateway(),
 				'export_facts'   => new class() extends Fake_Export_Facts implements Listing_Text_Settings {
 					public function listing_text_settings( Account $account ): array {
 						$text = Catalog_Value_Fields::account_value( $account, Fake_File_Adapter::listing_text_field() );
@@ -1999,7 +2387,7 @@ final class Fake_File_Adapter extends Fake_Marketplace_Adapter implements Feed_D
 	}
 }
 
-final class Fake_File_Gateway extends Feed_Export_Gateway {
+class Fake_File_Gateway extends Feed_Export_Gateway {
 	public int $builds = 0;
 	public string $fallback_price = '17.25';
 	public bool $capture_catalog = false;
@@ -2021,5 +2409,82 @@ final class Fake_File_Gateway extends Feed_Export_Gateway {
 			'item'  => $item,
 			'price' => 'invalid price' === $name ? '' : $this->fallback_price,
 		];
+	}
+}
+
+final class Fake_Asset_Adapter extends Fake_File_Adapter implements Feed_Item_Assets {
+	public bool $pause_next_fragment = false;
+
+	public function __construct() {
+		parent::__construct( new Fake_Asset_Gateway() );
+	}
+
+	public function feed_item_assets( array $item ): array {
+		return [ 'attachment_ids' => $item['attachments'], 'asset_ids' => $item['assets'] ];
+	}
+
+	public function feed_item( array $item, string $price ): string {
+		if ( $this->pause_next_fragment ) {
+			$this->pause_next_fragment = false;
+			usleep( 4_050_000 ); // Cross the builder's four-second step budget after writing the first item.
+		}
+		return parent::feed_item( $item, $price ) . $this->photos( $item );
+	}
+
+	public function feed_closed_item( array $item, string $price ): string {
+		return parent::feed_closed_item( $item, $price ) . $this->photos( $item );
+	}
+
+	private function photos( array $item ): string {
+		return implode( '', array_map( static fn( string $url ): string => '<Image>' . htmlspecialchars( $url, ENT_XML1 ) . '</Image>', $item['urls'] ) );
+	}
+}
+
+final class Fake_Asset_Gateway extends Fake_File_Gateway {
+	public array $products_built = [];
+	public int $refuse_product = 0;
+	public int $change_after_stage = 0;
+
+	protected function build_feed_item( Link_Record $link, \WC_Product $product, Mapping $mapping, array $overrides, Profile $profile, Validation_Context $context ): array {
+		$this->products_built[] = $product->get_id();
+		if ( $this->refuse_product === $product->get_id() ) {
+			throw new \InvalidArgumentException( 'Cannot rebuild fixture media.' );
+		}
+
+		$result = parent::build_feed_item( $link, $product, $mapping, $overrides, $profile, $context );
+		$ids = $product->get_gallery_image_ids();
+		if ( $product->is_type( 'variation' ) ) {
+			if ( version_compare( WC_VERSION, '11.3.0', '<' ) ) {
+				$ids = (array) get_post_meta( $product->get_id(), '_fixture_variation_gallery', true );
+			}
+			$ids = [] === $ids ? wc_get_product( $product->get_parent_id() )->get_gallery_image_ids() : $ids;
+		}
+
+		$assets = [];
+		$urls   = [];
+		foreach ( $ids as $id ) {
+			$source = get_attached_file( $id );
+			if ( ! $source || ! is_file( $source ) ) {
+				continue;
+			}
+			$asset = $this->feed_assets()->stage(
+				'png',
+				static function ( string $target ) use ( $source ): void {
+					if ( ! copy( $source, $target ) ) {
+						throw new \RuntimeException( 'Cannot copy fixture media.' );
+					}
+				}
+			);
+			$assets[] = $asset->id();
+			$urls[] = $asset->url();
+			if ( $this->change_after_stage === $id ) {
+				$this->change_after_stage = 0;
+				file_put_contents( $source, 'raced bytes' );
+				do_action( 'woodev_marketplace_feed_attachment_changed', $id );
+			}
+		}
+
+		$result['item'] += [ 'attachments' => $ids, 'assets' => $assets, 'urls' => $urls ];
+		return $result;
 	}
 }

@@ -18,6 +18,9 @@ final class Feed_Files {
 
 	private const FETCH_LIMIT = 25;
 
+	/** @var array<string,true> Account locks already held by this request. */
+	private static array $building = [];
+
 	private string $root;
 
 	private string $directory;
@@ -50,7 +53,20 @@ final class Feed_Files {
 	 * @return T|null Null when this account was removed while waiting.
 	 */
 	public function with_build_lock( callable $work ) {
-		return $this->with_account_lock( 'build.lock', $work );
+		if ( isset( self::$building[ $this->directory ] ) ) {
+			return $work();
+		}
+		return $this->with_account_lock(
+			'build.lock',
+			function () use ( $work ) {
+				self::$building[ $this->directory ] = true;
+				try {
+					return $work();
+				} finally {
+					unset( self::$building[ $this->directory ] );
+				}
+			}
+		);
 	}
 
 	/**
@@ -66,6 +82,68 @@ final class Feed_Files {
 	}
 
 	/**
+	 * Reads the single commit point for asset-bearing XML and its manifest.
+	 *
+	 * @internal
+	 * @since 2.1.59
+	 * @return array{generation?:string,retired?:bool}
+	 */
+	public function publication(): array {
+		$pointer = $this->read( 'published.json' );
+		if ( [] !== $pointer && ( ! is_string( $pointer['generation'] ?? null ) || ! preg_match( '/^[a-f0-9]{32}$/D', $pointer['generation'] ) ) ) {
+			throw new \RuntimeException( 'Invalid catalogue generation pointer.' );
+		}
+		return $pointer;
+	}
+
+	/**
+	 * Resolves the served XML, including the legacy file before the first tracked publication.
+	 *
+	 * @internal
+	 * @since 2.1.59
+	 * @return string|null
+	 */
+	public function published_path(): ?string {
+		$pointer = $this->publication();
+		if ( ! isset( $pointer['generation'] ) ) {
+			return $this->path( 'published' );
+		}
+		return ! empty( $pointer['retired'] ) ? null : $this->path( 'xml-' . $pointer['generation'] );
+	}
+
+	/**
+	 * Pins the account while HTTP streams an open file. The caller closes the lock handle after streaming.
+	 *
+	 * @internal
+	 * @since 2.1.59
+	 * @return resource|null
+	 */
+	public function pin_reader() {
+		if ( ! is_dir( $this->directory ) || ! ( $this->active )() ) {
+			return null;
+		}
+		$pin = self::open_lock( $this->directory, 'readers.lock', LOCK_SH, false );
+		if ( null !== $pin && ! ( $this->active )() ) {
+			fclose( $pin ); // phpcs:ignore WordPress.WP.AlternativeFunctions -- Release the reader barrier.
+			return null;
+		}
+		return $pin;
+	}
+
+	/**
+	 * Waits for readers before switching or collecting a generation under the build lock.
+	 *
+	 * @internal
+	 * @since 2.1.59
+	 * @template T
+	 * @param callable():T $work Work to run.
+	 * @return T|null
+	 */
+	public function without_readers( callable $work ) {
+		return self::locked( $this->directory, 'readers.lock', LOCK_EX, $work, false );
+	}
+
+	/**
 	 * Returns the last build time, current error and the most recent fetches.
 	 *
 	 * @since 2.1.56
@@ -73,11 +151,11 @@ final class Feed_Files {
 	 * @return array{built_at:int,error:string,fetches:array<int,array<string,mixed>>}
 	 */
 	public function status(): array {
-		$published = $this->path( 'published' );
-		clearstatcache( true, $published );
+		$published = $this->published_path();
+		clearstatcache();
 
 		return [
-			'built_at' => is_file( $published ) ? (int) filemtime( $published ) : 0,
+			'built_at' => null !== $published && is_file( $published ) ? (int) filemtime( $published ) : 0,
 			'error'    => (string) ( $this->read( 'build.json' )['error'] ?? '' ),
 			'fetches'  => $this->read( 'fetches.json' ),
 		];
@@ -201,7 +279,23 @@ final class Feed_Files {
 	 * @return T|null
 	 */
 	public static function locked( string $directory, string $name, int $mode, callable $work, bool $create = true ) {
-		// phpcs:disable WordPress.WP.AlternativeFunctions, WordPress.PHP.NoSilencedErrors.Discouraged -- Locks require local streams. Errors are handled explicitly.
+		$lock = self::open_lock( $directory, $name, $mode, $create );
+		if ( null === $lock ) {
+			return null;
+		}
+		try {
+			if ( 'storage.lock' === $name ) {
+				self::protect_root( $directory );
+			}
+			return $work();
+		} finally {
+			fclose( $lock ); // phpcs:ignore WordPress.WP.AlternativeFunctions -- Release the local file lock.
+		}
+	}
+
+	/** @return resource|null */
+	private static function open_lock( string $directory, string $name, int $mode, bool $create ) {
+		// phpcs:disable WordPress.WP.AlternativeFunctions, WordPress.PHP.NoSilencedErrors.Discouraged -- Local filesystem locks require streams.
 		if ( ! $create && ! is_dir( $directory ) ) {
 			return null;
 		}
@@ -211,24 +305,23 @@ final class Feed_Files {
 		}
 
 		$path = $directory . '/' . $name;
+		if ( is_link( $path ) ) {
+			throw new \RuntimeException( 'Invalid catalogue lock path.' );
+		}
 		$lock = @fopen( $path, 'c' );
 		if ( false === $lock ) {
+			if ( ! $create && ! is_dir( $directory ) ) {
+				return null;
+			}
 			throw new \RuntimeException( 'Cannot open the catalogue file lock.' );
 		}
 
-		try {
-			self::share_with_group( $path );
-			if ( ! flock( $lock, $mode ) ) {
-				throw new \RuntimeException( 'Cannot lock the catalogue file.' );
-			}
-
-			if ( 'storage.lock' === $name ) {
-				self::protect_root( $directory );
-			}
-			return $work();
-		} finally {
+		self::share_with_group( $path );
+		if ( ! flock( $lock, $mode ) ) {
 			fclose( $lock );
+			throw new \RuntimeException( 'Cannot lock the catalogue file.' );
 		}
+		return $lock;
 		// phpcs:enable WordPress.WP.AlternativeFunctions, WordPress.PHP.NoSilencedErrors.Discouraged
 	}
 

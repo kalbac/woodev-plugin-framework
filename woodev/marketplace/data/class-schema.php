@@ -69,11 +69,11 @@ final class Schema {
 	public const REVISION = 11;
 
 	/**
-	 * Optional feed schema: 1 installed the table, 2 adds the listing lifecycle and 3 adds refresh errors.
+	 * Optional feed schema: 1 installed the table, 2 adds the listing lifecycle 3 adds refresh errors and 4 adds asset references.
 	 *
 	 * @since 2.1.57
 	 */
-	public const FEED_REVISION = 3;
+	public const FEED_REVISION = 4;
 
 	/**
 	 * The columns that a table of an earlier revision lacks and a revision above added, by table name without any prefix. {@see Lifecycle}
@@ -219,7 +219,7 @@ final class Schema {
 	 * @return string[] e.g. `accounts`.
 	 */
 	public function table_keys(): array {
-		return $this->file_publication ? array_merge( self::TABLES, [ 'feed_items' ] ) : self::TABLES;
+		return $this->file_publication ? array_merge( self::TABLES, [ 'feed_items', 'feed_refs' ] ) : self::TABLES;
 	}
 
 	/**
@@ -259,7 +259,7 @@ final class Schema {
 		}
 
 		if ( $this->file_publication ) {
-			$columns[ $this->table_name( 'feed_items', $prefix ) ] = [ 'removed_at', 'removed_reason', 'listing_id', 'closed_at', 'return_error', 'refresh_error' ];
+			$columns[ $this->table_name( 'feed_items', $prefix ) ] = [ 'removed_at', 'removed_reason', 'listing_id', 'closed_at', 'return_error', 'refresh_error', 'asset_revision' ];
 		}
 
 		return $columns;
@@ -289,7 +289,7 @@ final class Schema {
 	}
 
 	/**
-	 * Checks both full-column indexes added for the optional feed lifecycle.
+	 * Checks the required full-column indexes on stored feed items.
 	 *
 	 * @since 2.1.57
 	 *
@@ -299,7 +299,7 @@ final class Schema {
 	 */
 	public static function has_feed_indexes( \wpdb $db, string $table ): bool {
 		$rows = $db->get_results(
-			$db->prepare( "SHOW INDEX FROM %i WHERE Key_name IN ('account_listing', 'feed_link')", $table ),
+			$db->prepare( "SHOW INDEX FROM %i WHERE Key_name IN ('account_listing', 'feed_link', 'asset_revision')", $table ),
 			'ARRAY_A'
 		);
 		$columns = [];
@@ -314,7 +314,11 @@ final class Schema {
 			1 => 'account_id',
 			2 => 'listing_id',
 		] == ( $columns['account_listing'] ?? [] )
-			&& [ 1 => 'link_id' ] === ( $columns['feed_link'] ?? [] );
+			&& [ 1 => 'link_id' ] === ( $columns['feed_link'] ?? [] )
+			&& [
+				1 => 'account_id',
+				2 => 'asset_revision',
+			] === ( $columns['asset_revision'] ?? [] );
 	}
 
 	/**
@@ -381,11 +385,33 @@ final class Schema {
 			closed_at bigint(20) NOT NULL DEFAULT 0,
 			return_error text NULL,
 			refresh_error text NULL,
+			asset_revision varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL DEFAULT '',
 			PRIMARY KEY  (id),
 			UNIQUE KEY account_article (account_id,article_hash),
 			KEY account_cursor (account_id,id),
 			KEY account_listing (account_id,listing_id),
-			KEY feed_link (link_id)
+			KEY feed_link (link_id),
+			KEY asset_revision (account_id,asset_revision)
+		) {$charset};";
+	}
+
+	/**
+	 * Stores account-local file and generation references and the attachment reverse index.
+	 *
+	 * @param string $table   Full table name.
+	 * @param string $charset Charset clause.
+	 * @return string
+	 */
+	private function feed_refs( string $table, string $charset ): string {
+		return "CREATE TABLE {$table} (
+			account_id bigint(20) unsigned NOT NULL,
+			kind varchar(12) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
+			owner varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
+			ref varchar(80) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
+			stamp bigint(20) unsigned NOT NULL,
+			PRIMARY KEY  (account_id,kind,owner,ref),
+			KEY reverse_ref (kind,ref,account_id,owner),
+			KEY expiry (account_id,kind,stamp)
 		) {$charset};";
 	}
 

@@ -26,6 +26,7 @@ use Woodev\Framework\Marketplace\Diagnostics\Api_Error_Ring;
 use Woodev\Framework\Marketplace\Flows\Code_Required_Accounts;
 use Woodev\Framework\Marketplace\Governor\Wpdb_Throttle_Store;
 use Woodev\Framework\Marketplace\Feed\Feed_Document;
+use Woodev\Framework\Marketplace\Feed\Feed_References;
 use Woodev\Framework\Marketplace\Feed\Feed_Storage;
 use Woodev\Framework\Marketplace\Jobs\Account_Pause;
 use Woodev\Framework\Marketplace\Jobs\Job_Gate;
@@ -141,11 +142,19 @@ final class Deletion_Module {
 		if ( $adapter instanceof Feed_Document ) {
 			$feed_store          = new Feed_Item_Store( $db, $schema->table_name( 'feed_items', $db->prefix ) );
 			$feed_storage        = new Feed_Storage( $db, $options );
-			$steps['feed_items'] = [ $feed_store, 'delete_account' ];
+			$steps = [
+				'feed_revoke' => static function ( int $account_id ) use ( $feed_storage ): int {
+					$feed_storage->revoke_account( $account_id );
+					return 0;
+				},
+			] + $steps;
 			$steps['feed_files'] = static function ( int $account_id ) use ( $feed_storage ): int {
 				$feed_storage->remove_account( $account_id );
 				return 0;
 			};
+			$steps['feed_items'] = [ $feed_store, 'delete_account' ];
+			$refs = new Feed_References( $db, $schema->table_name( 'feed_refs', $db->prefix ), $schema->table_name( 'feed_items', $db->prefix ) );
+			$steps['feed_refs'] = [ $refs, 'erase' ];
 		}
 
 		$has_push = $adapter->supports( Capability::PUSH_NOTIFICATIONS );

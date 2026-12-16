@@ -55,29 +55,39 @@ final class Feed_Publication {
 	/** @var callable */
 	private $log_error;
 
+	private ?Feed_References $refs;
+
+	private ?Feed_Item_Assets $asset_document;
+
+	private Feed_Document $document;
+
 	/**
 	 * Creates the publication service for an opted-in adapter.
 	 *
 	 * @since 2.1.56
 	 *
-	 * @param string             $adapter_id Marketplace adapter id.
-	 * @param Job_Names          $names      Plugin's job names.
-	 * @param Wpdb_Account_Store $accounts   Plugin's accounts.
-	 * @param Job_Gate           $gate       Account and licence gate.
-	 * @param Feed_Item_Store    $items      Item store.
-	 * @param Feed_Storage       $storage    Site and account storage.
-	 * @param Feed_Document      $document   Document format.
-	 * @param Wpdb_Link_Store    $links      Offer links.
-	 * @param Feed_Lifecycle     $lifecycle  Shop eligibility.
-	 * @param callable           $log_error Plugin error logger.
+	 * @param string               $adapter_id Marketplace adapter id.
+	 * @param Job_Names            $names      Plugin's job names.
+	 * @param Wpdb_Account_Store   $accounts   Plugin's accounts.
+	 * @param Job_Gate             $gate       Account and licence gate.
+	 * @param Feed_Item_Store      $items      Item store.
+	 * @param Feed_Storage         $storage    Site and account storage.
+	 * @param Feed_Document        $document   Document format.
+	 * @param Wpdb_Link_Store      $links      Offer links.
+	 * @param Feed_Lifecycle       $lifecycle  Shop eligibility.
+	 * @param callable             $log_error Plugin error logger.
+	 * @param Feed_References|null $refs   Optional asset index.
 	 */
-	public function __construct( string $adapter_id, Job_Names $names, Wpdb_Account_Store $accounts, Job_Gate $gate, Feed_Item_Store $items, Feed_Storage $storage, Feed_Document $document, Wpdb_Link_Store $links, Feed_Lifecycle $lifecycle, callable $log_error ) {
+	public function __construct( string $adapter_id, Job_Names $names, Wpdb_Account_Store $accounts, Job_Gate $gate, Feed_Item_Store $items, Feed_Storage $storage, Feed_Document $document, Wpdb_Link_Store $links, Feed_Lifecycle $lifecycle, callable $log_error, ?Feed_References $refs = null ) {
 		$this->adapter_id = $adapter_id;
 		$this->storage    = $storage;
 		$this->accounts   = $accounts;
 		$this->gate       = $gate;
 		$this->items      = $items;
-		$this->builder    = new Feed_Builder( $items, $document );
+		$this->refs       = $refs;
+		$this->asset_document = $document instanceof Feed_Item_Assets ? $document : null;
+		$this->document = $document;
+		$this->builder    = new Feed_Builder( $items, $document, $refs );
 		$this->lifecycle  = $lifecycle;
 		$this->jobs       = new Feed_Jobs( $names );
 		$this->address    = new Feed_Address( $names->group(), $storage, $accounts, $document, $log_error );
@@ -345,6 +355,140 @@ final class Feed_Publication {
 	}
 
 	/**
+	 * Returns the scoped staging API for an in-progress item build.
+	 *
+	 * @internal
+	 * @since 2.1.59
+	 * @param int $account_id Current item account.
+	 * @return Feed_Asset_Store
+	 */
+	public function assets( int $account_id ): Feed_Asset_Store {
+		$may_stage = function () use ( $account_id ): bool {
+			$account = $this->accounts->get( $account_id );
+			return null !== $account && $this->adapter_id === $account->adapter_id() && $account->is_enabled();
+		};
+		if ( null === $this->refs || ! $may_stage() ) {
+			throw new \LogicException( 'Cannot stage assets outside an enabled asset-bearing catalogue account.' );
+		}
+
+		$files = $this->storage->files( $account_id, true, true );
+		$token = $this->storage->token( $account_id );
+		if ( null === $files || null === $token ) {
+			throw new \RuntimeException( 'Catalogue storage was retired before asset staging.' );
+		}
+		return new Feed_Asset_Store(
+			$files,
+			$this->refs,
+			$account_id,
+			fn( string $asset ): string => $this->address->asset_url( $account_id, $token, $asset ),
+			$may_stage
+		);
+	}
+
+	/**
+	 * Identifies the optional asset contract.
+	 *
+	 * @internal
+	 * @since 2.1.59
+	 * @return bool
+	 */
+	public function tracks_assets(): bool {
+		return null !== $this->refs;
+	}
+
+	/**
+	 * Captures the time before an adapter reads its attachment sources.
+	 *
+	 * @internal
+	 * @since 2.1.59
+	 * @return int|null
+	 */
+	public function asset_observation(): ?int {
+		return null === $this->refs ? null : $this->refs->observation();
+	}
+
+	/**
+	 * Prepares matching references under the same account lock as the snapshot write.
+	 *
+	 * @internal
+	 * @since 2.1.59
+	 * @param int                 $account_id Current item account.
+	 * @param array<string,mixed> $row       Built item envelope.
+	 * @return string|null Asset reference revision to store with the item.
+	 */
+	public function prepare_asset_snapshot( int $account_id, array $row ): ?string {
+		if ( null === $this->refs || null === $this->asset_document ) {
+			return null;
+		}
+
+		$files = $this->storage->files( $account_id );
+		if ( null === $files ) {
+			throw new \RuntimeException( 'Catalogue storage was retired before snapshot commit.' );
+		}
+
+		$deps = $this->asset_document->feed_item_assets( $row['item'] );
+		if ( ! is_array( $deps['attachment_ids'] ?? null ) || ! is_array( $deps['asset_ids'] ?? null ) ) {
+			throw new \InvalidArgumentException( 'Invalid catalogue asset dependencies.' );
+		}
+
+		foreach ( $deps['attachment_ids'] as $attachment ) {
+			if ( ! is_int( $attachment ) || $attachment <= 0 ) {
+				throw new \InvalidArgumentException( 'Invalid catalogue attachment id.' );
+			}
+		}
+		foreach ( $deps['asset_ids'] as $asset ) {
+			if ( ! is_string( $asset ) || ! Feed_Asset_Store::valid_id( $asset ) ) {
+				throw new \InvalidArgumentException( 'Invalid catalogue asset id.' );
+			}
+			$path = $files->path( 'asset-' . $asset );
+			clearstatcache( true, $path );
+			if ( is_link( $path ) || ! is_file( $path ) ) {
+				throw new \InvalidArgumentException( 'A catalogue snapshot referenced an unstaged asset.' );
+			}
+		}
+
+		return $this->refs->snapshot(
+			$account_id,
+			[
+				'attachment_ids' => array_values( array_unique( $deps['attachment_ids'] ) ),
+				'asset_ids'      => array_values( array_unique( $deps['asset_ids'] ) ),
+			],
+			(int) ( $row['asset_observed'] ?? 0 )
+		);
+	}
+
+	/**
+	 * Checks whether a changed snapshot needs to invalidate the document checkpoint.
+	 *
+	 * @internal
+	 * @since 2.1.59
+	 * @param string              $before Previous encoded item.
+	 * @param string              $after  Updated encoded item.
+	 * @param array<string,mixed> $item   Updated canonical item.
+	 * @param string              $price  Current decimal price.
+	 * @return bool
+	 */
+	public function item_xml_changed( string $before, string $after, array $item, string $price ): bool {
+		if ( $before === $after ) {
+			return false;
+		}
+		if ( null === $this->refs ) {
+			return true;
+		}
+		$rendered = $this->document->feed_item( $item, $price );
+		if ( '' === $rendered ) {
+			throw new \InvalidArgumentException( 'The catalogue position rendered no content.' );
+		}
+
+		try {
+			$old_item = json_decode( $before, true, 512, JSON_THROW_ON_ERROR );
+			return ! is_array( $old_item ) || $rendered !== $this->document->feed_item( $old_item, $price );
+		} catch ( \Throwable $error ) {
+			return true;
+		}
+	}
+
+	/**
 	 * Stores an export and moves the next build to after the quiet period.
 	 *
 	 * @since 2.1.56
@@ -360,6 +504,14 @@ final class Feed_Publication {
 		$stored = $this->mutate(
 			$id,
 			function () use ( $id, $items, $hold ): void {
+				if ( null !== $this->refs ) {
+					foreach ( $items as &$row ) {
+						$row['asset_revision'] = $this->prepare_asset_snapshot( $id, $row );
+					}
+					unset( $row );
+					// Queue before commit. The refresh worker takes this same lock before reading its durable work.
+					$this->jobs->queue_refresh( $id, time() );
+				}
 				$this->items->put( $id, $items, $hold );
 			},
 			true
@@ -380,7 +532,7 @@ final class Feed_Publication {
 	 * @return bool Whether storage existed and the callback ran.
 	 */
 	private function mutate( int $id, callable $write, bool $create, bool $conditional = false ): bool {
-		$files = $this->storage->files( $id, $create );
+		$files = $this->storage->files( $id, $create, $create && null !== $this->refs );
 		if ( null === $files ) {
 			return false;
 		}
@@ -482,7 +634,11 @@ final class Feed_Publication {
 		if ( ! isset( $state['closure_marker'] ) ) {
 			// An AF1 checkpoint can still describe a partial file from before lifecycle reconciliation existed.
 			unset( $state['cursor'], $state['count'], $state['bytes'] );
-			$cursor = $this->lifecycle->prepare( $account, (int) ( $state['prepare_cursor'] ?? 0 ) );
+			$cursor = $this->lifecycle->prepare(
+				$account,
+				(int) ( $state['prepare_cursor'] ?? 0 ),
+				null === $this->refs ? null : fn() => $this->jobs->queue_refresh( $account->id(), time() )
+			);
 			if ( null !== $cursor ) {
 				$state['prepare_cursor'] = $cursor;
 				unset( $state['retry'] );
@@ -498,6 +654,12 @@ final class Feed_Publication {
 		$complete = $this->builder->step( $account, $files, $state );
 		if ( $complete ) {
 			$this->items->closures_published( $account->id(), (int) $state['closure_marker'] );
+		}
+		try {
+			$this->builder->collect_assets( $account->id(), $files );
+		} catch ( \Throwable $error ) {
+			// Publication already committed. Leave the owned file records for the next maintenance pass.
+			( $this->log_error )( $error->getMessage() );
 		}
 		return $complete;
 	}

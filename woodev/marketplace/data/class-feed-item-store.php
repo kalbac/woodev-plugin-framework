@@ -9,6 +9,7 @@ namespace Woodev\Framework\Marketplace\Data;
 
 use Woodev\Framework\Marketplace\Account\Account;
 use Woodev\Framework\Marketplace\Feed\Feed_Lifecycle;
+use Woodev\Framework\Marketplace\Feed\Feed_References;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -57,8 +58,8 @@ final class Feed_Item_Store {
 			$item    = self::encode_item( $row );
 			$article = $row['article'];
 
-			$values[] = '(%d, %d, %s, %s, %s, %s)';
-			array_push( $args, $account_id, $link_id, hash( 'sha256', $article ), $article, $item, $row['price'] );
+			$values[] = '(%d, %d, %s, %s, %s, %s, %s)';
+			array_push( $args, $account_id, $link_id, hash( 'sha256', $article ), $article, $item, $row['price'], $row['asset_revision'] ?? '' );
 		}
 
 		$tuples = implode( ', ', $values );
@@ -67,10 +68,10 @@ final class Feed_Item_Store {
 		// phpcs:disable WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL -- The table and placeholder tuples are generated here. Every value is prepared.
 		$result = $this->db->query(
 			$this->db->prepare(
-				"INSERT INTO {$this->table} (account_id, link_id, article_hash, article, item, price) VALUES {$tuples}
+				"INSERT INTO {$this->table} (account_id, link_id, article_hash, article, item, price, asset_revision) VALUES {$tuples}
 			ON DUPLICATE KEY UPDATE
 				listing_id = IF(link_id = VALUES(link_id), listing_id, ''),
-				link_id = VALUES(link_id), item = VALUES(item), price = VALUES(price), removed_at = 0, removed_reason = '', closed_at = 0, return_error = NULL, refresh_error = NULL",
+				link_id = VALUES(link_id), item = VALUES(item), price = VALUES(price), asset_revision = VALUES(asset_revision), removed_at = 0, removed_reason = '', closed_at = 0, return_error = NULL, refresh_error = NULL",
 				$args
 			)
 		);
@@ -122,27 +123,34 @@ final class Feed_Item_Store {
 	 * Reads managed rows for snapshot refresh. Narrow product edits only visit that product and its variations.
 	 *
 	 * @since 2.1.57
-	 * @param int    $account_id Account id.
-	 * @param string $link_table Link table for the same adapter.
-	 * @param int    $after      Last processed item id.
-	 * @param int    $limit      Maximum rows to read.
-	 * @param int[]  $products   Product ids, or an empty list for the entire account.
-	 * @return array<int,array{id:string,link_id:string,article:string,item:string,price:string,refresh_error:string|null}>
+	 * @param int                  $account_id Account id.
+	 * @param string               $link_table Link table for the same adapter.
+	 * @param int                  $after      Last processed item id.
+	 * @param int                  $limit      Maximum rows to read.
+	 * @param int[]                $products   Product ids, or an empty list for the entire account.
+	 * @param Feed_References|null $refs Opt-in attachment index.
+	 * @param int[]|null           $attachments Narrow attachment scope, or null when other sources also need a page.
+	 * @return array<int,array{id:string,link_id:string,article:string,item:string,price:string,refresh_error:string|null,asset_revision:string,asset_dirty:string}>
 	 */
-	public function refresh_page( int $account_id, string $link_table, int $after, int $limit, array $products ): array {
-		$filter = '';
-		$args   = [ $this->table, $link_table, $account_id, $after ];
+	public function refresh_page( int $account_id, string $link_table, int $after, int $limit, array $products, ?Feed_References $refs = null, ?array $attachments = null ): array {
+		$filters = [];
+		$args    = [ $this->table, $link_table, $account_id, $after ];
 		if ( [] !== $products ) {
 			$ids    = implode( ', ', array_fill( 0, count( $products ), '%d' ) );
-			$filter = " AND (link.wc_product_id IN ({$ids}) OR link.wc_parent_id IN ({$ids}))";
+			$filters[] = "link.wc_product_id IN ({$ids}) OR link.wc_parent_id IN ({$ids})";
 			$args   = array_merge( $args, $products, $products );
 		}
+		$dirty = null === $refs ? '0' : $refs->dirty_sql( $account_id, $attachments ?? [] );
+		if ( null !== $attachments ) {
+			$filters[] = $dirty;
+		}
+		$filter = [] === $filters ? '' : ' AND (' . implode( ' OR ', $filters ) . ')';
 		$args[] = $limit;
 
 		// phpcs:disable WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL -- Identifiers and all values are prepared. The filter contains placeholders only.
 		$rows = $this->db->get_results(
 			$this->db->prepare(
-				"SELECT feed.id, feed.link_id, feed.article, feed.item, feed.price, feed.refresh_error FROM %i AS feed
+				"SELECT feed.id, feed.link_id, feed.article, feed.item, feed.price, feed.refresh_error, feed.asset_revision, {$dirty} AS asset_dirty FROM %i AS feed
 				INNER JOIN %i AS link ON link.link_id = feed.link_id AND link.account_id = feed.account_id
 				WHERE feed.account_id = %d AND feed.id > %d AND feed.removed_at = 0 AND feed.item <> ''{$filter} ORDER BY feed.id LIMIT %d",
 				$args
@@ -169,9 +177,10 @@ final class Feed_Item_Store {
 	 * @param string|null $item       Encoded content or null to retain the last good content.
 	 * @param string|null $price      Valid price or null to retain the last good price.
 	 * @param string|null $error      Last failure, or null after a successful refresh.
+	 * @param string|null $revision   Prepared snapshot reference revision.
 	 * @return void
 	 */
-	public function refresh( int $account_id, int $id, int $link_id, string $article, ?string $item, ?string $price, ?string $error ): void {
+	public function refresh( int $account_id, int $id, int $link_id, string $article, ?string $item, ?string $price, ?string $error, ?string $revision = null ): void {
 		if ( null !== $price && ! self::valid_price( $price ) ) {
 			throw new \InvalidArgumentException( 'A catalogue file item requires a positive decimal price.' );
 		}
@@ -179,12 +188,13 @@ final class Feed_Item_Store {
 		// phpcs:disable WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL -- Guard the row inspected by refresh against a concurrent retirement.
 		$result = $this->db->query(
 			$this->db->prepare(
-				"UPDATE %i SET item = COALESCE(NULLIF(%s, ''), item), price = COALESCE(NULLIF(%s, ''), price), refresh_error = NULLIF(%s, '')
+				"UPDATE %i SET item = COALESCE(NULLIF(%s, ''), item), price = COALESCE(NULLIF(%s, ''), price), refresh_error = NULLIF(%s, ''), asset_revision = COALESCE(NULLIF(%s, ''), asset_revision)
 				WHERE account_id = %d AND id = %d AND link_id = %d AND article_hash = %s AND removed_at = 0 AND item <> ''",
 				$this->table,
 				$item ?? '',
 				$price ?? '',
 				$error ?? '',
+				$revision ?? '',
 				$account_id,
 				$id,
 				$link_id,
@@ -276,7 +286,7 @@ final class Feed_Item_Store {
 		// phpcs:disable WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL -- Table name comes from the framework schema.
 		$rows = $this->db->get_results(
 			$this->db->prepare(
-				"SELECT id, item, price, removed_at FROM {$this->table} WHERE account_id = %d AND id > %d ORDER BY id LIMIT %d",
+				"SELECT id, item, price, removed_at, asset_revision FROM {$this->table} WHERE account_id = %d AND id > %d ORDER BY id LIMIT %d",
 				$account_id,
 				$after,
 				$limit

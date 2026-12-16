@@ -112,19 +112,20 @@ final class Feed_Lifecycle {
 	 *
 	 * @since 2.1.57
 	 *
-	 * @param Account $account Feed account.
-	 * @param int     $cursor  Last reconciled row.
+	 * @param Account       $account Feed account.
+	 * @param int           $cursor  Last reconciled row.
+	 * @param callable|null $before_return Queues a refresh before committing restored asset references.
 	 * @return int|null Next cursor, or null when assembly can start.
 	 */
-	public function prepare( Account $account, int $cursor ): ?int {
+	public function prepare( Account $account, int $cursor, ?callable $before_return = null ): ?int {
 		$deadline = microtime( true ) + 4;
 		$returns  = 0;
 		for ( $page = 0; $page < 64; ++$page ) {
 			$rows = $this->items->shop_page( $account, $cursor, 200, $this->link_source );
 			foreach ( $rows as $row ) {
-				$this->reconcile( $account, $row, true );
+				$this->reconcile( $account, $row, true, $before_return );
 				$cursor = (int) $row['id'];
-				if ( '' === $row['reason'] && self::needs_return_snapshot( $row ) ) {
+				if ( '' === $row['reason'] && 0 < (int) $row['removed_at'] && $this->needs_return_snapshot( $row ) ) {
 					++$returns;
 				}
 				if ( $returns >= 50 || microtime( true ) >= $deadline ) {
@@ -180,9 +181,10 @@ final class Feed_Lifecycle {
 	 * @param Account                   $account   Feed account.
 	 * @param array<string,string|null> $row       Observed state.
 	 * @param bool                      $rehydrate Whether a cleaned-up snapshot may be rebuilt now.
+	 * @param callable|null             $before_return Queues a refresh before committing restored asset references.
 	 * @return void
 	 */
-	private function reconcile( Account $account, array $row, bool $rehydrate ): void {
+	private function reconcile( Account $account, array $row, bool $rehydrate, ?callable $before_return = null ): void {
 		$reason  = $row['reason'] ?? ( $row['removed_reason'] ?: 'unlinked' );
 		$listing = (string) $row['remote_listing'];
 		$changes = [];
@@ -207,7 +209,7 @@ final class Feed_Lifecycle {
 				'removed_reason' => '',
 				'closed_at'      => 0,
 			];
-			if ( ! self::needs_return_snapshot( $row ) ) {
+			if ( ! $this->needs_return_snapshot( $row ) ) {
 				$changes += $returned;
 			} elseif ( $rehydrate ) {
 				try {
@@ -234,6 +236,10 @@ final class Feed_Lifecycle {
 			}
 		}
 
+		if ( isset( $changes['asset_revision'] ) && null !== $before_return ) {
+			// A source edited while the row was removed cannot have queued this account itself.
+			$before_return();
+		}
 		if ( [] !== $changes && ! $this->items->change( $row, $changes ) ) {
 			throw new \RuntimeException( 'A link was retired during catalogue reconciliation.' );
 		}
@@ -243,8 +249,8 @@ final class Feed_Lifecycle {
 	 * @param array<string,string|null> $row Observed state.
 	 * @return bool Whether return needs the current shop data.
 	 */
-	private static function needs_return_snapshot( array $row ): bool {
-		return (bool) $row['tombstone'] || 'category_excluded' === $row['removed_reason'];
+	private function needs_return_snapshot( array $row ): bool {
+		return $this->gateway->tracks_feed_assets() || (bool) $row['tombstone'] || 'category_excluded' === $row['removed_reason'];
 	}
 
 	/**
@@ -252,7 +258,7 @@ final class Feed_Lifecycle {
 	 *
 	 * @param Account     $account Account.
 	 * @param Link_Record $link    Existing offer.
-	 * @return array{item:string,price:string}
+	 * @return array{item:string,price:string,asset_revision?:string}
 	 */
 	private function return_snapshot( Account $account, Link_Record $link ): array {
 		$product = $this->contexts->product( $link->wc_product_id() );
@@ -267,9 +273,14 @@ final class Feed_Lifecycle {
 		}
 
 		$row = $this->gateway->build_item( $link, $product, $context->mapping(), $context->overrides(), $context->profile(), $context->context() );
-		return [
+		$snapshot = [
 			'item'  => Feed_Item_Store::encode_item( $row ),
 			'price' => $row['price'],
 		];
+		$revision = $this->gateway->prepare_feed_asset_snapshot( $account->id(), $row );
+		if ( null !== $revision ) {
+			$snapshot['asset_revision'] = $revision;
+		}
+		return $snapshot;
 	}
 }
