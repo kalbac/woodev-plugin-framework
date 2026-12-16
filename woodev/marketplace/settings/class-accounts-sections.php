@@ -11,12 +11,15 @@ use Woodev\Framework\Marketplace\Account\Account;
 use Woodev\Framework\Marketplace\Account\Account_Part;
 use Woodev\Framework\Marketplace\Account\Health_Result;
 use Woodev\Framework\Marketplace\Admin\Diagnostics\Report_Redactor;
+use Woodev\Framework\Marketplace\Admin\Pages\Mappings\Shop_Categories;
 use Woodev\Framework\Marketplace\Capabilities\Capability;
 use Woodev\Framework\Marketplace\Capabilities\Marketplace_Adapter;
 use Woodev\Framework\Marketplace\Data\Wpdb_Account_Store;
 use Woodev\Framework\Marketplace\Deletion\Account_Deletion_Controller;
 use Woodev\Framework\Marketplace\Deletion\Account_Deletion_Progress;
 use Woodev\Framework\Marketplace\Flows\Export_Price_Policy;
+use Woodev\Framework\Marketplace\Feed\Feed_Document;
+use Woodev\Framework\Marketplace\Feed\Feed_Lifecycle;
 use Woodev\Framework\Marketplace\Jobs\Job_Names;
 use Woodev\Framework\Marketplace\Jobs\Part_Check;
 use Woodev\Framework\Marketplace\Jobs\Posting_Jobs;
@@ -277,6 +280,9 @@ final class Accounts_Sections implements Connection_Section_Provider, Table_Back
 			$this->register_connection_fields( $handler, $key );
 			$this->register_parameter_fields( $handler, $key, $account->id() );
 			Part_Fields::apply( $handler, $key, $account );
+			if ( $this->adapter instanceof Feed_Document ) {
+				$this->register_feed_fields( $handler, $key );
+			}
 		}
 
 		$this->register_connection_fields( $handler, self::NEW_KEY );
@@ -1191,6 +1197,38 @@ final class Accounts_Sections implements Connection_Section_Provider, Table_Back
 		);
 	}
 
+	private function register_feed_fields( Settings_Handler $handler, string $key ): void {
+		Field_Kit::add_toggle(
+			$handler,
+			self::setting_id( $key, Feed_Lifecycle::AUTO_ADD ),
+			__( 'Добавлять в файл новые товары сопоставленных категорий', 'woodev-plugin-framework' ),
+			false,
+			__( 'Новые товары публикуются автоматически. За публикацию может взиматься плата по вашему тарифу.', 'woodev-plugin-framework' )
+		);
+
+		$options = [];
+		foreach ( Shop_Categories::all() as $category ) {
+			$options[] = Field_Kit::option( (string) $category['id'], html_entity_decode( $category['label'], ENT_QUOTES, 'UTF-8' ) );
+		}
+
+		Field_Kit::add(
+			$handler,
+			self::setting_id( $key, Feed_Lifecycle::EXCLUDED_CATEGORIES ),
+			\Woodev_Setting::TYPE_STRING,
+			[
+				'name'     => __( 'Исключённые категории', 'woodev-plugin-framework' ),
+				'default'  => [],
+				'options'  => $options,
+				'is_multi' => true,
+			],
+			\Woodev_Control::TYPE_MULTISELECT,
+			[
+				'options' => $options,
+				'tooltip' => __( 'Если хотя бы одна категория товара исключена, товар не выгружается. Ранее выгруженные товары убираются из файла и возвращаются после снятия исключения.', 'woodev-plugin-framework' ),
+			]
+		);
+	}
+
 	private function register_parameter_fields( Settings_Handler $handler, string $key, int $account_id ): void {
 		foreach ( $this->catalog_values->fields() as $field ) {
 			Extension_Defaults::register_field( $handler, self::setting_id( $key, self::CATALOG_VALUE_PREFIX . $field->id() ), $field );
@@ -1491,6 +1529,12 @@ final class Accounts_Sections implements Connection_Section_Provider, Table_Back
 			$groups[] = Settings_Group::create( 'catalog_values_' . $key, __( 'Значения полей товаров', 'woodev-plugin-framework' ) )->with_fields( $catalog_ids );
 		}
 
+		if ( $this->adapter instanceof Feed_Document ) {
+			$feed_ids = $this->ids_of( $key, [ Feed_Lifecycle::AUTO_ADD, Feed_Lifecycle::EXCLUDED_CATEGORIES ] );
+			$all_ids  = array_merge( $all_ids, $feed_ids );
+			$groups[] = Settings_Group::create( 'feed_' . $key, __( 'Файл товаров', 'woodev-plugin-framework' ) )->with_fields( $feed_ids );
+		}
+
 		return Settings_Section::create(
 			self::params_section_id( $account->id() ),
 			$this->account_title( $account ),
@@ -1664,6 +1708,10 @@ final class Accounts_Sections implements Connection_Section_Provider, Table_Back
 		}
 
 		switch ( $field ) {
+			case Feed_Lifecycle::AUTO_ADD:
+				return true === $account->setting( $field, false );
+			case Feed_Lifecycle::EXCLUDED_CATEGORIES:
+				return array_map( 'strval', (array) $account->setting( $field, [] ) );
 			case 'name':
 				return $account->name();
 			case self::DESCRIPTION:
@@ -1814,7 +1862,16 @@ final class Accounts_Sections implements Connection_Section_Provider, Table_Back
 	private function write_account( int $id, string $field, $value ): void {
 		$account = $this->accounts()[ $id ] ?? null;
 
-		if ( null === $account || $this->is_unchanged( $account, $field, $value ) ) {
+		if ( null === $account ) {
+			return;
+		}
+
+		if ( in_array( $field, [ Feed_Lifecycle::AUTO_ADD, Feed_Lifecycle::EXCLUDED_CATEGORIES ], true ) ) {
+			$this->save_feed_setting( $account, $field, $value );
+			return;
+		}
+
+		if ( $this->is_unchanged( $account, $field, $value ) ) {
 			return;
 		}
 
@@ -1828,6 +1885,37 @@ final class Accounts_Sections implements Connection_Section_Provider, Table_Back
 
 		$this->persist_field( $id, $field, $value );
 		$this->refresh( $id );
+	}
+
+	private function save_feed_setting( Account $account, string $field, $value ): void {
+		$id = $account->id();
+		if ( Feed_Lifecycle::AUTO_ADD === $field ) {
+			$value = self::to_bool( $value );
+		} elseif ( is_array( $value ) ) {
+			$value = wp_parse_id_list( $value );
+			sort( $value, SORT_NUMERIC );
+		} else {
+			return;
+		}
+
+		$changed = false;
+		if ( ! $this->store->update_settings(
+			$id,
+			static function ( array $settings ) use ( $field, $value, &$changed ): array {
+				$changed = ( $settings[ $field ] ?? ( is_bool( $value ) ? false : [] ) ) !== $value;
+				if ( $changed ) {
+					$settings[ $field ] = $value;
+				}
+				return $settings;
+			}
+		) ) {
+			throw new \RuntimeException( 'The catalogue file setting could not be saved.' );
+		}
+
+		$this->refresh( $id );
+		if ( $changed && Feed_Lifecycle::EXCLUDED_CATEGORIES === $field ) {
+			$this->announce_saved( $id );
+		}
 	}
 
 	/**
@@ -2496,6 +2584,15 @@ final class Accounts_Sections implements Connection_Section_Provider, Table_Back
 	private function parse( string $setting_id ): ?array {
 		if ( 1 !== preg_match( '/^account_(\d+|new)_([a-z0-9_]+)$/', $setting_id, $m ) ) {
 			return null;
+		}
+
+		if ( in_array( $m[2], [ Feed_Lifecycle::AUTO_ADD, Feed_Lifecycle::EXCLUDED_CATEGORIES ], true ) ) {
+			return '0' !== $m[1] && self::NEW_KEY !== $m[1] && $this->adapter instanceof Feed_Document
+				? [
+					'key'   => $m[1],
+					'field' => $m[2],
+				]
+				: null;
 		}
 
 		if ( '0' === $m[1] || ( ! in_array( $m[2], $this->known_fields(), true ) && ( self::NEW_KEY === $m[1] || null === $this->catalog_field( $m[2] ) ) ) ) {

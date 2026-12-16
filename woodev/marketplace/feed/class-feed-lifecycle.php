@@ -22,6 +22,12 @@ defined( 'ABSPATH' ) || exit;
  * @since 2.1.57
  */
 final class Feed_Lifecycle {
+	/** @since 2.1.58 */
+	public const AUTO_ADD = 'feed_auto_add';
+
+	/** @since 2.1.58 */
+	public const EXCLUDED_CATEGORIES = 'feed_excluded_categories';
+
 	private Feed_Item_Store $items;
 
 	private Wpdb_Link_Store $links;
@@ -74,7 +80,7 @@ final class Feed_Lifecycle {
 			return 'unpublished';
 		}
 
-		$excluded = array_map( 'intval', (array) $account->setting( 'feed_excluded_categories', [] ) );
+		$excluded = array_map( 'intval', (array) $account->setting( self::EXCLUDED_CATEGORIES, [] ) );
 		if ( [] === $excluded ) {
 			return '';
 		}

@@ -132,6 +132,7 @@ final class Export_Service {
 	 * @since 2.1.0
 	 *
 	 * @since 2.1.8 `$guard`.
+	 * @since 2.1.58 `$select`.
 	 *
 	 * @param Account       $account     Account the cards go to.
 	 * @param int[]         $product_ids Products or variations; a variable product stands for its variations.
@@ -139,12 +140,13 @@ final class Export_Service {
 	 *                                   or queued, and each rollback after a refused batch); it throws to stop the export. A bulk run passes the check that its
 	 *                                   tick still owns the run. Links queued before it throws are replayed by the tick that owns the run now,
 	 *                                   which re-plans the part from its saved cursor.
+	 * @param callable|null $select      Optional eligibility check for each offer and its existing link.
 	 * @return array{report:Bulk_Validation_Report,queued:int[],refused:array<int,string>} `queued`: product ids whose link is now
 	 *         `queued`; `refused`: valid product id => the card state that kept it out.
 	 * @throws \RuntimeException When a link cannot be stored; {@see Export_Not_Scheduled} when Action Scheduler refuses a batch (its
 	 *                           links are put back to the state they had).
 	 */
-	public function enqueue( Account $account, array $product_ids, ?callable $guard = null ): array {
+	public function enqueue( Account $account, array $product_ids, ?callable $guard = null, ?callable $select = null ): array {
 		$bulk     = new Bulk_Validation_Report();
 		$link_ids = [];
 		$queued   = [];
@@ -153,7 +155,11 @@ final class Export_Service {
 		$groups   = [];
 
 		foreach ( $this->offers( $product_ids ) as $product ) {
-			$link    = $this->links->find( $account->id(), (int) $product->get_id() );
+			$link = $this->links->find( $account->id(), (int) $product->get_id() );
+			if ( null !== $select && ! $select( $product, $link ) ) {
+				continue;
+			}
+
 			$context = $this->contexts->build( $account, $product, $link );
 			$report  = $this->validator->validate( $product, $context->mapping(), $context->profile(), $context->raw_context() );
 			$article = (string) $context->raw_context()['frozen_offer_id'];

@@ -64,8 +64,10 @@ use Woodev\Framework\Marketplace\Settings\Account_Status;
 use Woodev\Framework\Marketplace\Settings\Catalog_Value_Fields;
 use Woodev\Framework\Marketplace\Settings\Catalog_Value_Settings;
 use Woodev\Framework\Marketplace\Settings\Extension_Field;
+use Woodev\Framework\Marketplace\Settings\Settings_Module;
 use Woodev\Framework\Marketplace\Settings\Warehouse_Options;
 use Woodev\Framework\Marketplace\Stock\Sync_State_Queue;
+use Woodev\Framework\Settings\Settings_Page_Registry;
 use Woodev\Tests\Integration\TestCase;
 use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace\Scripted_Article_Lifecycle;
 use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace_Adapter;
@@ -198,6 +200,216 @@ class FeedPublicationTest extends TestCase {
 			$this->fetch( $account, 'HEAD' );
 		}
 		$this->assertCount( 25, $this->status( $account )['fetches'] );
+	}
+
+	public function test_auto_add_admits_only_new_mapped_offers_once(): void {
+		$account = $this->account( 'auto-add' );
+		$manual  = $this->account( 'manual' );
+		$term    = self::factory()->term->create( [ 'taxonomy' => 'product_cat', 'name' => 'Fixture mapped category' ] );
+		$this->map_feed_category( $term );
+		$this->manage( $account, new \WC_Product_Simple(), 'existing' );
+		$old_file = $this->fetch( $account )[1];
+
+		$disabled = $this->save_catalogue_product( 'automatic-off', [ $term ] );
+		$this->assertNull( $this->links()->find( $account->id(), $disabled->get_id() ) );
+		$this->assertSame( [], $this->export_actions() );
+		$this->assertSame( [], $this->pending_refreshes( $account ) );
+
+		$auto = Accounts_Sections::setting_id( (string) $account->id(), 'feed_auto_add' );
+		$settings = $this->feed_settings_controller();
+		$this->save_feed_settings( $settings, [ $auto => true ] );
+		$this->assertSame( [], $this->pending_refreshes( $account ), 'Changing the switch does not export the existing catalogue.' );
+
+		$unmapped = $this->save_catalogue_product( 'automatic-unmapped', [] );
+		$product  = $this->save_catalogue_product( 'automatic-on', [ $term ], 'draft' );
+		$before   = get_post( $product->get_id() );
+		$product->set_status( 'publish' );
+		$product->save();
+		$post = get_post( $product->get_id() );
+		do_action( 'wp_after_insert_post', $post->ID, $post, true, $before );
+		do_action( 'wp_after_insert_post', $post->ID, $post, true, $before );
+		$this->refresh( $account );
+
+		$this->assertNull( $this->links()->find( $account->id(), $disabled->get_id() ) );
+		$this->assertNull( $this->links()->find( $account->id(), $unmapped->get_id() ) );
+		$this->assertNull( $this->links()->find( $manual->id(), $post->ID ) );
+		$link = $this->links()->find( $account->id(), $post->ID );
+		$this->assertSame( Link_Record::STATE_QUEUED, $link->card_state() );
+
+		// Delivery of the event twice, even on separate refresh ticks, admits one export batch.
+		do_action( 'wp_after_insert_post', $post->ID, $post, true, $before );
+		$this->refresh( $account );
+		$actions = $this->export_actions();
+		$this->assertCount( 1, $actions );
+		\ActionScheduler_QueueRunner::instance()->process_action( reset( $actions ), 'AF2c test' );
+		$this->assertSame( Link_Record::STATE_SUBMITTED, $this->links()->get( $link->link_id() )->card_state(), wp_json_encode( [ $this->links()->last_error( $link->link_id() ), $this->flow_errors ], JSON_UNESCAPED_UNICODE ) );
+		$stored = $this->stored_item( $account, $link->link_id() );
+		$this->assertSame( $old_file, $this->fetch( $account )[1] );
+		$this->build( $account );
+		$this->assertSame( 1, substr_count( $this->fetch( $account )[1], '>automatic-on</item>' ) );
+
+		do_action( 'wp_after_insert_post', $post->ID, $post, true, $before );
+		$this->refresh( $account );
+		$builds = $this->adapter->export_gateway()->builds;
+		do_action( 'woodev_feed_test_export_batch', $account->id(), [ $link->link_id() ], 0 );
+		$this->assertSame( $builds, $this->adapter->export_gateway()->builds );
+		$this->assertSame( [], $this->export_actions() );
+		$this->assertSame( $stored, $this->stored_item( $account, $link->link_id() ) );
+
+		$cancelled = $this->save_catalogue_product( 'automatic-cancelled', [ $term ] );
+		$this->save_feed_settings( $settings, [ $auto => false ] );
+		$this->refresh( $account );
+		$this->assertNull( $this->links()->find( $account->id(), $cancelled->get_id() ) );
+		$this->assertSame( [], $this->export_actions() );
+		$this->assertSame( [], $this->flow_errors );
+	}
+
+	public function test_auto_add_expands_a_newly_published_parent_using_its_category(): void {
+		$account = $this->account( 'variation-auto-add' );
+		$term = self::factory()->term->create( [ 'taxonomy' => 'product_cat' ] );
+		$this->map_feed_category( $term );
+		$auto = Accounts_Sections::setting_id( (string) $account->id(), 'feed_auto_add' );
+		$this->save_feed_settings( $this->feed_settings_controller(), [ $auto => true ] );
+
+		$parent = new \WC_Product_Variable();
+		$parent->set_name( 'Variable fixture' );
+		$parent->set_status( 'draft' );
+		$parent->set_category_ids( [ $term ] );
+		$parent->save();
+		$variation = new \WC_Product_Variation();
+		$variation->set_parent_id( $parent->get_id() );
+		$variation->set_status( 'publish' );
+		$variation->set_sku( 'variation-auto' );
+		$variation->set_regular_price( '17.25' );
+		$variation->save();
+		$this->refresh( $account );
+		$this->assertSame( [], $this->export_actions(), 'A variation of a draft is unavailable.' );
+
+		wp_publish_post( $parent->get_id() );
+		$this->refresh( $account );
+		$this->assertNull( $this->links()->find( $account->id(), $parent->get_id() ) );
+		$link = $this->links()->find( $account->id(), $variation->get_id() );
+		$this->assertSame( Link_Record::STATE_QUEUED, $link->card_state() );
+		$this->assertCount( 1, $this->export_actions() );
+	}
+
+	public function test_feed_category_settings_refuse_new_exports_and_withdraw_and_return_stored_items(): void {
+		$account = $this->account( 'exclusions' );
+		$mapped  = self::factory()->term->create( [ 'taxonomy' => 'product_cat', 'name' => 'Fixture mapped' ] );
+		$excluded = self::factory()->term->create( [ 'taxonomy' => 'product_cat', 'name' => 'Fixture excluded', 'parent' => $mapped ] );
+		$this->map_feed_category( $mapped );
+		$product = $this->save_catalogue_product( 'previously-published', [ $mapped, $excluded ] );
+		$id = $this->submit_position( $account, $product, 'same-id', '11093' );
+		$this->build( $account );
+		$published = $this->fetch( $account )[1];
+
+		$auto = Accounts_Sections::setting_id( (string) $account->id(), 'feed_auto_add' );
+		$categories = Accounts_Sections::setting_id( (string) $account->id(), 'feed_excluded_categories' );
+		$settings = $this->feed_settings_controller();
+		$user = get_current_user_id();
+		wp_set_current_user( self::factory()->user->create( [ 'role' => 'administrator' ] ) );
+		try {
+			$schema = wp_json_encode( $settings->get_schema( new \WP_REST_Request( 'GET' ) )->get_data(), JSON_UNESCAPED_UNICODE );
+			$non_file = wp_json_encode( $this->feed_settings_controller( false )->get_schema( new \WP_REST_Request( 'GET' ) )->get_data() );
+		} finally {
+			wp_set_current_user( $user );
+		}
+		$this->assertStringContainsString( 'Добавлять в файл новые товары сопоставленных категорий', $schema );
+		$this->assertStringContainsString( 'Исключённые категории', $schema );
+		$this->assertStringContainsString( 'Fixture mapped › Fixture excluded', $schema );
+		$this->assertStringNotContainsString( $categories, $non_file );
+		$this->assertStringNotContainsString( $auto, $non_file );
+
+		$this->save_feed_settings( $settings, [ $auto => true ] );
+		$queued = $this->save_catalogue_product( 'excluded-after-admission', [ $mapped, $excluded ] );
+		$this->refresh( $account );
+		$actions = $this->export_actions();
+		$this->assertCount( 1, $actions );
+
+		$this->save_feed_settings( $settings, [ $categories => [ (string) $excluded ] ] );
+		$this->assertTrue( $this->accounts->get( $account->id() )->setting( 'feed_auto_add' ) );
+		\ActionScheduler_QueueRunner::instance()->process_action( reset( $actions ), 'AF2c test' );
+		$links = $this->links();
+		$queued_id = $links->find( $account->id(), $queued->get_id() )->link_id();
+		$this->assertSame( 'category_excluded', $links->last_error( $queued_id )['code'] );
+		$this->assertSame( [ $excluded ], $this->accounts->get( $account->id() )->setting( 'feed_excluded_categories' ) );
+		$this->assertSame( $published, $this->fetch( $account )[1] );
+		$this->build( $account );
+		$this->assertStringContainsString( '<Id>same-id</Id><DateEnd>', $this->fetch( $account )[1] );
+		$this->assertSame( 'category_excluded', $this->adapter->export_gateway()->feed_removed_listing( $account->id(), '11093' )['reason'] );
+
+		$new = $this->save_catalogue_product( 'refused', [ $mapped, $excluded ] );
+		$this->refresh( $account );
+		$this->assertNull( $this->links()->find( $account->id(), $new->get_id() ) );
+		$this->assertSame( [], $this->export_actions() );
+
+		$links->insert_if_absent( Link_Record::offer( $account->id(), $new->get_id(), 0, 'refused', [ 'card_state' => Link_Record::STATE_QUEUED ] ) );
+		$new_id = $links->find( $account->id(), $new->get_id() )->link_id();
+		do_action( 'woodev_feed_test_export_batch', $account->id(), [ $new_id ], 0 );
+		$this->assertSame( 'category_excluded', $links->last_error( $new_id )['code'] );
+
+		$this->save_feed_settings( $settings, [ $categories => [] ] );
+		$this->assertSame( [], $this->accounts->get( $account->id() )->setting( 'feed_excluded_categories' ) );
+		$this->assertStringContainsString( '<DateEnd>', $this->fetch( $account )[1] );
+		$this->build( $account );
+		$this->assertSame( $published, $this->fetch( $account )[1] );
+		$this->assertSame( 'same-id', $this->stored_item( $account, $id )['article'] );
+		$this->assertSame( [], $this->export_actions() );
+		$this->assertSame( [], $this->flow_errors );
+	}
+
+	private function feed_settings_controller( bool $file = true ): \Woodev_REST_API_Settings_Page {
+		$adapter = $file ? $this->adapter : new Fake_Marketplace_Adapter( null, [ 'id' => $this->adapter->id() ] );
+		$plugin = $this->createMock( Marketplace_Plugin::class );
+		$plugin->method( 'get_id' )->willReturn( 'feed-test' );
+		$plugin->method( 'get_marketplace_adapter' )->willReturn( $adapter );
+
+		$registry = new Settings_Page_Registry();
+		foreach ( Settings_Module::providers_for( $plugin, $this->accounts ) as $provider ) {
+			$registry->register_service( $provider );
+		}
+
+		return new \Woodev_REST_API_Settings_Page( $registry );
+	}
+
+	private function save_feed_settings( \Woodev_REST_API_Settings_Page $controller, array $values ): void {
+		$request = new \WP_REST_Request( 'POST' );
+		$request->set_param( 'provider_id', 'feed-test-parameters' );
+		$request->set_param( 'values', $values );
+		$response = $controller->save( $request );
+		$this->assertNotWPError( $response );
+		$this->assertTrue( $response->get_data()['saved'] );
+	}
+
+	private function map_feed_category( int $term ): void {
+		global $wpdb;
+
+		$mappings = new Wpdb_Mapping_Store( $wpdb, $this->schema->table_name( 'mappings', $wpdb->prefix ), $this->schema->table_name( 'mapping_terms', $wpdb->prefix ) );
+		$mapping = $mappings->create( 'Mapped category', null, [ 'id' => 73 ], null, [] );
+		$mappings->replace_terms( $mapping, [ $term ] );
+	}
+
+	private function save_catalogue_product( string $name, array $categories, string $status = 'publish' ): \WC_Product_Simple {
+		$product = new \WC_Product_Simple();
+		$product->set_name( $name );
+		$product->set_sku( $name );
+		$product->set_regular_price( '17.25' );
+		$product->set_category_ids( $categories );
+		$product->set_status( $status );
+		$product->save();
+
+		return $product;
+	}
+
+	private function export_actions(): array {
+		return as_get_scheduled_actions(
+			[
+				'hook'   => 'woodev_feed_test_export_batch',
+				'group'  => 'woodev-feed-test',
+				'status' => 'pending',
+			],
+			'ids'
+		);
 	}
 
 	public function test_publication_survives_salt_rotation_and_reopening_the_storage(): void {

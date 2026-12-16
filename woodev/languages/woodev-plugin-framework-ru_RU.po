@@ -17,6 +17,26 @@ msgstr ""
 "X-Generator: Poedit 1.6.10\n"
 "X-Poedit-SearchPath-0: .: no longer referenced anywhere under woodev/)\n"
 
+#: marketplace/settings/class-accounts-sections.php
+msgid "Добавлять в файл новые товары сопоставленных категорий"
+msgstr ""
+
+#: marketplace/settings/class-accounts-sections.php
+msgid "Новые товары публикуются автоматически. За публикацию может взиматься плата по вашему тарифу."
+msgstr ""
+
+#: marketplace/settings/class-accounts-sections.php
+msgid "Исключённые категории"
+msgstr ""
+
+#: marketplace/settings/class-accounts-sections.php
+msgid "Если хотя бы одна категория товара исключена, товар не выгружается. Ранее выгруженные товары убираются из файла и возвращаются после снятия исключения."
+msgstr ""
+
+#: marketplace/settings/class-accounts-sections.php
+msgid "Файл товаров"
+msgstr ""
+
 #: account/class-account-connection.php:333
 msgid "Аккаунт не подключён."
 msgstr ""

@@ -473,6 +473,17 @@ final class Export_Context_Builder implements Price_Context {
 	}
 
 	/**
+	 * Checks whether a shop category supplies a mapping independently of link overrides.
+	 *
+	 * @since 2.1.58
+	 * @param \WC_Product $product Product or variation.
+	 * @return bool
+	 */
+	public function has_category_mapping( \WC_Product $product ): bool {
+		return null !== $this->resolver->mapping_id_of_rows( null, null, (array) call_user_func( $this->term_ids, $product ) );
+	}
+
+	/**
 	 * Resolves the same four value layers for the current product and its siblings.
 	 *
 	 * @since 2.1.57
