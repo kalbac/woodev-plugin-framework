@@ -1,6 +1,26 @@
 # Changelog
 
 All notable changes to Woodev Plugin Framework are documented here.
+## [2.1.59] — 2026-12-16
+### Bug Fixes
+- **marketplace**: Ceil opted-in selling prices to whole units (#2342)
+
+
+### Documentation
+- Update Orca fleet and dispatch guidance (#2338)
+
+- **release**: Record published framework 2.1.58 (#2340)
+
+
+### Features
+- **marketplace**: Track feed attachment dependencies and assets (#2335) (#2337)
+
+- **marketplace**: Freeze account-specific initial offer IDs (#2341) (#2343)
+
+- **marketplace**: Framework 2.1.59 adds feed assets, whole-unit prices and account offer IDs (#2344)
+
+
+
 ## [2.1.58] — 2026-12-16
 ### Documentation
 - **release**: Record published framework 2.1.57 (#2332)
