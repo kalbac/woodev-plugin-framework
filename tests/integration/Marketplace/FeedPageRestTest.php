@@ -22,9 +22,29 @@ final class FeedPageRestTest extends TestCase {
 	public function test_local_routes_advertise_and_enforce_the_write_gate_without_read_side_effects(): void {
 		global $wpdb;
 
+		// Register both IDs before their constructors resolve the loader metadata.
+		// The test constructs each adapter itself and wires only the private admin routes.
+		foreach ( [ 'af3-ci' => 9091, 'af3-ci-other' => 9092 ] as $id => $download_id ) {
+			$this->assertTrue(
+				\Woodev_Plugin_Bootstrap::instance()->register_loader_definition( [
+					'plugin_id'         => $id,
+					'download_id'       => $download_id,
+					'plugin_name'       => $id,
+					'plugin_version'    => '1.0.0',
+					'framework_version' => '2.0.2',
+					'plugin_file'       => __FILE__,
+					'platform'          => 'wordpress',
+					'requirements'      => [ 'php' => '7.4', 'wordpress' => '6.3', 'woocommerce' => '7.0' ],
+					'callback'          => static function (): void {},
+				] )
+			);
+		}
+
 		$adapter = new \AF3_Fixture_Adapter( null, [ 'id' => 'af3ci' ] );
 		$plugin = new \AF3_Fixture_Plugin( 'af3-ci', $adapter );
 		$other = new \AF3_Fixture_Plugin( 'af3-ci-other', new Fake_Marketplace_Adapter( null, [ 'id' => 'af3ciother' ] ) );
+		$this->assertSame( 9091, $plugin->get_download_id() );
+		$this->assertSame( 9092, $other->get_download_id() );
 		$storage = new Feed_Storage( $wpdb, Uninstaller::option_prefix( 'af3-ci' ) );
 		$admin = self::factory()->user->create( [ 'role' => 'administrator' ] );
 		$reader = self::factory()->user->create( [ 'role' => 'subscriber' ] );
@@ -36,6 +56,8 @@ final class FeedPageRestTest extends TestCase {
 		add_filter( 'pre_http_request', $no_remote );
 
 		try {
+			// These fixtures were constructed after the base TestCase seeded its claims.
+			$this->seed_in_force_license_claims();
 			$plugin->seed( $other );
 			$plugin->register_marketplace_flows();
 			$other->register_marketplace_flows();

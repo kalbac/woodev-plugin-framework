@@ -172,8 +172,8 @@ final class Feed_Page_Controller {
 
 				[ $enabled, $delay ] = $this->gate->check( $id, Account_Part::PUBLICATION );
 				$hold = self::hold( $state );
-				$offers_load = $can_act && $this->adapter instanceof Load_Now;
-				$can_write = ( $offers_load || ( $response['canRelease'] && null !== $hold ) ) && $this->can_write( $enabled, $delay );
+				$load_action = $can_act && $this->adapter instanceof Load_Now ? $this->adapter : null;
+				$can_write = ( null !== $load_action || ( $response['canRelease'] && null !== $hold ) ) && $this->can_write( $enabled, $delay );
 				$response['releaseDisabled'] = ! $can_write;
 				$response['account']  = (string) $id;
 				$response['file']     = [
@@ -196,8 +196,8 @@ final class Feed_Page_Controller {
 				];
 				$response['local']    = array_intersect_key( $this->adapter->local_feed_snapshot( $selected ), array_flip( [ 'profile', 'schedule', 'last_load', 'reconciliation' ] ) );
 				$response['closures'] = array_column( $this->items->pending_closures( $id ), 'article' );
-				if ( $offers_load ) {
-					$response['loadNow'] = $can_write ? $this->adapter->load_now_revision( $selected ) : null;
+				if ( null !== $load_action ) {
+					$response['loadNow'] = $can_write ? $load_action->load_now_revision( $selected ) : null;
 				}
 			}
 
