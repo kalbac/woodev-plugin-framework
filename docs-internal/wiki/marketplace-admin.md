@@ -375,6 +375,34 @@ the optional contract that writes a whole group in one claim — the members fol
 line of the batch is in the order. `upsert_member()` is a batch of one; its released contract stands, and a grouped-order plugin
 checks `instanceof Group_Order_Writer` and keeps the per-member loop as the fallback for an older framework.
 
+### Versioned single-order imports (#2348)
+
+Call `Registry_Order_Writer::upsert_versioned( Order_DTO $dto, Status_Map $map ): \WC_Order` when the marketplace provides
+an authoritative, strictly increasing last-change instant for each purchase. Populate `$dto->dates()['updated_at']` at
+construction with that ISO 8601 timestamp, including its zone and fractions. Distinct snapshots that the adapter
+needs to apply must have distinct instants at PHP's microsecond precision. All paths that write a versioned purchase must use this method. If the source
+field is missing for a particular versioned snapshot, retry or skip that snapshot. The method throws
+`InvalidArgumentException` before reserving a row if it receives a DTO without a version.
+
+The writer compares instants by `(account_id, group_key)` under the posting claim. An equal or older instant returns the
+registered WooCommerce order without saving it or refreshing its registry data. The first accepted version on an existing row
+without one adopts or completes the order through the usual single-order path. Keep the account in the order store's identity
+clauses when purchase keys are account-local so orphan recovery also resolves the right order. A newer instant uses the normal
+status and merchant ownership rules. The registry stores the version separately from group-member snapshots in schema revision 13.
+Adapters without a verified ordered source keep calling `upsert()`. For adapters supporting older framework copies, use
+`method_exists( $writer, 'upsert_versioned' )` before enabling the versioned import path.
+
+`Wc_Order_Store` and the registry must share one WordPress MySQLi session. The versioned scope turns MySQLi errors into
+exceptions before core `wpdb::query()` can reconnect and replay interrupted SQL. The scope restores the previous reporting mode
+on exit, including when a failed reconnect leaves no handle. This works with an empty SQL mode. A custom store must implement
+`Versioned_Order_Store` with equivalent fencing. The WooCommerce guarantee requires core query behavior on a single primary
+connection. Read/write-splitting drop-ins and drop-ins that catch and replay the failing MySQLi query fall outside that guarantee.
+
+Retry from a fresh marketplace read on a retryable `Order_Claim_Exception`. WooCommerce statements that finished before
+the connection failed can persist. If the registry still holds the previous version, a retry of the latest snapshot applies
+it through the usual order and stock reconciliation. If a contender has already committed the latest version, the interrupted
+writer cannot replay its SQL over that order, so an equal retry remains a no-op.
+
 ## Persistence as built (F8, #1686)
 
 What the code settled in `woodev/marketplace/data/` (`Woodev\Framework\Marketplace\Data`), where the plan above left it open:

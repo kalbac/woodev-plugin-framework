@@ -547,6 +547,7 @@ return [
 	'Woodev\\Framework\\Marketplace\\Orders\\Registry_Order_Writer' => 'woodev/marketplace/orders/class-registry-order-writer.php',
 	'Woodev\\Framework\\Marketplace\\Orders\\Seller_Delivery' => 'woodev/marketplace/orders/class-seller-delivery.php',
 	'Woodev\\Framework\\Marketplace\\Orders\\Status_Map' => 'woodev/marketplace/orders/class-status-map.php',
+	'Woodev\\Framework\\Marketplace\\Orders\\Versioned_Order_Store' => 'woodev/marketplace/orders/interface-versioned-order-store.php',
 	'Woodev\\Framework\\Marketplace\\Price\\Currency_Conversion' => 'woodev/marketplace/price/class-currency-conversion.php',
 	'Woodev\\Framework\\Marketplace\\Price\\Flush_Result' => 'woodev/marketplace/price/class-flush-result.php',
 	'Woodev\\Framework\\Marketplace\\Price\\Money' => 'woodev/marketplace/price/class-money.php',

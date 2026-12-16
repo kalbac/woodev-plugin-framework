@@ -120,6 +120,43 @@ final class Registry_Order_Writer implements Order_Writer, Group_Order_Writer {
 	}
 
 	/**
+	 * Writes a single order whose adapter trusts the DTO's updated_at as its snapshot version.
+	 *
+	 * An equal or older instant returns the already registered order without refreshing it. An order
+	 * with no recorded version takes the first versioned refresh through the ordinary single-order path.
+	 *
+	 * @since 2.1.61
+	 *
+	 * @param Order_DTO  $dto Whole order, with a marketplace version in dates['updated_at'].
+	 * @param Status_Map $map Status mapping.
+	 * @return \WC_Order
+	 * @throws \InvalidArgumentException When the version is missing.
+	 * @throws \LogicException When the store cannot fence versioned writes.
+	 * @throws Order_Claim_Exception When another writer holds the row, or this writer must retry.
+	 */
+	public function upsert_versioned( Order_DTO $dto, Status_Map $map ): \WC_Order {
+		if ( null === $dto->updated_at_instant() ) {
+			throw new \InvalidArgumentException( 'A versioned order needs a marketplace updated_at instant.' );
+		}
+
+		$store = $this->store;
+		if ( ! ( $store instanceof Versioned_Order_Store ) ) {
+			throw new \LogicException( 'The order store does not support versioned writes.' );
+		}
+
+		return $this->registry->with_versioned_claim(
+			$dto->account_id(),
+			$dto->group_key(),
+			$store,
+			function ( string $token, callable $holds_lock ) use ( $dto, $map ): \WC_Order {
+				$members = Order_Group::start( $dto->group_key() )->with_member( $dto )->member_registry();
+
+				return $this->write( $dto, $map, $token, $members, null, $holds_lock );
+			}
+		);
+	}
+
+	/**
 	 * Writes one member of a grouped order. The member snapshots live in the registry row, so the claim holder always folds
 	 * the newest state of every member; a writer whose claim was taken over cannot overwrite what the new holder wrote.
 	 *
@@ -235,11 +272,13 @@ final class Registry_Order_Writer implements Order_Writer, Group_Order_Writer {
 	 * @param string                                                    $token     Claim token.
 	 * @param array<string,array{status_canonical:string,quantity:int}> $members  Member registry.
 	 * @param array<string,mixed>|null                                  $snapshots Member snapshots of a grouped order.
+	 * @param callable|null                                             $holds_lock Whether the versioned write still owns its connection lock.
 	 * @return \WC_Order
 	 * @throws \RuntimeException When the registered order no longer exists, or (as Order_Claim_Exception) when the claim was lost.
 	 */
-	private function write( Order_DTO $order, Status_Map $map, string $token, array $members, ?array $snapshots ): \WC_Order {
-		$row = $this->registry->find( $order->account_id(), $order->group_key() );
+	private function write( Order_DTO $order, Status_Map $map, string $token, array $members, ?array $snapshots, ?callable $holds_lock = null ): \WC_Order {
+		$row     = $this->registry->find( $order->account_id(), $order->group_key() );
+		$version = null === $holds_lock ? null : $order->updated_at_instant();
 
 		if ( null !== $row && null !== $row['wc_order_id'] ) {
 			$wc_order = $this->store->get( $row['wc_order_id'] );
@@ -248,12 +287,19 @@ final class Registry_Order_Writer implements Order_Writer, Group_Order_Writer {
 				throw new \RuntimeException( 'The order registered for ' . $order->group_key() . ' no longer exists.' ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
 			}
 
+			$known = $row['snapshot_version'];
+			if ( null !== $version && null !== $known && $version <= new \DateTimeImmutable( $known ) ) {
+				return $wc_order;
+			}
+
 			$created = $this->store->is_provisional( $wc_order );
 		} else {
-			list( $wc_order, $created ) = $this->register( $order, $token );
+			list( $wc_order, $created ) = $this->register( $order, $token, $holds_lock );
 		}
 
-		$this->ensure_holds( $order, $token, 'update' );
+		if ( null === $holds_lock ) {
+			$this->ensure_holds( $order, $token, 'update' );
+		}
 		$this->checkpoint( 'before_update' );
 
 		// Spec 5.5 step 3: everything but delivered / cancelled takes the configured default. A new order takes it from the
@@ -266,7 +312,15 @@ final class Registry_Order_Writer implements Order_Writer, Group_Order_Writer {
 			$wc_status = $map->wc_status( $order->status_canonical(), $default );
 		}
 
+		if ( null !== $holds_lock && ! $holds_lock() ) {
+			throw Order_Claim_Exception::busy( $order->group_key() ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
+		}
+
 		$this->store->update( $wc_order, $order, $wc_status, $members, $created );
+
+		if ( null !== $holds_lock && ! $holds_lock() ) {
+			$this->lost( $order, 'record', true );
+		}
 
 		$recorded = $this->registry->record(
 			$order->account_id(),
@@ -277,7 +331,8 @@ final class Registry_Order_Writer implements Order_Writer, Group_Order_Writer {
 			self::registry_lines( $order ),
 			$snapshots,
 			$order->processing_since(),
-			$order->scheme()
+			$order->scheme(),
+			$version
 		);
 
 		if ( ! $recorded ) {
@@ -292,24 +347,30 @@ final class Registry_Order_Writer implements Order_Writer, Group_Order_Writer {
 	/**
 	 * Finds or creates the order and registers it in the row.
 	 *
-	 * @param Order_DTO $order Whole order.
-	 * @param string    $token Claim token.
+	 * @param Order_DTO     $order Whole order.
+	 * @param string        $token Claim token.
+	 * @param callable|null $holds_lock Whether the versioned write still owns its connection lock.
 	 * @return array{0:\WC_Order,1:bool} The order, and whether it still needs its first real status.
 	 * @throws Order_Claim_Exception When the registration lost.
 	 */
-	private function register( Order_DTO $order, string $token ): array {
+	private function register( Order_DTO $order, string $token, ?callable $holds_lock ): array {
 		$wc_order = $this->store->find( $order );
 		$created  = false;
 
 		if ( null === $wc_order ) {
-			$this->ensure_holds( $order, $token, 'create' );
+			if ( null === $holds_lock ) {
+				$this->ensure_holds( $order, $token, 'create' );
+			}
 			$this->checkpoint( 'before_create' );
+			if ( null !== $holds_lock && ! $holds_lock() ) {
+				throw Order_Claim_Exception::busy( $order->group_key() ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
+			}
 
 			$wc_order = $this->store->create( $order );
 			$created  = true;
 		}
 
-		if ( $this->registry->attach_order( $order->account_id(), $order->group_key(), $token, $wc_order->get_id() ) ) {
+		if ( $this->registry->attach_order( $order->account_id(), $order->group_key(), $token, $wc_order->get_id(), null !== $holds_lock ) ) {
 			return [ $wc_order, $created || $this->store->is_provisional( $wc_order ) ];
 		}
 
@@ -318,6 +379,10 @@ final class Registry_Order_Writer implements Order_Writer, Group_Order_Writer {
 		// Discard only an order this writer made and nobody adopted: a found order may be the winner's own.
 		if ( $created && ( null === $row || $row['wc_order_id'] !== $wc_order->get_id() ) ) {
 			$this->store->discard( $wc_order );
+		}
+
+		if ( null !== $holds_lock ) {
+			throw Order_Claim_Exception::busy( $order->group_key() ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
 		}
 
 		$this->lost( $order, 'register' );

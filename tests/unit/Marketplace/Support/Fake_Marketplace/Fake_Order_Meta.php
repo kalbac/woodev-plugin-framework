@@ -30,6 +30,9 @@ final class Fake_Order_Meta implements Order_Meta_Contract {
 	 */
 	public $products = [];
 
+	/** @var bool Whether the remote identity is scoped to the cabinet. */
+	public $scope_identity_by_account = false;
+
 	/**
 	 * Owner stamps by order id (the tests that do not create real orders).
 	 *
@@ -53,12 +56,17 @@ final class Fake_Order_Meta implements Order_Meta_Contract {
 	 * @return array<int,array{key:string,value:string}>
 	 */
 	public function identity( Order_DTO $order ): array {
-		return [
+		$identity = [
 			[
 				'key'   => self::ORDER,
 				'value' => $order->group_key(),
 			],
 		];
+		if ( $this->scope_identity_by_account ) {
+			$identity[] = [ 'key' => self::CABINET, 'value' => (string) $order->account_id() ];
+		}
+
+		return $identity;
 	}
 
 	/**

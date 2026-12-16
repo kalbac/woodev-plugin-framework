@@ -30,6 +30,11 @@ final class Order_Registry {
 	public const CLAIM_TTL = 120;
 
 	/**
+	 * Prefix for the connection lock named after the claim token.
+	 */
+	private const CLAIM_LOCK_PREFIX = 'woodev_mp_posting_';
+
+	/**
 	 * Database.
 	 *
 	 * @var \wpdb
@@ -221,7 +226,82 @@ final class Order_Registry {
 	 * @return string|null The token, or null when another writer holds the row.
 	 */
 	public function claim( int $account_id, string $key ): ?string {
-		return $this->acquire( $this->table, self::key( $account_id, $key ), self::CLAIM_TTL );
+		return $this->acquire( $this->table, self::key( $account_id, $key ), self::CLAIM_TTL, self::CLAIM_LOCK_PREFIX );
+	}
+
+	/**
+	 * Pins the posting claim across a versioned save. All its SQL, including cleanup,
+	 * runs under the order store's replay fence on the same connection.
+	 *
+	 * @since 2.1.61
+	 *
+	 * @param int                                           $account_id Account id.
+	 * @param string                                        $key        Group key.
+	 * @param Versioned_Order_Store                         $store      Store that fences database replays.
+	 * @param callable(string, callable(): bool): \WC_Order $write     Receives the claim token and a check for lock ownership.
+	 * @return \WC_Order
+	 * @throws Order_Claim_Exception When the claim cannot be acquired or pinned.
+	 */
+	public function with_versioned_claim( int $account_id, string $key, Versioned_Order_Store $store, callable $write ): \WC_Order {
+		return $store->with_write_fence(
+			$this->db,
+			$key,
+			function () use ( $account_id, $key, $write ): \WC_Order {
+				$this->reserve( $account_id, $key );
+				$token = $this->claim( $account_id, $key );
+				if ( null === $token ) {
+					throw Order_Claim_Exception::busy( $key ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
+				}
+
+				$name = self::CLAIM_LOCK_PREFIX . $token;
+
+				try {
+					if ( '1' !== (string) $this->db->get_var( $this->db->prepare( 'SELECT GET_LOCK(%s, 0)', $name ) ) || ! $this->holds_claim( $account_id, $key, $token ) ) { // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Connection lock, not data.
+						throw Order_Claim_Exception::busy( $key ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
+					}
+
+					$order = $write(
+						$token,
+						function () use ( $name ): bool {
+							return '1' === (string) $this->db->get_var( $this->db->prepare( 'SELECT IS_USED_LOCK(%s) = CONNECTION_ID()', $name ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Connection lock, not data.
+						}
+					);
+				} catch ( \Throwable $failure ) {
+					try {
+						$this->release_versioned_claim( $account_id, $key, $token );
+					} catch ( \Throwable $cleanup_failure ) {
+						// A disconnected session loses the lock. The lease expires if its row cannot be released.
+					}
+
+					throw $failure;
+				}
+
+				$this->release_versioned_claim( $account_id, $key, $token );
+
+				return $order;
+			}
+		);
+	}
+
+	/**
+	 * Releases both the connection lock and the registry lease of a versioned write.
+	 *
+	 * @param int    $account_id Account id.
+	 * @param string $key        Group key.
+	 * @param string $token      Claim token.
+	 * @return void
+	 */
+	private function release_versioned_claim( int $account_id, string $key, string $token ): void {
+		if ( ! ( $this->db->__get( 'dbh' ) instanceof \mysqli ) ) {
+			// A failed connection attempt already freed the named lock. The durable lease can expire.
+			return;
+		}
+
+		try {
+			$this->db->query( $this->db->prepare( 'SELECT RELEASE_LOCK(%s)', self::CLAIM_LOCK_PREFIX . $token ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Releases the connection lock.
+		} finally {
+			$this->release_claim( $account_id, $key, $token );
+		}
 	}
 
 	/**
@@ -259,12 +339,12 @@ final class Order_Registry {
 	 *
 	 * @param int    $account_id Account id.
 	 * @param string $key        Group key.
-	 * @return array{wc_order_id:int|null,members:array<string,mixed>,status_raw:string,is_terminal:bool,lines:array<int,array<string,mixed>>,baseline:bool}|null
+	 * @return array{wc_order_id:int|null,members:array<string,mixed>,status_raw:string,is_terminal:bool,lines:array<int,array<string,mixed>>,baseline:bool,snapshot_version:?string}|null
 	 * @throws \RuntimeException When the database refused the read, which must not be taken for «no row» (since 2.1.30).
 	 */
 	public function find( int $account_id, string $key ): ?array {
 		$row = $this->db->get_row( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- A claimed row must be read fresh.
-			$this->db->prepare( 'SELECT wc_order_id, members, status_raw, is_terminal, `lines`, baseline FROM %i WHERE account_id = %d AND external_key = %s', $this->table, $account_id, $key ),
+			$this->db->prepare( 'SELECT wc_order_id, members, status_raw, is_terminal, `lines`, baseline, snapshot_version FROM %i WHERE account_id = %d AND external_key = %s', $this->table, $account_id, $key ),
 			'ARRAY_A'
 		);
 
@@ -284,6 +364,7 @@ final class Order_Registry {
 			'is_terminal' => 1 === (int) $row['is_terminal'],
 			'lines'       => array_values( self::decode( $row['lines'] ) ),
 			'baseline'    => 1 === (int) $row['baseline'],
+			'snapshot_version' => '' === (string) $row['snapshot_version'] ? null : (string) $row['snapshot_version'],
 		];
 	}
 
@@ -354,18 +435,20 @@ final class Order_Registry {
 	 * @param string $key        Group key.
 	 * @param string $token      Claim token.
 	 * @param int    $order_id   WooCommerce order id.
+	 * @param bool   $locked     True when the versioned writer pinned the claim to its connection.
 	 * @return bool False when the claim was lost or another writer registered an order first.
 	 */
-	public function attach_order( int $account_id, string $key, string $token, int $order_id ): bool {
-		$changed = $this->db->query( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Prepared here.
+	public function attach_order( int $account_id, string $key, string $token, int $order_id, bool $locked = false ): bool {
+		$fence   = $locked ? 'IS_USED_LOCK(%s) = CONNECTION_ID()' : 'claim_until > %s';
+		$changed = $this->db->query( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare,WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Only fixed fragments and placeholders are concatenated.
 			$this->db->prepare(
-				'UPDATE %i SET wc_order_id = %d WHERE account_id = %d AND external_key = %s AND wc_order_id IS NULL AND claim_token = %s AND claim_until > %s',
+				'UPDATE %i SET wc_order_id = %d WHERE account_id = %d AND external_key = %s AND wc_order_id IS NULL AND claim_token = %s AND ' . $fence,
 				$this->table,
 				$order_id,
 				$account_id,
 				$key,
 				$token,
-				$this->claim_clock( 0 )
+				$locked ? self::CLAIM_LOCK_PREFIX . $token : $this->claim_clock( 0 )
 			)
 		);
 
@@ -377,6 +460,7 @@ final class Order_Registry {
 	 *
 	 * The lines keep the quantity each one already took from stock (`qty_applied`, written only by the registry-only accounting
 	 * of spec 5.3); this write replaces only what the marketplace says (`qty_seen`).
+	 * A versioned record runs inside with_versioned_claim() and advances the stored version, so zero changed rows indicate loss of the fence.
 	 *
 	 * @since 2.0.29
 	 *
@@ -389,24 +473,27 @@ final class Order_Registry {
 	 * @param array<string,mixed>|null                                               $members          Member snapshots of a grouped order; null for one-member orders.
 	 * @param string|null                                                            $processing_since GMT `Y-m-d H:i:s` the marketplace says the order entered processing ({@see Order_DTO::processing_since()}); null leaves what the row already holds (since 2.1.17).
 	 * @param string                                                                 $scheme           Delivery scheme of the order ({@see Order_DTO::scheme()}); '' leaves what the row already holds (since 2.1.29).
+	 * @param \DateTimeImmutable|null                                                $snapshot_version Accepted single-order version, or null to leave it untouched (since 2.1.61).
 	 * @return bool False when the claim was lost.
 	 * @throws \RuntimeException When the database refused the row's read or the write (never read as «claim lost»).
 	 */
-	public function record( int $account_id, string $key, string $token, string $status_raw, bool $is_terminal, array $lines, ?array $members, ?string $processing_since = null, string $scheme = '' ): bool {
+	public function record( int $account_id, string $key, string $token, string $status_raw, bool $is_terminal, array $lines, ?array $members, ?string $processing_since = null, string $scheme = '', ?\DateTimeImmutable $snapshot_version = null ): bool {
 		$row    = $this->find( $account_id, $key );
 		$merged = self::merge_lines( null === $row ? [] : $row['lines'], $lines );
 		return $this->write_if_claimed(
 			$this->table,
 			self::key( $account_id, $key ),
 			$token,
-			'status_raw = %s, is_terminal = %d, `lines` = %s, members = ' . ( null === $members ? 'NULL' : '%s' ) . ( null === $processing_since ? '' : ', processing_since = %s' ) . ( '' === $scheme ? '' : ', scheme = %s' ) . ', refreshed_at = %s',
+			'status_raw = %s, is_terminal = %d, `lines` = %s, members = ' . ( null === $members ? 'NULL' : '%s' ) . ( null === $processing_since ? '' : ', processing_since = %s' ) . ( '' === $scheme ? '' : ', scheme = %s' ) . ( null === $snapshot_version ? '' : ', snapshot_version = %s' ) . ', refreshed_at = %s',
 			array_merge(
 				[ substr( $status_raw, 0, 32 ), $is_terminal ? 1 : 0, (string) json_encode( $merged ) ], // phpcs:ignore WordPress.WP.AlternativeFunctions.json_encode_json_encode -- The layer uses no WordPress function.
 				null === $members ? [] : [ (string) json_encode( $members ) ], // phpcs:ignore WordPress.WP.AlternativeFunctions.json_encode_json_encode -- The layer uses no WordPress function.
 				null === $processing_since ? [] : [ $processing_since ],
 				'' === $scheme ? [] : [ $scheme ],
+				null === $snapshot_version ? [] : [ $snapshot_version->format( 'Y-m-d\TH:i:s.uP' ) ],
 				[ $this->claim_clock( 0 ) ]
-			)
+			),
+			null === $snapshot_version ? null : self::CLAIM_LOCK_PREFIX . $token
 		);
 	}
 

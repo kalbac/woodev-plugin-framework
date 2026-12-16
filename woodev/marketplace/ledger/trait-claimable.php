@@ -53,19 +53,22 @@ trait Claimable {
 	 * @param string              $table Full table name.
 	 * @param array<string,mixed> $key   Column => value pairs that identify the row.
 	 * @param int                 $ttl   Seconds the claim lasts.
+	 * @param string|null         $lock_prefix Connection lock name prefix for an existing token, when takeover must respect it.
 	 * @return string|null The new token, or null when another holder owns the row (or no row matches).
 	 */
-	protected function acquire( string $table, array $key, int $ttl ): ?string {
+	protected function acquire( string $table, array $key, int $ttl, ?string $lock_prefix = null ): ?string {
 		$db    = $this->claim_db();
 		$token = $this->new_claim_token();
 		$now   = $this->claim_clock( 0 );
 
 		list( $where, $args ) = $this->claim_where( $key );
 
+		$unlocked = null === $lock_prefix ? '' : ' AND IS_FREE_LOCK(CONCAT(%s, claim_token)) = 1';
+
 		$changed = $db->query( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- Only fixed fragments and placeholders are concatenated into the statement.
 			$db->prepare(
-				'UPDATE %i SET claim_token = %s, claim_until = %s WHERE ' . $where . ' AND (claim_token IS NULL OR claim_until < %s)',
-				array_merge( [ $table, $token, $this->claim_clock( $ttl ) ], $args, [ $now ] )
+				'UPDATE %i SET claim_token = %s, claim_until = %s WHERE ' . $where . ' AND (claim_token IS NULL OR (claim_until < %s' . $unlocked . '))',
+				array_merge( [ $table, $token, $this->claim_clock( $ttl ) ], $args, [ $now ], null === $lock_prefix ? [] : [ $lock_prefix ] )
 			)
 		);
 
@@ -162,6 +165,7 @@ trait Claimable {
 	 * Runs an accounting write of the holder that must not pass silently: an SQL error throws instead of reading as «claim lost»,
 	 * and a write that changed nothing counts as done only while the token still owns the row. MySQL reports a row whose new values
 	 * equal the old ones as unchanged, so with the claim held that means the row already holds exactly these values.
+	 * The connection-locked path always changes the stored version, so zero rows means it lost the fence.
 	 *
 	 * @since 2.0.29
 	 *
@@ -170,18 +174,21 @@ trait Claimable {
 	 * @param string              $token    Claim token.
 	 * @param string              $set      `SET` fragment of fixed text and placeholders.
 	 * @param array<int,mixed>    $set_args Values for the placeholders of `$set`.
+	 * @param string|null         $lock_name Connection lock additionally required by the versioned writer.
 	 * @return bool False when the token no longer owns the row.
 	 * @throws \RuntimeException When the database refused the statement.
 	 */
-	protected function write_if_claimed( string $table, array $key, string $token, string $set, array $set_args ): bool {
+	protected function write_if_claimed( string $table, array $key, string $token, string $set, array $set_args, ?string $lock_name = null ): bool {
 		$db = $this->claim_db();
 
 		list( $where, $args ) = $this->claim_where( $key );
 
+		$locked = null === $lock_name ? '' : ' AND IS_USED_LOCK(%s) = CONNECTION_ID()';
+
 		$changed = $db->query( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- Only fixed fragments and placeholders are concatenated into the statement.
 			$db->prepare(
-				'UPDATE %i SET ' . $set . ' WHERE ' . $where . ' AND claim_token = %s',
-				array_merge( [ $table ], $set_args, $args, [ $token ] )
+				'UPDATE %i SET ' . $set . ' WHERE ' . $where . ' AND claim_token = %s' . $locked,
+				array_merge( [ $table ], $set_args, $args, [ $token ], null === $lock_name ? [] : [ $lock_name ] )
 			)
 		);
 
@@ -189,7 +196,7 @@ trait Claimable {
 			throw new Persistence_Exception( 'A claimed write was refused by the database: ' . $db->last_error ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
 		}
 
-		return 1 === $changed || $this->holds( $table, $key, $token );
+		return 1 === $changed || ( null === $lock_name && $this->holds( $table, $key, $token ) );
 	}
 
 	/**
