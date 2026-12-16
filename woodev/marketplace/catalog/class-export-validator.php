@@ -80,6 +80,16 @@ final class Export_Validator {
 	 * @return Validation_Report
 	 */
 	public function validate( \WC_Product $product, Mapping $mapping, Profile $profile, array $context ): Validation_Report {
+		if ( ! empty( $context['feed_category_error'] ) && self::SCOPE_MAPPING !== ( $context['scope'] ?? null ) ) {
+			return ( new Validation_Report() )->with_issue(
+				Validation_Report::ERROR,
+				'category_excluded',
+				(string) $context['feed_category_error'],
+				null,
+				Validation_Report::FIX_ACCOUNT
+			);
+		}
+
 		if ( ! isset( $context['field_states'] ) && ! empty( $context['field_rules'] ) ) {
 			$parent                  = ( new Validation_Context( $context ) )->parent_product();
 			$context['field_states'] = Field_Conditions::for_product( $context['field_rules'], $mapping, $product, $parent );

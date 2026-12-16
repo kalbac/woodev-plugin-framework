@@ -13,11 +13,13 @@ use Woodev\Framework\Marketplace\Catalog\Export_Validator;
 use Woodev\Framework\Marketplace\Catalog\Rules\Currency_Rule;
 use Woodev\Framework\Marketplace\Catalog\Rules\Selling_Price_Rule;
 use Woodev\Framework\Marketplace\Data\Feed_Item_Store;
+use Woodev\Framework\Marketplace\Data\Link_Record;
 use Woodev\Framework\Marketplace\Data\Persistence_Exception;
 use Woodev\Framework\Marketplace\Data\Wpdb_Account_Store;
 use Woodev\Framework\Marketplace\Data\Wpdb_Link_Store;
 use Woodev\Framework\Marketplace\Flows\Category_Ancestry;
 use Woodev\Framework\Marketplace\Flows\Export_Context_Builder;
+use Woodev\Framework\Marketplace\Flows\Export_Service;
 use Woodev\Framework\Marketplace\Jobs\Claim_Lost;
 use Woodev\Framework\Marketplace\Jobs\Feed_Jobs;
 use Woodev\Framework\Marketplace\Jobs\Job_Gate;
@@ -56,11 +58,15 @@ final class Feed_Refresh {
 
 	private Export_Validator $validator;
 
+	private Export_Service $export;
+
 	private Feed_Export_Gateway $gateway;
 
 	private string $link_table;
 
 	private Feed_Jobs $jobs;
+
+	private string $variation_meta_key;
 
 	/** @var callable */
 	private $log_error;
@@ -69,6 +75,7 @@ final class Feed_Refresh {
 	 * Connects the refresh worker to the same source, validation and storage as export.
 	 *
 	 * @since 2.1.57
+	 * @since 2.1.58 Added automatic export admission.
 	 * @param string                 $adapter_id  Adapter id.
 	 * @param Job_Names              $names       Plugin's job names.
 	 * @param Wpdb_Account_Store     $accounts    Accounts.
@@ -79,11 +86,12 @@ final class Feed_Refresh {
 	 * @param Feed_Publication       $publication Assembly scheduler.
 	 * @param Export_Context_Builder $contexts    Export data sources.
 	 * @param Export_Validator       $validator   Export validator.
+	 * @param Export_Service         $export      Export admission.
 	 * @param Feed_Export_Gateway    $gateway     Adapter's item builder.
 	 * @param string                 $link_table  Link table.
 	 * @param callable               $log_error   Error logger.
 	 */
-	public function __construct( string $adapter_id, Job_Names $names, Wpdb_Account_Store $accounts, Job_Gate $gate, Feed_Storage $storage, Feed_Item_Store $items, Wpdb_Link_Store $links, Feed_Publication $publication, Export_Context_Builder $contexts, Export_Validator $validator, Feed_Export_Gateway $gateway, string $link_table, callable $log_error ) {
+	public function __construct( string $adapter_id, Job_Names $names, Wpdb_Account_Store $accounts, Job_Gate $gate, Feed_Storage $storage, Feed_Item_Store $items, Wpdb_Link_Store $links, Feed_Publication $publication, Export_Context_Builder $contexts, Export_Validator $validator, Export_Service $export, Feed_Export_Gateway $gateway, string $link_table, callable $log_error ) {
 		$this->adapter_id  = $adapter_id;
 		$this->accounts    = $accounts;
 		$this->gate        = $gate;
@@ -93,9 +101,11 @@ final class Feed_Refresh {
 		$this->publication = $publication;
 		$this->contexts    = $contexts;
 		$this->validator   = $validator;
+		$this->export      = $export;
 		$this->gateway     = $gateway;
 		$this->link_table  = $link_table;
 		$this->jobs        = new Feed_Jobs( $names );
+		$this->variation_meta_key = '_' . $names->hook( 'feed_new_variation_accounts' );
 		$this->log_error   = $log_error;
 	}
 
@@ -120,6 +130,8 @@ final class Feed_Refresh {
 		add_action( 'woocommerce_update_product_variation', [ $this, 'product_changed' ] );
 		add_action( 'woocommerce_product_object_updated_props', [ $this, 'price_changed' ], 10, 2 );
 		add_action( 'wp_after_insert_post', [ $this, 'post_changed' ], 10, 4 );
+		add_action( 'woocommerce_save_product_variation', [ $this, 'variation_saved' ] );
+		add_action( 'woodev_marketplace_feed_publication_refused', [ $this, 'publication_refused' ], 10, 2 );
 		add_action( 'added_term_relationship', [ $this, 'terms_changed' ], 10, 3 );
 		add_action( 'deleted_term_relationships', [ $this, 'terms_changed' ], 10, 3 );
 		foreach ( [ 'added_post_meta', 'updated_post_meta', 'deleted_post_meta' ] as $hook ) {
@@ -196,7 +208,18 @@ final class Feed_Refresh {
 	 * @return void
 	 */
 	public function post_changed( int $id, \WP_Post $post, bool $update, ?\WP_Post $before ): void {
-		if ( ! $update || null === $before || ! in_array( $post->post_type, [ 'product', 'product_variation' ], true ) ) {
+		if ( ! in_array( $post->post_type, [ 'product', 'product_variation' ], true ) ) {
+			return;
+		}
+
+		if ( 'publish' === $post->post_status && ! in_array( $before->post_status ?? '', [ 'publish', 'trash' ], true ) ) {
+			$this->published(
+				$id,
+				! $update && 'product_variation' === $post->post_type && doing_action( 'wp_ajax_woocommerce_add_variation' )
+			);
+		}
+
+		if ( ! $update || null === $before ) {
 			return;
 		}
 
@@ -206,6 +229,90 @@ final class Feed_Refresh {
 				return;
 			}
 		}
+	}
+
+	private function published( int $product_id, bool $await_variation_save ): void {
+		try {
+			$accounts = [];
+			foreach ( $this->accounts->all( $this->adapter_id, true ) as $account ) {
+				if ( ! self::can_auto_add( $account ) ) {
+					continue;
+				}
+
+				if ( $await_variation_save ) {
+					$accounts[] = $account->id();
+				} else {
+					$this->queue( $account->id(), 'publish', $product_id );
+				}
+			}
+			if ( [] !== $accounts ) {
+				add_post_meta( $product_id, $this->variation_meta_key, $accounts, true );
+			}
+		} catch ( \Throwable $error ) {
+			( $this->log_error )( $error->getMessage() );
+		}
+	}
+
+	/**
+	 * Admits a new WooCommerce admin variation once its edit form is saved.
+	 *
+	 * @since 2.1.58
+	 * @param int $product_id Variation id.
+	 * @return void
+	 */
+	public function variation_saved( int $product_id ): void {
+		$accounts = get_post_meta( $product_id, $this->variation_meta_key, true );
+		if ( ! is_array( $accounts ) || 'publish' !== get_post_status( $product_id ) ) {
+			return;
+		}
+
+		delete_post_meta( $product_id, $this->variation_meta_key );
+		foreach ( $accounts as $account_id ) {
+			$this->queue( (int) $account_id, 'publish', $product_id );
+		}
+	}
+
+	/**
+	 * Drops automatic additions still awaiting admission when publication access is refused.
+	 *
+	 * @since 2.1.58
+	 * @param string $table      Changed accounts table.
+	 * @param int    $account_id Account id.
+	 * @return void
+	 */
+	public function publication_refused( string $table, int $account_id ): void {
+		if ( $this->accounts->table() !== $table ) {
+			return;
+		}
+
+		try {
+			$files = $this->storage->files( $account_id );
+			if ( null === $files ) {
+				return;
+			}
+
+			$files->with_build_lock(
+				static function () use ( $files ): void {
+					$state = $files->read( self::STATE );
+					if ( ! isset( $state['pending']['publish'] ) ) {
+						return;
+					}
+
+					unset( $state['pending']['publish'] );
+					if ( [] === $state['pending'] ) {
+						unset( $state['pending'] );
+					}
+					$files->write( self::STATE, $state );
+				}
+			);
+		} catch ( \Throwable $error ) {
+			( $this->log_error )( $error->getMessage() );
+		}
+	}
+
+	private static function can_auto_add( ?Account $account ): bool {
+		return null !== $account && $account->is_enabled() && $account->allows_part( Account_Part::PUBLICATION )
+			&& true === $account->setting( Feed_Lifecycle::AUTO_ADD, false );
 	}
 
 	/**
@@ -371,13 +478,17 @@ final class Feed_Refresh {
 
 	private function queue( int $account_id, string $source, int $id ): void {
 		try {
-			$files = $this->storage->files( $account_id );
+			$files = $this->storage->files( $account_id, 'publish' === $source );
 			if ( null === $files ) {
 				return;
 			}
 
 			$files->with_build_lock(
 				function () use ( $files, $account_id, $source, $id ): void {
+					if ( 'publish' === $source && ! self::can_auto_add( $this->accounts->get( $account_id ) ) ) {
+						return;
+					}
+
 					$state = $files->read( self::STATE );
 					if ( isset( $state['pending'][ $source ][ $id ] ) ) {
 						return;
@@ -394,6 +505,26 @@ final class Feed_Refresh {
 		}
 	}
 
+	private function auto_add( Account $account, int $product_id, callable $hold ): void {
+		// Read the current choice even if the event was queued while auto-add was enabled.
+		$current = $this->accounts->get( $account->id() );
+		if ( null === $current || ! self::can_auto_add( $current ) ) {
+			return;
+		}
+
+		$this->export->enqueue(
+			$current,
+			[ $product_id ],
+			$hold,
+			function ( \WC_Product $product, ?Link_Record $link ) use ( $current ): bool {
+				return ( null === $link || ( Link_Record::STATE_UNLINKED === $link->card_state() && ! $this->items->is_managed( (int) $link->link_id() ) ) )
+					&& ( ! $product->is_type( 'variation' ) || ! get_post_meta( $product->get_id(), $this->variation_meta_key, true ) )
+					&& '' === Feed_Lifecycle::refusal( $current, $product->get_id(), $product->get_parent_id() )
+					&& $this->contexts->has_category_mapping( $product );
+			}
+		);
+	}
+
 	private function step( Account $account, Feed_Files $files, callable $hold ): void {
 		$id    = $account->id();
 		$state = $files->read( self::STATE );
@@ -402,6 +533,39 @@ final class Feed_Refresh {
 		}
 
 		$this->jobs->queue_refresh( $id, time() + self::WATCHDOG, true );
+
+		// Product publication can precede WooCommerce's term, variation and meta writes. Admit it here, after the save.
+		if ( ! empty( $state['pending']['publish'] ) ) {
+			$deadline = microtime( true ) + 5;
+			foreach ( array_slice( array_keys( $state['pending']['publish'] ), 0, self::PAGE_SIZE ) as $product_id ) {
+				try {
+					$this->auto_add( $account, $product_id, $hold );
+				} catch ( \InvalidArgumentException $error ) {
+					// Invalid product or mapping data must not stop other publications or snapshot refreshes.
+					( $this->log_error )( 'Cannot automatically export product ' . $product_id . ': ' . $error->getMessage() );
+				}
+				unset( $state['pending']['publish'][ $product_id ] );
+				if ( [] === $state['pending']['publish'] ) {
+					unset( $state['pending']['publish'] );
+				}
+				$files->write( self::STATE, $state );
+				if ( microtime( true ) >= $deadline ) {
+					break;
+				}
+			}
+			if ( ! empty( $state['pending']['publish'] ) ) {
+				$this->jobs->queue_refresh( $id, time() );
+				$this->jobs->cancel_refresh_watchdog( $id );
+				return;
+			}
+		}
+
+		if ( empty( $state['active'] ) && empty( $state['pending'] ) ) {
+			$files->write( self::STATE, [] );
+			$this->jobs->cancel_refresh_watchdog( $id );
+			return;
+		}
+
 		if ( empty( $state['active'] ) ) {
 			$state = [
 				'active' => $state['pending'],

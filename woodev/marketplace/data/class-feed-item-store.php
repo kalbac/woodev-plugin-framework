@@ -8,6 +8,7 @@
 namespace Woodev\Framework\Marketplace\Data;
 
 use Woodev\Framework\Marketplace\Account\Account;
+use Woodev\Framework\Marketplace\Feed\Feed_Lifecycle;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -305,7 +306,7 @@ final class Feed_Item_Store {
 	 * @return array<int,array<string,string|null>>
 	 */
 	public function shop_page( Account $account, int $after, int $limit, array $link_source, int $product_id = 0, bool $new_exclusions = false ): array {
-		$excluded = array_values( array_unique( array_map( 'intval', (array) $account->setting( 'feed_excluded_categories', [] ) ) ) );
+		$excluded = array_values( array_unique( array_map( 'intval', (array) $account->setting( Feed_Lifecycle::EXCLUDED_CATEGORIES, [] ) ) ) );
 		if ( $new_exclusions && [] === $excluded ) {
 			return [];
 		}

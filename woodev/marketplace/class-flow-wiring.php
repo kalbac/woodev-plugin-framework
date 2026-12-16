@@ -51,6 +51,7 @@ use Woodev\Framework\Marketplace\Flows\Card_List_Source;
 use Woodev\Framework\Marketplace\Flows\Code_Required_Accounts;
 use Woodev\Framework\Marketplace\Flows\Deleted_Product_Releaser;
 use Woodev\Framework\Marketplace\Flows\Export_Context_Builder;
+use Woodev\Framework\Marketplace\Flows\Export_Service;
 use Woodev\Framework\Marketplace\Flows\Group_Assembler;
 use Woodev\Framework\Marketplace\Flows\Import_Category;
 use Woodev\Framework\Marketplace\Flows\Import_Mapping;
@@ -588,7 +589,8 @@ if ( ! class_exists( '\\Woodev\\Framework\\Marketplace\\Flow_Wiring' ) ) :
 				$publication = new Feed_Publication( $adapter->id(), $names, $this->accounts, $this->gate, $store, $storage, $adapter, $this->links, $eligibility, $this->log_error );
 				$gateway->connect( $publication );
 				$publication->register();
-				( new Feed_Refresh( $adapter->id(), $names, $this->accounts, $this->gate, $storage, $store, $this->links, $publication, $this->contexts, $validator, $gateway, $this->table( 'links' ), $this->log_error ) )
+				$export = new Export_Service( $this->links, $this->contexts, $scheduler, $adapter->export_facts(), $validator );
+				( new Feed_Refresh( $adapter->id(), $names, $this->accounts, $this->gate, $storage, $store, $this->links, $publication, $this->contexts, $validator, $export, $gateway, $this->table( 'links' ), $this->log_error ) )
 					->register( $names, $this->table( 'mappings' ), $this->table( 'profiles' ) );
 			}
 
