@@ -7,10 +7,11 @@
 > Program map → `specs/2026-06-25-shipping-module-decisions.md`.
 > This file is the shared truth of the direct and the bot mode (`wiki/bot-mode.md`).
 
-**[2.1.59](../CHANGELOG.md) is the latest published release** (#2345). It shipped feed assets
+**2.1.59** (#2345) shipped feed assets
 (#2335), price ceiling (#2339) and account-specific offer IDs (#2341).
 
-**2.1.60 pending publication.** Avito AP5 (#2346, PR #2347) adds opt-in
+**[2.1.60](../CHANGELOG.md#2160--2026-12-16) is the latest published release** (#2350).
+Avito AP5 (#2346, PR #2347) adds opt-in
 [first complete XML GET tracking per offer version](wiki/marketplace-admin.md#first-complete-xml-get-per-offer-version-2346).
 Common marketplace schema stays at 12 and optional feed schema advances from 4 to 5.
 Next planned release is 2.1.61.
