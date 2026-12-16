@@ -35,7 +35,8 @@ defined( 'ABSPATH' ) || exit;
  * @since 2.1.57
  */
 final class Feed_Refresh {
-	private const STATE = 'refresh.json';
+	/** @internal */
+	public const STATE = 'refresh.json';
 	private const PAGE_SIZE = 25;
 	private const WATCHDOG = 120;
 	private const QUIET_SECONDS = 5;

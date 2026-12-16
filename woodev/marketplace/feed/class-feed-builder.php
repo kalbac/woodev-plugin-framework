@@ -28,6 +28,10 @@ final class Feed_Builder {
 
 	private const STEP_SECONDS = 4;
 
+	private const HOLD_REMOVED_FRACTION = 0.5;
+
+	private const HOLD_MIN_REMOVED = 20;
+
 	private Feed_Item_Store $items;
 
 	private Feed_Document $document;
@@ -70,10 +74,15 @@ final class Feed_Builder {
 		$generation = (string) ( $state['generation'] ?? '' );
 		$draft      = $files->path( 'building' );
 		clearstatcache( true, $draft );
+		if ( ! empty( $state['cursor'] ) && ! isset( $state['active_count'] ) ) {
+			// Checkpoints from before active counts cannot supply a count for their XML prefix.
+			$generation = '';
+			unset( $state['generation'], $state['cursor'], $state['count'], $state['bytes'] );
+		}
 		if ( ! $this->generational && '' !== $generation ) {
 			// A legacy build cannot resume a checkpoint belonging to the former generation.
 			$generation = '';
-			unset( $state['generation'], $state['exposure'], $state['cursor'], $state['count'], $state['bytes'] );
+			unset( $state['generation'], $state['exposure'], $state['cursor'], $state['count'], $state['active_count'], $state['bytes'] );
 			$files->write( 'build.json', $state );
 		}
 		if ( $this->generational && null !== $this->refs ) {
@@ -89,7 +98,7 @@ final class Feed_Builder {
 				$this->refs->reserve( $account_id, 'generation', $generation, 0 );
 				$state['generation'] = $generation;
 				$state['exposure']   = null !== $this->exposure;
-				unset( $state['cursor'], $state['bytes'], $state['count'] );
+				unset( $state['cursor'], $state['bytes'], $state['count'], $state['active_count'] );
 				$files->write( 'build.json', $state );
 			}
 		}
@@ -100,13 +109,9 @@ final class Feed_Builder {
 		$count  = $resume ? (int) ( $state['count'] ?? 0 ) : 0;
 		$rows   = $this->items->page( $account->id(), $cursor, self::PAGE_SIZE );
 
+		$active_count = $resume ? (int) ( $state['active_count'] ?? 0 ) : 0;
 		if ( 0 === $cursor && [] === $rows ) {
-			if ( '' !== $generation ) {
-				$this->publish_generation( $files, $account_id, $generation, 0 );
-			} elseif ( isset( $files->publication()['generation'] ) ) {
-				$this->publish_legacy( $files, $account_id, true );
-			}
-			$files->write( 'build.json', [] );
+			$this->finish( $account, $files, $state, $generation, 0, 0 );
 			return true;
 		}
 
@@ -149,13 +154,15 @@ final class Feed_Builder {
 						if ( ! is_array( $item ) ) {
 							throw new \InvalidArgumentException( 'Invalid stored catalogue item.' );
 						}
-						$fragment = 0 === (int) $row['removed_at']
+						$active = 0 === (int) $row['removed_at'];
+						$fragment = $active
 							? $this->document->feed_item( $item, (string) $row['price'] )
 							: $this->document->feed_closed_item( $item, (string) $row['price'] );
 						if ( '' === $fragment ) {
 							throw new \InvalidArgumentException( 'The catalogue position rendered no content.' );
 						}
 						self::append( $stream, $fragment, $limits['bytes'] );
+						$active_count += (int) $active;
 						if ( null !== $this->exposure ) {
 							$versions[ $cursor ] = $row['offer_version'];
 						}
@@ -202,22 +209,89 @@ final class Feed_Builder {
 		}
 
 		if ( $complete ) {
-			if ( '' !== $generation ) {
-				$this->publish_generation( $files, $account_id, $generation, 0 === $count ? 0 : $bytes );
-			} else {
-				$this->publish_legacy( $files, $account_id, 0 === $count );
-			}
-			$files->write( 'build.json', [] );
+			$this->finish( $account, $files, $state, $generation, 0 === $count ? 0 : $bytes, $active_count );
 			return true;
 		}
 		// phpcs:enable WordPress.WP.AlternativeFunctions, WordPress.PHP.NoSilencedErrors.Discouraged
 
 		$state['cursor'] = $cursor;
 		$state['count']  = $count;
+		$state['active_count'] = $active_count;
 		$state['bytes']  = $bytes;
 		unset( $state['retry'] );
 		$files->write( 'build.json', $state );
 		return false;
+	}
+
+	/**
+	 * Commits a completed candidate previously held under the account build lock.
+	 *
+	 * @internal
+	 * @since 2.1.61
+	 * @param Feed_Files   $files      Account files.
+	 * @param int          $account_id Account id.
+	 * @param array<mixed> $state      Held checkpoint.
+	 * @return void
+	 */
+	public function publish_held( Feed_Files $files, int $account_id, array $state ): void {
+		$this->publish(
+			$files,
+			$account_id,
+			(string) ( $state['generation'] ?? '' ),
+			(int) $state['held_bytes'],
+			(int) $state['hold']['candidate_count'],
+			(int) $state['held_inode']
+		);
+	}
+
+	/**
+	 * Tests the completed XML against its last published active count.
+	 *
+	 * @param Account      $account      Feed account.
+	 * @param Feed_Files   $files        Account files under the build lock.
+	 * @param array<mixed> $state        Build checkpoint.
+	 * @param string       $generation   Generation, or empty for legacy serving.
+	 * @param int          $bytes        XML bytes, or zero when retiring the file.
+	 * @param int          $active_count Active rows actually rendered.
+	 * @return void
+	 */
+	private function finish( Account $account, Feed_Files $files, array &$state, string $generation, int $bytes, int $active_count ): void {
+		$previous = $files->published_active_count();
+		if ( null !== $previous ) {
+			$removed = $previous - $active_count;
+			$fraction = (float) apply_filters( 'woodev_marketplace_feed_hold_removed_fraction', self::HOLD_REMOVED_FRACTION, $account );
+			$minimum = (int) apply_filters( 'woodev_marketplace_feed_hold_min_removed', self::HOLD_MIN_REMOVED, $account );
+			if ( $removed > $previous * max( 0, $fraction ) && $removed >= max( 0, $minimum ) ) {
+				$held = $state;
+				$held['hold'] = [
+					'candidate_id' => bin2hex( random_bytes( 16 ) ),
+					'previous_count' => $previous,
+					'candidate_count' => $active_count,
+					'removed' => $removed,
+				];
+				$held['held_bytes'] = $bytes;
+				$held['held_inode'] = '' === $generation && $bytes > 0 ? $files->xml_inode( 'building' ) : 0;
+				if ( '' === $generation && $bytes > 0 && 0 === $held['held_inode'] ) {
+					throw new \RuntimeException( 'Cannot identify the held catalogue file.' );
+				}
+				$held['due'] = 0;
+				$held['error'] = '';
+				$files->write( 'build.json', $held );
+				$state = $held;
+				return;
+			}
+		}
+
+		$this->publish( $files, $account->id(), $generation, $bytes, $active_count );
+		$files->write( 'build.json', [] );
+	}
+
+	private function publish( Feed_Files $files, int $account_id, string $generation, int $bytes, int $active_count, ?int $held_inode = null ): void {
+		if ( '' !== $generation ) {
+			$this->publish_generation( $files, $account_id, $generation, $bytes, $active_count, null !== $held_inode );
+		} else {
+			$this->publish_legacy( $files, $account_id, 0 === $bytes, $active_count, $held_inode );
+		}
 	}
 
 	/**
@@ -297,20 +371,30 @@ final class Feed_Builder {
 	/**
 	 * Publishes legacy XML before dropping the old generation pointer.
 	 *
-	 * @param Feed_Files $files      Account files under the build lock.
-	 * @param int        $account_id Account id.
-	 * @param bool       $retired    Whether there are any renderable positions.
+	 * @param Feed_Files $files        Account files under the build lock.
+	 * @param int        $account_id   Account id.
+	 * @param bool       $retired      Whether the file has no renderable positions.
+	 * @param int        $active_count Active rows actually rendered.
+	 * @param int|null   $held_inode   Held file identity, when confirming.
 	 * @return void
 	 */
-	private function publish_legacy( Feed_Files $files, int $account_id, bool $retired ): void {
+	private function publish_legacy( Feed_Files $files, int $account_id, bool $retired, int $active_count, ?int $held_inode ): void {
 		$draft = $files->path( 'building' );
 		$published = $files->path( 'published' );
 		$previous = $files->publication()['generation'] ?? null;
 		if ( $retired ) {
 			Feed_Asset_Store::remove( $draft );
 			Feed_Asset_Store::remove( $published );
-		} elseif ( ! @rename( $draft, $published ) ) { // phpcs:ignore WordPress.WP.AlternativeFunctions, WordPress.PHP.NoSilencedErrors.Discouraged -- The legacy XML must exist before removing the old pointer.
-			throw new \RuntimeException( 'Cannot publish the completed catalogue file.' );
+		} elseif ( null === $held_inode || $held_inode !== $files->xml_inode( 'published' ) ) {
+			$inode = $files->xml_inode( 'building' );
+			if ( 0 === $inode || ( null !== $held_inode && $held_inode !== $inode ) ) {
+				throw new \RuntimeException( 'Cannot identify the completed catalogue file.' );
+			}
+			$files->record_legacy_count( $inode, $active_count );
+			// phpcs:ignore WordPress.WP.AlternativeFunctions, WordPress.PHP.NoSilencedErrors.Discouraged -- The legacy XML must exist before removing the old pointer.
+			if ( ! @rename( $draft, $published ) ) {
+				throw new \RuntimeException( 'Cannot publish the completed catalogue file.' );
+			}
 		}
 
 		if ( null !== $previous ) {
@@ -325,13 +409,24 @@ final class Feed_Builder {
 		}
 	}
 
-	private function publish_generation( Feed_Files $files, int $account_id, string $generation, int $bytes ): void {
+	private function publish_generation( Feed_Files $files, int $account_id, string $generation, int $bytes, int $active_count, bool $resume ): void {
+		if ( $generation === ( $files->publication()['generation'] ?? '' ) ) {
+			return;
+		}
 		$retired = 0 === $bytes;
 		$draft = $files->path( 'building' );
+		$xml = $files->path( 'xml-' . $generation );
+		clearstatcache( true, $draft );
+		clearstatcache( true, $xml );
 		if ( $retired ) {
 			Feed_Asset_Store::remove( $draft );
-		} elseif ( ! @rename( $draft, $files->path( 'xml-' . $generation ) ) ) { // phpcs:ignore WordPress.WP.AlternativeFunctions, WordPress.PHP.NoSilencedErrors.Discouraged -- The immutable XML must exist before committing its pointer.
-			throw new \RuntimeException( 'Cannot finish the catalogue XML generation.' );
+		} else {
+			// Confirmation can retry a failed pointer write after the held XML was already staged.
+			$staged = $resume && ! is_file( $draft ) && is_file( $xml ) && $bytes === filesize( $xml );
+			// phpcs:ignore WordPress.WP.AlternativeFunctions, WordPress.PHP.NoSilencedErrors.Discouraged -- The immutable XML must exist before committing its pointer.
+			if ( ! $staged && ! @rename( $draft, $xml ) ) {
+				throw new \RuntimeException( 'Cannot finish the catalogue XML generation.' );
+			}
 		}
 
 		if ( null !== $this->exposure && ! $retired ) {
@@ -339,7 +434,7 @@ final class Feed_Builder {
 		}
 
 		$files->without_readers(
-			function () use ( $files, $account_id, $generation, $retired, $bytes ): void {
+			function () use ( $files, $account_id, $generation, $retired, $bytes, $active_count ): void {
 				$previous = $files->publication()['generation'] ?? null;
 				if ( null !== $previous && null !== $this->refs ) {
 					$this->refs->reserve( $account_id, 'generation', $previous, time() + self::RETIREMENT_GRACE );
@@ -347,6 +442,7 @@ final class Feed_Builder {
 				$pointer = [
 					'generation' => $generation,
 					'retired' => $retired,
+					'active_count' => $active_count,
 				];
 				if ( null !== $this->exposure ) {
 					$pointer['exposure'] = true;

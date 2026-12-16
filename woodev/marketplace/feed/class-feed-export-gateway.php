@@ -97,10 +97,23 @@ abstract class Feed_Export_Gateway implements Export_Gateway, Receives_Export_Cl
 	 * @since 2.1.56
 	 *
 	 * @param int $account_id Account id.
-	 * @return array{url:string,built_at:int,error:string,fetches:array<int,array<string,mixed>>,frozen:bool,pending_closures:array<int,array{article:string,removed_reason:string}>}|null
+	 * @return array{url:string,built_at:int,error:string,fetches:array<int,array<string,mixed>>,frozen:bool,hold:array{candidate_id:string,previous_count:int,candidate_count:int,removed:int}|null,pending_closures:array<int,array{article:string,removed_reason:string}>}|null
 	 */
 	final public function feed_status( int $account_id ): ?array {
 		return null === $this->publication ? null : $this->publication->status( $account_id );
+	}
+
+	/**
+	 * Releases the held file identified in feed_status() after caller authorization.
+	 *
+	 * @internal
+	 * @since 2.1.61
+	 * @param int    $account_id   Account id.
+	 * @param string $candidate_id Identity from feed_status().
+	 * @return bool Whether that candidate was released.
+	 */
+	final public function confirm_held_feed( int $account_id, string $candidate_id ): bool {
+		return null !== $this->publication && $this->publication->confirm_held( $account_id, $candidate_id );
 	}
 
 	/**

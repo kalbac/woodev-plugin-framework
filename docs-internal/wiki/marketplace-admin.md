@@ -1552,6 +1552,22 @@ web root. Job and HTTP workers need a shared writable filesystem with locks and 
 rename. Account deletion removes that account's data, and data-deleting uninstall
 removes the plugin's storage directory.
 
+### Holding a mass removal (#2098)
+
+A completed build is held if it removes more than half of the active listings in
+the published file and at least 20 listings. Closed XML entries and tombstones
+are excluded from the active count. While a candidate is held, the previous file
+stays available. Confirming the current candidate releases it. Daily maintenance
+preserves a held candidate's ID.
+
+Files published before 2.1.61 have no recorded active count. The current item store
+can already differ from the served file, exposure records do not distinguish closed
+XML entries, and `Feed_Document` provides rendering only. The first successful
+post-upgrade build establishes a baseline and can publish even if that build is
+itself a mass removal. Later builds can compare against the recorded count. Legacy
+publications also need a fresh baseline if copying or restoring the file changes its
+filesystem identity.
+
 ### Generated item assets (#2335)
 
 Implement `Feed_Item_Assets` alongside `Feed_Document` to declare the dependencies of each
