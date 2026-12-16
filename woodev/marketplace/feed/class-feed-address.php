@@ -37,6 +37,11 @@ final class Feed_Address {
 
 	private ?\WP_REST_Response $response = null;
 
+	private ?Feed_References $exposure;
+
+	/** @var array{int,string,int}|null Account, generation and bytes bound to the open XML. */
+	private ?array $opened_xml = null;
+
 	/** @var resource|null */
 	private $stream;
 
@@ -45,16 +50,18 @@ final class Feed_Address {
 	 *
 	 * @since 2.1.56
 	 *
-	 * @param string             $plugin_id Job group (unique to the plugin).
-	 * @param Feed_Storage       $storage   Site and adapter storage.
-	 * @param Wpdb_Account_Store $accounts  Accounts.
-	 * @param Feed_Document      $document  Document format.
-	 * @param callable           $log_error Plugin error logger.
+	 * @param string               $plugin_id Job group (unique to the plugin).
+	 * @param Feed_Storage         $storage   Site and adapter storage.
+	 * @param Wpdb_Account_Store   $accounts  Accounts.
+	 * @param Feed_Document        $document  Document format.
+	 * @param callable             $log_error Plugin error logger.
+	 * @param Feed_References|null $exposure Tracking for an opted-in document.
 	 */
-	public function __construct( string $plugin_id, Feed_Storage $storage, Wpdb_Account_Store $accounts, Feed_Document $document, callable $log_error ) {
+	public function __construct( string $plugin_id, Feed_Storage $storage, Wpdb_Account_Store $accounts, Feed_Document $document, callable $log_error, ?Feed_References $exposure = null ) {
 		$this->namespace = $plugin_id . '/v1';
 		$this->storage   = $storage;
 		$this->assets    = $document instanceof Feed_Item_Assets;
+		$this->exposure  = $exposure;
 		$this->accounts  = $accounts;
 		$this->log_error = $log_error;
 		$media_type      = $document->feed_content_type();
@@ -141,6 +148,7 @@ final class Feed_Address {
 		$asset = (string) ( $request->get_url_params()['asset'] ?? '' );
 		$token = (string) $request['token'];
 		$files = null;
+		$pointer = [];
 		$this->close_stream();
 		try {
 			if ( '' !== $asset ) {
@@ -157,11 +165,12 @@ final class Feed_Address {
 				if ( null === $files ) {
 					return $response;
 				}
-				$this->reader = $this->assets ? $files->pin_reader() : null;
-				if ( $this->assets && null === $this->reader ) {
-					return $response;
+				$this->reader = $files->pin_reader();
+				$path = null;
+				if ( null !== $this->reader ) {
+					$pointer = $files->publication();
+					$path = $files->published_path( $pointer );
 				}
-				$path = $files->published_path();
 			}
 
 			// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen, WordPress.PHP.NoSilencedErrors.Discouraged -- A valid address can lack a file.
@@ -172,6 +181,10 @@ final class Feed_Address {
 				$response->set_status( 200 );
 				$response->header( 'Content-Type', '' !== $type ? $type : 'application/octet-stream' );
 				$response->header( 'Content-Length', (string) $stat['size'] );
+				if ( null !== $this->exposure && ! empty( $pointer['exposure'] ) && isset( $pointer['generation'] )
+					&& ( $pointer['bytes'] ?? null ) === $stat['size'] && flock( $this->stream, LOCK_SH | LOCK_NB ) ) {
+					$this->opened_xml = [ $account_id, $pointer['generation'], $stat['size'] ];
+				}
 			} else {
 				$this->close_stream();
 			}
@@ -204,12 +217,27 @@ final class Feed_Address {
 		}
 
 		$status = $response->get_status();
+		$method = $_SERVER['REQUEST_METHOD'] ?? '';
 		$bytes  = 0;
 		$abort  = ignore_user_abort( true );
 		try {
-			if ( ! $served && 200 === $status && 'HEAD' !== $request->get_method() && is_resource( $this->stream ) ) {
+			if ( ! $served && 200 === $status && 'HEAD' !== $request->get_method() && 'HEAD' !== $method && is_resource( $this->stream ) ) {
+				$opened = $this->opened_xml;
+				$eligible = null !== $this->exposure && null !== $opened && 'GET' === $method && 'GET' === $request->get_method()
+					&& self::clean_output( $opened[2] );
+
 				$sent  = fpassthru( $this->stream );
 				$bytes = false === $sent ? 0 : $sent;
+				if ( $eligible && $bytes === $opened[2] && self::flush_output() ) {
+					$completed_at = time();
+					// The open XML inode pins the generation during finalization. Publication can proceed.
+					$this->close_reader();
+					try {
+						$this->exposure->complete_get( $opened[0], $opened[1], $completed_at );
+					} catch ( \Throwable $error ) {
+						( $this->log_error )( $error->getMessage() );
+					}
+				}
 				return true;
 			}
 
@@ -223,14 +251,57 @@ final class Feed_Address {
 		}
 	}
 
-	private function close_stream(): void {
-		foreach ( [ $this->stream, $this->reader ] as $handle ) {
-			if ( is_resource( $handle ) ) {
-				fclose( $handle ); // phpcs:ignore WordPress.WP.AlternativeFunctions -- Release the stream and its reader barrier.
-			}
+	/**
+	 * Verifies that the response starts without previous output or opaque user handlers.
+	 *
+	 * @param int $bytes Published XML length.
+	 * @return bool Whether the output path is safe to measure.
+	 */
+	private static function clean_output( int $bytes ): bool {
+		if ( headers_sent() || 200 !== http_response_code() ) {
+			return false;
 		}
-		$this->stream = null;
+
+		$lengths = array_values( preg_grep( '/^Content-Length:/i', headers_list() ) ?: [] );
+		if ( 1 !== count( $lengths ) || (string) $bytes !== trim( substr( $lengths[0], strlen( 'Content-Length:' ) ) ) ) {
+			return false;
+		}
+
+		$buffers = ob_get_status( true );
+		return [] === $buffers || ( 1 === count( $buffers )
+			&& 'default output handler' === $buffers[0]['name']
+			&& 0 === $buffers[0]['buffer_used']
+			&& 0 !== ( PHP_OUTPUT_HANDLER_FLUSHABLE & $buffers[0]['flags'] ) );
+	}
+
+	/**
+	 * Drains the verified PHP buffer before asking the SAPI about connection failure.
+	 *
+	 * @return bool Whether PHP completed output without a detected failure.
+	 */
+	private static function flush_output(): bool {
+		if ( [] !== ob_get_status( true ) && ( ! ob_flush() || 0 !== ob_get_length() ) ) {
+			return false;
+		}
+
+		flush();
+		return CONNECTION_NORMAL === connection_status() && 200 === http_response_code();
+	}
+
+	private function close_reader(): void {
+		if ( is_resource( $this->reader ) ) {
+			fclose( $this->reader ); // phpcs:ignore WordPress.WP.AlternativeFunctions -- Release the publication barrier.
+		}
 		$this->reader = null;
+	}
+
+	private function close_stream(): void {
+		if ( is_resource( $this->stream ) ) {
+			fclose( $this->stream ); // phpcs:ignore WordPress.WP.AlternativeFunctions -- Release the XML stream and its generation lock.
+		}
+		$this->close_reader();
+		$this->stream     = null;
+		$this->opened_xml = null;
 	}
 
 	/**

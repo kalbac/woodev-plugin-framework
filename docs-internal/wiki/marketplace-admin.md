@@ -1584,6 +1584,41 @@ feed directory when the recorded path is unavailable. The copy must include its
 private scope marker and `storage.lock`. The framework leaves a reachable recorded directory in use and preserves the record if erasure cannot locate the owned directory. Generated media uses bearer URLs
 under the feed's REST route and shares the feed's filesystem requirements.
 
+### First complete XML GET per offer version (#2346)
+
+An XML adapter opts in by implementing `Tracks_Feed_Exposure` alongside its document
+implementation. Read `Feed_Export_Gateway::feed_first_served_at($account_id, $offer_id)`
+with the exact account-local offer ID. It returns UTC Unix seconds for the current stored
+version, or `null` before that version has a confirmed response. A removed item can have
+its own version while the feed still writes its closure. Errors that retain the last
+valid snapshot preserve that version.
+
+The stored version advances when item content, price, link ownership or withdrawal state
+changes. A change back to an earlier value advances it again. The adapter's fragment
+renderers should use the stored item, price and withdrawal state as their inputs.
+
+The generation records every row version it actually writes. The address uses the same
+generation pointer to open the XML and binds its membership to the response. A failed
+build leaves the previous file available. Its GET can confirm only its own versions.
+Existing XML remains downloadable after upgrade. Its first eligible replacement is
+the next completed build with membership.
+
+An eligible GET records one timestamp on the open generation after releasing the
+publication reader lock. The open XML file remains pinned until that write finishes.
+The API combines matching generation timestamps with the first time saved on the
+current offer. Bounded retirement passes preserve that time before deleting old
+membership. Removed XML releases its photo pins before the membership is drained.
+Explicit account erasure removes all exposure evidence. An adapter opting out without
+generated assets switches to its legacy XML after a successful replacement.
+
+Eligibility requires a GET with HTTP 200, the full published byte count passed to
+PHP's output layer, and no abort or timeout reported by PHP. The address drains a
+single default PHP buffer that was empty before streaming and checks the connection after flushing.
+Unexpected output, custom handlers and stacked buffers leave the response unconfirmed.
+Host and proxy buffering can delay detection of a downstream disconnect. The timestamp
+measures server-side response completion and cannot establish client receipt or
+marketplace import.
+
 ## A marketplace with its own poll cadence (#2100, `2.1.36`)
 
 Card AF4 of the Avito design (§10). A task is polled every minute for ten minutes, then every five; a marketplace whose results

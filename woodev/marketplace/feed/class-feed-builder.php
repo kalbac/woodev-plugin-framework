@@ -34,6 +34,10 @@ final class Feed_Builder {
 
 	private ?Feed_References $refs;
 
+	private ?Feed_References $exposure;
+
+	private bool $generational;
+
 	/**
 	 * Creates the builder for one adapter.
 	 *
@@ -41,12 +45,14 @@ final class Feed_Builder {
 	 *
 	 * @param Feed_Item_Store      $items     Stored snapshots.
 	 * @param Feed_Document        $document  Marketplace format.
-	 * @param Feed_References|null $refs Opt-in asset index.
+	 * @param Feed_References|null $refs     Optional generation references.
 	 */
 	public function __construct( Feed_Item_Store $items, Feed_Document $document, ?Feed_References $refs = null ) {
 		$this->items    = $items;
 		$this->document = $document;
 		$this->refs     = $refs;
+		$this->exposure = $document instanceof Tracks_Feed_Exposure ? $refs : null;
+		$this->generational = null !== $refs && ( $document instanceof Feed_Item_Assets || $document instanceof Tracks_Feed_Exposure );
 	}
 
 	/**
@@ -62,24 +68,32 @@ final class Feed_Builder {
 	public function step( Account $account, Feed_Files $files, array &$state ): bool {
 		$account_id = $account->id();
 		$generation = (string) ( $state['generation'] ?? '' );
-		if ( null !== $this->refs ) {
+		$draft      = $files->path( 'building' );
+		clearstatcache( true, $draft );
+		if ( ! $this->generational && '' !== $generation ) {
+			// A legacy build cannot resume a checkpoint belonging to the former generation.
+			$generation = '';
+			unset( $state['generation'], $state['exposure'], $state['cursor'], $state['count'], $state['bytes'] );
+			$files->write( 'build.json', $state );
+		}
+		if ( $this->generational && null !== $this->refs ) {
 			$served = $files->publication()['generation'] ?? '';
 			if ( '' !== $generation && $served === $generation ) {
 				// The pointer committed before the previous worker could clear its checkpoint.
 				$files->write( 'build.json', [] );
 				return true;
 			}
-			if ( '' === $generation ) {
+			if ( '' === $generation || ( null !== $this->exposure ) !== (bool) ( $state['exposure'] ?? false )
+				|| ( null !== $this->exposure && ! is_file( $draft ) && ! empty( $state['cursor'] ) ) ) {
 				$generation = bin2hex( random_bytes( 16 ) );
 				$this->refs->reserve( $account_id, 'generation', $generation, 0 );
 				$state['generation'] = $generation;
+				$state['exposure']   = null !== $this->exposure;
 				unset( $state['cursor'], $state['bytes'], $state['count'] );
 				$files->write( 'build.json', $state );
 			}
 		}
 
-		$draft = $files->path( 'building' );
-		clearstatcache( true, $draft );
 		$resume = is_file( $draft );
 		$offset = $resume ? (int) ( $state['bytes'] ?? 0 ) : 0;
 		$cursor = $resume ? (int) ( $state['cursor'] ?? 0 ) : 0;
@@ -88,10 +102,17 @@ final class Feed_Builder {
 
 		if ( 0 === $cursor && [] === $rows ) {
 			if ( '' !== $generation ) {
-				$this->publish_generation( $files, $account_id, $generation, true );
+				$this->publish_generation( $files, $account_id, $generation, 0 );
+			} elseif ( isset( $files->publication()['generation'] ) ) {
+				$this->publish_legacy( $files, $account_id, true );
 			}
 			$files->write( 'build.json', [] );
 			return true;
+		}
+
+		if ( null !== $this->exposure ) {
+			// A process can die after inserting membership but before checkpointing its XML bytes.
+			$this->exposure->rewind_offers( $account_id, $generation, $cursor );
 		}
 
 		$limits = $this->document->feed_limits();
@@ -117,6 +138,7 @@ final class Feed_Builder {
 			$complete = false;
 			for ( $page = 1; $page <= self::MAX_PAGES; ++$page ) {
 				$revisions = [];
+				$versions  = [];
 				foreach ( $rows as $row ) {
 					$cursor   = (int) $row['id'];
 					if ( '' !== $row['item'] ) {
@@ -134,6 +156,9 @@ final class Feed_Builder {
 							throw new \InvalidArgumentException( 'The catalogue position rendered no content.' );
 						}
 						self::append( $stream, $fragment, $limits['bytes'] );
+						if ( null !== $this->exposure ) {
+							$versions[ $cursor ] = $row['offer_version'];
+						}
 						if ( ! empty( $row['asset_revision'] ) ) {
 							$revisions[] = $row['asset_revision'];
 						}
@@ -146,6 +171,9 @@ final class Feed_Builder {
 
 				if ( null !== $this->refs ) {
 					$this->refs->include_snapshots( $account_id, $generation, array_unique( $revisions ) );
+				}
+				if ( null !== $this->exposure ) {
+					$this->exposure->include_offers( $account_id, $generation, $versions );
 				}
 				if ( microtime( true ) >= $deadline ) {
 					break;
@@ -174,21 +202,11 @@ final class Feed_Builder {
 		}
 
 		if ( $complete ) {
-			$published = $files->path( 'published' );
 			if ( '' !== $generation ) {
-				$this->publish_generation( $files, $account_id, $generation, 0 === $count );
-			} elseif ( 0 === $count ) {
-				// Every closure has settled. Stop serving the dated closures without publishing a blank document.
-				if ( is_file( $draft ) && ! @unlink( $draft ) ) { // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Retry when retiring the draft fails.
-					throw new \RuntimeException( 'Cannot remove the empty catalogue draft.' );
-				}
-				if ( is_file( $published ) && ! @unlink( $published ) ) { // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Failure must keep the existing file and retry.
-					throw new \RuntimeException( 'Cannot retire the completed catalogue file.' );
-				}
-			} elseif ( ! @rename( $draft, $published ) ) {
-				throw new \RuntimeException( 'Cannot publish the completed catalogue file.' );
+				$this->publish_generation( $files, $account_id, $generation, 0 === $count ? 0 : $bytes );
+			} else {
+				$this->publish_legacy( $files, $account_id, 0 === $count );
 			}
-
 			$files->write( 'build.json', [] );
 			return true;
 		}
@@ -228,14 +246,18 @@ final class Feed_Builder {
 			(string) ( $files->read( 'build.json' )['generation'] ?? '' ),
 		];
 		// Old readers drained before the pointer moved. Asset streams can finish on the opened file handle.
-		foreach ( $refs->expired( $account_id, 'generation', $keep ) as $generation ) {
+		foreach ( $refs->expired( $account_id, 'generation', $keep, 10 ) as $generation ) {
 			if ( ! preg_match( '/^[a-f0-9]{32}$/D', $generation ) ) {
 				throw new \RuntimeException( 'Invalid catalogue generation id.' );
 			}
-			Feed_Asset_Store::remove( $files->path( 'xml-' . $generation ) );
-			$refs->forget( $account_id, 'generation', $generation );
+			if ( self::remove_expired_xml( $files->path( 'xml-' . $generation ) ) ) {
+				$refs->retire_generation( $account_id, $generation );
+			}
 		}
-		foreach ( $refs->expired( $account_id, 'file' ) as $asset ) {
+		foreach ( $refs->expired( $account_id, 'retired', [], 4 ) as $generation ) {
+			$refs->prune_generation( $account_id, $generation );
+		}
+		foreach ( $refs->expired( $account_id, 'file', [], 100 ) as $asset ) {
 			if ( ! Feed_Asset_Store::valid_id( $asset ) ) {
 				throw new \RuntimeException( 'Invalid generated catalogue file id.' );
 			}
@@ -244,7 +266,67 @@ final class Feed_Builder {
 		}
 	}
 
-	private function publish_generation( Feed_Files $files, int $account_id, string $generation, bool $retired ): void {
+	/**
+	 * Removes expired XML unless an already-streamed GET is still recording its receipt.
+	 *
+	 * @param string $path Retired XML path.
+	 * @return bool Whether the file no longer exists.
+	 */
+	private static function remove_expired_xml( string $path ): bool {
+		// phpcs:disable WordPress.WP.AlternativeFunctions, WordPress.PHP.NoSilencedErrors.Discouraged -- The XML inode lock fences late HTTP finalization.
+		if ( ! is_file( $path ) || is_link( $path ) ) {
+			Feed_Asset_Store::remove( $path );
+			return true;
+		}
+		$stream = @fopen( $path, 'r+b' );
+		if ( false === $stream ) {
+			throw new \RuntimeException( 'Cannot open expired catalogue XML for cleanup.' );
+		}
+		try {
+			if ( ! flock( $stream, LOCK_EX | LOCK_NB ) ) {
+				return false;
+			}
+			Feed_Asset_Store::remove( $path );
+			return true;
+		} finally {
+			fclose( $stream );
+		}
+		// phpcs:enable WordPress.WP.AlternativeFunctions, WordPress.PHP.NoSilencedErrors.Discouraged
+	}
+
+	/**
+	 * Publishes legacy XML before dropping the old generation pointer.
+	 *
+	 * @param Feed_Files $files      Account files under the build lock.
+	 * @param int        $account_id Account id.
+	 * @param bool       $retired    Whether there are any renderable positions.
+	 * @return void
+	 */
+	private function publish_legacy( Feed_Files $files, int $account_id, bool $retired ): void {
+		$draft = $files->path( 'building' );
+		$published = $files->path( 'published' );
+		$previous = $files->publication()['generation'] ?? null;
+		if ( $retired ) {
+			Feed_Asset_Store::remove( $draft );
+			Feed_Asset_Store::remove( $published );
+		} elseif ( ! @rename( $draft, $published ) ) { // phpcs:ignore WordPress.WP.AlternativeFunctions, WordPress.PHP.NoSilencedErrors.Discouraged -- The legacy XML must exist before removing the old pointer.
+			throw new \RuntimeException( 'Cannot publish the completed catalogue file.' );
+		}
+
+		if ( null !== $previous ) {
+			$files->without_readers(
+				function () use ( $files, $account_id, $previous ): void {
+					if ( null !== $this->refs ) {
+						$this->refs->reserve( $account_id, 'generation', $previous, time() + self::RETIREMENT_GRACE );
+					}
+					$files->write( 'published.json', [] );
+				}
+			);
+		}
+	}
+
+	private function publish_generation( Feed_Files $files, int $account_id, string $generation, int $bytes ): void {
+		$retired = 0 === $bytes;
 		$draft = $files->path( 'building' );
 		if ( $retired ) {
 			Feed_Asset_Store::remove( $draft );
@@ -252,19 +334,25 @@ final class Feed_Builder {
 			throw new \RuntimeException( 'Cannot finish the catalogue XML generation.' );
 		}
 
+		if ( null !== $this->exposure && ! $retired ) {
+			$this->exposure->reserve( $account_id, 'served', $generation, 0 );
+		}
+
 		$files->without_readers(
-			function () use ( $files, $account_id, $generation, $retired ): void {
+			function () use ( $files, $account_id, $generation, $retired, $bytes ): void {
 				$previous = $files->publication()['generation'] ?? null;
 				if ( null !== $previous && null !== $this->refs ) {
 					$this->refs->reserve( $account_id, 'generation', $previous, time() + self::RETIREMENT_GRACE );
 				}
-				$files->write(
-					'published.json',
-					[
-						'generation' => $generation,
-						'retired' => $retired,
-					]
-				);
+				$pointer = [
+					'generation' => $generation,
+					'retired' => $retired,
+				];
+				if ( null !== $this->exposure ) {
+					$pointer['exposure'] = true;
+					$pointer['bytes'] = $bytes;
+				}
+				$files->write( 'published.json', $pointer );
 			}
 		);
 	}

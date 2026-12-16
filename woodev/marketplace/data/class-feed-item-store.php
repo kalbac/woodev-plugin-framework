@@ -70,6 +70,8 @@ final class Feed_Item_Store {
 			$this->db->prepare(
 				"INSERT INTO {$this->table} (account_id, link_id, article_hash, article, item, price, asset_revision) VALUES {$tuples}
 			ON DUPLICATE KEY UPDATE
+				first_served_at = IF(link_id <> VALUES(link_id) OR BINARY item <> BINARY VALUES(item) OR BINARY price <> BINARY VALUES(price) OR removed_at <> 0, 0, first_served_at),
+				offer_version = offer_version + IF(link_id <> VALUES(link_id) OR BINARY item <> BINARY VALUES(item) OR BINARY price <> BINARY VALUES(price) OR removed_at <> 0, 1, 0),
 				listing_id = IF(link_id = VALUES(link_id), listing_id, ''),
 				link_id = VALUES(link_id), item = VALUES(item), price = VALUES(price), asset_revision = VALUES(asset_revision), removed_at = 0, removed_reason = '', closed_at = 0, return_error = NULL, refresh_error = NULL",
 				$args
@@ -188,9 +190,16 @@ final class Feed_Item_Store {
 		// phpcs:disable WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL -- Guard the row inspected by refresh against a concurrent retirement.
 		$result = $this->db->query(
 			$this->db->prepare(
-				"UPDATE %i SET item = COALESCE(NULLIF(%s, ''), item), price = COALESCE(NULLIF(%s, ''), price), refresh_error = NULLIF(%s, ''), asset_revision = COALESCE(NULLIF(%s, ''), asset_revision)
+				"UPDATE %i
+				SET first_served_at = IF(BINARY COALESCE(NULLIF(%s, ''), item) <> BINARY item OR BINARY COALESCE(NULLIF(%s, ''), price) <> BINARY price, 0, first_served_at),
+				offer_version = offer_version + IF(BINARY COALESCE(NULLIF(%s, ''), item) <> BINARY item OR BINARY COALESCE(NULLIF(%s, ''), price) <> BINARY price, 1, 0),
+				item = COALESCE(NULLIF(%s, ''), item), price = COALESCE(NULLIF(%s, ''), price), refresh_error = NULLIF(%s, ''), asset_revision = COALESCE(NULLIF(%s, ''), asset_revision)
 				WHERE account_id = %d AND id = %d AND link_id = %d AND article_hash = %s AND removed_at = 0 AND item <> ''",
 				$this->table,
+				$item ?? '',
+				$price ?? '',
+				$item ?? '',
+				$price ?? '',
 				$item ?? '',
 				$price ?? '',
 				$error ?? '',
@@ -286,7 +295,7 @@ final class Feed_Item_Store {
 		// phpcs:disable WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL -- Table name comes from the framework schema.
 		$rows = $this->db->get_results(
 			$this->db->prepare(
-				"SELECT id, item, price, removed_at, asset_revision FROM {$this->table} WHERE account_id = %d AND id > %d ORDER BY id LIMIT %d",
+				"SELECT id, item, price, removed_at, asset_revision, offer_version FROM {$this->table} WHERE account_id = %d AND id > %d ORDER BY id LIMIT %d",
 				$account_id,
 				$after,
 				$limit
@@ -342,7 +351,7 @@ final class Feed_Item_Store {
 		// phpcs:disable WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL,WordPress.DB.PreparedSQLPlaceholders -- Dynamic fragments are fixed SQL or generated placeholders.
 		$rows = $this->db->get_results(
 			$this->db->prepare(
-				"SELECT f.id, f.link_id, f.removed_at, f.removed_reason, f.listing_id, f.return_error, f.item = '' AS tombstone,
+				"SELECT f.id, f.link_id, f.offer_version, f.removed_at, f.removed_reason, f.listing_id, f.return_error, f.item = '' AS tombstone,
 					l.link_id AS owned_link, r.id_value AS remote_listing,
 					CASE
 						WHEN l.link_id IS NULL THEN NULL
@@ -473,6 +482,12 @@ final class Feed_Item_Store {
 	 * @return bool Whether the row still has the observed link.
 	 */
 	public function change( array $row, array $changes ): bool {
+		if ( isset( $changes['item'] ) || isset( $changes['price'] ) || isset( $changes['removed_at'] )
+			|| ( isset( $changes['link_id'] ) && (int) $row['link_id'] !== (int) $changes['link_id'] ) ) {
+			$changes['offer_version'] = (int) $row['offer_version'] + 1;
+			$changes['first_served_at'] = 0;
+		}
+
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- This state cannot come from cache.
 		$result = $this->db->update(
 			$this->table,
@@ -480,6 +495,7 @@ final class Feed_Item_Store {
 			[
 				'id' => (int) $row['id'],
 				'link_id' => (int) $row['link_id'],
+				'offer_version' => (int) $row['offer_version'],
 			]
 		);
 		if ( false === $result ) {
@@ -502,7 +518,7 @@ final class Feed_Item_Store {
 	 */
 	public function disconnect( int $link_id, string $ids_table, string $id_name, string $reason ): void {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.NotPrepared -- All values and identifiers are prepared here.
-		$result = $this->db->query( $this->db->prepare( 'UPDATE %i AS f LEFT JOIN %i AS r ON r.link_id = f.link_id AND r.id_name = %s SET f.link_id = 0, f.listing_id = COALESCE(r.id_value, f.listing_id), f.removed_at = IF(f.removed_at = 0, %d, f.removed_at), f.removed_reason = %s WHERE f.link_id = %d', $this->table, $ids_table, $id_name, time(), $reason, $link_id ) );
+		$result = $this->db->query( $this->db->prepare( 'UPDATE %i AS f LEFT JOIN %i AS r ON r.link_id = f.link_id AND r.id_name = %s SET f.offer_version = f.offer_version + 1, f.first_served_at = 0, f.link_id = 0, f.listing_id = COALESCE(r.id_value, f.listing_id), f.removed_at = IF(f.removed_at = 0, %d, f.removed_at), f.removed_reason = %s WHERE f.link_id = %d', $this->table, $ids_table, $id_name, time(), $reason, $link_id ) );
 		if ( false === $result ) {
 			throw new Persistence_Exception( 'Could not retain the catalogue listing identity.' );
 		}
@@ -528,7 +544,7 @@ final class Feed_Item_Store {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.NotPrepared -- All values and identifiers are prepared here.
 		$result = $this->db->query(
 			$this->db->prepare(
-				"UPDATE %i SET item = '', price = '', listing_id = IF(%s = '', listing_id, %s)
+				"UPDATE %i SET item = '', price = '', offer_version = offer_version + 1, first_served_at = 0, listing_id = IF(%s = '', listing_id, %s)
 			WHERE id = %d AND removed_at > 0 AND removed_at < %d AND closed_at > 0 AND closed_at < %d AND item <> ''
 			AND (listing_id = '' OR %s = '' OR listing_id = %s)",
 				$this->table,
@@ -563,7 +579,8 @@ final class Feed_Item_Store {
 			$changed = $this->db->query(
 				$this->db->prepare(
 					"UPDATE %i
-				SET item = IF(closed_at > 0, '', item), price = IF(closed_at > 0, '', price), closed_at = IF(closed_at > 0, closed_at, %d)
+				SET offer_version = offer_version + IF(closed_at > 0, 1, 0), first_served_at = IF(closed_at > 0, 0, first_served_at),
+					item = IF(closed_at > 0, '', item), price = IF(closed_at > 0, '', price), closed_at = IF(closed_at > 0, closed_at, %d)
 				WHERE account_id = %d AND removed_at > 0 AND item <> ''
 				AND ((closed_at <= 0 AND closed_at <> %d) OR (closed_at > 0 AND closed_at <= %d))
 				ORDER BY id LIMIT 1000",

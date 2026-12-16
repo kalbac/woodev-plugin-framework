@@ -104,6 +104,18 @@ abstract class Feed_Export_Gateway implements Export_Gateway, Receives_Export_Cl
 	}
 
 	/**
+	 * Reads the first complete server-side XML GET for the current stored offer version.
+	 *
+	 * @since 2.1.60
+	 * @param int    $account_id Account id.
+	 * @param string $offer_id   Exact offer id in the feed.
+	 * @return int|null UTC Unix seconds, or null when tracking is disabled or this version is unconfirmed.
+	 */
+	final public function feed_first_served_at( int $account_id, string $offer_id ): ?int {
+		return $this->publication ? $this->publication->first_served_at( $account_id, $offer_id ) : null;
+	}
+
+	/**
 	 * Receives the running export's account guard.
 	 *
 	 * @since 2.1.56

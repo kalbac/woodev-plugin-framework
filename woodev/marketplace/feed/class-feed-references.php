@@ -165,6 +165,115 @@ final class Feed_References {
 	}
 
 	/**
+	 * Discards membership written after the last durable XML checkpoint.
+	 *
+	 * @internal
+	 * @since 2.1.60
+	 * @param int    $account_id Account id.
+	 * @param string $generation Draft generation.
+	 * @param int    $cursor     Last checkpointed item id.
+	 * @return void
+	 */
+	public function rewind_offers( int $account_id, string $generation, int $cursor ): void {
+		$this->query(
+			$this->db->prepare(
+				"DELETE FROM %i WHERE account_id = %d AND kind = 'offer' AND owner = %s AND ref > %s",
+				$this->table,
+				$account_id,
+				$generation,
+				sprintf( '%020d', $cursor )
+			)
+		);
+	}
+
+	/**
+	 * Records the versions actually appended in one bounded page.
+	 *
+	 * @internal
+	 * @since 2.1.60
+	 * @param int               $account_id Account id.
+	 * @param string            $generation Draft generation.
+	 * @param array<int,string> $versions   Row id to stored offer version.
+	 * @return void
+	 */
+	public function include_offers( int $account_id, string $generation, array $versions ): void {
+		if ( [] === $versions ) {
+			return;
+		}
+
+		$tuples = implode( ', ', array_fill( 0, count( $versions ), "(%d, 'offer', %s, %s, %s)" ) );
+		$args = [ $this->table ];
+		foreach ( $versions as $id => $version ) {
+			array_push( $args, $account_id, $generation, sprintf( '%020d', $id ), $version );
+		}
+
+		$this->query( $this->db->prepare( "INSERT INTO %i (account_id, kind, owner, ref, stamp) VALUES {$tuples}", $args ) );
+	}
+
+	/**
+	 * Records the first completed GET on an existing generation.
+	 *
+	 * @internal
+	 * @since 2.1.60
+	 * @param int    $account_id Account id bound to the open file.
+	 * @param string $generation Generation bound to the open file.
+	 * @param int    $served_at  Server completion time in Unix seconds.
+	 * @return void
+	 */
+	public function complete_get( int $account_id, string $generation, int $served_at ): void {
+		$this->query(
+			$this->db->prepare(
+				"UPDATE %i SET stamp = %d
+				WHERE account_id = %d AND kind = 'served' AND owner = '' AND ref = %s AND (stamp = 0 OR stamp > %d)",
+				$this->table,
+				$served_at,
+				$account_id,
+				$generation,
+				$served_at
+			)
+		);
+	}
+
+	/**
+	 * Reads the current stored offer's first confirmed XML GET.
+	 *
+	 * @internal
+	 * @since 2.1.60
+	 * @param int    $account_id Account id.
+	 * @param string $article    Exact offer id in the feed.
+	 * @return int|null UTC Unix seconds, or null until confirmed.
+	 */
+	public function first_served_at( int $account_id, string $article ): ?int {
+		$row = $this->db->get_row(
+			$this->db->prepare(
+				"SELECT item.first_served_at, (
+					SELECT MIN(completed.stamp)
+					FROM %i AS membership
+					JOIN %i AS completed ON completed.account_id = membership.account_id AND completed.kind = 'served'
+						AND completed.owner = '' AND completed.ref = membership.owner AND completed.stamp > 0
+					WHERE membership.kind = 'offer' AND membership.ref = LPAD(item.id, 20, '0')
+						AND membership.account_id = item.account_id AND membership.stamp = item.offer_version
+				) AS generation_stamp
+				FROM %i AS item
+				WHERE item.account_id = %d AND item.article_hash = %s AND BINARY item.article = BINARY %s AND item.item <> ''",
+				$this->table,
+				$this->table,
+				$this->items,
+				$account_id,
+				hash( 'sha256', $article ),
+				$article
+			),
+			ARRAY_A
+		);
+		if ( '' !== $this->db->last_error ) {
+			throw new Persistence_Exception( 'Could not read the catalogue exposure.' );
+		}
+
+		$stamps = array_filter( array_map( 'intval', $row ?? [] ) );
+		return [] === $stamps ? null : min( $stamps );
+	}
+
+	/**
 	 * Reserves a file before exposing it, or sets a generation's earliest collection time.
 	 *
 	 * @since 2.1.59
@@ -183,39 +292,104 @@ final class Feed_References {
 	 *
 	 * @since 2.1.59
 	 * @param int      $account_id Account id.
-	 * @param string   $kind       File or generation.
+	 * @param string   $kind       File, generation or retired generation.
 	 * @param string[] $keep       Draft and served generation ids.
+	 * @param int      $limit      Maximum records per pass.
 	 * @return string[]
 	 */
-	public function expired( int $account_id, string $kind, array $keep = [] ): array {
+	public function expired( int $account_id, string $kind, array $keep = [], int $limit = 500 ): array {
 		$args = [ $this->table, $account_id, $kind, time() ];
 		$sql  = "SELECT entry.ref FROM %i AS entry WHERE entry.account_id = %d AND entry.kind = %s AND entry.owner = '' AND entry.stamp <= %d";
 		if ( 'file' === $kind ) {
-			$sql .= " AND NOT EXISTS (SELECT 1 FROM %i AS r WHERE r.account_id = entry.account_id AND r.kind = 'build' AND r.ref = entry.ref)
+			$sql .= " AND NOT EXISTS (SELECT 1 FROM %i AS r
+				JOIN %i AS generation ON generation.account_id = r.account_id AND generation.kind = 'generation' AND generation.owner = '' AND generation.ref = r.owner
+				WHERE r.account_id = entry.account_id AND r.kind = 'build' AND r.ref = entry.ref)
 				AND NOT EXISTS (SELECT 1 FROM %i AS r JOIN %i AS s ON s.account_id = r.account_id AND s.asset_revision = r.owner
 				WHERE r.account_id = entry.account_id AND r.kind = 'snapshot' AND r.ref = entry.ref AND s.item <> '')";
-			array_push( $args, $this->table, $this->table, $this->items );
+			array_push( $args, $this->table, $this->table, $this->table, $this->items );
 		} elseif ( [] !== $keep ) {
 			$sql .= ' AND entry.ref NOT IN (' . implode( ', ', array_fill( 0, count( $keep ), '%s' ) ) . ')';
 			$args = array_merge( $args, $keep );
 		}
-		return $this->column( $this->db->prepare( $sql . ' ORDER BY entry.stamp LIMIT 500', $args ) );
+		$args[] = $limit;
+		return $this->column( $this->db->prepare( $sql . ' ORDER BY entry.stamp, entry.ref LIMIT %d', $args ) );
 	}
 
 	/**
-	 * Drops expired references after the underlying file has been removed.
+	 * Releases a removed XML's liveness pins while retaining its exposure evidence for cleanup.
+	 *
+	 * @internal
+	 * @since 2.1.60
+	 * @param int    $account_id Account id.
+	 * @param string $generation Removed generation id.
+	 * @return void
+	 */
+	public function retire_generation( int $account_id, string $generation ): void {
+		$this->query( $this->db->prepare( "UPDATE %i SET kind = 'retired' WHERE account_id = %d AND kind = 'generation' AND owner = '' AND ref = %s", $this->table, $account_id, $generation ) );
+	}
+
+	/**
+	 * Folds one page of retired membership into the current rows and deletes the copied evidence.
+	 *
+	 * @internal
+	 * @since 2.1.60
+	 * @param int    $account_id Account id.
+	 * @param string $generation Retired generation id.
+	 * @return void
+	 */
+	public function prune_generation( int $account_id, string $generation ): void {
+		$offers = $this->column(
+			$this->db->prepare(
+				"SELECT ref FROM %i WHERE account_id = %d AND kind = 'offer' AND owner = %s ORDER BY ref LIMIT 1000",
+				$this->table,
+				$account_id,
+				$generation
+			)
+		);
+		if ( [] !== $offers ) {
+			$last = end( $offers );
+			// Reads see either the original evidence or the folded value, including after a worker crash.
+			$this->query(
+				$this->db->prepare(
+					"UPDATE %i AS membership
+					STRAIGHT_JOIN %i AS item ON item.id = CAST(membership.ref AS UNSIGNED)
+						AND item.account_id = membership.account_id AND item.offer_version = membership.stamp
+					JOIN %i AS completed ON completed.account_id = membership.account_id AND completed.kind = 'served'
+						AND completed.owner = '' AND completed.ref = membership.owner
+					SET item.first_served_at = completed.stamp
+					WHERE membership.account_id = %d AND membership.kind = 'offer' AND membership.owner = %s AND membership.ref <= %s
+						AND completed.stamp > 0 AND (item.first_served_at = 0 OR item.first_served_at > completed.stamp)",
+					$this->table,
+					$this->items,
+					$this->table,
+					$account_id,
+					$generation,
+					$last
+				)
+			);
+			$this->query( $this->db->prepare( "DELETE FROM %i WHERE account_id = %d AND kind = 'offer' AND owner = %s AND ref <= %s", $this->table, $account_id, $generation, $last ) );
+		}
+
+		$assets = $this->query( $this->db->prepare( "DELETE FROM %i WHERE account_id = %d AND kind = 'build' AND owner = %s LIMIT 1000", $this->table, $account_id, $generation ) );
+		if ( count( $offers ) === 1000 || $assets === 1000 ) {
+			$remaining = $this->column( $this->db->prepare( "SELECT ref FROM %i WHERE account_id = %d AND kind IN ('offer', 'build') AND owner = %s LIMIT 1", $this->table, $account_id, $generation ) );
+			if ( [] !== $remaining ) {
+				return;
+			}
+		}
+		$this->query( $this->db->prepare( "DELETE FROM %i WHERE account_id = %d AND kind IN ('served', 'retired') AND owner = '' AND ref = %s", $this->table, $account_id, $generation ) );
+	}
+
+	/**
+	 * Drops expired references after the underlying asset has been removed.
 	 *
 	 * @since 2.1.59
 	 * @param int    $account_id Account id.
-	 * @param string $kind       File or generation.
-	 * @param string $ref        File id or generation id.
+	 * @param string $kind       Reference kind.
+	 * @param string $ref        Reference id.
 	 * @return void
 	 */
 	public function forget( int $account_id, string $kind, string $ref ): void {
-		if ( 'generation' === $kind ) {
-			$this->query( $this->db->prepare( "DELETE FROM %i WHERE account_id = %d AND kind = 'build' AND owner = %s", $this->table, $account_id, $ref ) );
-		}
-
 		$this->query( $this->db->prepare( "DELETE FROM %i WHERE account_id = %d AND kind = %s AND owner = '' AND ref = %s", $this->table, $account_id, $kind, $ref ) );
 	}
 
@@ -271,7 +445,7 @@ final class Feed_References {
 	private function query( string $sql ): int {
 		$result = $this->db->query( $sql );
 		if ( false === $result ) {
-			throw new Persistence_Exception( 'Could not write the catalogue asset references.' );
+			throw new Persistence_Exception( 'Could not write the catalogue references.' );
 		}
 		return (int) $result;
 	}
@@ -280,7 +454,7 @@ final class Feed_References {
 	private function column( string $sql ): array {
 		$result = $this->db->get_col( $sql );
 		if ( '' !== $this->db->last_error ) {
-			throw new Persistence_Exception( 'Could not read the catalogue asset references.' );
+			throw new Persistence_Exception( 'Could not read the catalogue references.' );
 		}
 		return $result;
 	}
