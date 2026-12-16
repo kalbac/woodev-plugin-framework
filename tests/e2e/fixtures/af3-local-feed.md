@@ -10,6 +10,8 @@ Run `node tests/e2e/fixtures/af3-local-feed.cjs` with Chrome installed. Set `AF3
 
 The Delivery Orders counterpart is its orders table in `src/shipping-orders-page/app.tsx`. Both use WooCommerce's runtime `TableCard` and the shared `src/admin-records/pager.tsx` footer with arrows, a page jump and a page-size selector. AF3 sorts its bounded history newest first and pages the local snapshot. Feed storage retains 25 requests, and the existing pending-closures reader returns up to 100 articles.
 
+For the address layout regression (#2360), also run with `AF3_VIEWPORT_WIDTH=1024`. At both desktop widths the browser fixture keeps the standard WordPress sidebar expanded and loads the shared settings stylesheet alongside AF3, matching the consumer's cascade.
+
 `Local_Feed_Page::local_feed_snapshot()` returns the selected account's plain-text profile, schedule, last load and reconciliation data. The page reads held state through the existing file inspection path because the gateway status can provision storage. Release passes the exact candidate to AF2e's `confirm_held_feed()` after the REST capability, account and write gates. With AF2e absent, the page has no release control and direct release requests are refused.
 
 An adapter separately implements `Load_Now` to offer «Загрузить сейчас». Its local revision read declares availability. Its confirmed handler owns atomic revision consumption, the hourly limit and the request to the marketplace. The fake records acceptance once in a local option. The fixture checks that the saved profile and schedule still match after confirmation and keeps a synthetic foreign link outside the page payload. Profile merge, schedule writes, remote confirmation handling and the actual upload belong to AP4 under §12.
