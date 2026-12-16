@@ -162,14 +162,17 @@ final class Export_Service {
 
 			$context = $this->contexts->build( $account, $product, $link );
 			$report  = $this->validator->validate( $product, $context->mapping(), $context->profile(), $context->raw_context() );
+			$bulk->add( (int) $product->get_id(), $report );
+			if ( ! empty( $context->raw_context()['feed_category_error'] ) ) {
+				continue;
+			}
+
 			$article = (string) $context->raw_context()['frozen_offer_id'];
 			if ( null === $link ) {
 				$this->guard( $guard );
 			}
 
 			$link    = $link ?? $this->create_link( $account, $product, $article );
-
-			$bulk->add( (int) $product->get_id(), $report );
 
 			if ( null === $link ) {
 				continue;

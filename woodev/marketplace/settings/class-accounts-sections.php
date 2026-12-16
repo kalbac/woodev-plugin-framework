@@ -10,6 +10,7 @@ namespace Woodev\Framework\Marketplace\Settings;
 use Woodev\Framework\Marketplace\Account\Account;
 use Woodev\Framework\Marketplace\Account\Account_Part;
 use Woodev\Framework\Marketplace\Account\Health_Result;
+use Woodev\Framework\Marketplace\Account\Part_State;
 use Woodev\Framework\Marketplace\Admin\Diagnostics\Report_Redactor;
 use Woodev\Framework\Marketplace\Admin\Pages\Mappings\Shop_Categories;
 use Woodev\Framework\Marketplace\Capabilities\Capability;
@@ -20,6 +21,7 @@ use Woodev\Framework\Marketplace\Deletion\Account_Deletion_Progress;
 use Woodev\Framework\Marketplace\Flows\Export_Price_Policy;
 use Woodev\Framework\Marketplace\Feed\Feed_Document;
 use Woodev\Framework\Marketplace\Feed\Feed_Lifecycle;
+use Woodev\Framework\Marketplace\Feed\Feed_Publication;
 use Woodev\Framework\Marketplace\Jobs\Job_Names;
 use Woodev\Framework\Marketplace\Jobs\Part_Check;
 use Woodev\Framework\Marketplace\Jobs\Posting_Jobs;
@@ -279,10 +281,10 @@ final class Accounts_Sections implements Connection_Section_Provider, Table_Back
 			$key = (string) $account->id();
 			$this->register_connection_fields( $handler, $key );
 			$this->register_parameter_fields( $handler, $key, $account->id() );
-			Part_Fields::apply( $handler, $key, $account );
 			if ( $this->adapter instanceof Feed_Document ) {
 				$this->register_feed_fields( $handler, $key );
 			}
+			Part_Fields::apply( $handler, $key, $account );
 		}
 
 		$this->register_connection_fields( $handler, self::NEW_KEY );
@@ -1532,7 +1534,9 @@ final class Accounts_Sections implements Connection_Section_Provider, Table_Back
 		if ( $this->adapter instanceof Feed_Document ) {
 			$feed_ids = $this->ids_of( $key, [ Feed_Lifecycle::AUTO_ADD, Feed_Lifecycle::EXCLUDED_CATEGORIES ] );
 			$all_ids  = array_merge( $all_ids, $feed_ids );
-			$groups[] = Settings_Group::create( 'feed_' . $key, __( 'Файл товаров', 'woodev-plugin-framework' ) )->with_fields( $feed_ids );
+			$groups[] = Settings_Group::create( 'feed_' . $key, __( 'Файл товаров', 'woodev-plugin-framework' ) )
+				->with_fields( $feed_ids )
+				->with_notice( Feed_Publication::settings_warning( $this->account_saved_hook, $account->id() ) );
 		}
 
 		return Settings_Section::create(
@@ -1711,7 +1715,8 @@ final class Accounts_Sections implements Connection_Section_Provider, Table_Back
 			case Feed_Lifecycle::AUTO_ADD:
 				return true === $account->setting( $field, false );
 			case Feed_Lifecycle::EXCLUDED_CATEGORIES:
-				return array_map( 'strval', (array) $account->setting( $field, [] ) );
+				$ids = array_map( 'intval', (array) $account->setting( $field, [] ) );
+				return array_values( array_map( 'strval', array_filter( $ids, [ Shop_Categories::class, 'exists' ] ) ) );
 			case 'name':
 				return $account->name();
 			case self::DESCRIPTION:
@@ -1888,6 +1893,11 @@ final class Accounts_Sections implements Connection_Section_Provider, Table_Back
 	}
 
 	private function save_feed_setting( Account $account, string $field, $value ): void {
+		$part = $account->part_state( Account_Part::PUBLICATION );
+		if ( null !== $part && Part_State::REFUSED === $part->state() ) {
+			return;
+		}
+
 		$id = $account->id();
 		if ( Feed_Lifecycle::AUTO_ADD === $field ) {
 			$value = self::to_bool( $value );

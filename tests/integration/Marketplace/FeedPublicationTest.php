@@ -8,6 +8,8 @@
 namespace Woodev\Tests\Integration\Marketplace;
 
 use Woodev\Framework\Marketplace\Account\Account;
+use Woodev\Framework\Marketplace\Account\Account_Part;
+use Woodev\Framework\Marketplace\Account\Part_State;
 use Woodev\Framework\Marketplace\Account\Secret_Cipher;
 use Woodev\Framework\Marketplace\Admin\Pages\Products\Site_Products_Bulk;
 use Woodev\Framework\Marketplace\Admin\Pages\Products\Site_Products_Run_Line;
@@ -241,6 +243,7 @@ class FeedPublicationTest extends TestCase {
 		$this->refresh( $account );
 		$actions = $this->export_actions();
 		$this->assertCount( 1, $actions );
+		$this->save_feed_settings( $settings, [ $auto => false ] );
 		\ActionScheduler_QueueRunner::instance()->process_action( reset( $actions ), 'AF2c test' );
 		$this->assertSame( Link_Record::STATE_SUBMITTED, $this->links()->get( $link->link_id() )->card_state(), wp_json_encode( [ $this->links()->last_error( $link->link_id() ), $this->flow_errors ], JSON_UNESCAPED_UNICODE ) );
 		$stored = $this->stored_item( $account, $link->link_id() );
@@ -248,6 +251,7 @@ class FeedPublicationTest extends TestCase {
 		$this->build( $account );
 		$this->assertSame( 1, substr_count( $this->fetch( $account )[1], '>automatic-on</item>' ) );
 
+		$this->save_feed_settings( $settings, [ $auto => true ] );
 		do_action( 'wp_after_insert_post', $post->ID, $post, true, $before );
 		$this->refresh( $account );
 		$builds = $this->adapter->export_gateway()->builds;
@@ -326,7 +330,17 @@ class FeedPublicationTest extends TestCase {
 		$actions = $this->export_actions();
 		$this->assertCount( 1, $actions );
 
-		$this->save_feed_settings( $settings, [ $categories => [ (string) $excluded ] ] );
+		$user = get_current_user_id();
+		wp_set_current_user( self::factory()->user->create( [ 'role' => 'administrator' ] ) );
+		try {
+			$this->assertFalse( is_admin() );
+			$this->save_feed_settings( $settings, [ $categories => [ (string) $excluded ] ] );
+			$params = $this->feed_parameters( $this->feed_settings_controller(), $account );
+			$groups = array_column( $params['groups'], null, 'id' );
+			$this->assertStringContainsString( 'уйдут в архив', $groups[ 'feed_' . $account->id() ]['notice'] );
+		} finally {
+			wp_set_current_user( $user );
+		}
 		$this->assertTrue( $this->accounts->get( $account->id() )->setting( 'feed_auto_add' ) );
 		\ActionScheduler_QueueRunner::instance()->process_action( reset( $actions ), 'AF2c test' );
 		$links = $this->links();
@@ -348,14 +362,255 @@ class FeedPublicationTest extends TestCase {
 		do_action( 'woodev_feed_test_export_batch', $account->id(), [ $new_id ], 0 );
 		$this->assertSame( 'category_excluded', $links->last_error( $new_id )['code'] );
 
+		$product->set_name( 'updated while excluded' );
+		$product->save();
 		$this->save_feed_settings( $settings, [ $categories => [] ] );
 		$this->assertSame( [], $this->accounts->get( $account->id() )->setting( 'feed_excluded_categories' ) );
 		$this->assertStringContainsString( '<DateEnd>', $this->fetch( $account )[1] );
 		$this->build( $account );
-		$this->assertSame( $published, $this->fetch( $account )[1] );
-		$this->assertSame( 'same-id', $this->stored_item( $account, $id )['article'] );
+		$current = $this->fetch( $account )[1];
+		$this->assertStringContainsString( '>updated while excluded</item>', $current );
+		$last_good = $this->stored_item( $account, $id );
+		$this->assertSame( 'same-id', $last_good['article'] );
+
+		$this->save_feed_settings( $settings, [ $categories => [ (string) $excluded ] ] );
+		$this->build( $account );
+		$product->set_name( 'invalid snapshot' );
+		$product->save();
+		$this->save_feed_settings( $settings, [ $categories => [] ] );
+		$this->build( $account );
+		$this->assertSame( $current, $this->fetch( $account )[1] );
+		$this->assertSame( $last_good, $this->stored_item( $account, $id ) );
+		$this->assertSame( 'feed_rebuild_failed', $links->last_error( $id )['code'] );
 		$this->assertSame( [], $this->export_actions() );
 		$this->assertSame( [], $this->flow_errors );
+	}
+
+	public function test_deleted_exclusion_is_removed_from_the_settings_selection(): void {
+		$account = $this->account( 'deleted-exclusion' );
+		$deleted = self::factory()->term->create( [ 'taxonomy' => 'product_cat' ] );
+		$kept = self::factory()->term->create( [ 'taxonomy' => 'product_cat' ] );
+		$field = Accounts_Sections::setting_id( (string) $account->id(), 'feed_excluded_categories' );
+		$this->save_feed_settings( $this->feed_settings_controller(), [ $field => [ (string) $deleted, (string) $kept ] ] );
+		wp_delete_term( $deleted, 'product_cat' );
+
+		$settings = $this->feed_settings_controller();
+		$section = $this->feed_parameters( $settings, $account );
+		$this->assertSame( [ (string) $kept ], $section['fields'][ $field ]['value'] );
+		$selected = $section['fields'][ $field ]['value'];
+		$this->save_feed_settings( $settings, [ $field => array_values( array_diff( $selected, [ (string) $kept ] ) ) ] );
+		$this->assertSame( [], $this->accounts->get( $account->id() )->setting( 'feed_excluded_categories' ) );
+	}
+
+	public function test_publication_refusal_locks_settings_and_drops_unadmitted_work(): void {
+		$account = $this->account( 'publication-refused' );
+		$term = self::factory()->term->create( [ 'taxonomy' => 'product_cat' ] );
+		$this->map_feed_category( $term );
+		$auto = Accounts_Sections::setting_id( (string) $account->id(), 'feed_auto_add' );
+		$categories = Accounts_Sections::setting_id( (string) $account->id(), 'feed_excluded_categories' );
+		$this->save_feed_settings( $this->feed_settings_controller(), [ $auto => true ] );
+		$pending = $this->save_catalogue_product( 'before-refusal', [ $term ] );
+
+		$this->assertTrue( $this->accounts->set_part_states_for_credentials( $account->id(), $account->credentials(), [ Part_State::refused( Account_Part::PUBLICATION, 'Fixture access denied' ) ] ) );
+		$blocked = $this->save_catalogue_product( 'during-refusal', [ $term ] );
+		$controller = $this->feed_settings_controller();
+		$fields = $this->feed_parameters( $controller, $account )['fields'];
+		foreach ( [ $auto, $categories ] as $field ) {
+			$this->assertTrue( $fields[ $field ]['disabled'] );
+			$this->assertNotEmpty( $fields[ $field ]['disabled_reason'] );
+		}
+		$this->save_feed_settings( $controller, [ $auto => false, $categories => [ (string) $term ] ] );
+		$current = $this->accounts->get( $account->id() );
+		$this->assertTrue( $current->setting( 'feed_auto_add' ) );
+		$this->assertSame( [], $current->setting( 'feed_excluded_categories', [] ) );
+
+		// Restore access before the queued refresh even runs.
+		$this->assertTrue( $this->accounts->set_part_states_for_credentials( $account->id(), $account->credentials(), [ Part_State::available( Account_Part::PUBLICATION ) ] ) );
+		$this->refresh( $account );
+		$this->assertNull( $this->links()->find( $account->id(), $pending->get_id() ) );
+		$this->assertNull( $this->links()->find( $account->id(), $blocked->get_id() ) );
+		$this->assertSame( [], $this->export_actions() );
+		$new = $this->save_catalogue_product( 'after-restoring-access', [ $term ] );
+		$this->refresh( $account );
+		$this->assertSame( Link_Record::STATE_QUEUED, $this->links()->find( $account->id(), $new->get_id() )->card_state() );
+	}
+
+	public function test_woocommerce_admin_adds_a_variation_only_after_its_first_save(): void {
+		require_once ABSPATH . 'wp-admin/includes/admin.php';
+		require_once WC_ABSPATH . 'includes/admin/class-wc-admin-meta-boxes.php';
+		require_once WC_ABSPATH . 'includes/admin/wc-meta-box-functions.php';
+		require_once WC_ABSPATH . 'includes/admin/meta-boxes/class-wc-meta-box-product-data.php';
+
+		$account = $this->account( 'admin-variation' );
+		$term = self::factory()->term->create( [ 'taxonomy' => 'product_cat' ] );
+		$this->map_feed_category( $term );
+		$auto = Accounts_Sections::setting_id( (string) $account->id(), 'feed_auto_add' );
+		$parent = new \WC_Product_Variable();
+		$parent->set_name( 'Admin variable fixture' );
+		$parent->set_status( 'publish' );
+		$parent->set_category_ids( [ $term ] );
+		$parent->save();
+		$this->save_feed_settings( $this->feed_settings_controller(), [ $auto => true ] );
+
+		$user = get_current_user_id();
+		$post = $GLOBALS['post'] ?? null;
+		$posted = $_POST;
+		$request = $_REQUEST;
+		wp_set_current_user( self::factory()->user->create( [ 'role' => 'administrator' ] ) );
+
+		$ajax_die = static fn() => static function (): void {
+			throw new \RuntimeException( 'WooCommerce AJAX fixture finished' );
+		};
+		add_filter( 'wp_doing_ajax', '__return_true' );
+		add_filter( 'wp_die_ajax_handler', $ajax_die );
+		try {
+			$_POST = $_REQUEST = [
+				'security' => wp_create_nonce( 'add-variation' ),
+				'post_id'  => (string) $parent->get_id(),
+				'loop'     => '0',
+			];
+			ob_start();
+			try {
+				do_action( 'wp_ajax_woocommerce_add_variation' );
+			} catch ( \RuntimeException $error ) {
+				$this->assertSame( 'WooCommerce AJAX fixture finished', $error->getMessage() );
+			} finally {
+				ob_end_clean();
+			}
+
+			$children = get_posts(
+				[
+					'post_type'   => 'product_variation',
+					'post_status' => 'publish',
+					'post_parent' => $parent->get_id(),
+					'fields'      => 'ids',
+				]
+			);
+			$this->assertCount( 1, $children );
+			$id = $children[0];
+			foreach ( $this->pending_refreshes( $account ) as $action ) {
+				\ActionScheduler_QueueRunner::instance()->process_action( $action, 'AF2c test' );
+			}
+
+			// Allow the scheduler to run between the Add variation and Save changes requests.
+			$provisional = $this->export_actions();
+			foreach ( $provisional as $action ) {
+				\ActionScheduler_QueueRunner::instance()->process_action( $action, 'AF2c test' );
+			}
+
+			$_POST = [
+				'variable_post_id'       => [ $id ],
+				'variable_enabled'       => [ 'on' ],
+				'variable_sku'           => [ 'admin-variation-ready' ],
+				'variable_regular_price' => [ '19.25' ],
+			];
+			\WC_Meta_Box_Product_Data::save_variations( $parent->get_id(), get_post( $parent->get_id() ) );
+			$this->assertSame( 'admin-variation-ready', wc_get_product( $id )->get_sku() );
+			$this->refresh( $account );
+			$link = $this->links()->find( $account->id(), $id );
+			$this->assertSame( Link_Record::STATE_QUEUED, $link ? $link->card_state() : null );
+			$this->assertSame( [], $provisional );
+			$this->assertCount( 1, $this->export_actions() );
+		} finally {
+			remove_filter( 'wp_die_ajax_handler', $ajax_die );
+			remove_filter( 'wp_doing_ajax', '__return_true' );
+			$_POST = $posted;
+			$_REQUEST = $request;
+			$GLOBALS['post'] = $post;
+			wp_set_current_user( $user );
+		}
+	}
+
+	public function test_manual_preview_and_enqueue_match_direct_category_exclusions(): void {
+		global $wpdb;
+
+		$account = $this->account( 'manual-exclusions' );
+		$parent = self::factory()->term->create( [ 'taxonomy' => 'product_cat' ] );
+		$child = self::factory()->term->create( [ 'taxonomy' => 'product_cat', 'parent' => $parent ] );
+		$this->map_feed_category( $parent );
+		$product = $this->save_catalogue_product( 'child-category-fixture', [ $child ] );
+		$id = $product->get_id();
+		$field = Accounts_Sections::setting_id( (string) $account->id(), 'feed_excluded_categories' );
+		$settings = $this->feed_settings_controller();
+		$table = fn( string $name ): string => $this->schema->table_name( $name, $wpdb->prefix );
+		$ledger = new Wpdb_Task_Ledger( $wpdb, $table( 'tasks' ), $table( 'task_items' ) );
+		$builder = new \ReflectionMethod( Site_Products_Module::class, 'export_contexts' );
+		if ( PHP_VERSION_ID < 80100 ) {
+			$builder->setAccessible( true );
+		}
+		$contexts = $builder->invoke( null, $this->adapter, $wpdb, $this->links(), $ledger, $table );
+		$service = new Export_Service( $this->links(), $contexts, new Export_Scheduler( new Job_Names( 'feed-test' ) ), $this->adapter->export_facts(), new Export_Validator( [] ) );
+
+		// Mapping walks up to the parent, but exclusions use only the assigned categories.
+		$this->save_feed_settings( $settings, [ $field => [ (string) $parent ] ] );
+		$this->assertTrue( $service->preview( $this->accounts->get( $account->id() ), [ $id ] )->report_for( $id )->is_valid() );
+		$this->save_feed_settings( $settings, [ $field => [ (string) $child ] ] );
+		$current = $this->accounts->get( $account->id() );
+		$preview = $service->preview( $current, [ $id ] )->report_for( $id );
+		$this->assertSame( 'category_excluded', $preview->first_error()['code'] );
+		$admission = $service->enqueue( $current, [ $id ] );
+		$this->assertSame( $preview->errors(), $admission['report']->report_for( $id )->errors() );
+		$this->assertSame( [], $admission['queued'] );
+		$this->assertNull( $this->links()->find( $account->id(), $id ) );
+		$this->assertSame( [], $this->export_actions() );
+
+		$this->save_feed_settings( $settings, [ $field => [ (string) $parent ] ] );
+		$this->submit_position( $account, $product, 'child-only', '11094' );
+		$this->build( $account );
+		$this->assertStringContainsString( '>child-only</item>', $this->fetch( $account )[1] );
+		$this->save_feed_settings( $settings, [ $field => [ (string) $child ] ] );
+		$this->build( $account );
+		$this->assertStringContainsString( '<Id>child-only</Id><DateEnd>', $this->fetch( $account )[1] );	}
+
+	public function test_a_broken_publication_candidate_does_not_block_other_refresh_work(): void {
+		$account = $this->account( 'one-broken-candidate' );
+		$bad_term = self::factory()->term->create( [ 'taxonomy' => 'product_cat' ] );
+		$good_term = self::factory()->term->create( [ 'taxonomy' => 'product_cat' ] );
+		$this->map_feed_category( $bad_term, 731 );
+		$this->map_feed_category( $good_term );
+		$managed = $this->save_catalogue_product( 'managed-before', [ $good_term ] );
+		$managed_id = $this->manage( $account, $managed, 'managed-fixture' );
+
+		$this->adapter->catalog_override = new class() implements Conditional_Catalog_Schema {
+			public function categories(): array { return []; }
+			public function fields( array $remote_category ): array { return []; }
+			public function search_dictionary( Field_Definition $field, string $term ): array { return []; }
+
+			public function field_rules( array $remote_category ): array {
+				if ( 731 === (int) $remote_category['id'] ) {
+					throw new \InvalidArgumentException( 'Invalid rules in fixture category 731' );
+				}
+				return [];
+			}
+		};
+		$auto = Accounts_Sections::setting_id( (string) $account->id(), 'feed_auto_add' );
+		$this->save_feed_settings( $this->feed_settings_controller(), [ $auto => true ] );
+		$broken = $this->save_catalogue_product( 'broken-candidate', [ $bad_term ] );
+		$good = $this->save_catalogue_product( 'next-candidate', [ $good_term ] );
+		$managed->set_name( 'normal refresh alongside publications' );
+		$managed->save();
+		$this->refresh( $account );
+
+		$this->assertSame( Link_Record::STATE_QUEUED, $this->links()->find( $account->id(), $good->get_id() )->card_state() );
+		$this->assertStringContainsString( 'normal refresh alongside publications', $this->stored_item( $account, $managed_id )['item'] );
+		$this->assertSame( [ 'Cannot automatically export product ' . $broken->get_id() . ': Invalid rules in fixture category 731' ], $this->flow_errors );
+	}
+
+	private function feed_parameters( \Woodev_REST_API_Settings_Page $controller, Account $account ): array {
+		$user = get_current_user_id();
+		try {
+			if ( ! current_user_can( 'manage_woocommerce' ) ) {
+				wp_set_current_user( self::factory()->user->create( [ 'role' => 'administrator' ] ) );
+			}
+			$schema = $controller->get_schema( new \WP_REST_Request( 'GET' ) )->get_data();
+		} finally {
+			wp_set_current_user( $user );
+		}
+
+		$tabs = array_column( $schema['tabs'], null, 'id' );
+		$sections = array_column( $tabs['feed-test-parameters']['sections'], null, 'id' );
+
+		return $sections[ Accounts_Sections::params_section_id( $account->id() ) ];
 	}
 
 	private function feed_settings_controller( bool $file = true ): \Woodev_REST_API_Settings_Page {
@@ -381,11 +636,11 @@ class FeedPublicationTest extends TestCase {
 		$this->assertTrue( $response->get_data()['saved'] );
 	}
 
-	private function map_feed_category( int $term ): void {
+	private function map_feed_category( int $term, int $remote_category = 73 ): void {
 		global $wpdb;
 
 		$mappings = new Wpdb_Mapping_Store( $wpdb, $this->schema->table_name( 'mappings', $wpdb->prefix ), $this->schema->table_name( 'mapping_terms', $wpdb->prefix ) );
-		$mapping = $mappings->create( 'Mapped category', null, [ 'id' => 73 ], null, [] );
+		$mapping = $mappings->create( 'Mapped category', null, [ 'id' => $remote_category ], null, [] );
 		$mappings->replace_terms( $mapping, [ $term ] );
 	}
 
@@ -756,7 +1011,7 @@ class FeedPublicationTest extends TestCase {
 		$variation->set_status( 'publish' );
 		$variation->set_regular_price( '17.25' );
 		$variation->save();
-		$this->submit_position( $account, $variation, 'variation', '11200' );
+		$id = $this->submit_position( $account, $variation, 'variation', '11200' );
 		$this->build( $account );
 		$active = $this->fetch( $account )[1];
 		$this->assertStringContainsString( '<item ', $active );
@@ -785,7 +1040,8 @@ class FeedPublicationTest extends TestCase {
 		$this->accounts->update_settings( $account->id(), static fn( array $settings ): array => [ 'feed_excluded_categories' => [] ] + $settings );
 		$this->adapter->export_gateway()->feed_categories_changed( $account->id() );
 		$this->build( $account );
-		$this->assertSame( $active, $this->fetch( $account )[1] );
+		$this->assertStringContainsString( '>parent</item>', $this->fetch( $account )[1] );
+		$this->assertSame( 'variation', $this->stored_item( $account, $id )['article'] );
 	}
 
 	private function managed_item( Account $account, string $article, string $listing ): array {

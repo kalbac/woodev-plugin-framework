@@ -8,6 +8,7 @@
 namespace Woodev\Framework\Marketplace\Data;
 
 use Woodev\Framework\Marketplace\Account\Account;
+use Woodev\Framework\Marketplace\Account\Account_Part;
 use Woodev\Framework\Marketplace\Account\Account_Store;
 use Woodev\Framework\Marketplace\Account\Credential_Fields;
 use Woodev\Framework\Marketplace\Account\Health_Result;
@@ -548,7 +549,14 @@ final class Wpdb_Account_Store implements Account_Store {
 			$this->credential_fence( $id, $credentials )
 		);
 
-		return is_int( $changed ) && $changed > 0;
+		if ( is_int( $changed ) && $changed > 0 ) {
+			if ( Part_State::REFUSED === ( $entries[ Account_Part::PUBLICATION ]['state'] ?? null ) ) {
+				do_action( 'woodev_marketplace_feed_publication_refused', $this->table, $id );
+			}
+			return true;
+		}
+
+		return false;
 	}
 
 	/**

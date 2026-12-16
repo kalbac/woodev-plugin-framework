@@ -18,6 +18,7 @@ use Woodev\Framework\Marketplace\Data\Link_Record;
 use Woodev\Framework\Marketplace\Data\Pinned_Offer_Id;
 use Woodev\Framework\Marketplace\Data\Wpdb_Link_Store;
 use Woodev\Framework\Marketplace\Data\Wpdb_Profile_Store;
+use Woodev\Framework\Marketplace\Feed\Feed_Lifecycle;
 use Woodev\Framework\Marketplace\Ledger\Task_Ledger;
 use Woodev\Framework\Marketplace\Price\Money;
 use Woodev\Framework\Marketplace\Price\Price_Currency;
@@ -145,7 +146,7 @@ final class Export_Context_Builder implements Price_Context {
 	 * @param Task_Ledger|null      $ledger         Task ledger; without it only the link row decides whether the article is frozen.
 	 * @param bool                  $has_min_price  Whether the marketplace uses a minimum price floor.
 	 * @param callable|null         $catalog_schema Provides the category schema for conditional fields.
-	 * @param bool                  $require_price_currency Whether export must reject an unresolved cabinet currency.
+	 * @param bool                  $require_price_currency Whether file exports enforce currency and category eligibility.
 	 * @phpstan-param (callable():Catalog_Schema)|null $catalog_schema
 	 */
 	public function __construct( Link_Context_Resolver $resolver, Wpdb_Profile_Store $profiles, Wpdb_Link_Store $links, Export_Facts $facts, Article_Policy $article_policy, Pinned_Offer_Id $pinned, ?Price_Source $price_source = null, ?callable $term_ids = null, ?callable $load = null, ?Task_Ledger $ledger = null, bool $has_min_price = true, ?callable $catalog_schema = null, bool $require_price_currency = false ) {
@@ -197,6 +198,9 @@ final class Export_Context_Builder implements Price_Context {
 		);
 		if ( $this->require_price_currency ) {
 			$facts['require_price_currency'] = true;
+			$facts['feed_category_error']    = Feed_Lifecycle::category_excluded( $account, $product->get_id(), $product->get_parent_id() )
+				? __( 'Категория товара исключена из файла.', 'woodev-plugin-framework' )
+				: '';
 		}
 
 		if ( null !== $this->catalog_schema && $mapping->has_category() ) {

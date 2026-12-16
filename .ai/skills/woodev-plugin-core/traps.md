@@ -41,6 +41,12 @@ internals (class-map wiring, build/CI, rig) are left out on purpose. Shipping-sp
   each declared it finished. →
   `docs-internal/gotchas/grep-the-sink-not-one-spelling-of-it.md`
 
+## WooCommerce product saves
+
+- **Add variation** creates a published post before the merchant saves its values. Follow
+  `woocommerce_save_product_variation` for exports deferred from that provisional admin insert. →
+  `docs-internal/gotchas/woocommerce-admin-inserts-variations-before-saving-the-form.md`
+
 ## PHP and WordPress (topic `php`)
 
 - Repointing a class at a stricter base fatals at DECLARATION (omitted return type, `final`, narrowed

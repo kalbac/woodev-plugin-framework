@@ -183,18 +183,20 @@ final class Feed_Publication {
 	 * @return void
 	 */
 	public function categories_changed( int $account_id ): void {
-		$this->changed( $account_id );
-		if ( ! is_admin() || ! current_user_can( 'manage_woocommerce' ) ) {
-			return;
-		}
-
 		try {
-			$account = $this->accounts->get( $account_id );
-			if ( null !== $account && $this->lifecycle->has_new_exclusions( $account ) ) {
-				set_transient( $this->notice_key(), 1, MINUTE_IN_SECONDS );
+			if ( current_user_can( 'manage_woocommerce' ) ) {
+				$account = $this->accounts->get( $account_id );
+				if ( null !== $account && $account->is_enabled() && $account->allows_part( Account_Part::PUBLICATION ) && $this->lifecycle->has_new_exclusions( $account ) ) {
+					if ( is_admin() ) {
+						set_transient( $this->notice_key(), 1, MINUTE_IN_SECONDS );
+					}
+					set_transient( self::settings_notice_key( $this->account_saved_hook, $account_id ), 1, MINUTE_IN_SECONDS );
+				}
 			}
 		} catch ( \Throwable $error ) {
 			( $this->log_error )( $error->getMessage() );
+		} finally {
+			$this->changed( $account_id );
 		}
 	}
 
@@ -243,8 +245,34 @@ final class Feed_Publication {
 	public function withdrawal_notice(): void {
 		if ( get_transient( $this->notice_key() ) ) {
 			delete_transient( $this->notice_key() );
-			echo '<div class="notice notice-warning"><p>' . esc_html__( 'При следующей загрузке объявления снятых с публикации товаров уйдут в архив.', 'woodev-plugin-framework' ) . '</p></div>';
+			echo '<div class="notice notice-warning"><p>' . esc_html( self::withdrawal_message() ) . '</p></div>';
 		}
+	}
+
+	/**
+	 * Returns the withdrawal warning for the settings schema refreshed after a save.
+	 *
+	 * @since 2.1.58
+	 * @param string $account_saved_hook Account's settings hook.
+	 * @param int    $account_id         Account id.
+	 * @return string
+	 */
+	public static function settings_warning( string $account_saved_hook, int $account_id ): string {
+		$key = self::settings_notice_key( $account_saved_hook, $account_id );
+		if ( ! get_transient( $key ) ) {
+			return '';
+		}
+
+		delete_transient( $key );
+		return self::withdrawal_message();
+	}
+
+	private static function settings_notice_key( string $account_saved_hook, int $account_id ): string {
+		return $account_saved_hook . '_feed_notice_' . $account_id . '_' . get_current_user_id();
+	}
+
+	private static function withdrawal_message(): string {
+		return __( 'При следующей загрузке объявления снятых с публикации товаров уйдут в архив.', 'woodev-plugin-framework' );
 	}
 
 	/**

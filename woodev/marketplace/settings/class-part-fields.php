@@ -10,6 +10,7 @@ namespace Woodev\Framework\Marketplace\Settings;
 use Woodev\Framework\Marketplace\Account\Account;
 use Woodev\Framework\Marketplace\Account\Account_Part;
 use Woodev\Framework\Marketplace\Account\Part_State;
+use Woodev\Framework\Marketplace\Feed\Feed_Lifecycle;
 use Woodev\Framework\Marketplace\Admin\Shared\Part_Text;
 use Woodev\Framework\Marketplace\Sync\Stock_Model;
 
@@ -27,7 +28,7 @@ final class Part_Fields {
 	 * The settings of each part, by field name.
 	 */
 	private const SETTINGS = [
-		Account_Part::PUBLICATION => [ 'import_enabled' ],
+		Account_Part::PUBLICATION => [ 'import_enabled', Feed_Lifecycle::AUTO_ADD, Feed_Lifecycle::EXCLUDED_CATEGORIES ],
 		Account_Part::STOCK       => [ 'warehouse_id', 'oversize_warehouse_id', 'stock_mode', Stock_Model::UNMANAGED_SETTING ],
 		Account_Part::PRICES      => [ 'price_direction' ],
 		Account_Part::ORDERS      => [ 'orders_enabled', Order_Status_Options::FIELD ],
