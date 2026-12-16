@@ -86,7 +86,7 @@ final class Feed_Files {
 	 *
 	 * @internal
 	 * @since 2.1.59
-	 * @return array{generation?:string,retired?:bool,exposure?:bool,bytes?:int}
+	 * @return array{generation?:string,retired?:bool,exposure?:bool,bytes?:int,active_count?:int}
 	 */
 	public function publication(): array {
 		$pointer = $this->read( 'published.json' );
@@ -101,7 +101,7 @@ final class Feed_Files {
 	 *
 	 * @internal
 	 * @since 2.1.59
-	 * @param array{generation?:string,retired?:bool,exposure?:bool,bytes?:int}|null $pointer Publication already read under the reader lock.
+	 * @param array{generation?:string,retired?:bool,exposure?:bool,bytes?:int,active_count?:int}|null $pointer Publication already read under the reader lock.
 	 * @return string|null
 	 */
 	public function published_path( ?array $pointer = null ): ?string {
@@ -110,6 +110,56 @@ final class Feed_Files {
 			return $this->path( 'published' );
 		}
 		return ! empty( $pointer['retired'] ) ? null : $this->path( 'xml-' . $pointer['generation'] );
+	}
+
+	/**
+	 * Reads the active count of the actual served file under the build lock.
+	 *
+	 * @internal
+	 * @since 2.1.60
+	 * @return int|null Null for pre-count publications or when no file has been published.
+	 */
+	public function published_active_count(): ?int {
+		$pointer = $this->publication();
+		if ( isset( $pointer['generation'] ) ) {
+			return $pointer['active_count'] ?? null;
+		}
+
+		$inode = $this->xml_inode( 'published' );
+		return $this->read( 'legacy-counts.json' )[ $inode ] ?? null;
+	}
+
+	/**
+	 * Records the incoming legacy XML count before its atomic rename.
+	 *
+	 * @internal
+	 * @since 2.1.60
+	 * @param int $inode        Draft XML inode.
+	 * @param int $active_count Active rows in the draft.
+	 * @return void
+	 */
+	public function record_legacy_count( int $inode, int $active_count ): void {
+		// If the rename fails, the previous XML still resolves to its own count.
+		$previous = $this->xml_inode( 'published' );
+		$counts = $this->read( 'legacy-counts.json' );
+		$keep = isset( $counts[ $previous ] ) ? [ $previous => $counts[ $previous ] ] : [];
+		$keep[ $inode ] = $active_count;
+		$this->write( 'legacy-counts.json', $keep );
+	}
+
+	/**
+	 * Identifies a legacy XML file across its local rename.
+	 *
+	 * @internal
+	 * @since 2.1.60
+	 * @param string $name Internal XML file name.
+	 * @return int Zero if missing.
+	 */
+	public function xml_inode( string $name ): int {
+		$path = $this->path( $name );
+		clearstatcache( true, $path );
+		// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- Missing XML is a normal publication state.
+		return (int) @fileinode( $path );
 	}
 
 	/**
@@ -149,15 +199,17 @@ final class Feed_Files {
 	 *
 	 * @since 2.1.56
 	 *
-	 * @return array{built_at:int,error:string,fetches:array<int,array<string,mixed>>}
+	 * @return array{built_at:int,error:string,fetches:array<int,array<string,mixed>>,hold:array{candidate_id:string,previous_count:int,candidate_count:int,removed:int}|null}
 	 */
 	public function status(): array {
 		$published = $this->published_path();
+		$build = $this->read( 'build.json' );
 		clearstatcache();
 
 		return [
 			'built_at' => null !== $published && is_file( $published ) ? (int) filemtime( $published ) : 0,
-			'error'    => (string) ( $this->read( 'build.json' )['error'] ?? '' ),
+			'error'    => (string) ( $build['error'] ?? '' ),
+			'hold'     => $build['hold'] ?? null,
 			'fetches'  => $this->read( 'fetches.json' ),
 		];
 	}

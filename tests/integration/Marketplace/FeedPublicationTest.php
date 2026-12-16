@@ -210,6 +210,146 @@ class FeedPublicationTest extends TestCase {
 		}
 	}
 
+	/** @dataProvider mass_removal_cases */
+	public function test_mass_removal_uses_active_rows_in_the_published_file( int $previous, int $next, bool $held, ?string $filter = null ): void {
+		$account = $this->account( 'mass-removal' );
+		$gateway = $this->adapter->export_gateway();
+		$this->submit( $account, 1, $previous );
+		$this->assertSame( 'complete', $this->build( $account ) );
+		$this->assertNull( $gateway->feed_status( $account->id() )['hold'] );
+		$before = $this->fetch( $account )[1];
+
+		if ( null !== $filter ) {
+			add_filter( 'woodev_marketplace_feed_hold_' . $filter, '__return_zero' );
+		}
+		$this->withdraw_fixture_items( $account, $next + 1 );
+		$this->assertSame( 'complete', $this->build( $account ) );
+		$hold = $gateway->feed_status( $account->id() )['hold'];
+		if ( $held ) {
+			$this->assertSame( $previous, $hold['previous_count'] );
+			$this->assertSame( $next, $hold['candidate_count'] );
+			$this->assertSame( $previous - $next, $hold['removed'] );
+			$this->assertSame( $before, $this->fetch( $account )[1] );
+			$this->assertLessThan( 0, $this->closed_at( $account, 'offer-' . $previous ) );
+			$this->assertSame( [], $this->pending( $account, true ) );
+			$this->assertTrue( $gateway->confirm_held_feed( $account->id(), $hold['candidate_id'] ) );
+			$this->assertFalse( $gateway->confirm_held_feed( $account->id(), $hold['candidate_id'] ) );
+		}
+		$this->assertNull( $gateway->feed_status( $account->id() )['hold'] );
+		$this->assertSame( $next, $this->files( $account )->published_active_count() );
+		$after = $this->fetch( $account )[1];
+		$this->assertSame( $next, substr_count( $after, '<item ' ) );
+		$this->assertSame( $previous - $next, substr_count( $after, '<DateEnd>' ) );
+		$this->assertGreaterThan( 0, $this->closed_at( $account, 'offer-' . $previous ) );
+	}
+
+	public static function mass_removal_cases(): array {
+		return [
+			'large drop' => [ 100, 10, true ],
+			'over half' => [ 40, 19, true ],
+			'exactly half' => [ 40, 20, false ],
+			'below minimum' => [ 19, 0, false ],
+			'fraction filter' => [ 40, 20, true, 'removed_fraction' ],
+			'minimum filter' => [ 19, 0, true, 'min_removed' ],
+		];
+	}
+
+	public function test_mass_removal_legacy_publication_starts_with_an_unknown_baseline(): void {
+		$account = $this->account( 'legacy-count' );
+		$this->submit( $account, 1, 100 );
+		$this->build( $account );
+		$this->files( $account )->write( 'legacy-counts.json', [] );
+		$this->withdraw_fixture_items( $account, 11 );
+		$this->build( $account );
+
+		$this->assertNull( $this->adapter->export_gateway()->feed_status( $account->id() )['hold'] );
+		$this->assertSame( 10, $this->files( $account )->published_active_count() );
+		$this->assertSame( 90, substr_count( $this->fetch( $account )[1], '<DateEnd>' ) );
+	}
+
+	public function test_mass_removal_ignores_closed_rows_in_the_published_baseline(): void {
+		$account = $this->account( 'published-closures' );
+		$gateway = $this->adapter->export_gateway();
+		$this->submit( $account, 1, 40 );
+		$this->build( $account );
+		$this->withdraw_fixture_items( $account, 21 );
+		$this->build( $account );
+		$this->assertSame( 20, substr_count( $this->fetch( $account )[1], '<DateEnd>' ) );
+
+		$this->withdraw_fixture_items( $account, 1, 20 );
+		$this->build( $account );
+		$hold = $gateway->feed_status( $account->id() )['hold'];
+		$this->assertSame( 20, $hold['previous_count'] );
+		$this->assertSame( 0, $hold['candidate_count'] );
+		$this->assertSame( 20, $hold['removed'] );
+		$this->assertTrue( $gateway->confirm_held_feed( $account->id(), $hold['candidate_id'] ) );
+		$this->assertSame( 40, substr_count( $this->fetch( $account )[1], '<DateEnd>' ) );
+	}
+
+	public function test_exposure_held_generation_rejects_replaced_and_cross_account_confirmations(): void {
+		$account = $this->account( 'held-generation' );
+		$other   = $this->account( 'other' );
+		$gateway = $this->adapter->export_gateway();
+		$this->submit( $other, 1, 1 );
+		$this->build( $other );
+		$this->submit( $account, 1, 100, 'original' );
+		$this->build( $account );
+		$files = $this->files( $account );
+		$published = $files->publication();
+		$this->withdraw_fixture_items( $account, 11 );
+		$this->build( $account );
+		$first = $gateway->feed_status( $account->id() )['hold']['candidate_id'];
+		$this->assertSame( $published, $files->publication() );
+		$this->assertFalse( $gateway->confirm_held_feed( $other->id(), $first ) );
+
+		$this->submit( $account, 1, 1, 'replacement' );
+		$this->assertFalse( $gateway->confirm_held_feed( $account->id(), $first ) );
+		$this->build( $account );
+		$hold = $gateway->feed_status( $account->id() )['hold'];
+		$this->assertNotSame( $first, $hold['candidate_id'] );
+		$this->assertSame( 100, $hold['previous_count'] );
+		$this->assertSame( 10, $hold['candidate_count'] );
+		$this->assertFalse( $gateway->confirm_held_feed( $account->id(), $first ) );
+		$this->assertStringNotContainsString( 'replacement', $this->fetch( $account )[1] );
+		$this->assertNull( $gateway->feed_first_served_at( $account->id(), 'offer-1' ) );
+
+		$this->licensed = false;
+		$this->assertFalse( $gateway->confirm_held_feed( $account->id(), $hold['candidate_id'] ) );
+		$this->licensed = true;
+		$files->write( 'refresh.json', [ 'pending' => [ 'all' => [ true ] ] ] );
+		$this->assertFalse( $gateway->confirm_held_feed( $account->id(), $hold['candidate_id'] ) );
+		$files->write( 'refresh.json', [] );
+
+		// A pointer write failure keeps the held XML and its references available for the same confirmation.
+		mkdir( $files->path( 'published.json.tmp' ) );
+		try {
+			$gateway->confirm_held_feed( $account->id(), $hold['candidate_id'] );
+			$this->fail( 'Expected a pointer write failure.' );
+		} catch ( \RuntimeException $error ) {
+			$this->assertSame( 'Cannot save the catalogue file state.', $error->getMessage() );
+		} finally {
+			rmdir( $files->path( 'published.json.tmp' ) );
+		}
+		$this->assertSame( $published, $files->publication() );
+		$this->assertTrue( $gateway->confirm_held_feed( $account->id(), $hold['candidate_id'] ) );
+		$this->assertNull( $gateway->feed_first_served_at( $account->id(), 'offer-1' ) );
+		$this->assertStringContainsString( 'replacement', $this->fetch( $account )[1] );
+		$this->assertIsInt( $gateway->feed_first_served_at( $account->id(), 'offer-1' ) );
+		$this->assertSame( 1, $this->files( $other )->published_active_count() );
+	}
+
+	private function withdraw_fixture_items( Account $account, int $first, ?int $last = null ): void {
+		global $wpdb;
+		$table = $this->schema->table_name( 'links', $wpdb->prefix );
+		$length = null === $last ? null : $last - $first + 1;
+		foreach ( array_slice( $this->fixture_links[ $account->id() ], $first - 1, $length ) as $link_id ) {
+			$product_id = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT wc_product_id FROM %i WHERE link_id = %d', $table, $link_id ) );
+			$this->assertSame( 1, $wpdb->update( $wpdb->posts, [ 'post_status' => 'draft' ], [ 'ID' => $product_id ] ) );
+			clean_post_cache( $product_id );
+		}
+		do_action( 'woodev_feed_test_feed_changed', $account->id() );
+	}
+
 	public function test_exposure_requires_a_complete_get_of_the_open_xml(): void {
 		$account = $this->account( 'exposure' );
 		$other   = $this->account( 'other' );
@@ -2506,6 +2646,13 @@ class FeedPublicationTest extends TestCase {
 			$this->submit( $seller, 1, 1 );
 			$this->build( $seller );
 		}
+		$this->submit( $account, 2, 40 );
+		$this->build( $account );
+		$this->withdraw_fixture_items( $account, 20 );
+		$this->build( $account );
+		$gateway   = $this->adapter->export_gateway();
+		$hold      = $gateway->feed_status( $account->id() )['hold'];
+		$this->assertSame( 21, $hold['removed'] );
 		$url       = $this->url( $account );
 		$directory = dirname( $this->files( $account )->path( 'published' ) );
 		$this->assertSame( 200, $this->request( $url )[0]->get_status() );
@@ -2517,6 +2664,7 @@ class FeedPublicationTest extends TestCase {
 		Deletion_Module::build( $plugin, $this->accounts, $wpdb )['job']->run( $account->id() );
 
 		$this->assertNull( $this->accounts->get( $account->id() ) );
+		$this->assertFalse( $gateway->confirm_held_feed( $account->id(), $hold['candidate_id'] ) );
 		$this->assertNull( $this->storage()->token( $account->id() ) );
 		$this->assertDirectoryDoesNotExist( $directory );
 		$this->assertSame( 404, $this->request( $url )[0]->get_status() );
@@ -2533,6 +2681,26 @@ class FeedPublicationTest extends TestCase {
 		Uninstaller::run( $wpdb, $base_schema, 'feed-test' );
 		$this->assertDirectoryDoesNotExist( $root );
 		$this->assertNull( $this->storage()->token( $other->id() ) );
+	}
+
+	public function test_assets_remain_available_before_and_after_releasing_a_held_generation(): void {
+		add_filter( 'woodev_marketplace_feed_hold_min_removed', static fn(): int => 1 );
+		$account = $this->account( 'held-assets' );
+		$product = new \WC_Product_Simple();
+		$product->set_gallery_image_ids( [ $this->attachment( 'held' ) ] );
+		$id = $this->manage( $account, $product, 'held' );
+		$this->refresh( $account );
+		$photo = json_decode( $this->stored_item( $account, $id )['item'], true )['urls'][0];
+		$gateway = $this->adapter->export_gateway();
+
+		wp_update_post( [ 'ID' => $product->get_id(), 'post_status' => 'private' ] );
+		$this->build( $account );
+		$hold = $gateway->feed_status( $account->id() )['hold'];
+		$this->assertSame( 1, $hold['removed'] );
+		$this->assertSame( 'fixture held', $this->request( $photo )[1] );
+		$this->assertTrue( $gateway->confirm_held_feed( $account->id(), $hold['candidate_id'] ) );
+		$this->assertStringContainsString( '<DateEnd>', $this->fetch( $account )[1] );
+		$this->assertSame( 'fixture held', $this->request( $photo )[1] );
 	}
 
 	public function test_assets_refresh_own_and_parent_variation_dependencies_and_retain_the_last_good_snapshot(): void {

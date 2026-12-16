@@ -48,6 +48,8 @@ final class Feed_Publication {
 
 	private Wpdb_Link_Store $links;
 
+	private ?string $link_table;
+
 	private string $change_hook;
 
 	private string $account_saved_hook;
@@ -78,9 +80,10 @@ final class Feed_Publication {
 	 * @param Wpdb_Link_Store      $links      Offer links.
 	 * @param Feed_Lifecycle       $lifecycle  Shop eligibility.
 	 * @param callable             $log_error Plugin error logger.
-	 * @param Feed_References|null $refs      Optional generation references.
+	 * @param Feed_References|null $refs       Optional generation references.
+	 * @param string|null          $link_table Offer link table for dirty attachment checks.
 	 */
-	public function __construct( string $adapter_id, Job_Names $names, Wpdb_Account_Store $accounts, Job_Gate $gate, Feed_Item_Store $items, Feed_Storage $storage, Feed_Document $document, Wpdb_Link_Store $links, Feed_Lifecycle $lifecycle, callable $log_error, ?Feed_References $refs = null ) {
+	public function __construct( string $adapter_id, Job_Names $names, Wpdb_Account_Store $accounts, Job_Gate $gate, Feed_Item_Store $items, Feed_Storage $storage, Feed_Document $document, Wpdb_Link_Store $links, Feed_Lifecycle $lifecycle, callable $log_error, ?Feed_References $refs = null, ?string $link_table = null ) {
 		$this->adapter_id = $adapter_id;
 		$this->storage    = $storage;
 		$this->accounts   = $accounts;
@@ -96,6 +99,7 @@ final class Feed_Publication {
 		$this->address    = new Feed_Address( $names->group(), $storage, $accounts, $document, $log_error, $this->exposure );
 		$this->log_error  = $log_error;
 		$this->links      = $links;
+		$this->link_table = $link_table;
 		$this->change_hook = $names->hook( 'feed_changed' );
 		$this->account_saved_hook = $names->hook( 'account_saved' );
 	}
@@ -335,7 +339,7 @@ final class Feed_Publication {
 	 * @since 2.1.56
 	 *
 	 * @param int $account_id Account id.
-	 * @return array{url:string,built_at:int,error:string,fetches:array<int,array<string,mixed>>,frozen:bool,pending_closures:array<int,array{article:string,removed_reason:string}>}|null
+	 * @return array{url:string,built_at:int,error:string,fetches:array<int,array<string,mixed>>,frozen:bool,hold:array{candidate_id:string,previous_count:int,candidate_count:int,removed:int}|null,pending_closures:array<int,array{article:string,removed_reason:string}>}|null
 	 */
 	public function status( int $account_id ): ?array {
 		$account = $this->accounts->get( $account_id );
@@ -355,6 +359,43 @@ final class Feed_Publication {
 			'frozen'           => null === $enabled || $delay > 0,
 			'pending_closures' => $this->items->pending_closures( $account_id ),
 		] + $files->status();
+	}
+
+	/**
+	 * Publishes the exact held XML after the caller authorizes confirmation.
+	 *
+	 * @internal
+	 * @since 2.1.60
+	 * @param int    $account_id   Account id.
+	 * @param string $candidate_id Identity from status().
+	 * @return bool Whether that candidate was released.
+	 */
+	public function confirm_held( int $account_id, string $candidate_id ): bool {
+		$files = $this->storage->files( $account_id );
+		if ( null === $files ) {
+			return false;
+		}
+
+		return true === $files->with_build_lock(
+			function () use ( $account_id, $candidate_id, $files ): bool {
+				$state = $files->read( 'build.json' );
+				if ( $candidate_id !== ( $state['hold']['candidate_id'] ?? null ) ) {
+					return false;
+				}
+
+				[ $account, $delay ] = $this->gate->check( $account_id, Account_Part::PUBLICATION );
+				if ( null === $account || $this->adapter_id !== $account->adapter_id() || $delay > 0 || ! $this->gate->allows_writes( $account )
+					|| [] !== $files->read( Feed_Refresh::STATE ) || ( null !== $this->refs && null !== $this->link_table && $this->refs->has_dirty( $account_id, $this->link_table ) ) ) {
+					return false;
+				}
+
+				$this->builder->publish_held( $files, $account_id, $state );
+				$this->items->closures_published( $account_id, (int) $state['closure_marker'] );
+				$files->write( 'build.json', [] );
+				$this->collect_assets( $account_id, $files );
+				return true;
+			}
+		);
 	}
 
 	/**
@@ -581,7 +622,6 @@ final class Feed_Publication {
 	 */
 	public function request_build( int $account_id, Feed_Files $files ): void {
 		$due = time() + $this->jobs->pause( $account_id );
-		$this->jobs->queue( $account_id, $due );
 		$files->write(
 			'build.json',
 			[
@@ -589,6 +629,7 @@ final class Feed_Publication {
 				'error' => $files->read( 'build.json' )['error'] ?? '',
 			]
 		);
+		$this->jobs->queue( $account_id, $due );
 	}
 
 	/**
@@ -651,7 +692,7 @@ final class Feed_Publication {
 	private function build_step( Account $account, Feed_Files $files, array &$state ): bool {
 		if ( ! isset( $state['closure_marker'] ) ) {
 			// An AF1 checkpoint can still describe a partial file from before lifecycle reconciliation existed.
-			unset( $state['cursor'], $state['count'], $state['bytes'] );
+			unset( $state['cursor'], $state['count'], $state['active_count'], $state['bytes'] );
 			$cursor = $this->lifecycle->prepare(
 				$account,
 				(int) ( $state['prepare_cursor'] ?? 0 ),
@@ -670,16 +711,20 @@ final class Feed_Publication {
 		}
 
 		$complete = $this->builder->step( $account, $files, $state );
-		if ( $complete ) {
+		if ( $complete && ! isset( $state['hold'] ) ) {
 			$this->items->closures_published( $account->id(), (int) $state['closure_marker'] );
 		}
+		$this->collect_assets( $account->id(), $files );
+		return $complete;
+	}
+
+	private function collect_assets( int $account_id, Feed_Files $files ): void {
 		try {
-			$this->builder->collect_assets( $account->id(), $files );
+			$this->builder->collect_assets( $account_id, $files );
 		} catch ( \Throwable $error ) {
-			// Publication already committed. Leave the owned file records for the next maintenance pass.
+			// Leave the owned file records for the next maintenance pass.
 			( $this->log_error )( $error->getMessage() );
 		}
-		return $complete;
 	}
 
 	/**
