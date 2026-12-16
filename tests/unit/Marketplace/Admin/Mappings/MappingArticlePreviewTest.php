@@ -22,6 +22,8 @@ use Woodev\Framework\Marketplace\Data\Pinned_Offer_Id;
 use Woodev\Framework\Marketplace\Data\Wpdb_Link_Store;
 use Woodev\Framework\Marketplace\Flows\Export_Context_Builder;
 use Woodev\Framework\Marketplace\Flows\Export_Facts;
+use Woodev\Framework\Marketplace\Flows\Initial_Offer_Id_Source;
+use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace\Fake_Export_Facts;
 use Woodev\Framework\Marketplace\Flows\Link_Context_Resolver;
 use Woodev\Framework\Marketplace\Flows\Sellable_Units;
 use Woodev\Framework\Marketplace\Flows\Shown_Article;
@@ -361,12 +363,13 @@ final class MappingArticlePreviewTest extends TestCase {
 	 * Builds the preview.
 	 *
 	 * @param Sellable_Units|null $units Unit rules of the marketplace.
+	 * @param Export_Facts|null $facts Optional article source.
 	 * @return Mapping_Article_Preview
 	 */
-	private function preview( ?Sellable_Units $units = null ): Mapping_Article_Preview {
+	private function preview( ?Sellable_Units $units = null, ?Export_Facts $facts = null ): Mapping_Article_Preview {
 		return new Mapping_Article_Preview(
 			$this->articles,
-			$this->facts(),
+			$facts ?? $this->facts(),
 			$this->h->mappings,
 			$this->h->profiles,
 			new Mapping_Products( [ $this->h->mappings, 'terms_by_mapping' ] ),
@@ -429,6 +432,26 @@ final class MappingArticlePreviewTest extends TestCase {
 	 *
 	 * @return void
 	 */
+	public function test_each_opted_in_account_uses_its_source_and_a_valid_pin(): void {
+		$this->product( 10, 'Футболка' );
+		$this->accounts = [ self::account( 1, 'Первый' ), self::account( 2, 'Второй' ), self::account( 3, 'Третий' ), self::account( 4, 'Четвёртый' ) ];
+		$this->typed = [ '10:1' => 'pinned', '10:2' => 'invalid pin' ];
+		$facts = new class() extends Fake_Export_Facts implements Initial_Offer_Id_Source {
+			public function initial_offer_id( Account $account, \WC_Product $product ): ?string {
+				return 4 === $account->id() ? null : 'account-' . $account->id() . '-' . $product->get_id();
+			}
+
+			public function is_exportable( \WC_Product $product ): bool {
+				return true;
+			}
+		};
+
+		$result = $this->preview( null, $facts )->read( $this->mapping_id );
+
+		$this->assertSame( [ 'pinned', 'account-2-10', 'account-3-10', '' ], array_column( $result['products'][0]['articles'], 'article' ) );
+		$this->assertSame( [], $this->articles->asked );
+	}
+
 	public function test_variations_of_one_article_share_a_line(): void {
 		$this->product( 10, 'Футболка', [ 11, 12, 13 ] );
 		$this->product( 20, 'Кепка' );

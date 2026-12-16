@@ -362,6 +362,7 @@ return [
 	'Woodev\\Framework\\Marketplace\\Flows\\Export_Context' => 'woodev/marketplace/flows/class-export-context.php',
 	'Woodev\\Framework\\Marketplace\\Flows\\Export_Context_Builder' => 'woodev/marketplace/flows/class-export-context-builder.php',
 	'Woodev\\Framework\\Marketplace\\Flows\\Export_Facts' => 'woodev/marketplace/flows/interface-export-facts.php',
+	'Woodev\\Framework\\Marketplace\\Flows\\Initial_Offer_Id_Source' => 'woodev/marketplace/flows/interface-initial-offer-id-source.php',
 	'Woodev\\Framework\\Marketplace\\Flows\\Export_Gateway' => 'woodev/marketplace/flows/interface-export-gateway.php',
 	'Woodev\\Framework\\Marketplace\\Flows\\Export_Grouping' => 'woodev/marketplace/flows/interface-export-grouping.php',
 	'Woodev\\Framework\\Marketplace\\Flows\\Export_Price_Policy' => 'woodev/marketplace/flows/class-export-price-policy.php',

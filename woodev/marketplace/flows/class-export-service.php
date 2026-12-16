@@ -10,7 +10,10 @@ namespace Woodev\Framework\Marketplace\Flows;
 use Woodev\Framework\Marketplace\Account\Account;
 use Woodev\Framework\Marketplace\Catalog\Bulk_Validation_Report;
 use Woodev\Framework\Marketplace\Catalog\Export_Validator;
+use Woodev\Framework\Marketplace\Catalog\Rules\Offer_Id_Rule;
+use Woodev\Framework\Marketplace\Catalog\Validation_Report;
 use Woodev\Framework\Marketplace\Data\Link_Record;
+use Woodev\Framework\Marketplace\Data\Persistence_Exception;
 use Woodev\Framework\Marketplace\Data\Wpdb_Link_Store;
 use Woodev\Framework\Marketplace\Jobs\Export_Not_Scheduled;
 use Woodev\Framework\Marketplace\Jobs\Export_Scheduler;
@@ -147,13 +150,33 @@ final class Export_Service {
 	 *                           links are put back to the state they had).
 	 */
 	public function enqueue( Account $account, array $product_ids, ?callable $guard = null, ?callable $select = null ): array {
-		$bulk     = new Bulk_Validation_Report();
-		$link_ids = [];
-		$queued   = [];
-		$refused  = [];
-		$previous = [];
-		$groups   = [];
+		$candidates = $this->candidates( $account, $product_ids, $select );
+		if ( ! $this->contexts->uses_initial_offer_id() ) {
+			return $this->admit( $account, $candidates, $guard, null );
+		}
 
+		// Validate outside the article lock. Keep it through admission and scheduling so a rollback
+		// can restore a provisional article before any other export of the account reserves it.
+		$checked = iterator_to_array( $candidates, false );
+		if ( [] === $checked ) {
+			return $this->admit( $account, $checked, $guard, null );
+		}
+
+		return $this->links->with_article_admission(
+			$account->id(),
+			function ( callable $admit_article ) use ( $account, $checked, $guard ): array {
+				return $this->admit( $account, $checked, $guard, $admit_article );
+			}
+		);
+	}
+
+	/**
+	 * @param Account       $account     Target account.
+	 * @param int[]         $product_ids Products or variations.
+	 * @param callable|null $select      The caller's eligibility check.
+	 * @return \Generator<int,array{\WC_Product,Link_Record|null,Export_Context,Validation_Report}>
+	 */
+	private function candidates( Account $account, array $product_ids, ?callable $select ): \Generator {
 		foreach ( $this->offers( $product_ids ) as $product ) {
 			$link = $this->links->find( $account->id(), (int) $product->get_id() );
 			if ( null !== $select && ! $select( $product, $link ) ) {
@@ -161,51 +184,105 @@ final class Export_Service {
 			}
 
 			$context = $this->contexts->build( $account, $product, $link );
-			$report  = $this->validator->validate( $product, $context->mapping(), $context->profile(), $context->raw_context() );
-			$bulk->add( (int) $product->get_id(), $report );
-			if ( ! empty( $context->raw_context()['feed_category_error'] ) ) {
-				continue;
-			}
+			yield [ $product, $link, $context, $this->validator->validate( $product, $context->mapping(), $context->profile(), $context->raw_context() ) ];
+		}
+	}
 
-			$article = (string) $context->raw_context()['frozen_offer_id'];
-			if ( null === $link ) {
-				$this->guard( $guard );
-			}
+	/**
+	 * @param Account                                                                        $account    Target account.
+	 * @param iterable<array{\WC_Product,Link_Record|null,Export_Context,Validation_Report}> $candidates Validated products.
+	 * @param callable|null                                                                  $guard      The caller's write guard.
+	 * @param callable|null                                                                  $admit_article Function to freeze and queue an opted-in article under its account lock.
+	 * @phpstan-param (callable(int, string): bool)|null $admit_article
+	 * @return array{report:Bulk_Validation_Report,queued:int[],refused:array<int,string>}
+	 */
+	private function admit( Account $account, iterable $candidates, ?callable $guard, ?callable $admit_article ): array {
+		$freeze   = null !== $admit_article;
+		$bulk     = new Bulk_Validation_Report();
+		$link_ids = [];
+		$queued   = [];
+		$refused  = [];
+		$previous = [];
+		$groups   = [];
+		$staged   = null;
 
-			$link    = $link ?? $this->create_link( $account, $product, $article );
-
-			if ( null === $link ) {
-				continue;
-			}
-
-			if ( ! $report->is_valid() ) {
-				$this->guard( $guard );
-
-				$first = (array) $report->first_error();
-				$this->links->record_blocked( (int) $link->link_id(), (string) ( $first['code'] ?? '' ), implode( "\n", array_column( $report->errors(), 'message' ) ) );
-				continue;
-			}
-
-			$before = $link->card_state();
-
-			$this->guard( $guard );
-
-			if ( $this->links->queue( (int) $link->link_id(), $article ) ) {
-				$link_ids[]                          = (int) $link->link_id();
-				$queued[]                            = (int) $product->get_id();
-				$previous[ (int) $link->link_id() ] = $before;
-
-				if ( $this->facts instanceof Export_Grouping ) {
-					$groups[ (int) $link->link_id() ] = $this->facts->export_group( $link, $product );
+		try {
+			foreach ( $candidates as [ $product, $link, $context, $report ] ) {
+				$bulk->add( (int) $product->get_id(), $report );
+				if ( ! empty( $context->raw_context()['feed_category_error'] ) ) {
+					continue;
 				}
-			} else {
-				$refused[ (int) $product->get_id() ] = $link->card_state();
+
+				$article = (string) $context->raw_context()['frozen_offer_id'];
+				if ( $freeze ) {
+					$link = $this->links->find( $account->id(), (int) $product->get_id() );
+				}
+				if ( null === $link ) {
+					$this->guard( $guard );
+				}
+
+				$link = $link ?? $this->create_link( $account, $product, $freeze ? '' : $article );
+
+				if ( null === $link ) {
+					continue;
+				}
+
+				if ( ! $report->is_valid() ) {
+					$this->guard( $guard );
+
+					$first = (array) $report->first_error();
+					if ( ! $freeze || self::is_idle( $link ) ) {
+						$this->links->record_blocked( (int) $link->link_id(), (string) ( $first['code'] ?? '' ), implode( "\n", array_column( $report->errors(), 'message' ) ), $freeze ? $link->card_state() : null );
+					}
+					continue;
+				}
+
+				$this->guard( $guard );
+
+				$staged   = $link;
+				$accepted = null === $admit_article ? $this->links->queue( (int) $link->link_id(), $article ) : $admit_article( (int) $link->link_id(), $article );
+				$staged   = null;
+				if ( $accepted ) {
+					$link_ids[]                          = (int) $link->link_id();
+					$queued[]                            = (int) $product->get_id();
+					$previous[ (int) $link->link_id() ] = $link;
+
+					if ( $this->facts instanceof Export_Grouping ) {
+						$groups[ (int) $link->link_id() ] = $this->facts->export_group( $link, $product );
+					}
+				} else {
+					$refused[ (int) $product->get_id() ] = $link->card_state();
+					$current = $freeze ? $this->links->get( (int) $link->link_id() ) : null;
+					if ( null !== $current && self::is_idle( $current ) ) {
+						// A second export may have claimed the article between validation and the locked write.
+						$report = ( new Offer_Id_Rule() )->check( $product, $context->mapping(), $context->profile(), $context->context(), $report );
+						$bulk->add( (int) $product->get_id(), $report );
+
+						if ( ! $report->is_valid() ) {
+							$this->guard( $guard );
+							$this->links->record_blocked( (int) $link->link_id(), Offer_Id_Rule::CODE, implode( "\n", array_column( $report->errors(), 'message' ) ), $current->card_state() );
+						}
+					}
+				}
 			}
+		} catch ( \Throwable $e ) {
+			if ( $freeze ) {
+				if ( null !== $staged ) {
+					$previous[ (int) $staged->link_id() ] = $staged;
+				}
+
+				foreach ( $previous as $before ) {
+					$this->guard( $guard );
+					$this->links->restore_unscheduled_article( $before, Persistence_Exception::reason_for_merchant( $e ) );
+				}
+			}
+
+			throw $e;
 		}
 
 		if ( [] !== $link_ids ) {
 			$this->guard( $guard );
-			$this->schedule( $account, $link_ids, $groups, $previous, $guard );
+			$this->schedule( $account, $link_ids, $groups, $previous, $guard, $freeze );
 		}
 
 		return [
@@ -213,6 +290,14 @@ final class Export_Service {
 			'queued'  => $queued,
 			'refused' => $refused,
 		];
+	}
+
+	/**
+	 * @param Link_Record $link Current offer.
+	 * @return bool Whether a pre-admission refusal can still be recorded against the row.
+	 */
+	private static function is_idle( Link_Record $link ): bool {
+		return null === $link->frozen_offer_id() && in_array( $link->card_state(), [ Link_Record::STATE_UNLINKED, Link_Record::STATE_FAILED ], true );
 	}
 
 	/**
@@ -230,25 +315,32 @@ final class Export_Service {
 	 * `queued` with no task and no batch is found by nothing (the poll sweep follows tasks), so it would never be exported. It goes
 	 * back to the state it was in, and an `unlinked` or `failed` row carries the reason where the merchant reads it.
 	 *
-	 * @param Account           $account  Account.
-	 * @param int[]             $link_ids Links just queued.
-	 * @param array<int,string> $groups   Link id => the group it is sent with.
-	 * @param array<int,string> $previous Link id => the card state before it was queued.
-	 * @param callable|null     $guard    Called before every rollback write.
+	 * @param Account                $account  Account.
+	 * @param int[]                  $link_ids Links just queued.
+	 * @param array<int,string>      $groups   Link id => the group it is sent with.
+	 * @param array<int,Link_Record> $previous Link id => the row before it was queued.
+	 * @param callable|null          $guard    Called before every rollback write.
+	 * @param bool                   $freeze   Whether admission froze the article.
 	 * @return void
 	 * @throws Export_Not_Scheduled After the rollback, when some batch was refused.
 	 */
-	private function schedule( Account $account, array $link_ids, array $groups, array $previous, ?callable $guard = null ): void {
+	private function schedule( Account $account, array $link_ids, array $groups, array $previous, ?callable $guard, bool $freeze ): void {
 		try {
 			$this->scheduler->queue_export( $account->id(), $link_ids, $groups );
 		} catch ( Export_Not_Scheduled $e ) {
 			foreach ( $e->link_ids() as $link_id ) {
 				$this->guard( $guard );
 
-				$state = $previous[ $link_id ] ?? Link_Record::STATE_UNLINKED;
-				$shown = in_array( $state, [ Link_Record::STATE_UNLINKED, Link_Record::STATE_FAILED ], true );
+				$before = $previous[ $link_id ] ?? null;
+				$state  = null === $before ? Link_Record::STATE_UNLINKED : $before->card_state();
+				$shown  = in_array( $state, [ Link_Record::STATE_UNLINKED, Link_Record::STATE_FAILED ], true );
+				$error  = $shown ? __( 'Не удалось поставить товар в очередь выгрузки: планировщик задач не принял задание. Попробуйте ещё раз.', 'woodev-plugin-framework' ) : null;
 
-				$this->links->set_state( $link_id, $state, $shown ? __( 'Не удалось поставить товар в очередь выгрузки: планировщик задач не принял задание. Попробуйте ещё раз.', 'woodev-plugin-framework' ) : null );
+				if ( $freeze && null !== $before ) {
+					$this->links->restore_unscheduled_article( $before, $error );
+				} else {
+					$this->links->set_state( $link_id, $state, $error );
+				}
 			}
 
 			throw $e;
@@ -379,13 +471,12 @@ final class Export_Service {
 	}
 
 	/**
-	 * Creates the offer row of a product seen for the first time, with stock and price sync on (the merchant exports to sell). When
-	 * the article is taken by another product, no row can exist (the article is unique per account); the report already says so
-	 * through `offer_id_taken`.
+	 * Creates the offer row of a product seen for the first time, with stock and price sync on.
+	 * An opt-in article is only assigned by the subsequent locked queue write.
 	 *
 	 * @param Account     $account  Account.
 	 * @param \WC_Product $product  Product.
-	 * @param string      $offer_id Article it will be sent with.
+	 * @param string      $offer_id Initial legacy article, or empty before locked admission.
 	 * @return Link_Record|null
 	 * @throws \RuntimeException When the database refuses the insert.
 	 */

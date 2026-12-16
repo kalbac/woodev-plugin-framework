@@ -61,12 +61,13 @@ final class Schema {
 	 * 9: `postings.scheme`, the delivery scheme of an order (#2007).
 	 * 10: `accounts.parts`, what the marketplace said about the parts of an account's access (#2102).
 	 * 11: `accounts.seller_confirmed` and the unique `confirmed_seller` index on `(seller_id, seller_confirmed)` (#2321).
+	 * 12: `links.offer_id_frozen`, set on first export admission for adapters with a configured article source (#2341).
 	 *
 	 * @since 2.1.10
 	 *
 	 * @var int
 	 */
-	public const REVISION = 11;
+	public const REVISION = 12;
 
 	/**
 	 * Optional feed schema: 1 installed the table, 2 adds the listing lifecycle 3 adds refresh errors and 4 adds asset references.
@@ -89,6 +90,7 @@ final class Schema {
 	 * 9: `postings.scheme`.
 	 * 10: `accounts.parts`.
 	 * 11: `accounts.seller_confirmed` (the `confirmed_seller` index is checked separately).
+	 * 12: `links.offer_id_frozen`.
 	 *
 	 * @since 2.1.10
 	 *
@@ -97,7 +99,7 @@ final class Schema {
 	private const REQUIRED_COLUMNS = [
 		'accounts'   => [ 'parts', 'seller_confirmed' ],
 		'sync_state' => [ 'pending_source', 'task_id', 'refused_payload', 'error_code' ],
-		'links'      => [ 'pending_offer_id', 'rename_error', 'rename_confirmed' ],
+		'links'      => [ 'pending_offer_id', 'rename_error', 'rename_confirmed', 'offer_id_frozen' ],
 		'postings'   => [ 'processing_since', 'scheme' ],
 		'cards'      => [ 'unit_card', 'unit_article', 'unit_data' ],
 	];
@@ -434,6 +436,7 @@ final class Schema {
 			wc_parent_id bigint(20) unsigned NOT NULL DEFAULT 0,
 			kind varchar(8) NOT NULL DEFAULT 'offer',
 			offer_id varchar(191) NULL DEFAULT NULL,
+			offer_id_frozen tinyint(1) NOT NULL DEFAULT 0,
 			card_state varchar(24) NOT NULL DEFAULT 'unlinked',
 			is_created tinyint(1) NOT NULL DEFAULT 0,
 			sync_stock tinyint(1) NOT NULL DEFAULT 0,

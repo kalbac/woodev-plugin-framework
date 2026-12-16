@@ -17,7 +17,9 @@ use Woodev\Framework\Marketplace\Data\Wpdb_Link_Store;
 use Woodev\Framework\Marketplace\Data\Wpdb_Mapping_Store;
 use Woodev\Framework\Marketplace\Data\Wpdb_Profile_Store;
 use Woodev\Framework\Marketplace\Flows\Category_Ancestry;
+use Woodev\Framework\Marketplace\Flows\Export_Context_Builder;
 use Woodev\Framework\Marketplace\Flows\Export_Facts;
+use Woodev\Framework\Marketplace\Flows\Initial_Offer_Id_Source;
 use Woodev\Framework\Marketplace\Flows\Link_Context_Resolver;
 use Woodev\Framework\Marketplace\Flows\Sellable_Units;
 use Woodev\Framework\Marketplace\Ledger\Wpdb_Task_Ledger;
@@ -547,12 +549,21 @@ final class Mapping_Article_Preview {
 			$reasons[] = Mapping_Messages::article_other_mapping( $this->name_of( (int) $own->id() ) );
 		}
 
+		$typed = $this->pinned->of_primed( (int) $unit->get_id(), $account->id() );
+		if ( $this->facts instanceof Initial_Offer_Id_Source ) {
+			$article = Export_Context_Builder::configured_offer_id( $this->facts, $account, $unit, $this->pinned, $typed );
+			if ( null !== $typed && $article === $typed ) {
+				$reasons[] = Mapping_Messages::article_typed();
+			}
+
+			return [ null === $this->units || '' === $article ? $article : $this->units->shown_article( $article )->article(), $reasons ];
+		}
+
 		$profile = $this->profile( $own );
 		$asked   = (string) wp_json_encode( [ $own->id(), null === $row ? null : $row->attribute_overrides(), null === $parent ? null : $parent->attribute_overrides() ] );
 
 		$answered[ $asked ] = $answered[ $asked ] ?? $this->articles->preview_article( $unit, $own, $profile );
 		$article            = $answered[ $asked ];
-		$typed              = $this->pinned->of_primed( (int) $unit->get_id(), $account->id() );
 
 		if ( null !== $typed ) {
 			// What the export sends for it: a unit without a card has no frozen article, so the typed one is all it is given.

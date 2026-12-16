@@ -252,6 +252,17 @@ final class Validation_Context {
 	}
 
 	/**
+	 * Whether the adapter supplies a configured article for initial export.
+	 *
+	 * @since 2.1.59
+	 *
+	 * @return bool
+	 */
+	public function uses_initial_offer_id(): bool {
+		return ! empty( $this->data['initial_offer_id_source'] );
+	}
+
+	/**
 	 * Returns the price rule in force.
 	 *
 	 * @since 2.0.29

@@ -1374,6 +1374,24 @@ Account values live in the account's `catalog_value_defaults` settings entry. Pr
 variation values use the account's existing `attribute_overrides` link data. Shop-wide
 `Settings_Extension` fields keep their existing option and product-meta storage.
 
+### Initial articles by account
+
+Implement `Flows\Initial_Offer_Id_Source` on the adapter's `Export_Facts` to choose the first article
+using an account's settings. The hook receives the account and the sellable unit, including the
+variation itself. Return the final article with any prefix, within the adapter's `Article_Policy`.
+Use only local data. Return `null` when the source has no usable value. The export reports how to fix
+the selection without falling back to another source.
+
+The shared preview and export selection keeps a frozen, sent or adopted article first, then uses a
+valid pinned article, then calls the hook. The first successful queue write reserves and freezes the
+article under the account's existing article lock. Failed validation can leave a diagnostic row
+without claiming an article. A refused batch schedule restores the prior article and admission flag.
+The batch runner admits provisional links queued before the upgrade before it claims them for a task.
+Invalid or taken articles are refused locally, and a failed write is retried before publication.
+Retries of an admitted export keep the frozen value, and an explicit detach clears it.
+Adapters that do not implement the interface keep their existing `offer_id_for()` selection.
+Their link writes also work while the previous schema is still installed.
+
 ### Account rules for listing text (#2109)
 
 Implement `Settings\Listing_Text_Settings` on the adapter's `Export_Facts` to provide the

@@ -24,6 +24,7 @@ defined( 'ABSPATH' ) || exit;
  */
 final class Offer_Id_Rule implements Validation_Rule {
 	public const CODE = 'offer_id_taken';
+	public const CODE_INVALID = 'initial_offer_id_invalid';
 
 	/**
 	 * Checks the product.
@@ -38,6 +39,17 @@ final class Offer_Id_Rule implements Validation_Rule {
 	 * @return Validation_Report
 	 */
 	public function check( \WC_Product $product, Mapping $mapping, Profile $profile, Validation_Context $context, Validation_Report $report ): Validation_Report {
+		$configured = $context->uses_initial_offer_id();
+		if ( $configured && null === $context->frozen_offer_id() ) {
+			return $report->with_issue(
+				Validation_Report::ERROR,
+				self::CODE_INVALID,
+				'Не удалось выбрать артикул. Проверьте источник и префикс артикула в настройках кабинета. Если выбран SKU, укажите допустимый артикул товара.',
+				null,
+				Validation_Report::FIX_ACCOUNT
+			);
+		}
+
 		$lookup = $context->offer_id_owner();
 		$policy = $context->article_policy();
 
@@ -50,6 +62,17 @@ final class Offer_Id_Rule implements Validation_Rule {
 
 		if ( null === $owner || (int) $owner === (int) $product->get_id() ) {
 			return $report;
+		}
+
+		if ( $configured ) {
+			return $report->with_issue(
+				Validation_Report::ERROR,
+				self::CODE,
+				sprintf( 'Артикул «%1$s» уже занят товаром (ID %2$d) в этом кабинете. Задайте свободный артикул товара или проверьте источник и префикс в настройках кабинета.', $offer_id, (int) $owner ),
+				null,
+				Validation_Report::FIX_PRODUCT,
+				'артикул уже занят'
+			);
 		}
 
 		return $report->with_issue(

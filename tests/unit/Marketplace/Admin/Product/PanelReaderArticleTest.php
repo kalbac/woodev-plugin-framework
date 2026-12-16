@@ -10,6 +10,9 @@ namespace Woodev\Tests\Unit\Marketplace\Admin\Product;
 use Brain\Monkey;
 use Brain\Monkey\Functions;
 use Woodev\Framework\Marketplace\Flows\Article_Display;
+use Woodev\Framework\Marketplace\Flows\Export_Facts;
+use Woodev\Framework\Marketplace\Flows\Initial_Offer_Id_Source;
+use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace\Fake_Export_Facts;
 use Mockery;
 use PHPUnit\Framework\TestCase;
 use Woodev\Framework\Marketplace\Account\Account;
@@ -112,6 +115,24 @@ final class PanelReaderArticleTest extends TestCase {
 		return $method->invoke( $reader, $records );
 	}
 
+	public function test_configured_placeholder_shows_what_clearing_the_pin_will_use(): void {
+		Functions\stubTranslationFunctions();
+		$row = Link_Record::offer( 3, 41, 0, '' );
+		$facts = new class() extends Fake_Export_Facts implements Initial_Offer_Id_Source {
+			public function initial_offer_id( Account $account, \WC_Product $product ): ?string {
+				return 'shop-' . $product->get_id();
+			}
+		};
+		$valid = $this->ids( $row, false, $facts, 'explicit-pin' );
+		$this->assertSame( 'shop-41', $valid['auto'] );
+		$this->assertSame( 'explicit-pin', $valid['planned'] );
+		$this->assertSame( 100, $valid['article_limit'] );
+
+		$invalid = $this->ids( $row, false, $facts, 'invalid pin' );
+		$this->assertSame( 'invalid pin', $invalid['offer_id'], 'The editor still allows repairing the stored pin.' );
+		$this->assertSame( 'shop-41', $invalid['planned'] );
+	}
+
 	/**
 	 * Reads the article section the way the reader does.
 	 *
@@ -119,7 +140,7 @@ final class PanelReaderArticleTest extends TestCase {
 	 * @param bool        $renames Whether the adapter changes articles.
 	 * @return array<string,mixed>
 	 */
-	private function ids( Link_Record $row, bool $renames ): array {
+	private function ids( Link_Record $row, bool $renames, ?Export_Facts $export_facts = null, string $pin = '' ): array {
 		$reader = ( new \ReflectionClass( Panel_Reader::class ) )->newInstanceWithoutConstructor();
 		$set    = static function ( string $name, $value ) use ( $reader ): void {
 			$property = new \ReflectionProperty( Panel_Reader::class, $name );
@@ -130,7 +151,10 @@ final class PanelReaderArticleTest extends TestCase {
 
 			$property->setValue( $reader, $value );
 		};
-		$policy = new Fake_Article_Policy();
+		$policy = new Fake_Article_Policy( null === $export_facts ? 50 : 100 );
+		if ( null !== $export_facts ) {
+			$set( 'facts', $export_facts );
+		}
 
 		$set( 'renames_articles', $renames );
 		$set( 'articles', new Article_Display() );
@@ -156,7 +180,7 @@ final class PanelReaderArticleTest extends TestCase {
 		$product = Mockery::mock( \WC_Product::class );
 		$product->shouldReceive( 'get_sku' )->andReturn( 'SKU-1' );
 		$product->shouldReceive( 'get_id' )->andReturn( 41 );
-		$product->shouldReceive( 'get_meta' )->andReturn( '' );
+		$product->shouldReceive( 'get_meta' )->andReturn( $pin );
 
 		$method = new \ReflectionMethod( Panel_Reader::class, 'identifiers' );
 

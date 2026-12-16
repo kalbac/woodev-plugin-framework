@@ -14935,3 +14935,11 @@ msgstr ""
 #: marketplace/admin/product/class-panel-view.php
 msgid "Своё значение"
 msgstr ""
+
+#: marketplace/jobs/class-export-batch-runner.php
+msgid "Не удалось сохранить артикул. Запустите выгрузку товара ещё раз."
+msgstr ""
+
+#: marketplace/admin/product/class-panel-view.php
+msgid "Источник артикула задан в настройках кабинета. Нажмите «изменить», чтобы задать артикул для этого товара."
+msgstr ""

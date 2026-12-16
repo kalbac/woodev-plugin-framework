@@ -20,6 +20,7 @@ use Woodev\Framework\Marketplace\Account\Secret_Cipher;
 use Woodev\Framework\Marketplace\Data\Claim_Fence;
 use Woodev\Framework\Marketplace\Data\Link_Record;
 use Woodev\Framework\Marketplace\Data\Lifecycle;
+use Woodev\Framework\Marketplace\Data\Persistence_Exception;
 use Woodev\Framework\Marketplace\Data\Feed_Item_Store;
 use Woodev\Framework\Marketplace\Feed\Feed_References;
 use Woodev\Framework\Marketplace\Data\Schema;
@@ -139,8 +140,8 @@ class SchemaRevisionUpgradeTest extends TestCase {
 
 		( new Lifecycle( $this->plugin(), $this->schema ) )->bring_schema_up_to_date();
 
-		$this->assertSame( 11, Schema::REVISION );
-		$this->assertSame( '11', (string) get_option( $options . 'schema_revision' ) );
+		$this->assertSame( 12, Schema::REVISION );
+		$this->assertSame( Schema::REVISION, (int) get_option( $options . 'schema_revision' ) );
 		$this->assertSame( 4, (int) get_option( $options . 'feed_schema_installed' ) );
 		$this->assertTrue( Schema::has_confirmed_seller_index( $this->conn, $accounts ) );
 		$this->assertSame( $feed_items, $this->conn->get_var( $this->conn->prepare( 'SHOW TABLES LIKE %s', $this->conn->esc_like( $feed_items ) ) ) );
@@ -160,7 +161,7 @@ class SchemaRevisionUpgradeTest extends TestCase {
 		update_option( $options . 'feed_schema_installed', true );
 		( new Lifecycle( $this->plugin(), $this->schema ) )->bring_schema_up_to_date();
 
-		$this->assertSame( '11', (string) get_option( $options . 'schema_revision' ) );
+		$this->assertSame( Schema::REVISION, (int) get_option( $options . 'schema_revision' ) );
 		$this->assertSame( 4, (int) get_option( $options . 'feed_schema_installed' ) );
 		$this->assertTrue( Schema::has_feed_indexes( $this->conn, $table ) );
 		$row = $this->conn->get_row( "SELECT * FROM {$table}", ARRAY_A );
@@ -170,6 +171,50 @@ class SchemaRevisionUpgradeTest extends TestCase {
 		$this->assertSame( 0, (int) $row['removed_at'] );
 		$this->assertSame( '', $row['listing_id'] );
 		$this->assertNull( $row['refresh_error'] );
+	}
+
+	public function test_revision_eleven_accepts_legacy_writes_and_refuses_configured_admission(): void {
+		$table = $this->table( 'links' );
+		$ids   = $this->table( 'link_ids' );
+		$ddl   = $this->schema->statements( $this->conn->prefix, $this->conn->get_charset_collate() );
+		$this->assertNotFalse( $this->conn->query( $ddl[ $table ] ) );
+		$this->assertNotFalse( $this->conn->query( $ddl[ $ids ] ) );
+		$this->assertNotFalse( $this->conn->query( $ddl[ $this->table( 'link_barcodes' ) ] ) );
+		$this->assertNotFalse( $this->conn->query( "ALTER TABLE {$table} DROP COLUMN offer_id_frozen" ) );
+
+		$store = new Wpdb_Link_Store( $this->conn, $table, $ids );
+		$this->assertTrue( $store->insert_if_absent( Link_Record::offer( 1, 470, 0, 'original' ) ) );
+		$this->assertSame( Wpdb_Link_Store::INSERTED, $store->insert_card( Link_Record::offer( 1, 471, 0, 'adopted' ) ) );
+		$row = $store->find( 1, 470 );
+		$this->assertNull( $row->initial_offer_id_frozen() );
+		$this->assertTrue( $store->queue( $row->link_id(), 'legacy-sku' ) );
+		$this->assertSame( 'legacy-sku', $store->get( $row->link_id() )->offer_id() );
+		try {
+			$store->queue( $row->link_id(), 'configured', true );
+			$this->fail( 'Configured admission must fail when the table cannot store it.' );
+		} catch ( Persistence_Exception $e ) {
+			$this->assertSame( 'legacy-sku', $store->get( $row->link_id() )->offer_id() );
+		}
+		$this->assertTrue( $store->detach( 1, $row->link_id() ) );
+		$this->assertNull( $store->get( $row->link_id() )->offer_id() );
+	}
+
+	public function test_revision_eleven_offer_remains_provisional_after_upgrade(): void {
+		$table = $this->table( 'links' );
+		$ddl = $this->schema->statements( $this->conn->prefix, $this->conn->get_charset_collate() );
+		$this->assertNotFalse( $this->conn->query( $ddl[ $table ] ) );
+		$this->assertNotFalse( $this->conn->query( "ALTER TABLE {$table} DROP COLUMN offer_id_frozen" ) );
+		$this->assertSame( 1, $this->conn->insert( $table, [ 'account_id' => 1, 'wc_product_id' => 470, 'offer_id' => 'provisional' ] ) );
+
+		$options = 'woodev_' . self::PLUGIN_ID . '_';
+		update_option( $options . 'version', self::VERSION );
+		update_option( $options . 'schema_revision', 11 );
+		( new Lifecycle( $this->plugin(), $this->schema ) )->bring_schema_up_to_date();
+
+		$this->assertSame( Schema::REVISION, (int) get_option( $options . 'schema_revision' ) );
+		$row = $this->conn->get_row( "SELECT offer_id, offer_id_frozen FROM {$table}", ARRAY_A );
+		$this->assertSame( 'provisional', $row['offer_id'] );
+		$this->assertSame( 0, (int) $row['offer_id_frozen'] );
 	}
 
 	public function test_feed_revision_two_tombstone_survives_the_refresh_error_upgrade(): void {
@@ -205,7 +250,7 @@ class SchemaRevisionUpgradeTest extends TestCase {
 
 		( new Lifecycle( $this->plugin(), $this->schema ) )->bring_schema_up_to_date();
 
-		$this->assertSame( '11', (string) get_option( $options . 'schema_revision' ) );
+		$this->assertSame( Schema::REVISION, (int) get_option( $options . 'schema_revision' ) );
 		$this->assertSame( 4, (int) get_option( $options . 'feed_schema_installed' ) );
 		$this->assertTrue( Schema::has_feed_indexes( $this->conn, $table ) );
 		$this->assertEquals( $predecessor + [ 'refresh_error' => null, 'asset_revision' => '' ], $this->conn->get_row( "SELECT * FROM {$table}", ARRAY_A ) );

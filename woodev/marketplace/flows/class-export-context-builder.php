@@ -202,15 +202,16 @@ final class Export_Context_Builder implements Price_Context {
 		}
 		$profile = $this->profile( $mapping );
 		$link    = $link ?? Link_Record::offer( $account->id(), (int) $product->get_id(), (int) $product->get_parent_id(), '' );
-		$article = $this->facts->offer_id_for( $this->frozen_offer_id( $link ) ?? $this->pinned->of( $product, $account->id() ), $product, $profile );
+		$article = $this->select_offer_id( $account, $product, $link, $profile );
 
 		$facts = array_merge(
 			$this->dictionary_facts(),
 			$this->facts->facts( $account, $product, $mapping, $profile ),
 			$this->own_facts( $account ),
 			[
-				'frozen_offer_id' => $article,
-				'siblings'        => $this->siblings( $account, $product ),
+				'frozen_offer_id'         => $article,
+				'initial_offer_id_source' => $this->uses_initial_offer_id(),
+				'siblings'                => $this->siblings( $account, $product ),
 			],
 			$this->price_facts( $account, $profile, $link, $product )
 		);
@@ -242,7 +243,7 @@ final class Export_Context_Builder implements Price_Context {
 	}
 
 	/**
-	 * Returns the article a link would be sent with now: the frozen one, else the profile's source for the current product.
+	 * Returns the article the next export would use, or an empty string when the configured source has no valid article.
 	 *
 	 * @since 2.1.0
 	 *
@@ -252,7 +253,61 @@ final class Export_Context_Builder implements Price_Context {
 	 * @return string
 	 */
 	public function offer_id( Account $account, \WC_Product $product, Link_Record $link ): string {
-		return $this->facts->offer_id_for( $this->frozen_offer_id( $link ) ?? $this->pinned->of( $product, $account->id() ), $product, $this->profile( $this->mapping( $account, $product ) ) );
+		return $this->select_offer_id( $account, $product, $link, $this->profile( $this->mapping( $account, $product ) ) );
+	}
+
+	/**
+	 * Whether this adapter supplies and freezes the initial article when queued.
+	 *
+	 * @since 2.1.59
+	 *
+	 * @return bool
+	 */
+	public function uses_initial_offer_id(): bool {
+		return $this->facts instanceof Initial_Offer_Id_Source;
+	}
+
+	/**
+	 * @param Account     $account Account.
+	 * @param \WC_Product $product Sellable unit.
+	 * @param Link_Record $link    Offer row.
+	 * @param Profile     $profile Resolved profile for the legacy source.
+	 * @return string
+	 */
+	private function select_offer_id( Account $account, \WC_Product $product, Link_Record $link, Profile $profile ): string {
+		$frozen = $this->frozen_offer_id( $link );
+		if ( ! $this->facts instanceof Initial_Offer_Id_Source ) {
+			return $this->facts->offer_id_for( $frozen ?? $this->pinned->of( $product, $account->id() ), $product, $profile );
+		}
+
+		if ( null !== $frozen ) {
+			return $frozen;
+		}
+
+		return self::configured_offer_id( $this->facts, $account, $product, $this->pinned, $this->pinned->of( $product, $account->id() ) );
+	}
+
+	/**
+	 * Resolves the article of a new offer after any saved identity has been considered.
+	 * Pass the product's pin when previewing what will be sent, or omit it to show the account default.
+	 *
+	 * @since 2.1.59
+	 *
+	 * @param Initial_Offer_Id_Source $source  The adapter's configured source.
+	 * @param Account                 $account Account.
+	 * @param \WC_Product             $product Sellable unit.
+	 * @param Pinned_Offer_Id         $policy  Validator shared with the explicit pin control.
+	 * @param string|null             $pin     The explicit pin, when applicable.
+	 * @return string Empty when no valid configured article exists.
+	 */
+	public static function configured_offer_id( Initial_Offer_Id_Source $source, Account $account, \WC_Product $product, Pinned_Offer_Id $policy, ?string $pin = null ): string {
+		if ( null !== $pin && '' !== $pin && null === $policy->problem( $pin ) ) {
+			return $pin;
+		}
+
+		$candidate = $source->initial_offer_id( $account, $product );
+
+		return null !== $candidate && null === $policy->problem( $candidate ) ? $candidate : '';
 	}
 
 	/**

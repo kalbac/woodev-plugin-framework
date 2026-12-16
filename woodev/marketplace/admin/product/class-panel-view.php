@@ -695,11 +695,12 @@ final class Panel_View {
 	 * @param string $value       The value the input starts with: what «отменить» goes back to.
 	 * @param string $placeholder The grey text of an empty input.
 	 * @param string $note        Escaped markup that follows the line (what the article is waiting for), '' for none.
+	 * @param int    $limit       Maximum length of a typed article.
 	 * @return string Escaped markup.
 	 */
-	private function article_control( string $target, string $name, string $shown, string $value, string $placeholder, string $note = '' ): string {
+	private function article_control( string $target, string $name, string $shown, string $value, string $placeholder, string $note = '', int $limit = 50 ): string {
 		return sprintf(
-			'<span class="woodev-mp-article"><span class="woodev-mp-article__value">%1$s</span> <button type="button" class="button-link woodev-mp-article__edit" aria-controls="%2$s">%3$s</button>%4$s</span><span class="woodev-mp-article__editor" hidden><input type="text" class="woodev-mp-article__input" id="%2$s" name="%5$s" value="%6$s" placeholder="%7$s" maxlength="50" /> <button type="button" class="button-link woodev-mp-article__cancel" aria-controls="%2$s">%8$s</button></span>',
+			'<span class="woodev-mp-article"><span class="woodev-mp-article__value">%1$s</span> <button type="button" class="button-link woodev-mp-article__edit" aria-controls="%2$s">%3$s</button>%4$s</span><span class="woodev-mp-article__editor" hidden><input type="text" class="woodev-mp-article__input" id="%2$s" name="%5$s" value="%6$s" placeholder="%7$s" maxlength="%9$d" /> <button type="button" class="button-link woodev-mp-article__cancel" aria-controls="%2$s">%8$s</button></span>',
 			esc_html( $shown ),
 			esc_attr( $target ),
 			esc_html__( 'изменить', 'woodev-plugin-framework' ),
@@ -707,7 +708,8 @@ final class Panel_View {
 			esc_attr( $name ),
 			esc_attr( $value ),
 			esc_attr( $placeholder ),
-			esc_html__( 'отменить', 'woodev-plugin-framework' )
+			esc_html__( 'отменить', 'woodev-plugin-framework' ),
+			$limit
 		);
 	}
 
@@ -719,7 +721,7 @@ final class Panel_View {
 	 * @return void
 	 */
 	private function read_only_article_row( array $ids, string $id ): void {
-		$shown = $ids['editable'] && '' === $ids['offer_id'] ? $ids['auto'] : $ids['offer_id'];
+		$shown = $ids['editable'] ? ( $ids['planned'] ?? ( '' === $ids['offer_id'] ? $ids['auto'] : $ids['offer_id'] ) ) : $ids['offer_id'];
 
 		$this->row( $id . 'offer_id', __( 'Артикул', 'woodev-plugin-framework' ), '<span>' . esc_html( $shown ) . '</span>', $this->read_only_article );
 	}
@@ -740,15 +742,17 @@ final class Panel_View {
 		} elseif ( $ids['editable'] ) {
 			// The article is read as a line with «изменить»: most merchants keep the default (the SKU), so the input stays out of the way until asked for.
 			// Whether it may change after the card is sent is decided by {@see Link_Settings_Writer::article_is_editable()}; this block only follows it.
-			$planned = '' !== $ids['offer_id'] ? $ids['offer_id'] : $ids['auto'];
+			$planned = $ids['planned'] ?? ( '' !== $ids['offer_id'] ? $ids['offer_id'] : $ids['auto'] );
 
 			$this->row(
 				$id . 'offer_id',
 				__( 'Артикул', 'woodev-plugin-framework' ),
-				$this->article_control( $id . 'offer_id', $base . '[offer_id]', $planned, $ids['offer_id'], $ids['auto'] ),
-				$this->renames
+				$this->article_control( $id . 'offer_id', $base . '[offer_id]', $planned, $ids['offer_id'], $ids['auto'], '', $ids['article_limit'] ?? 50 ),
+				! empty( $ids['configured_article'] )
+					? __( 'Источник артикула задан в настройках кабинета. Нажмите «изменить», чтобы задать артикул для этого товара.', 'woodev-plugin-framework' )
+					: ( $this->renames
 					? __( 'Артикул товара на маркетплейсе. По умолчанию берётся артикул (SKU) товара; нажмите «изменить», чтобы задать другой. После отправки артикул тоже можно изменить.', 'woodev-plugin-framework' )
-					: __( 'Артикул товара на маркетплейсе. По умолчанию берётся артикул (SKU) товара; нажмите «изменить», чтобы задать другой. После отправки артикул уже не меняется.', 'woodev-plugin-framework' )
+					: __( 'Артикул товара на маркетплейсе. По умолчанию берётся артикул (SKU) товара; нажмите «изменить», чтобы задать другой. После отправки артикул уже не меняется.', 'woodev-plugin-framework' ) )
 			);
 		} elseif ( $ids['renamable'] ) {
 			$this->renamable_article( $ids, $base, $id );

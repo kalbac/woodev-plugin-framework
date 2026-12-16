@@ -346,7 +346,7 @@ final class LifecycleTest extends TestCase {
 		$this->use_option_store(
 			[
 				'woodev_fake-seller_version'               => '2.0.0',
-				'woodev_fake-seller_schema_revision'       => 11,
+				'woodev_fake-seller_schema_revision'       => Schema::REVISION,
 				'woodev_fake-seller_feed_schema_installed' => 1,
 			]
 		);
