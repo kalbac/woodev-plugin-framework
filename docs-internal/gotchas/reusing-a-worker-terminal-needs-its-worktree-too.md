@@ -65,7 +65,7 @@ looks for the diff where it is standing and finds nothing, and a probe that find
 **The same flag, the other failure: creating a worktree without naming it.**
 
 ```bash
-worker-start --spec "…" --worktree new-child --agent claude --model claude-sonnet-5-5
+worker-start --spec "…" --worktree new-child --agent codex --model gpt-6.2-sol --effort medium
 # → invalid_argument: New worktrees require --name.
 ```
 

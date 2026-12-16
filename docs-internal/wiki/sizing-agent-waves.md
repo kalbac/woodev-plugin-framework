@@ -1,26 +1,41 @@
-# Sizing a wave of Claude workers
+# Sizing an agent wave
 
-> Compiled reference. Last compiled: 2026-12-05 (Antigravity added). Operator decision, 25.11.2026: there is no fixed
-> worker count. On the Mac the only brake on Claude workers is the shared Claude limit (5-hour and weekly). This replaces
-> the «at most 3 workers» rule of 10.11.2026 (s224). Workers of other providers draw their own limits (below).
+> Compiled reference. Last updated 2026-12-16 for the Mac fleet. On 25.11.2026 the operator replaced the
+> Mac's fixed three-worker cap from 10.11.2026 (s224) with quota-based sizing. Use the actual limits
+> of the providers and models in the wave.
 
 **This page is the one place the procedure lives.** Every other document points here.
 
 ## The rule
 
-- Size every wave from a **live** limit reading, the agents **already running** and the **measured** cost per worker.
-- **At the wall** (session or weekly limit hit): launch no new worker or critic, no retry loops, wait for the reset the
-  message names (operator, 14.11.2026, global rules — unchanged). Never hold work back «to be safe» before that.
-- **Never two Fable workers at once** (operator, s199); check the Fable weekly figure before launching one.
+- Size every wave from a **current** limit reading, the agents **already running** and the **measured** cost per worker.
+- **At the wall** (429 or usage limit reached): stop launches and retries against the exhausted quota
+  until the reported reset (operator, 14.11.2026). An eligible provider with free quota can take the work
+  if its role and lineage fit. Use the full available quota.
+- **At most one Fable run at a time** (operator, s199). When a Fable run fits the fleet policy, check its model-specific weekly window as well.
 - **RAM caps are a separate matter and stay:** Windows desktop 2–3 agents
   ([gotcha](../gotchas/three-agents-is-the-concurrency-cap-on-this-machine.md)); Homelab (14 GB) at most 2–3 of ours
-  (froze on 22.10.2026).
+  (froze on 22.10.2026). On the Mac, run at most one local model at a time.
 - Parallel workers still need disjoint files.
-- At a weekly figure of about 95 % or on the operator's word, the coordinator-only mode applies instead of this
-  formula: at most two workers, none of them drawing the Claude limit (coordinator memory
-  `low-claude-limit-means-coordinator-only`).
 
 ## 1. Read the limit
+
+Check each selected provider and any model-specific windows before dispatch. The
+[fleet roster](../../CLAUDE.md#orca--the-runtime-this-session-lives-in) defines the eligible roles.
+
+| Provider | Read the limit | Windows |
+|---|---|---|
+| **Codex Pro ($100/month), active Mac account** | `orca account list --json` → `result.rateLimits.codex`. Check the cache's `updatedAt` and weekly reset. For a fresher reading use Codex's own rollout `token_count.rate_limits`. | Weekly account window only. Mac cache verified 15.12.2026 with `status: ok`, `planType: prolite`, `session: null` and `weekly.windowMinutes: 10080`. |
+| **Codex Plus / Standard Business** | Use the same sources for the selected account. | Five-hour window and any applicable weekly windows. |
+| **Antigravity** (`antigravity`) | `agy usage` reports **remaining** percentages and resets. Use `agy models` to verify model variants. | Check the five-hour and weekly figures for the applicable pool. `Gemini Models` and `Claude and GPT models` are separate pools. The quota pool does not change model lineage or role eligibility. |
+| **Claude Code** | `orca account list --json` → `result.rateLimits.claude`. Check the cache's `updatedAt` before launch. | Five-hour and weekly windows, shared by all sessions on the account across computers. Check any applicable model-specific window as well. |
+
+OpenAI's [Codex pricing documentation](https://developers.openai.com/codex/pricing) confirms that Pro
+has no five-hour limit. For the verified Mac account, size the wave using the weekly window and
+respect any actual model-specific limit. If a reading is stale or the account changes, verify the
+selected account's current windows before applying this rule.
+
+### Claude usage sources
 
 ```bash
 claude -p "/usage" 2>/dev/null | grep '^Current'
@@ -30,31 +45,15 @@ It prints the 5-hour («Current session»), weekly and Fable weekly percentages 
 
 | Source | Freshness (measured 25.11.2026, Mac) | Use it |
 |---|---|---|
-| `claude -p "/usage"` | answers at call time with a figure newer than Orca's cache; prints no timestamp. No model call: 0 turns, 0 tokens, about 5 s (Claude Code 2.1.332) | **primary** |
-| `orca account list --json` → `result.rateLimits.claude` (`session`, `weekly`, `fableWeekly`, `updatedAt`) | **cached**: read 100–140 s old. Orca's usage-tracking docs: refreshed about every 15 minutes while its window is visible and focused, and on refocus after 5 minutes — an unattended run can be much older | fallback, only after checking `updatedAt` ([gotcha](../gotchas/orca-account-list-serves-a-cached-rate-limit.md)) |
+| `claude -p "/usage"` | answers at call time with a figure newer than Orca's cache; prints no timestamp. No model call: 0 turns, 0 tokens, about 5 s (Claude Code 2.1.332) | Supplementary reading |
+| `orca account list --json` → `result.rateLimits.claude` (`session`, `weekly`, `fableWeekly`, `updatedAt`) | **cached**: read 100–140 s old. Orca's usage-tracking docs: refreshed about every 15 minutes while its window is visible and focused, and on refocus after 5 minutes — an unattended run can be much older | Pre-launch check, with `updatedAt` ([gotcha](../gotchas/orca-account-list-serves-a-cached-rate-limit.md)) |
 | a session's status line (`rate_limits.five_hour` / `seven_day` `.used_percentage`) | what that session last received; absent before its first API response, stale while it idles | a glance only |
-| Codex rollout `rate_limits` | Codex's own limit | not a Claude source |
-| `agy usage` | Antigravity's own limits, **remaining** % (see below) | not a Claude source |
 
 `claude -p "/usage"` as a scripted command was not found in the documentation (only the status-line page was read), so
 treat its output format as unstable. Both computers draw **one** limit: at 22:01 on 25.11.2026 the Mac and Homelab
 printed the same percentages. One reading answers for both.
 
-Read the **reset time first**: 39 % left with five hours to go is a lot (s191).
-
-### Other providers
-
-The fleet is Claude (primary), Codex and Antigravity / Gemini 4 (operator, 05.12.2026); any of them can take a worker
-or a critic seat, so read the other limits before deciding Claude is the only place for a task. The critic stays of
-another lineage than the author.
-
-| Provider | Read the limit | Notes |
-|---|---|---|
-| **Antigravity** (`antigravity`) | `agy usage` — reports **remaining** %, the opposite of `claude -p "/usage"` (used %); live model ids: `agy models` | two pools, each with a 5-hour and a weekly figure: `Gemini Models` and `Claude and GPT models`. `claude-opus-5-5-*` / `claude-sonnet-5-5-*` run there draw Antigravity's pool, not Claude Code's — still Claude lineage, never a critic of Claude-written work |
-| **Codex** | `orca account list --json` (cached) or the rollout `rate_limits` | $20 subscription, drains much faster than Claude's |
-| **Qwen Code** (`qwen-code`) | — | only until **12.12.2026**, not renewed |
-
-The formula and the cost table below are measured for Claude; no per-worker cost is recorded for the others yet.
+Use the reset time to estimate how much work can finish inside the window.
 
 ## 2. Count who is already spending it
 
@@ -66,10 +65,9 @@ $ORCA agent list --state working                          # this Mac, every proj
 $ORCA agent list --environment Homelab --state working    # Homelab
 ```
 
-- Count the `claude` rows only; Codex, Antigravity (including its Claude models) and Qwen Code (until 12.12.2026) draw
-  other limits. Check `--state waiting` and `--state blocked` too:
-  those resume. `done` means idle at its prompt — it spends nothing until woken. Your own coordinator is covered by
-  the margin (step 3), not counted here.
+- Count agents sharing the quota you are sizing. Check `--state waiting` and `--state blocked` too.
+  Those agents can resume. `done` means idle at its prompt and spends nothing until woken. Account
+  for coordinator activity in the margin (step 3).
 - `$ORCA worktree ps` (add `--environment Homelab`) shows which project and bot each agent belongs to.
   `$ORCA orchestration worker-list --include-remote --terminal-state active` lists supervised workers only; there is no
   top-level `orca worker-list`.
@@ -81,17 +79,18 @@ $ORCA agent list --environment Homelab --state working    # Homelab
 ## 3. Compute
 
 ```text
-free     = 100 − used_5h − margin − (agents already working × cost of each)
+free     = 100 − used_in_window − margin − sum(cost of each running agent)
 workers  = floor(free ÷ cost of one new worker)
 ```
 
-- **Cost** is percentage points of the 5-hour window per worker per task, from a table row marked usable below, matched
-  by model and task size. It is never zero. Count a running agent at its full cost even if it is half done.
-- **Margin: 10 points** — the coordinator's own work, the reports it still has to read, and the ±1 of a whole-number
-  reading. A starting value proposed in s245, not an operator decision; correct it from the table.
-- **Weekly check.** The week does not bind while `100 − used_week` ≥ days to the weekly reset × 15 (an intensive day
-  costs under 20 points, about 15 on average — operator, s176). When it binds, run the same formula on weekly figures
-  and take the smaller count.
+- Compute for each applicable window and take the smallest result. For the active Codex Pro
+  account, start with the weekly window and add any actual model-specific window that applies.
+- **Cost** is percentage points in the selected window per worker per task. Match a usable
+  measurement by subscription plan, model, effort and task size. Count each running agent at its
+  full task cost.
+- **Claude calibration only.** The proposed 10-point margin from s245 covered coordinator work,
+  reports and whole-number rounding. The s176 weekly planning check used about 15 points per day
+  remaining until reset. Calibrate for each plan and window using its own measurements.
 - **No finished-task figure for this model yet** (in the window you are computing): launch **one** calibration worker of
   that model first and size the wave after it reports. The same applies while an agent already working has no figure —
   the formula cannot count it.
@@ -110,8 +109,9 @@ workers  = floor(free ÷ cost of one new worker)
 5. **Mark whether the row is usable as a cost.** An unfinished task, a lower bound or a zero delta is recorded and
    marked **no**: it never goes into the formula.
 
-Figures belong to the current subscription plan and to effort `high` or lower (one Ultracode run once spent a whole
-5-hour window in five minutes). A plan or model-generation change voids them.
+These Claude samples and their usability markings describe the plans and models measured at the
+time, at effort `high` or lower. A plan or model-generation change voids their use for sizing.
+This table has no measured per-worker cost for Codex Pro or Gemini.
 
 | Date | Model | Wave (workers × task) | Δ 5 h | Δ weekly | Per worker | Usable as cost? | Also spending | Source |
 |---|---|---|---|---|---|---|---|---|

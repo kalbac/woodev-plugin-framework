@@ -228,7 +228,7 @@ Passed-gate audits, the completed platform-v2 program docs (plans/specs/prompts)
 - `wiki/rig-pickup-walkthrough.md` — the rig walkthrough for the pickup layer, in the order that actually works (s75); moved here from `CURRENT-STATE.md` in s87
 - `wiki/orchestrating-agents-with-orca.md` — how multi-agent work is run here: worker plus cross-lineage critic, worktree placement, what we did not adopt
 - `wiki/bot-mode.md` — the bot mode beside direct sessions: ownership, forwarded saves, the bridge step
-- `wiki/sizing-agent-waves.md` — how many Claude workers to launch: live limit reading, agents already running, formula, measured costs
+- `wiki/sizing-agent-waves.md` — provider quota windows, agents already running, sizing formula and measured costs
 - `wiki/checkout-compatibility-matrix.md` — third-party plugins on the checkout: what works, what breaks, how verified (#1647)
 - `wiki/local-rig.md` — why the rig's fixtures and options are set the way they are (the pickup mu-plugin, the company field, the two location providers, the live-Yandex switch); moved here from `CURRENT-STATE.md` in s91
 - `AGENTS.md` — shared project rules (session start/end, coding principles)

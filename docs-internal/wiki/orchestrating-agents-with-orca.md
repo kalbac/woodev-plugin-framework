@@ -4,9 +4,11 @@
 > A failed start can leave residual resources: inspect the receipt before retrying. Timeouts and quiet
 > terminals are not proof of failure. Settle the dispatch before release or reuse, and follow the
 > receipt’s recovery path for uncertain cleanup; historical sections below do not override it.
-> The current model roster is `CLAUDE.md` → Orca (Claude primary, Codex and Antigravity / Gemini 4, each as worker or
-> critic across lineages; local qwen as optional worker; Qwen Code only until 12.12.2026). The dated recipes below are
-> history where they disagree with it.
+> Use the [current roster](../../CLAUDE.md#orca--the-runtime-this-session-lives-in) and
+> [provider quota checks](sizing-agent-waves.md) before dispatch. The canonical Mac fleet and
+> dispatch rules are in `~/.agents/AGENTS.md`.
+> Dated recipes and the merchant-site launch example preserve earlier runs. Every live review
+> requires a critic from a different lineage, even when both models use the same provider.
 > **This article covers direct sessions and the workers of both modes.** Bot mode itself — who owns what, how a save is
 > forwarded, the bridge — is in [bot mode](bot-mode.md).
 > Compiled reference. Last compiled: 2026-09-06 (s121: closed #779, the last two Orca candidates left
@@ -41,16 +43,16 @@ first, and pass `--json` on every agent-driven call.
 
 ## The adopted worker loop — worker, then a critic of another lineage
 
-The operator's standing shape for substantial work (s83, roles made flexible 05.12.2026): **a worker, a critic of
-another lineage, and the orchestrator is whoever runs the session.** Which provider takes which seat: `CLAUDE.md` →
-Orca. Nobody accepts their own work. The command below shows a Claude worker.
+The operator's standing shape for substantial work (s83) is **a worker, a critic of another
+lineage and an orchestrator**. Nobody reviews their own work. Check the selected provider's
+actual quota and reset before dispatch. The example uses the default routine Codex worker.
 
 ```bash
 orca orchestration run-create --objective "<what this whole batch is for>" --json
 orca orchestration task-create --spec "<full brief>" --json
 orca orchestration task-create --spec "<full brief>" --deps '["task_<upstream>"]' --json
 orca orchestration worker-start --task <task_id> --worktree new-top-level \
-  --name <slug> --agent claude --model claude-sonnet-5-5 --effort high --setup run --json
+  --name <slug> --agent codex --model gpt-6.2-sol --effort medium --setup run --json
 orca orchestration check --wait --types worker_done,escalation,question --timeout-ms 900000 --json
 orca orchestration worker-release --dispatch <dispatch_id> --json
 ```
@@ -303,7 +305,7 @@ restored on 10.11.2026 (s224) and lifted again on 05.12.2026 — `CLAUDE.md` →
 passes into #395 and still did not close it. The third REJECT is the signal to stop and hand the
 operator the fork, not to brief a fourth round.
 
-**Cap the wave at three agents — on the Windows desktop.** (The MacBook has 64 GB and no RAM cap; there the wave is sized by the shared Claude limit — [Sizing a wave](sizing-agent-waves.md).) With six live, free RAM hit 0.4 GB of 15.3 GB and a starting
+**Cap the wave at three agents — on the Windows desktop.** (The MacBook has 64 GB and no fixed agent count. Size its waves by the selected providers' limits. [Sizing a wave](sizing-agent-waves.md).) With six live, free RAM hit 0.4 GB of 15.3 GB and a starting
 Codex died on `VirtualAlloc`. Even at three, `composer phpcs` OOM'd for one agent and blamed five
 innocent files for another (failed `shell_exec()` syntax checks read as PHPCS internal exceptions),
 and jest died with `Fatal process out of memory`. A Codex terminal starts about eleven MCP servers
@@ -508,10 +510,11 @@ that was handy.
 > **Status.** On 08.10.2026 the operator moved cheap bounded work to Haiku 5.5 and called the local qwen "not worth it";
 > on 25.11.2026 he put it back into the fleet: two local models (qwen3.8 27b dense and 180b MoE) reachable from `kilo`
 > and `omp`, **one at a time** (two exhaust the Mac's memory), still a worker only. The s142 measurements below are of the
-> 27b model through `omp`. The separate **Qwen Code** subscription (agent id `qwen-code`, qwen4-max, paid until
-> 12.12.2026) is a worker or a critic; its interactive default approves everything, so a critic brief says read-only
-> (smoke-tested through `worker-start` on 25.11.2026, as reported by the coordinator). **05.12.2026:** Qwen Code is not
-> renewed after 12.12.2026, Antigravity / Gemini 4 replaces it. The roster is `CLAUDE.md` → Orca.
+> 27b model through `omp`.
+>
+> **History.** The separate Qwen Code subscription (`qwen-code`, qwen4-max) served as a worker or critic.
+> A `worker-start` smoke test ran on 25.11.2026. The operator decided on 05.12.2026 to replace it with
+> Antigravity / Gemini 4. Qwen Code expired on 13.12.2026. The current roster is `CLAUDE.md` → Orca.
 
 Operator, 28.09.2026: the local **qwen3.8:27b** is a worker only, and it is launched through the
 `omp` agent (Oh My Pi), not kilocode. Measured in s142:
@@ -611,7 +614,7 @@ Operator, 28.09.2026: the local **qwen3.8:27b** is a worker only, and it is laun
   reads as «nothing was touched». Both agent terminals were gone from `terminal list` moments later,
   and the next `worker-start --terminal <that handle>` failed with `terminal_not_writable`. This is a version-bound s100 observation. Today inspect the receipt and terminal identity
   using the installed guide; reuse a proven retained terminal only with a new task/dispatch.
-  If a fresh terminal is required, use `--worktree <the exact existing worktree> --agent claude`.
+  If a fresh terminal is required, use `--worktree <the exact existing worktree>` and select the agent under the current fleet policy.
 - **A fresh worker in an existing worktree needs its brief adjusted.** «You are already activated on
   this worktree» is false for it, and so is «start from origin/main» — its branch is checked out with
   the previous rounds committed. Tell it to read `git log --oneline origin/main..HEAD` first, or it

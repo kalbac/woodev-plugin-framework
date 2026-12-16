@@ -61,36 +61,29 @@ coordination. **Substantial work goes through Orca orchestration, and nobody acc
 work.** The same fleet serves [bot mode](docs-internal/wiki/bot-mode.md), which runs beside direct
 sessions.
 
-**Roles are flexible, Claude primary** (operator, 05.12.2026; lifts «Codex is a critic only»):
-**Claude**, **Codex** and **Antigravity / Gemini 4** (`antigravity`) each work or criticise, by task
-complexity and free limits. The critic is never of the author's lineage; Claude models run through
-Antigravity are still Claude.
+**Fleet for 1–2 months from 15.12.2026**
 
-**Which model, and it is a two-step choice.** First who gets the task, then what it runs on (full
-table: `~/.agents/AGENTS.md` → *Agent fleet*):
-
-| | |
+| Role | Provider and model |
 |---|---|
-| bounded work with a DETAILED brief — acceptance/test runs, research tables, small scoped fixes, docs | **Haiku 5.5** (`claude-haiku-5-5`) / **luna** / **Gemini 4 Hydrogen** |
-| routine, well-bounded work against a plan | **Sonnet 5.5** (`claude-sonnet-5-5`, not the bare `sonnet` alias) / **sol** / **Gemini 4 Neon** |
-| criticism | any of the three, another lineage than the author |
-| images (operator 18.10.2026) | **Codex** (`gpt-6.1-sol`) |
-| a genuinely hard problem that wants the best head | **Fable 5.2**, one at a time — propose it yourself; do not default to Opus for everything hard (operator, 29.08.2026) |
-| coordination, gates, git, synthesis | **Opus 5.5** (this session) |
-| optional local capacity | **qwen3.8** 27b / 180b via `kilo`/`omp` — worker only, never a critic, one model at a time (RAM) |
+| Default agent and implementation | **Codex Pro ($100/month), `gpt-6.2-sol`** at medium effort for routine work and high for hard work or coordination. `gpt-6-luna` at low effort is an option for lightweight work. Any Astra model requires explicit operator approval. |
+| Alternate implementation | **Gemini 4 via Antigravity** (`antigravity`). Hydrogen medium for lightweight work, Neon medium for routine work, and Neon high or Carbon high for hard work. |
+| Independent review | **Gemini 4 via Antigravity** is the standard critic for Codex. **Codex** can review Gemini. Claude-written work requires review by Codex or Gemini 4. Every critic must be from a different model lineage than the author. Nobody reviews their own work. |
+| Claude ($20/month) | Active for orchestration and occasional independent review of work from another lineage. See `~/.agents/AGENTS.md` for implementation exceptions across providers and dispatch rules. |
+| Optional local capacity | **qwen3.8** 27b / 180b via `kilo`/`omp`, worker only. Run one local model at a time on the Mac. |
 
-**Qwen Code** ends **12.12.2026**, not renewed. No pay-per-token models for routine cards.
+The canonical Mac fleet policy is in `~/.agents/AGENTS.md`. Verify IDs with `orca agent models --agent codex` and `agy models`. Pass the base model ID and effort
+separately in Orca. The active Mac Codex Pro account has a weekly quota only.
+[Check applicable quotas and resets before dispatch](docs-internal/wiki/sizing-agent-waves.md).
 
-Inside Codex the model is a further choice. **Operator, 01.10.2026: default `gpt-6-luna`** (set in
-`~/.codex/config.toml`, so a launch naming no model is right); **hard tasks — an architectural fork, a
-third round on one card, two runs that disagree — `gpt-6.1-sol`** via `--model`. `gpt-6-astra` only on
-his word. Live catalogue: `~/.codex/models_cache.json` (Orca's own copy goes stale). Launch recipe:
-gotcha `starting-codex-under-orca-needs-four-steps-not-one`.
+Qwen Code expired on 13.12.2026. Pay-per-token gateways are excluded for routine cards.
 
-**Effort: `high` is the ceiling for routine use; `max` and `ultra` need their own reason** — they
-burn the limit without paying for themselves (operator, 06.09.2026). **This binds THIS session too:
-no Ultracode, no `max` on a Fable run unless he asks.** One Ultracode run cost him a five-hour
-window in five minutes.
+**History.** On 05.12.2026 Claude was primary and Codex ceased to be critic-only. Earlier defaults
+were Luna and GPT-6.1 Sol for hard work (01.10.2026), Sol for images (18.10.2026) and one Fable 5.2
+run at a time for hard work (29.08.2026).
+
+**Effort ceiling (operator, 06.09.2026).** Routine use stays at `high` or below. `max` and `ultra`
+require a task-specific reason. The operator must explicitly request Ultracode or `max` on a Fable run.
+One Ultracode run used a five-hour window in five minutes.
 
 **The price of one astra round is MEASURED, s122 (06.09.2026)** (old generation; 6.x luna/sol not measured) — same brief, same diff, same
 `high` effort, one after the other:
@@ -117,10 +110,10 @@ Gotcha
 
 **Two caps:**
 
-- **Wave size** (operator, 25.11.2026): **Mac — no fixed count**; **size the wave by the shared Claude
-  limit**: [sizing-agent-waves](docs-internal/wiki/sizing-agent-waves.md). **Windows desktop: 2–3, a
-  RAM limit** (gotcha `three-agents-is-the-concurrency-cap-on-this-machine`). Parallel workers need
-  disjoint files.
+- **Wave size** (operator, 25.11.2026). The Mac has no fixed agent count. Size each wave by the limits
+  of the providers and models it uses. The Windows desktop has a RAM cap of 2–3 agents
+  (gotcha `three-agents-is-the-concurrency-cap-on-this-machine`). Parallel workers need disjoint files.
+  [Sizing a wave](docs-internal/wiki/sizing-agent-waves.md).
 - **2–3 rounds per card**, after which a card needs decomposition or an operator decision rather
   than a fourth blind round. This is process discipline. s88 is the worked example: three rounds on
   #458 failed, the fourth was licensed only by the operator settling Rule 7c, and it landed.
