@@ -1,6 +1,20 @@
 # Changelog
 
 All notable changes to Woodev Plugin Framework are documented here.
+## [2.1.58] — 2026-12-16
+### Documentation
+- **release**: Record published framework 2.1.57 (#2332)
+
+
+### Features
+- **marketplace**: Assemble listing titles and descriptions (#2334)
+
+- **marketplace**: Auto-add newly published offers to file feeds (#2333)
+
+- **marketplace**: Framework 2.1.58 adds file feed auto-add and listing text rules (#2336)
+
+
+
 ## [2.1.57] — 2026-12-16
 ### Documentation
 - **release**: Record published framework 2.1.56 (#2326)
