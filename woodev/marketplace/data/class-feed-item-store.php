@@ -69,7 +69,7 @@ final class Feed_Item_Store {
 				"INSERT INTO {$this->table} (account_id, link_id, article_hash, article, item, price) VALUES {$tuples}
 			ON DUPLICATE KEY UPDATE
 				listing_id = IF(link_id = VALUES(link_id), listing_id, ''),
-				link_id = VALUES(link_id), item = VALUES(item), price = VALUES(price), removed_at = 0, removed_reason = '', closed_at = 0, return_error = NULL",
+				link_id = VALUES(link_id), item = VALUES(item), price = VALUES(price), removed_at = 0, removed_reason = '', closed_at = 0, return_error = NULL, refresh_error = NULL",
 				$args
 			)
 		);
@@ -94,7 +94,7 @@ final class Feed_Item_Store {
 		$price   = $row['price'] ?? null;
 		$item    = $row['item'] ?? null;
 
-		if ( ! is_string( $article ) || '' === $article || ! is_string( $price ) || strlen( $price ) > 64 || ! preg_match( '/^\d+(?:\.\d+)?$/D', $price ) || ! is_array( $item ) ) {
+		if ( ! is_string( $article ) || '' === $article || ! self::valid_price( $price ) || ! is_array( $item ) ) {
 			throw new \InvalidArgumentException( 'A catalogue file item requires an article, an item snapshot and a decimal price.' );
 		}
 
@@ -104,6 +104,142 @@ final class Feed_Item_Store {
 		} catch ( \JsonException $error ) {
 			throw new \InvalidArgumentException( 'The catalogue item snapshot is invalid.', 0, $error );
 		}
+	}
+
+	/**
+	 * Checks the positive decimal format used in stored file items.
+	 *
+	 * @since 2.1.57
+	 * @param mixed $price Price from the calculation or the adapter.
+	 * @return bool
+	 */
+	public static function valid_price( $price ): bool {
+		return is_string( $price ) && strlen( $price ) <= 64 && 1 === preg_match( '/^\d+(?:\.\d+)?$/D', $price ) && false !== strpbrk( $price, '123456789' );
+	}
+
+	/**
+	 * Reads managed rows for snapshot refresh. Narrow product edits only visit that product and its variations.
+	 *
+	 * @since 2.1.57
+	 * @param int    $account_id Account id.
+	 * @param string $link_table Link table for the same adapter.
+	 * @param int    $after      Last processed item id.
+	 * @param int    $limit      Maximum rows to read.
+	 * @param int[]  $products   Product ids, or an empty list for the entire account.
+	 * @return array<int,array{id:string,link_id:string,article:string,item:string,price:string,refresh_error:string|null}>
+	 */
+	public function refresh_page( int $account_id, string $link_table, int $after, int $limit, array $products ): array {
+		$filter = '';
+		$args   = [ $this->table, $link_table, $account_id, $after ];
+		if ( [] !== $products ) {
+			$ids    = implode( ', ', array_fill( 0, count( $products ), '%d' ) );
+			$filter = " AND (link.wc_product_id IN ({$ids}) OR link.wc_parent_id IN ({$ids}))";
+			$args   = array_merge( $args, $products, $products );
+		}
+		$args[] = $limit;
+
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL -- Identifiers and all values are prepared. The filter contains placeholders only.
+		$rows = $this->db->get_results(
+			$this->db->prepare(
+				"SELECT feed.id, feed.link_id, feed.article, feed.item, feed.price, feed.refresh_error FROM %i AS feed
+				INNER JOIN %i AS link ON link.link_id = feed.link_id AND link.account_id = feed.account_id
+				WHERE feed.account_id = %d AND feed.id > %d AND feed.removed_at = 0 AND feed.item <> ''{$filter} ORDER BY feed.id LIMIT %d",
+				$args
+			),
+			ARRAY_A
+		);
+		// phpcs:enable WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL
+
+		if ( '' !== $this->db->last_error || ! is_array( $rows ) ) {
+			throw new Persistence_Exception( 'Could not read the catalogue file items for refresh.' );
+		}
+
+		return $rows;
+	}
+
+	/**
+	 * Replaces successful parts of an existing snapshot. Never inserts or restores a removed item.
+	 *
+	 * @since 2.1.57
+	 * @param int         $account_id Account id.
+	 * @param int         $id         Item row id.
+	 * @param int         $link_id    Link that owned the snapshot when read.
+	 * @param string      $article    Its frozen article.
+	 * @param string|null $item       Encoded content or null to retain the last good content.
+	 * @param string|null $price      Valid price or null to retain the last good price.
+	 * @param string|null $error      Last failure, or null after a successful refresh.
+	 * @return void
+	 */
+	public function refresh( int $account_id, int $id, int $link_id, string $article, ?string $item, ?string $price, ?string $error ): void {
+		if ( null !== $price && ! self::valid_price( $price ) ) {
+			throw new \InvalidArgumentException( 'A catalogue file item requires a positive decimal price.' );
+		}
+
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL -- Guard the row inspected by refresh against a concurrent retirement.
+		$result = $this->db->query(
+			$this->db->prepare(
+				"UPDATE %i SET item = COALESCE(NULLIF(%s, ''), item), price = COALESCE(NULLIF(%s, ''), price), refresh_error = NULLIF(%s, '')
+				WHERE account_id = %d AND id = %d AND link_id = %d AND article_hash = %s AND removed_at = 0 AND item <> ''",
+				$this->table,
+				$item ?? '',
+				$price ?? '',
+				$error ?? '',
+				$account_id,
+				$id,
+				$link_id,
+				hash( 'sha256', $article )
+			)
+		);
+		// phpcs:enable WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL
+		if ( false === $result ) {
+			throw new Persistence_Exception( 'Could not refresh the catalogue file item.' );
+		}
+	}
+
+	/**
+	 * Returns local rebuild failures for the current articles of a page of links.
+	 *
+	 * @since 2.1.57
+	 * @param array<int,string> $articles Current articles keyed by link id.
+	 * @return array<int,string>
+	 */
+	public function errors( array $articles ): array {
+		if ( [] === $articles ) {
+			return [];
+		}
+
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL -- The list contains placeholders only.
+		$rows = $this->db->get_results(
+			$this->db->prepare(
+				"SELECT link_id, article, refresh_error FROM %i WHERE removed_at = 0 AND item <> '' AND refresh_error IS NOT NULL AND link_id IN (" . implode( ', ', array_fill( 0, count( $articles ), '%d' ) ) . ')',
+				array_merge( [ $this->table ], array_keys( $articles ) )
+			),
+			ARRAY_A
+		);
+		// phpcs:enable WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL
+
+		$errors = [];
+		foreach ( is_array( $rows ) ? $rows : [] as $row ) {
+			$link_id = (int) $row['link_id'];
+			if ( $articles[ $link_id ] === $row['article'] ) {
+				$errors[ $link_id ] = (string) $row['refresh_error'];
+			}
+		}
+
+		return $errors;
+	}
+
+	/**
+	 * Returns a prepared SQL condition for the catalogue error of the current offer, aliased as l.
+	 *
+	 * @since 2.1.57
+	 * @return string
+	 */
+	public function offer_has_error(): string {
+		return $this->db->prepare(
+			"EXISTS (SELECT 1 FROM %i AS f WHERE f.account_id = l.account_id AND f.link_id = l.link_id AND f.article_hash = SHA2(l.offer_id, 256) AND f.removed_at = 0 AND f.item <> '' AND f.refresh_error IS NOT NULL AND f.refresh_error <> '')",
+			$this->table
+		);
 	}
 
 	/**
@@ -321,8 +457,8 @@ final class Feed_Item_Store {
 	 *
 	 * @since 2.1.57
 	 *
-	 * @param array<string,string|null> $row     Observed row, used to fence a concurrent detach.
-	 * @param array<string,int|string>  $changes Changed fields.
+	 * @param array<string,string|null>     $row     Observed row, used to fence a concurrent detach.
+	 * @param array<string,int|string|null> $changes Changed fields.
 	 * @return bool Whether the row still has the observed link.
 	 */
 	public function change( array $row, array $changes ): bool {

@@ -67,7 +67,33 @@ final class Feed_Jobs {
 	 * @return void
 	 */
 	public function queue( int $account_id, int $at, bool $watchdog = false ): void {
-		$hook  = $this->names->hook( 'feed_build' );
+		$this->queue_at( 'feed_build', $account_id, $at, $watchdog );
+	}
+
+	/**
+	 * Schedules a snapshot refresh independently of document assembly.
+	 *
+	 * @since 2.1.57
+	 * @param int  $account_id Account id.
+	 * @param int  $at         Earliest run time.
+	 * @param bool $watchdog   Whether this action recovers a terminated refresh.
+	 * @return void
+	 */
+	public function queue_refresh( int $account_id, int $at, bool $watchdog = false ): void {
+		$this->queue_at( 'feed_refresh', $account_id, $at, $watchdog );
+	}
+
+	/**
+	 * Schedules the earliest outstanding action for an account and operation.
+	 *
+	 * @param string $operation Operation suffix.
+	 * @param int    $account_id Account id.
+	 * @param int    $at         Earliest run time.
+	 * @param bool   $watchdog   Whether this is a recovery action.
+	 * @return void
+	 */
+	private function queue_at( string $operation, int $account_id, int $at, bool $watchdog ): void {
+		$hook  = $this->names->hook( $operation );
 		$args  = $watchdog ? [ $account_id, 'watchdog' ] : [ $account_id ];
 		$group = $this->names->group();
 		$pending = as_get_scheduled_actions(
@@ -90,7 +116,7 @@ final class Feed_Jobs {
 		}
 
 		if ( ! as_schedule_single_action( $at, $hook, $args, $group ) ) {
-			throw new \RuntimeException( 'Cannot schedule the catalogue file build.' );
+			throw new \RuntimeException( 'Cannot schedule the catalogue file job: ' . $operation );
 		}
 	}
 
@@ -104,6 +130,17 @@ final class Feed_Jobs {
 	 */
 	public function cancel_watchdog( int $account_id ): void {
 		as_unschedule_all_actions( $this->names->hook( 'feed_build' ), [ $account_id, 'watchdog' ], $this->names->group() );
+	}
+
+	/**
+	 * Removes recovery actions after a refresh has checkpointed.
+	 *
+	 * @since 2.1.57
+	 * @param int $account_id Account id.
+	 * @return void
+	 */
+	public function cancel_refresh_watchdog( int $account_id ): void {
+		as_unschedule_all_actions( $this->names->hook( 'feed_refresh' ), [ $account_id, 'watchdog' ], $this->names->group() );
 	}
 
 	/**

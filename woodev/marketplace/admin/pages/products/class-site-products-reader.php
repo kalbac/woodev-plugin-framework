@@ -7,6 +7,7 @@
 
 namespace Woodev\Framework\Marketplace\Admin\Pages\Products;
 
+use Woodev\Framework\Marketplace\Data\Feed_Item_Store;
 use Woodev\Framework\Marketplace\Data\Link_Record;
 
 defined( 'ABSPATH' ) || exit;
@@ -54,20 +55,24 @@ final class Site_Products_Reader {
 	 */
 	private $category_tree;
 
+	private ?Feed_Item_Store $feed;
+
 	/**
 	 * Creates the reader.
 	 *
 	 * @since 2.1.4
 	 *
-	 * @param \wpdb         $db            Database.
-	 * @param string        $links_table   Full name of the links table.
-	 * @param string        $sync_table    Full name of the sync state table.
-	 * @param callable|null $category_tree `function ( int $term_id ): int[]`; the term and its `product_cat` descendants when null.
+	 * @param \wpdb                $db            Database.
+	 * @param string               $links_table   Full name of the links table.
+	 * @param string               $sync_table    Full name of the sync state table.
+	 * @param callable|null        $category_tree `function ( int $term_id ): int[]`; the term and its `product_cat` descendants when null.
+	 * @param Feed_Item_Store|null $feed Catalogue item errors for file adapters.
 	 */
-	public function __construct( \wpdb $db, string $links_table, string $sync_table, ?callable $category_tree = null ) {
+	public function __construct( \wpdb $db, string $links_table, string $sync_table, ?callable $category_tree = null, ?Feed_Item_Store $feed = null ) {
 		$this->db            = $db;
 		$this->links_table   = $links_table;
 		$this->sync_table    = $sync_table;
+		$this->feed          = $feed;
 		$this->category_tree = $category_tree ?? static function ( int $term_id ): array {
 			$children = get_term_children( $term_id, 'product_cat' );
 
@@ -392,9 +397,10 @@ final class Site_Products_Reader {
 		}
 
 		if ( $filter->only_errors() ) {
-			// What a row calls an error: the card's own, or a price the marketplace did not take.
+			// Use the same error sources as the product rows.
 			$price   = $this->db->prepare( "EXISTS (SELECT 1 FROM %i AS s WHERE s.account_id = l.account_id AND s.link_id = l.link_id AND s.kind = 'price' AND s.error_code IS NOT NULL)", $this->sync_table ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Prepared here.
-			$parts[] = $this->member( $account, "AND ((l.last_error_text IS NOT NULL AND l.last_error_text <> '') OR " . $price . ')' );
+			$feed    = null === $this->feed ? '' : ' OR ' . $this->feed->offer_has_error();
+			$parts[] = $this->member( $account, "AND ((l.last_error_text IS NOT NULL AND l.last_error_text <> '') OR " . $price . $feed . ')' );
 		}
 
 		if ( $filter->category() > 0 ) {
@@ -628,9 +634,12 @@ final class Site_Products_Reader {
 			),
 			'ARRAY_A'
 		); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.DirectDatabaseQuery -- Prepared above.
-		$links = [];
+		$links  = [];
+		$rows   = is_array( $found ) ? $found : [];
+		$errors = null === $this->feed ? [] : $this->feed->errors( array_map( 'strval', array_column( $rows, 'offer_id', 'link_id' ) ) );
 
-		foreach ( is_array( $found ) ? $found : [] as $row ) {
+		foreach ( $rows as $row ) {
+			$row['last_error_text'] = $errors[ (int) $row['link_id'] ] ?? $row['last_error_text'];
 			$links[ (int) $row['wc_product_id'] ] = $row;
 		}
 

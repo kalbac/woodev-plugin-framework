@@ -363,21 +363,33 @@ final class Feed_Publication {
 					return true;
 				}
 
-				$due = time() + $this->jobs->pause( $id );
 				// Exports queue first. Conditional report writes invalidate only when they changed a position.
-				$this->jobs->queue( $id, $due );
-				$files->write(
-					'build.json',
-					[
-						'due' => $due,
-						'error' => $files->read( 'build.json' )['error'] ?? '',
-					]
-				);
+				$this->request_build( $id, $files );
 				if ( ! $conditional ) {
 					$write();
 				}
 				return true;
 			}
+		);
+	}
+
+	/**
+	 * Invalidates the assembly checkpoint before a snapshot write under the build lock.
+	 *
+	 * @since 2.1.57
+	 * @param int        $account_id Account id.
+	 * @param Feed_Files $files      Locked account files.
+	 * @return void
+	 */
+	public function request_build( int $account_id, Feed_Files $files ): void {
+		$due = time() + $this->jobs->pause( $account_id );
+		$this->jobs->queue( $account_id, $due );
+		$files->write(
+			'build.json',
+			[
+				'due'   => $due,
+				'error' => $files->read( 'build.json' )['error'] ?? '',
+			]
 		);
 	}
 

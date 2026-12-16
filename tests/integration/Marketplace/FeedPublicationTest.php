@@ -13,27 +13,46 @@ use Woodev\Framework\Marketplace\Admin\Pages\Products\Site_Products_Bulk;
 use Woodev\Framework\Marketplace\Admin\Pages\Products\Site_Products_Run_Line;
 use Woodev\Framework\Marketplace\Admin\Shared\Detach_Warning;
 use Woodev\Framework\Marketplace\Admin\Shared\Detach_Warning_Text;
+use Woodev\Framework\Marketplace\Admin\Guard\Admin_Guard;
+use Woodev\Framework\Marketplace\Admin\Pages\Products\Site_Products_Filter;
+use Woodev\Framework\Marketplace\Admin\Pages\Products\Site_Products_Module;
+use Woodev\Framework\Marketplace\Admin\Pages\Products\Site_Products_Reader;
+use Woodev\Framework\Marketplace\Admin\Product\Embedded_Screens;
+use Woodev\Framework\Marketplace\Admin\Product\Product_Tab_Facts;
+use Woodev\Framework\Marketplace\Admin\Product\Variation_Bulk_Actions;
+use Woodev\Framework\Marketplace\Admin\Product\Screen_Names;
 use Woodev\Framework\Marketplace\Capabilities\Capability;
+use Woodev\Framework\Marketplace\Catalog\Export_Validator;
 use Woodev\Framework\Marketplace\Catalog\Mapping;
 use Woodev\Framework\Marketplace\Catalog\Profile;
 use Woodev\Framework\Marketplace\Catalog\Validation_Context;
+use Woodev\Framework\Marketplace\Catalog\Validation_Report;
+use Woodev\Framework\Marketplace\Catalog\Validation_Rule;
+use Woodev\Framework\Marketplace\Catalog\Rules\Selling_Price_Rule;
+use Woodev\Framework\Marketplace\Data\Feed_Item_Store;
 use Woodev\Framework\Marketplace\Data\Link_Record;
 use Woodev\Framework\Marketplace\Data\Schema;
 use Woodev\Framework\Marketplace\Data\Uninstaller;
 use Woodev\Framework\Marketplace\Data\Wpdb_Account_Store;
 use Woodev\Framework\Marketplace\Data\Wpdb_Link_Store;
+use Woodev\Framework\Marketplace\Data\Wpdb_Mapping_Store;
+use Woodev\Framework\Marketplace\Data\Wpdb_Profile_Store;
 use Woodev\Framework\Marketplace\Deletion\Deletion_Module;
 use Woodev\Framework\Marketplace\Feed\Feed_Address;
+use Woodev\Framework\Marketplace\Feed\Feed_Builder;
 use Woodev\Framework\Marketplace\Feed\Feed_Document;
 use Woodev\Framework\Marketplace\Feed\Feed_Export_Gateway;
 use Woodev\Framework\Marketplace\Feed\Feed_Files;
 use Woodev\Framework\Marketplace\Feed\Feed_Storage;
 use Woodev\Framework\Marketplace\Flow_Wiring;
 use Woodev\Framework\Marketplace\Flows\Link_Detacher;
+use Woodev\Framework\Marketplace\Flows\Export_Service;
+use Woodev\Framework\Marketplace\Jobs\Export_Scheduler;
 use Woodev\Framework\Marketplace\Jobs\Job_Names;
 use Woodev\Framework\Marketplace\Jobs\License_Gate;
 use Woodev\Framework\Marketplace\Ledger\Wpdb_Task_Ledger;
 use Woodev\Framework\Marketplace\Marketplace_Plugin;
+use Woodev\Framework\Marketplace\Settings\Effective_Settings;
 use Woodev\Framework\Marketplace\Stock\Sync_State_Queue;
 use Woodev\Tests\Integration\TestCase;
 use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace\Scripted_Article_Lifecycle;
@@ -48,6 +67,7 @@ class FeedPublicationTest extends TestCase {
 	private \WP_REST_Server $server;
 	private bool $licensed = true;
 	private array $fixture_links = [];
+	private array $flow_errors = [];
 
 	protected function setUp(): void {
 		global $wpdb, $wp_rest_server;
@@ -60,6 +80,7 @@ class FeedPublicationTest extends TestCase {
 		require_once ABSPATH . 'wp-admin/includes/upgrade.php';
 		dbDelta( array_values( $this->schema->statements( $wpdb->prefix, $wpdb->get_charset_collate() ) ) );
 		parent::setUp();
+		update_option( 'woocommerce_currency', 'RUB' );
 
 		$directory = $this->directory;
 		add_filter(
@@ -70,6 +91,7 @@ class FeedPublicationTest extends TestCase {
 			}
 		);
 		add_filter( 'woodev_feed_test_feed_build_pause', '__return_zero' );
+		add_filter( 'woodev_marketplace_feed_refresh_pause', '__return_zero' );
 		$this->accounts = Wpdb_Account_Store::for_adapter( $wpdb, $this->schema->table_name( 'accounts', $wpdb->prefix ), new Secret_Cipher( 'feed-test-salt' ), $this->adapter );
 
 		Flow_Wiring::forget();
@@ -80,7 +102,9 @@ class FeedPublicationTest extends TestCase {
 			$wpdb,
 			$wpdb->prefix,
 			new License_Gate( fn(): bool => $this->licensed ),
-			static function (): void {},
+			function ( string $message ): void {
+				$this->flow_errors[] = $message;
+			},
 			static function (): void {}
 		) )->register();
 
@@ -342,14 +366,14 @@ class FeedPublicationTest extends TestCase {
 		$this->assertTrue( $gateway->feed_removed_listing( $account->id(), '11000' )['tombstone'] );
 
 		wp_update_post( [ 'ID' => $product->get_id(), 'post_status' => 'publish', 'post_title' => 'invalid snapshot' ] );
-		$this->assertSame( 'complete', $this->build( $account ) );
+		$this->assertSame( 'complete', $this->build_without_product_reads( $account, true ) );
 		$this->assertTrue( $gateway->feed_removed_listing( $account->id(), '11000' )['tombstone'] );
 		$table = $this->schema->table_name( 'feed_items', $wpdb->prefix );
 		$this->assertNotEmpty( $wpdb->get_var( $wpdb->prepare( "SELECT return_error FROM {$table} WHERE account_id = %d AND article = 'kept-id'", $account->id() ) ) );
 
 		wp_update_post( [ 'ID' => $product->get_id(), 'post_title' => 'fresh snapshot' ] );
 		do_action( 'woodev_feed_test_feed_daily' );
-		$this->build( $account );
+		$this->assertSame( 'complete', $this->build_without_product_reads( $account, true ) );
 		$this->assertSame( '<catalogue><item price="17.25">fresh snapshot</item></catalogue>', $this->fetch( $account )[1] );
 		$this->assertNull( $gateway->feed_removed_listing( $account->id(), '11000', 'kept-id' ) );
 	}
@@ -358,6 +382,50 @@ class FeedPublicationTest extends TestCase {
 		global $wpdb;
 		$table = $this->schema->table_name( 'feed_items', $wpdb->prefix );
 		return (int) $wpdb->get_var( $wpdb->prepare( "SELECT closed_at FROM {$table} WHERE account_id = %d AND article = %s", $account->id(), $article ) );
+	}
+
+	public function test_removed_snapshots_and_tombstones_ignore_refresh_writes_and_errors(): void {
+		global $wpdb;
+
+		$account = $this->account( 'one' );
+		[ $product, $link_id ] = $this->managed_item( $account, 'withdrawn', '11000' );
+		$category = self::factory()->term->create( [ 'taxonomy' => 'product_cat' ] );
+		wp_set_object_terms( $product->get_id(), $category, 'product_cat' );
+		$this->build( $account );
+		wp_update_post( [ 'ID' => $product->get_id(), 'post_title' => 'invalid snapshot' ] );
+		$this->refresh( $account );
+		$this->assertSame( 'feed_rebuild_failed', $this->links()->last_error( $link_id )['code'] );
+
+		$table = fn( string $name ): string => $this->schema->table_name( $name, $wpdb->prefix );
+		$store = new Feed_Item_Store( $wpdb, $table( 'feed_items' ) );
+		$reader = new Site_Products_Reader( $wpdb, $table( 'links' ), $table( 'sync_state' ), null, $store );
+		$filter = new Site_Products_Filter( $account->id(), '', 0, true );
+		$this->assertSame( [ $product->get_id() ], $reader->page( $filter, 1, 25 )['ids'] );
+
+		$this->accounts->update_settings( $account->id(), static fn( array $settings ): array => [ 'feed_excluded_categories' => [ $category ] ] + $settings );
+		$gateway = $this->adapter->export_gateway();
+		$gateway->feed_categories_changed( $account->id() );
+		$this->build( $account );
+		$this->assertSame( 'category_excluded', $gateway->feed_removed_listing( $account->id(), '11000' )['reason'] );
+		$builds = $gateway->builds;
+
+		foreach ( [ false, true ] as $tombstone ) {
+			if ( $tombstone ) {
+				$gateway->confirm_feed_closure( $account->id(), 'withdrawn', '', $this->closed_at( $account, 'withdrawn' ) + 1 );
+				$this->build( $account );
+			}
+			$this->assertSame( $tombstone, $gateway->feed_removed_listing( $account->id(), '11000' )['tombstone'] );
+			$before = $this->stored_item( $account, $link_id );
+			$store->refresh( $account->id(), (int) $before['id'], $link_id, 'withdrawn', '{"text":"late update"}', '30.00', 'Late refresh failure.' );
+			wp_update_post( [ 'ID' => $product->get_id(), 'post_title' => 'Edited while removed ' . (int) $tombstone ] );
+			$this->refresh( $account );
+
+			$this->assertSame( $before, $this->stored_item( $account, $link_id ) );
+			$this->assertSame( $builds, $gateway->builds );
+			$this->assertSame( [], $store->errors( [ $link_id => 'withdrawn' ] ) );
+			$this->assertSame( [], $reader->page( $filter, 1, 25 )['ids'] );
+			$this->assertSame( [], $this->pending( $account ) );
+		}
 	}
 
 	public function test_settling_a_headerless_file_removes_both_files(): void {
@@ -494,11 +562,6 @@ class FeedPublicationTest extends TestCase {
 		$this->adapter->export_gateway()->feed_categories_changed( $account->id() );
 		$this->build( $account );
 		$this->assertSame( $active, $this->fetch( $account )[1] );
-	}
-
-	private function links(): Wpdb_Link_Store {
-		global $wpdb;
-		return new Wpdb_Link_Store( $wpdb, $this->schema->table_name( 'links', $wpdb->prefix ), $this->schema->table_name( 'link_ids', $wpdb->prefix ) );
 	}
 
 	private function managed_item( Account $account, string $article, string $listing ): array {
@@ -649,7 +712,7 @@ class FeedPublicationTest extends TestCase {
 			$product = new \WC_Product_Simple();
 			$product->set_name( $name );
 			$product->set_sku( sanitize_title( $name ) );
-			$product->set_regular_price( '17.25' );
+			$product->set_regular_price( 'invalid price' === $name ? '' : '17.25' );
 			$product->save();
 			$this->assertTrue( $links->insert_if_absent( Link_Record::offer( $account->id(), $product->get_id(), 0, $product->get_sku(), [ 'card_state' => Link_Record::STATE_QUEUED ] ) ) );
 			$ids[] = (int) $wpdb->insert_id;
@@ -663,6 +726,304 @@ class FeedPublicationTest extends TestCase {
 		$this->build( $account );
 		$this->assertStringContainsString( '>valid</item>', $this->fetch( $account )[1] );
 		$this->assertSame( 1, substr_count( $this->fetch( $account )[1], '<item ' ) );
+	}
+
+	public function test_refresh_coalesces_content_and_price_and_preserves_a_bad_item(): void {
+		$account = $this->account( 'one' );
+		$product = new \WC_Product_Simple();
+		$link_id = $this->manage( $account, $product, 'first' );
+		$links   = $this->links();
+		$gateway = $this->adapter->export_gateway();
+		$this->assertSame( 1, $gateway->builds );
+
+		$product->set_name( 'new name' );
+		$product->set_regular_price( '42.75' );
+		$product->set_price( '42.75' );
+		$product->save();
+		update_post_meta( $product->get_id(), '_af2b_test_value', 'new value' );
+		$this->assertCount( 1, $this->pending_refreshes( $account ) );
+
+		$claim = $this->accounts->claim( $account->id(), 60 );
+		$this->assertNotNull( $claim );
+		$this->refresh( $account );
+		$this->assertSame( 1, $gateway->builds, 'A refresh waits for an ongoing export.' );
+		$this->accounts->release_claim( $account->id(), $claim );
+		$this->refresh( $account );
+
+		$this->assertSame( 2, $gateway->builds );
+		$this->assertSame( 'complete', $this->build_without_product_reads( $account ) );
+		$this->assertSame( 2, $gateway->builds, 'Assembly only reads stored items.' );
+		$this->assertStringContainsString( 'price="42.75">new name', $this->fetch( $account )[1] );
+		$predecessor = $this->stored_item( $account, $link_id );
+		$published   = $this->fetch( $account )[1];
+
+		$product->set_name( 'invalid snapshot' );
+		$product->set_regular_price( '51.25' );
+		$product->set_price( '51.25' );
+		$product->save();
+		$this->refresh( $account );
+		$after = $this->stored_item( $account, $link_id );
+		$this->assertSame( array_replace( $predecessor, [ 'price' => '51.25' ] ), $after );
+		$this->assertSame( $published, $this->fetch( $account )[1] );
+		$this->assertSame( 3, $gateway->builds );
+		$this->assertSame( 'feed_rebuild_failed', $links->last_error( $link_id )['code'] );
+		$this->assertStringContainsString( 'snapshot is invalid', $links->last_error( $link_id )['text'] );
+		$links->record_blocked( $link_id, 'remote_failure', 'A separate publication error.' );
+		$this->assertStringContainsString( 'snapshot is invalid', $links->last_error( $link_id )['text'] );
+		$this->assertSame( Link_Record::STATE_SUBMITTED, $links->get( $link_id )->card_state() );
+		$this->build( $account );
+		$this->assertStringContainsString( 'price="51.25">new name', $this->fetch( $account )[1] );
+
+		$product->set_name( 'recovered' );
+		$product->save();
+		$this->refresh( $account );
+		$this->assertSame( 'A separate publication error.', $links->last_error( $link_id )['text'] );
+		$this->build( $account );
+		$this->assertStringContainsString( 'price="51.25">recovered', $this->fetch( $account )[1] );
+	}
+
+	public function test_each_parent_mapping_profile_defaults_and_link_source_refreshes_once(): void {
+		global $wpdb;
+
+		$account   = $this->account( 'one' );
+		$other     = $this->account( 'two' );
+		$gateway   = $this->adapter->export_gateway();
+		$parent    = new \WC_Product_Variable();
+		$parent->set_name( 'Parent' );
+		$parent->save();
+		$variation = new \WC_Product_Variation();
+		$variation->set_parent_id( $parent->get_id() );
+		$link_id = $this->manage( $account, $variation, 'variation' );
+		$this->manage( $other, new \WC_Product_Simple(), 'other' );
+		$builds = $gateway->builds;
+
+		$parent->set_description( 'an inherited edit' );
+		$parent->save();
+		$this->refresh( $account );
+		$this->assertSame( ++$builds, $gateway->builds );
+		$this->assertSame( [], $this->pending_refreshes( $other ) );
+
+		$profiles = new Wpdb_Profile_Store( $wpdb, $this->schema->table_name( 'profiles', $wpdb->prefix ), Wpdb_Profile_Store::price_changed_action( $this->adapter->id() ) );
+		$mappings = new Wpdb_Mapping_Store( $wpdb, $this->schema->table_name( 'mappings', $wpdb->prefix ), $this->schema->table_name( 'mapping_terms', $wpdb->prefix ) );
+		$profile  = $profiles->create( 'Profile', [] );
+		$mapping  = $mappings->create( 'Mapping', null, [], $profile, [] );
+		$term     = self::factory()->term->create( [ 'taxonomy' => 'product_cat' ] );
+		wp_set_object_terms( $parent->get_id(), $term, 'product_cat' );
+		$mappings->replace_terms( $mapping, [ $term ] );
+		$this->refresh( $account );
+		$this->assertSame( ++$builds, $gateway->builds, 'Parent and category events coalesce.' );
+		$this->refresh( $other );
+		$this->assertSame( $builds, $gateway->builds );
+
+		$mappings->replace_terms( $mapping, [] );
+		$this->refresh( $account );
+		$this->assertSame( ++$builds, $gateway->builds, 'Removing a binding refreshes a product that used it.' );
+		$mappings->replace_terms( $mapping, [ $term ] );
+		$this->refresh( $account );
+		$this->assertSame( ++$builds, $gateway->builds, 'Adding a binding refreshes the product without a parent edit.' );
+
+		$mappings->update( $mapping, 'Changed mapping', [ 'id' => 73 ], $profile, [] );
+		$this->refresh( $account );
+		$this->assertSame( ++$builds, $gateway->builds );
+		$profiles->update( $profile, 'Changed profile', [ 'example' => 'profile value' ] );
+		$this->refresh( $account );
+		$this->assertSame( ++$builds, $gateway->builds );
+
+		update_option( Effective_Settings::option_name( $this->adapter->id() ), [ Effective_Settings::EXTRA_KEY => [ 'example' => 'default' ] ] );
+		$this->refresh( $account );
+		$this->assertSame( ++$builds, $gateway->builds, 'Defaults independently trigger refresh.' );
+		do_action( 'woodev_feed_test_account_price_rules_changed', $account->id() );
+		do_action( 'woodev_feed_test_account_price_rules_changed', $account->id() );
+		$this->refresh( $account );
+		$this->assertSame( ++$builds, $gateway->builds, 'Repeat account price events coalesce.' );
+
+		$this->links()->update_settings( $link_id, [ 'is_oversize' => true ] );
+		$this->refresh( $account );
+		$this->assertSame( ++$builds, $gateway->builds, 'Per-product settings independently trigger refresh.' );
+		$this->links()->set_price_override( $link_id, [ 'price' => [ 'kind' => 'percent', 'value' => 100 ] ] );
+		$this->refresh( $account );
+		$this->assertSame( ++$builds, $gateway->builds, 'A price override independently triggers refresh.' );
+		$this->assertSame( [], $this->pending_refreshes( $account ) );
+		$this->build( $account );
+		$this->assertStringContainsString( 'price="34.50"', $this->fetch( $account )[1] );
+	}
+
+	public function test_stored_price_matches_the_api_intent_after_a_price_only_edit(): void {
+		global $wpdb;
+
+		$account = $this->account( 'one' );
+		$this->accounts->update_fields( $account->id(), [ 'price_direction' => Wpdb_Account_Store::PRICE_TO_MARKETPLACE ] );
+		$product = new \WC_Product_Simple();
+		$link_id = $this->manage( $account, $product, 'price-only' );
+		$links   = $this->links();
+		$links->set_state( $link_id, Link_Record::STATE_CREATED );
+		$links->update_settings( $link_id, [ 'sync_price' => true ] );
+		$links->set_price_override( $link_id, [ 'price' => [ 'kind' => 'percent', 'value' => 15 ] ] );
+		$this->assertTrue( $links->get( $link_id )->sync_price() );
+		$this->assertSame( Link_Record::STATE_CREATED, $links->get( $link_id )->card_state() );
+		$this->refresh( $account );
+		$this->build( $account );
+		$before = $this->stored_item( $account, $link_id );
+		$builds = $this->adapter->export_gateway()->builds;
+
+		$product->set_regular_price( '42.75' );
+		$product->set_price( '42.75' );
+		$product->save();
+		$this->refresh( $account );
+
+		$payload = $wpdb->get_var( $wpdb->prepare( 'SELECT pending_payload FROM %i WHERE account_id = %d AND link_id = %d AND kind = %s', $this->schema->table_name( 'sync_state', $wpdb->prefix ), $account->id(), $link_id, 'price' ) );
+		$this->assertIsString( $payload, implode( "\n", $this->flow_errors ) );
+		$api_price = json_decode( $payload, true, 512, JSON_THROW_ON_ERROR )['price'];
+		$this->assertSame( '49.16', $api_price );
+		$this->assertSame( array_replace( $before, [ 'price' => $api_price ] ), $this->stored_item( $account, $link_id ) );
+		$this->assertSame( $builds + 1, $this->adapter->export_gateway()->builds );
+		$this->assertSame( 'complete', $this->build_without_product_reads( $account ) );
+		$this->assertStringContainsString( 'price="49.16">price-only', $this->fetch( $account )[1] );
+
+		$before = $this->stored_item( $account, $link_id );
+		update_option( 'woocommerce_currency', 'USD' );
+		$product->set_regular_price( '60.00' );
+		$product->set_price( '60.00' );
+		$product->save();
+		$this->refresh( $account );
+
+		$this->assertSame( $before, $this->stored_item( $account, $link_id ) );
+		$this->assertSame( [], $this->pending( $account ) );
+		$this->assertStringContainsString( 'Курс валюты', $links->last_error( $link_id )['text'] );
+		$this->assertStringContainsString( 'price="49.16">price-only', $this->fetch( $account )[1] );
+	}
+
+	private function stored_item( Account $account, int $link_id ): array {
+		global $wpdb;
+
+		return $wpdb->get_row( $wpdb->prepare( 'SELECT id, article, item, price FROM %i WHERE account_id = %d AND link_id = %d', $this->schema->table_name( 'feed_items', $wpdb->prefix ), $account->id(), $link_id ), ARRAY_A );
+	}
+
+	public function test_feed_tab_and_products_preview_reject_the_same_unresolved_currency_as_refresh(): void {
+		global $wpdb;
+
+		$account = $this->account( 'one' );
+		$product = new \WC_Product_Simple();
+		$link_id = $this->manage( $account, $product, 'unresolved-currency' );
+		update_option( 'woocommerce_currency', 'USD' );
+		$product->set_regular_price( '42.75' );
+		$product->set_price( '42.75' );
+		$product->save();
+		$this->refresh( $account );
+		$reason = $this->links()->last_error( $link_id )['text'];
+		$this->assertStringContainsString( 'Курс валюты', $reason );
+
+		$plugin = $this->createMock( Marketplace_Plugin::class );
+		$plugin->method( 'get_id' )->willReturn( 'feed-test' );
+		$plugin->method( 'get_version' )->willReturn( '1.0' );
+		$plugin->method( 'get_marketplace_adapter' )->willReturn( $this->adapter );
+		$tab_builder = new \ReflectionMethod( Embedded_Screens::class, 'product_tab' );
+		$context_builder = new \ReflectionMethod( Site_Products_Module::class, 'export_contexts' );
+		$variation_actions = ( new \ReflectionClass( Variation_Bulk_Actions::class ) )->newInstanceWithoutConstructor();
+		if ( PHP_VERSION_ID < 80100 ) {
+			$tab_builder->setAccessible( true );
+			$context_builder->setAccessible( true );
+		}
+		$tab = $tab_builder->invoke( null, $plugin, $this->adapter, $this->accounts, $wpdb, new Admin_Guard(), new Screen_Names( 'feed-test', 'Feed' ), '', $variation_actions );
+		$reader = new \ReflectionProperty( $tab, 'reader' );
+		if ( PHP_VERSION_ID < 80100 ) {
+			$reader->setAccessible( true );
+		}
+		$block = $reader->getValue( $tab )->offer_block( $account, $product );
+		$this->assertSame( [ $reason ], array_column( $block['validation']['errors'], 'message' ) );
+
+		$table = fn( string $name ): string => $this->schema->table_name( $name, $wpdb->prefix );
+		$ledger = new Wpdb_Task_Ledger( $wpdb, $table( 'tasks' ), $table( 'task_items' ) );
+		foreach ( [ $this->adapter, new Fake_Marketplace_Adapter() ] as $adapter ) {
+			$contexts = $context_builder->invoke( null, $adapter, $wpdb, $this->links(), $ledger, $table );
+			$service  = new Export_Service( $this->links(), $contexts, new Export_Scheduler( new Job_Names( 'feed-test' ) ), $adapter->export_facts(), new Export_Validator( [] ) );
+			$preview  = $service->preview( $account, [ $product->get_id() ] );
+			$this->assertSame( $adapter instanceof Feed_Document ? [ $product->get_id() ] : [], $preview->blocked_ids() );
+		}
+	}
+
+	public function test_rejected_prices_preserve_the_snapshot_and_are_filterable(): void {
+		global $wpdb;
+
+		$account = $this->account( 'one' );
+		$product = new \WC_Product_Simple();
+		$link_id = $this->manage( $account, $product, 'price-error' );
+		$before  = $this->stored_item( $account, $link_id );
+		$links   = $this->links();
+		$this->adapter->validate_selling_price = true;
+		$links->set_price_override( $link_id, [ 'old_price' => [ 'kind' => 'fixed', 'value' => '18.00' ] ] );
+		$product->set_regular_price( '22.00' );
+		$product->set_price( '22.00' );
+		$product->save();
+		$this->refresh( $account );
+		$this->assertSame( $before, $this->stored_item( $account, $link_id ) );
+		$this->assertSame( [], $this->pending( $account ) );
+		$this->assertStringContainsString( 'Старая цена', $links->last_error( $link_id )['text'] );
+
+		$table  = fn( string $name ): string => $this->schema->table_name( $name, $wpdb->prefix );
+		$reader = new Site_Products_Reader( $wpdb, $table( 'links' ), $table( 'sync_state' ), null, new Feed_Item_Store( $wpdb, $table( 'feed_items' ) ) );
+		$filter = new Site_Products_Filter( $account->id(), '', 0, true );
+		$this->assertSame( [ $product->get_id() ], $reader->page( $filter, 1, 25 )['ids'] );
+
+		$this->adapter->validate_selling_price = false;
+		$links->set_price_override( $link_id, null );
+		$product->set_regular_price( '' );
+		$product->set_price( '' );
+		$product->save();
+		$this->adapter->export_gateway()->fallback_price = '0.00';
+		$this->refresh( $account );
+		$this->assertSame( $before, $this->stored_item( $account, $link_id ) );
+		$this->assertSame( [], $this->pending( $account ) );
+		$this->assertSame( 'feed_rebuild_failed', $links->last_error( $link_id )['code'] );
+
+		$this->adapter->export_gateway()->fallback_price = '25.50';
+		update_post_meta( $product->get_id(), '_af2b_test_value', 'new fallback' );
+		$this->refresh( $account );
+		$this->assertSame( array_replace( $before, [ 'price' => '25.50' ] ), $this->stored_item( $account, $link_id ) );
+		$this->assertSame( [], $reader->page( $filter, 1, 25 )['ids'] );
+	}
+
+	private function links(): Wpdb_Link_Store {
+		global $wpdb;
+
+		$feed = new Feed_Item_Store( $wpdb, $this->schema->table_name( 'feed_items', $wpdb->prefix ) );
+		return new Wpdb_Link_Store( $wpdb, $this->schema->table_name( 'links', $wpdb->prefix ), $this->schema->table_name( 'link_ids', $wpdb->prefix ), null, $feed );
+	}
+
+	private function manage( Account $account, \WC_Product $product, string $sku ): int {
+		$product->set_name( $sku );
+		$product->set_sku( $sku );
+		$product->set_regular_price( '17.25' );
+		$product->set_price( '17.25' );
+		$product->save();
+		$links = $this->links();
+		$this->assertTrue( $links->insert_if_absent( Link_Record::offer( $account->id(), $product->get_id(), $product->get_parent_id(), $sku, [ 'card_state' => Link_Record::STATE_QUEUED ] ) ) );
+		$id = $links->find( $account->id(), $product->get_id() )->link_id();
+		do_action( 'woodev_feed_test_export_batch', $account->id(), [ $id ], 0 );
+		$this->assertSame( Link_Record::STATE_SUBMITTED, $links->get( $id )->card_state() );
+		$this->build( $account );
+
+		return $id;
+	}
+
+	private function pending_refreshes( Account $account ): array {
+		return as_get_scheduled_actions(
+			[
+				'hook'   => 'woodev_feed_test_feed_refresh',
+				'args'   => [ $account->id() ],
+				'group'  => 'woodev-feed-test',
+				'status' => 'pending',
+			],
+			'ids'
+		);
+	}
+
+	private function refresh( Account $account ): void {
+		$pending = $this->pending_refreshes( $account );
+		$this->assertCount( 1, $pending );
+		$id = reset( $pending );
+		\ActionScheduler_QueueRunner::instance()->process_action( $id, 'AF2b test' );
+		$this->assertSame( 'complete', \ActionScheduler::store()->get_status( $id ) );
 	}
 
 	public function test_account_deletion_and_explicit_uninstall_remove_only_their_own_files(): void {
@@ -828,6 +1189,44 @@ class FeedPublicationTest extends TestCase {
 		return $store->get_status( $id );
 	}
 
+	private function build_without_product_reads( Account $account, bool $rehydrates = false ): string {
+		$woocommerce = WC();
+		$factory     = $woocommerce->product_factory;
+		$spy         = new class( $factory ) extends \WC_Product_Factory {
+			public int $loads = 0;
+			public int $assembly_loads = 0;
+
+			private \WC_Product_Factory $original;
+
+			public function __construct( \WC_Product_Factory $original ) {
+				$this->original = $original;
+			}
+
+			public function get_product( $product_id = false, $deprecated = [] ) {
+				++$this->loads;
+				if ( in_array( Feed_Builder::class, array_column( debug_backtrace( DEBUG_BACKTRACE_IGNORE_ARGS ), 'class' ), true ) ) {
+					++$this->assembly_loads;
+				}
+				return $this->original->get_product( $product_id, $deprecated );
+			}
+		};
+
+		$woocommerce->product_factory = $spy;
+		try {
+			$status = $this->build( $account );
+		} finally {
+			$woocommerce->product_factory = $factory;
+		}
+
+		$this->assertSame( 0, $spy->assembly_loads, 'Document assembly only reads stored snapshots.' );
+		if ( $rehydrates ) {
+			$this->assertGreaterThan( 0, $spy->loads, 'Lifecycle rehydration loads the product before assembly.' );
+		} else {
+			$this->assertSame( 0, $spy->loads );
+		}
+		return $status;
+	}
+
 	private function status( Account $account ): array {
 		return $this->adapter->export_gateway()->feed_status( $account->id() );
 	}
@@ -862,20 +1261,31 @@ class FeedPublicationTest extends TestCase {
 	}
 }
 
-final class Fake_File_Adapter extends Fake_Marketplace_Adapter implements Feed_Document, Detach_Warning {
+final class Fake_File_Adapter extends Fake_Marketplace_Adapter implements Feed_Document, Detach_Warning, Product_Tab_Facts {
 
 	public int $limit = 50_000;
 	public int $byte_limit = 500_000_000;
 	public bool $temporary_tail_failure = false;
 	public bool $headerless = false;
 	public string $custom_detach_warning = '';
+	public bool $validate_selling_price = false;
 
 	public function __construct() {
 		parent::__construct(
 			null,
 			[
 				'capabilities'   => [ Capability::IMPORT_PRODUCTS ],
-				'export_rules'   => [],
+				'export_rules'   => [ new class( $this ) implements Validation_Rule {
+					private Fake_File_Adapter $adapter;
+
+					public function __construct( Fake_File_Adapter $adapter ) {
+						$this->adapter = $adapter;
+					}
+
+					public function check( \WC_Product $product, Mapping $mapping, Profile $profile, Validation_Context $context, Validation_Report $report ): Validation_Report {
+						return $this->adapter->validate_selling_price ? ( new Selling_Price_Rule() )->check( $product, $mapping, $profile, $context, $report ) : $report;
+					}
+				} ],
 				'export_gateway' => new Fake_File_Gateway(),
 				'card_lifecycle' => new Scripted_Article_Lifecycle(),
 			]
@@ -892,6 +1302,18 @@ final class Fake_File_Adapter extends Fake_Marketplace_Adapter implements Feed_D
 
 	public function detach_warning(): string {
 		return $this->custom_detach_warning;
+	}
+
+	public function card_url( Link_Record $link ): string {
+		return '';
+	}
+
+	public function identifier_summary( Link_Record $link ): string {
+		return '';
+	}
+
+	public function supports_oversize(): bool {
+		return false;
 	}
 
 	public function feed_head( Account $account ): string {
@@ -923,12 +1345,15 @@ final class Fake_File_Adapter extends Fake_Marketplace_Adapter implements Feed_D
 }
 
 final class Fake_File_Gateway extends Feed_Export_Gateway {
+	public int $builds = 0;
+	public string $fallback_price = '17.25';
 
 	protected function build_feed_item( Link_Record $link, \WC_Product $product, Mapping $mapping, array $overrides, Profile $profile, Validation_Context $context ): array {
+		++$this->builds;
 		$name = $product->get_name();
 		return [
 			'item'  => [ 'text' => 'invalid snapshot' === $name ? NAN : $name, 'id' => $link->offer_id() ],
-			'price' => 'invalid price' === $name ? '' : '17.25',
+			'price' => 'invalid price' === $name ? '' : $this->fallback_price,
 		];
 	}
 }

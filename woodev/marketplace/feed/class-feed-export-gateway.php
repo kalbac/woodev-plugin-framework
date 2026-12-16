@@ -14,6 +14,7 @@ use Woodev\Framework\Marketplace\Catalog\Validation_Context;
 use Woodev\Framework\Marketplace\Data\Feed_Item_Store;
 use Woodev\Framework\Marketplace\Data\Link_Record;
 use Woodev\Framework\Marketplace\Flows\Export_Gateway;
+use Woodev\Framework\Marketplace\Flows\Export_Price_Policy;
 use Woodev\Framework\Marketplace\Flows\Receives_Export_Claim;
 
 defined( 'ABSPATH' ) || exit;
@@ -134,12 +135,16 @@ abstract class Feed_Export_Gateway implements Export_Gateway, Receives_Export_Cl
 			throw new \InvalidArgumentException( 'A catalogue file item requires an article.' );
 		}
 
-		$item = $this->build_feed_item( $link, $product, $mapping, $overrides, $profile, $context );
+		if ( null !== $context->price_error() ) {
+			throw new \InvalidArgumentException( $context->price_error() );
+		}
 
+		$item = $this->build_feed_item( $link, $product, $mapping, $overrides, $profile, $context );
+		$pair = $context->price_pair();
 		$row  = [
 			'article' => $article,
 			'item'    => $item['item'] ?? null,
-			'price'   => $item['price'] ?? null,
+			'price'   => null === $pair ? ( $item['price'] ?? null ) : Export_Price_Policy::payload( $pair )['price'],
 		];
 		Feed_Item_Store::encode_item( $row );
 
@@ -147,7 +152,7 @@ abstract class Feed_Export_Gateway implements Export_Gateway, Receives_Export_Cl
 	}
 
 	/**
-	 * Builds a JSON-serializable item and its decimal price.
+	 * Builds a JSON-serializable item. A legacy decimal price is used only when the export context has no price pair.
 	 *
 	 * @since 2.1.56
 	 *
@@ -157,7 +162,7 @@ abstract class Feed_Export_Gateway implements Export_Gateway, Receives_Export_Cl
 	 * @param array<string,array<int,array<string,mixed>>> $overrides Link overrides.
 	 * @param Profile                                      $profile   Export profile.
 	 * @param Validation_Context                           $context   Validated export context.
-	 * @return array{item:array<string,mixed>,price:string}
+	 * @return array{item:array<string,mixed>,price?:string}
 	 */
 	abstract protected function build_feed_item( Link_Record $link, \WC_Product $product, Mapping $mapping, array $overrides, Profile $profile, Validation_Context $context ): array;
 

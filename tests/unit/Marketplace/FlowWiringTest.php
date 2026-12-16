@@ -235,6 +235,7 @@ final class FlowWiringTest extends TestCase {
 
 	public function test_api_push_does_not_opt_in_to_file_publication(): void {
 		Actions\expectAdded( 'woodev_fake_seller_feed_build' )->never();
+		Actions\expectAdded( 'woodev_fake_seller_feed_refresh' )->never();
 		Actions\expectAdded( 'woodev_fake_seller_feed_daily' )->never();
 		Filters\expectAdded( 'rest_pre_serve_request' )->never();
 		Functions\expect( 'register_rest_route' )->never();

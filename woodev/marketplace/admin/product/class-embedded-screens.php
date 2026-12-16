@@ -22,6 +22,7 @@ use Woodev\Framework\Marketplace\Capabilities\Capability;
 use Woodev\Framework\Marketplace\Capabilities\Marketplace_Adapter;
 use Woodev\Framework\Marketplace\Catalog\Export_Validator;
 use Woodev\Framework\Marketplace\Data\Pinned_Offer_Id;
+use Woodev\Framework\Marketplace\Data\Feed_Item_Store;
 use Woodev\Framework\Marketplace\Data\Schema;
 use Woodev\Framework\Marketplace\Data\Wpdb_Account_Store;
 use Woodev\Framework\Marketplace\Data\Wpdb_Catalog_Cache;
@@ -218,7 +219,8 @@ final class Embedded_Screens {
 			return $schema->table_name( $name, $db->prefix );
 		};
 		$job_names  = new Job_Names( $plugin->get_id() );
-		$links      = new Wpdb_Link_Store( $db, $table( 'links' ), $table( 'link_ids' ) );
+		$feed       = $adapter instanceof Feed_Document ? new Feed_Item_Store( $db, $table( 'feed_items' ) ) : null;
+		$links      = new Wpdb_Link_Store( $db, $table( 'links' ), $table( 'link_ids' ), null, $feed );
 		$store      = new Sync_State_Store( $db, $table( 'sync_state' ) );
 		$queue      = new Sync_State_Queue( $db, $table( 'sync_state' ), $table( 'accounts' ), $adapter->stock_cadence() );
 		$ledger     = new Wpdb_Task_Ledger( $db, $table( 'tasks' ), $table( 'task_items' ) );
@@ -236,7 +238,8 @@ final class Embedded_Screens {
 			null,
 			$ledger,
 			! $adapter->supports( Capability::NO_MIN_PRICE ),
-			[ $adapter, 'catalog_schema' ]
+			[ $adapter, 'catalog_schema' ],
+			$adapter instanceof Feed_Document
 		);
 		$warehouses = new Warehouse_Options( new Wpdb_Catalog_Cache( $db, $table( 'catalog_cache' ) ) );
 		$validator  = new Export_Validator( $adapter->export_rules() );
