@@ -15,6 +15,7 @@ use Woodev\Framework\Marketplace\Data\Schema;
 use Woodev\Framework\Marketplace\Data\Wpdb_Account_Store;
 use Woodev\Framework\Marketplace\Data\Wpdb_Catalog_Cache;
 use Woodev\Framework\Marketplace\Settings\Accounts_Sections;
+use Woodev\Framework\Marketplace\Settings\Account_Catalog_Settings;
 use Woodev\Framework\Marketplace\Settings\Account_Status;
 use Woodev\Framework\Marketplace\Settings\Catalog_Value_Fields;
 use Woodev\Framework\Marketplace\Settings\Catalog_Value_Settings;
@@ -233,11 +234,15 @@ final class SettingsExtensionTest extends TestCase {
 				'credential_fields' => new Credential_Fields( 'merchant_uid', [ 'access_token' ] ),
 				'settings_descriptor' => $this->descriptor(),
 			]
-		) extends Fake_Marketplace_Adapter implements Catalog_Value_Settings {
+		) extends Fake_Marketplace_Adapter implements Catalog_Value_Settings, Account_Catalog_Settings {
 			public function catalog_value_fields(): array {
 				return ( new Fake_Catalog_Value_Adapter() )->catalog_value_fields() + [
 					'Optional' => Extension_Field::select( 'optional', 'Optional', [ '' => 'Empty', 'set' => 'Set' ], 'set' ),
 				];
+			}
+
+			public function account_catalog_fields(): array {
+				return [ Extension_Field::toggle( 'append_variation_values', 'Добавлять значения атрибутов вариации в название' ) ];
 			}
 		};
 		$store = $this->store( $adapter );
@@ -250,11 +255,20 @@ final class SettingsExtensionTest extends TestCase {
 		$choice = Accounts_Sections::setting_id( (string) $id, 'catalog_value_condition' );
 		$multi = Accounts_Sections::setting_id( (string) $id, 'catalog_value_delivery' );
 		$optional = Accounts_Sections::setting_id( (string) $id, 'catalog_value_optional' );
-		$values = [ $address => 'Лесная, 1', $choice => '0', $multi => [ 'courier', 'pickup' ] ];
+		$append = Accounts_Sections::setting_id( (string) $id, 'catalog_value_append_variation_values' );
+		$values = [ $address => 'Лесная, 1', $choice => '0', $multi => [ 'courier', 'pickup' ], $append => true ];
 
 		$this->assertSame( [], $handler->validate_values( $values ) );
 		$this->assertArrayHasKey( $multi, $handler->validate_values( [ $multi => [ 'unknown' ] ] ) );
 		$this->assertTrue( $handler->get_setting( $multi )->is_is_multi() );
+		$catalog_group = array_values( array_filter(
+			$provider->parameter_sections()[0]->get_groups(),
+			static function ( $group ) use ( $id ): bool {
+				return 'catalog_values_' . $id === $group->get_id();
+			}
+		) )[0];
+		$this->assertContains( $append, $catalog_group->get_setting_ids() );
+		$this->assertArrayNotHasKey( 'append_variation_values', ( new Catalog_Value_Fields( $adapter, $adapter->account_catalog_fields() ) )->fields() );
 		foreach ( $values as $key => $value ) {
 			$handler->get_setting( $key )->set_value( $value );
 			$handler->save( $key );
@@ -262,7 +276,7 @@ final class SettingsExtensionTest extends TestCase {
 		}
 
 		$this->assertSame(
-			[ 'address' => 'Лесная, 1', 'condition' => '0', 'delivery' => [ 'courier', 'pickup' ] ],
+			[ 'address' => 'Лесная, 1', 'condition' => '0', 'delivery' => [ 'courier', 'pickup' ], 'append_variation_values' => true ],
 			$store->get( $id )->setting( Catalog_Value_Fields::ACCOUNT_KEY )
 		);
 		$this->assertFalse( $store->get( $id )->setting( 'existing' ) );
@@ -285,10 +299,10 @@ final class SettingsExtensionTest extends TestCase {
 		$this->assertSame( [ $choice, $multi ], array_keys( $rejected->get_error_data()['errors'] ) );
 		$this->assertSame( 'Лесная, 1', $store->get( $id )->setting( Catalog_Value_Fields::ACCOUNT_KEY )['address'] );
 
-		$accepted = $save( [ $address => '', $multi => [], $optional => '' ] );
+		$accepted = $save( [ $address => '', $multi => [], $optional => '', $append => false ] );
 		$this->assertTrue( $accepted['saved'] );
 		$this->assertSame(
-			[ 'address' => '', 'condition' => '0', 'delivery' => [], 'optional' => '' ],
+			[ 'address' => '', 'condition' => '0', 'delivery' => [], 'append_variation_values' => false, 'optional' => '' ],
 			$store->get( $id )->setting( Catalog_Value_Fields::ACCOUNT_KEY )
 		);
 	}

@@ -26,6 +26,7 @@ defined( 'ABSPATH' ) || exit;
  * - `scope`: `Export_Validator::SCOPE_FULL` (default) or `SCOPE_MAPPING` (only the category and the field sources).
  * - `field_rules`: optional normalized conditions from the category schema.
  * - `field_states`: evaluated visibility and requiredness of the product's conditional fields.
+ * - `listing_text_issues`: validation issues from assembled listing text, in the `Validation_Report::issues()` shape.
  * - `fields`: `Field_Definition[]` of the mapped category; absent = unknown, which the full scope reports as an error.
  * - `remote_category_exists`: bool, whether the mapped category is still in the marketplace tree; absent = unknown, not checked.
  * - `dictionary_lookup`: `callable( Field_Definition, string $label ): ?string` turning a label into a dictionary value id from

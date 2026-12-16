@@ -27,26 +27,32 @@ final class Catalog_Value_Fields {
 	private $fields = [];
 
 	/**
-	 * Catalog attribute IDs indexed by form field ID.
+	 * Account fields indexed by form field ID.
 	 *
-	 * @var array<string,string|int>
+	 * @var array<string,Extension_Field>
 	 */
-	private $attributes = [];
+	private $account_fields = [];
 
 	/**
 	 * Indexes an adapter's fields. The first declaration for each form ID wins.
 	 *
 	 * @since 2.1.57
-	 * @param Catalog_Value_Settings|null $adapter Adapter opt-in.
+	 * @since 2.1.58 Added account-only controls.
+	 * @param Catalog_Value_Settings|null $adapter      Adapter opt-in.
+	 * @param Extension_Field[]           $account_only Account controls without product overrides.
 	 */
-	public function __construct( ?Catalog_Value_Settings $adapter = null ) {
+	public function __construct( ?Catalog_Value_Settings $adapter = null, array $account_only = [] ) {
 		foreach ( null === $adapter ? [] : $adapter->catalog_value_fields() as $attribute => $field ) {
-			if ( '' === (string) $attribute || isset( $this->attributes[ $field->id() ] ) || Extension_Field::TYPE_TOGGLE === $field->type() ) {
+			if ( '' === (string) $attribute || isset( $this->account_fields[ $field->id() ] ) || Extension_Field::TYPE_TOGGLE === $field->type() ) {
 				continue;
 			}
 
-			$this->fields[ $attribute ]        = $field;
-			$this->attributes[ $field->id() ] = $attribute;
+			$this->fields[ $attribute ]          = $field;
+			$this->account_fields[ $field->id() ] = $field;
+		}
+
+		foreach ( $account_only as $field ) {
+			$this->account_fields[ $field->id() ] = $this->account_fields[ $field->id() ] ?? $field;
 		}
 	}
 
@@ -61,14 +67,24 @@ final class Catalog_Value_Fields {
 	}
 
 	/**
-	 * Finds a declaration by its form ID.
+	 * Returns controls for the account screen, including account-only settings.
+	 *
+	 * @since 2.1.58
+	 * @return array<string,Extension_Field>
+	 */
+	public function account_fields(): array {
+		return $this->account_fields;
+	}
+
+	/**
+	 * Finds an account control by its form ID.
 	 *
 	 * @since 2.1.57
 	 * @param string $id Form field ID.
 	 * @return Extension_Field|null
 	 */
 	public function field( string $id ): ?Extension_Field {
-		return isset( $this->attributes[ $id ] ) ? $this->fields[ $this->attributes[ $id ] ] : null;
+		return $this->account_fields[ $id ] ?? null;
 	}
 
 	/**

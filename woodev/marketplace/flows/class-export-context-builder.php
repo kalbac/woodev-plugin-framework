@@ -24,6 +24,7 @@ use Woodev\Framework\Marketplace\Price\Price_Currency;
 use Woodev\Framework\Marketplace\Price\Price_Pair;
 use Woodev\Framework\Marketplace\Price\Price_Rule;
 use Woodev\Framework\Marketplace\Price\Price_Source;
+use Woodev\Framework\Marketplace\Settings\Listing_Text_Settings;
 use Woodev\Framework\Marketplace\Sync\Price_Context;
 
 defined( 'ABSPATH' ) || exit;
@@ -181,6 +182,13 @@ final class Export_Context_Builder implements Price_Context {
 	 */
 	public function build( Account $account, \WC_Product $product, ?Link_Record $link, ?array $resolved = null ): Export_Context {
 		list( $mapping, $overrides ) = $resolved ?? $this->resolve_mapping( $account, $product );
+		$text_issues = [];
+		if ( $this->facts instanceof Listing_Text_Settings && $mapping->has_category() ) {
+			$parent_id = (int) $product->get_parent_id();
+			$parent    = $parent_id > 0 ? $this->product( $parent_id ) : null;
+			list( $mapping, $report ) = Listing_Text::resolve( $this->facts, $account, $mapping, $product, $parent );
+			$text_issues = $report->issues();
+		}
 		$profile = $this->profile( $mapping );
 		$link    = $link ?? Link_Record::offer( $account->id(), (int) $product->get_id(), (int) $product->get_parent_id(), '' );
 		$article = $this->facts->offer_id_for( $this->frozen_offer_id( $link ) ?? $this->pinned->of( $product, $account->id() ), $product, $profile );
@@ -195,6 +203,9 @@ final class Export_Context_Builder implements Price_Context {
 			],
 			$this->price_facts( $account, $profile, $link, $product )
 		);
+		if ( [] !== $text_issues ) {
+			$facts['listing_text_issues'] = $text_issues;
+		}
 		if ( $this->require_price_currency ) {
 			$facts['require_price_currency'] = true;
 		}

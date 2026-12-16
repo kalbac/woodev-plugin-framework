@@ -216,7 +216,10 @@ final class Accounts_Sections implements Connection_Section_Provider, Table_Back
 		$this->deletion                 = $deletion;
 		$this->store                    = $store;
 		$this->adapter                  = $adapter;
-		$this->catalog_values           = new Catalog_Value_Fields( $adapter instanceof Catalog_Value_Settings ? $adapter : null );
+		$this->catalog_values           = new Catalog_Value_Fields(
+			$adapter instanceof Catalog_Value_Settings ? $adapter : null,
+			$adapter instanceof Account_Catalog_Settings ? $adapter->account_catalog_fields() : []
+		);
 		$this->status                   = $status;
 		$this->warehouses               = $warehouses;
 		$this->price_rules_changed_hook = ( new Job_Names( $plugin_id ) )->hook( 'account_price_rules_changed' );
@@ -1192,7 +1195,7 @@ final class Accounts_Sections implements Connection_Section_Provider, Table_Back
 	}
 
 	private function register_parameter_fields( Settings_Handler $handler, string $key, int $account_id ): void {
-		foreach ( $this->catalog_values->fields() as $field ) {
+		foreach ( $this->catalog_values->account_fields() as $field ) {
 			Extension_Defaults::register_field( $handler, self::setting_id( $key, self::CATALOG_VALUE_PREFIX . $field->id() ), $field );
 		}
 
@@ -1482,7 +1485,7 @@ final class Accounts_Sections implements Connection_Section_Provider, Table_Back
 		}
 
 		$catalog_ids = [];
-		foreach ( $this->catalog_values->fields() as $field ) {
+		foreach ( $this->catalog_values->account_fields() as $field ) {
 			$catalog_ids[] = self::setting_id( $key, self::CATALOG_VALUE_PREFIX . $field->id() );
 		}
 

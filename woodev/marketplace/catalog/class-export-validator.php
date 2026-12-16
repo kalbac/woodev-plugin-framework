@@ -86,11 +86,21 @@ final class Export_Validator {
 		}
 
 		$require_price_currency = ! empty( $context['require_price_currency'] );
-		$context = new Validation_Context( $context );
-		$report  = new Validation_Report();
+		$text_issues = $context['listing_text_issues'] ?? [];
+		$states      = $context['field_states'] ?? [];
+		$context     = new Validation_Context( $context );
+		$report      = new Validation_Report();
 
 		foreach ( $this->rules( $context->scope() ) as $rule ) {
 			$report = $rule->check( $product, $mapping, $profile, $context, $report );
+		}
+
+		if ( self::SCOPE_FULL === $context->scope() ) {
+			foreach ( $text_issues as $issue ) {
+				if ( $states[ $issue['field_id'] ]['visible'] ?? true ) {
+					$report = $report->with_issue( $issue['level'], $issue['code'], $issue['message'], $issue['field_id'], $issue['fix'], $issue['summary'] );
+				}
+			}
 		}
 
 		// File prices must be usable even when the adapter omits the standard selling-price rule.
