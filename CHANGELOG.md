@@ -1,6 +1,18 @@
 # Changelog
 
 All notable changes to Woodev Plugin Framework are documented here.
+## [2.1.63] — 2026-12-16
+### Documentation
+- **release**: Record published framework 2.1.62
+
+
+### Features
+- **marketplace**: Reconcile prices after verified feed reports
+
+- **marketplace**: Framework 2.1.63 reconciles prices after verified feed reports
+
+
+
 ## [2.1.62] — 2026-12-16
 ### Documentation
 - **release**: Record published framework 2.1.61
