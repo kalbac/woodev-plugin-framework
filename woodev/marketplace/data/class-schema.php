@@ -63,12 +63,13 @@ final class Schema {
 	 * 11: `accounts.seller_confirmed` and the unique `confirmed_seller` index on `(seller_id, seller_confirmed)` (#2321).
 	 * 12: `links.offer_id_frozen`, set on first export admission for adapters with a configured article source (#2341).
 	 * 13: `postings.snapshot_version`, the last accepted version of an opt-in single-order import (#2348).
+	 * 14: the current account import report and the latest report consumed by each corrective price row (#2354).
 	 *
 	 * @since 2.1.10
 	 *
 	 * @var int
 	 */
-	public const REVISION = 13;
+	public const REVISION = 14;
 
 	/**
 	 * Optional feed schema: 1 installed the table, 2 adds the listing lifecycle 3 adds refresh errors, 4 adds asset references and 5 adds offer exposure.
@@ -93,14 +94,15 @@ final class Schema {
 	 * 11: `accounts.seller_confirmed` (the `confirmed_seller` index is checked separately).
 	 * 12: `links.offer_id_frozen`.
 	 * 13: `postings.snapshot_version`.
+	 * 14: `accounts.import_report_id`, `accounts.import_report_order`, `accounts.import_report_state` and `sync_state.price_report_order`.
 	 *
 	 * @since 2.1.10
 	 *
 	 * @var array<string,string[]>
 	 */
 	private const REQUIRED_COLUMNS = [
-		'accounts'   => [ 'parts', 'seller_confirmed' ],
-		'sync_state' => [ 'pending_source', 'task_id', 'refused_payload', 'error_code' ],
+		'accounts'   => [ 'parts', 'seller_confirmed', 'import_report_id', 'import_report_order', 'import_report_state' ],
+		'sync_state' => [ 'pending_source', 'task_id', 'refused_payload', 'error_code', 'price_report_order' ],
 		'links'      => [ 'pending_offer_id', 'rename_error', 'rename_confirmed', 'offer_id_frozen' ],
 		'postings'   => [ 'processing_since', 'scheme', 'snapshot_version' ],
 		'cards'      => [ 'unit_card', 'unit_article', 'unit_data' ],
@@ -359,6 +361,9 @@ final class Schema {
 			notification_state longtext NULL,
 			settings longtext NULL,
 			parts longtext NULL,
+			import_report_id varbinary(191) NOT NULL DEFAULT '',
+			import_report_order bigint(20) unsigned NOT NULL DEFAULT 0,
+			import_report_state varchar(10) NOT NULL DEFAULT '',
 			claim_token char(32) NULL DEFAULT NULL,
 			claim_until datetime NULL DEFAULT NULL,
 			PRIMARY KEY  (account_id),
@@ -608,6 +613,7 @@ final class Schema {
 			pending_rev int(10) unsigned NOT NULL DEFAULT 0,
 			pending_since datetime NULL DEFAULT NULL,
 			pending_source longtext NULL,
+			price_report_order bigint(20) unsigned NOT NULL DEFAULT 0,
 			in_flight_rev int(10) unsigned NULL DEFAULT NULL,
 			in_flight_payload longtext NULL,
 			sent_payload longtext NULL,

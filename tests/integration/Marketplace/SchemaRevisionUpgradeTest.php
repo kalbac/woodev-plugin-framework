@@ -192,6 +192,40 @@ class SchemaRevisionUpgradeTest extends TestCase {
 		$this->assertEquals( $legacy, array_intersect_key( $row, $legacy ) );
 	}
 
+	public function test_revision_thirteen_price_and_account_rows_survive_report_cursor_upgrade(): void {
+		$accounts = $this->table( 'accounts' );
+		$sync     = $this->table( 'sync_state' );
+		$ddl      = $this->schema->statements( $this->conn->prefix, $this->conn->get_charset_collate() );
+		$this->assertNotFalse( $this->conn->query( $ddl[ $accounts ] ) );
+		$this->assertNotFalse( $this->conn->query( $ddl[ $sync ] ) );
+		$this->assertNotFalse( $this->conn->query( "ALTER TABLE {$accounts} DROP COLUMN import_report_id, DROP COLUMN import_report_order, DROP COLUMN import_report_state" ) );
+		$this->assertNotFalse( $this->conn->query( "ALTER TABLE {$sync} DROP COLUMN price_report_order" ) );
+		$this->assertSame( 1, $this->conn->insert( $accounts, [ 'account_id' => 1, 'external_id' => 'legacy', 'name' => 'Legacy seller', 'secret_enc' => '', 'notification_token' => '' ] ) );
+		$this->assertSame(
+			1,
+			$this->conn->insert(
+				$sync,
+				[ 'account_id' => 1, 'link_id' => 42, 'kind' => 'price', 'sent_payload' => '{"price":"1482.00"}', 'sent_rev' => 3, 'pending_payload' => '{"price":"1483.00"}', 'pending_rev' => 4 ]
+			)
+		);
+		$options = 'woodev_' . self::PLUGIN_ID . '_';
+		update_option( $options . 'version', self::VERSION );
+		update_option( $options . 'schema_revision', 13 );
+		( new Lifecycle( $this->plugin(), $this->schema ) )->bring_schema_up_to_date();
+
+		$this->assertSame( Schema::REVISION, (int) get_option( $options . 'schema_revision' ) );
+		$row = $this->conn->get_row( "SELECT * FROM {$accounts} WHERE account_id = 1", ARRAY_A );
+		$this->assertSame( 'Legacy seller', $row['name'] );
+		$this->assertSame( '', $row['import_report_id'] );
+		$this->assertSame( '', $row['import_report_state'] );
+		$this->assertSame( 0, (int) $row['import_report_order'] );
+		$row = $this->conn->get_row( "SELECT * FROM {$sync} WHERE account_id = 1 AND link_id = 42", ARRAY_A );
+		$this->assertSame( '{"price":"1482.00"}', $row['sent_payload'] );
+		$this->assertSame( '{"price":"1483.00"}', $row['pending_payload'] );
+		$this->assertSame( 4, (int) $row['pending_rev'] );
+		$this->assertSame( 0, (int) $row['price_report_order'] );
+	}
+
 	public function test_revision_eleven_feed_item_stays_included_after_upgrade(): void {
 		$this->schema = new Schema( self::ADAPTER, true );
 		$table        = $this->table( 'feed_items' );

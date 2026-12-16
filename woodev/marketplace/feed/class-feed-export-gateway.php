@@ -16,6 +16,7 @@ use Woodev\Framework\Marketplace\Data\Link_Record;
 use Woodev\Framework\Marketplace\Flows\Export_Gateway;
 use Woodev\Framework\Marketplace\Flows\Export_Price_Policy;
 use Woodev\Framework\Marketplace\Flows\Receives_Export_Claim;
+use Woodev\Framework\Marketplace\Jobs\Import_Report_Observations;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -27,6 +28,10 @@ defined( 'ABSPATH' ) || exit;
 abstract class Feed_Export_Gateway implements Export_Gateway, Receives_Export_Claim {
 	private ?Feed_Publication $publication = null;
 
+	private ?Import_Report_Observations $reports = null;
+
+	private ?Feed_Price_Reconciliation $price_reconciliation = null;
+
 	private ?int $account_id = null;
 
 	private ?int $item_account_id = null;
@@ -37,13 +42,18 @@ abstract class Feed_Export_Gateway implements Export_Gateway, Receives_Export_Cl
 	/**
 	 * Connects this gateway to the framework's publication service.
 	 *
+	 * @internal
 	 * @since 2.1.56
-	 *
-	 * @param Feed_Publication $publication Publication service.
+	 * @since 2.1.63 Optional report observations and price reconciliation.
+	 * @param Feed_Publication                $publication          Publication service.
+	 * @param Import_Report_Observations|null $reports              Normalized report observations.
+	 * @param Feed_Price_Reconciliation|null  $price_reconciliation Corrective price queue admission.
 	 * @return void
 	 */
-	final public function connect( Feed_Publication $publication ): void {
-		$this->publication = $publication;
+	final public function connect( Feed_Publication $publication, ?Import_Report_Observations $reports = null, ?Feed_Price_Reconciliation $price_reconciliation = null ): void {
+		$this->publication          = $publication;
+		$this->reports              = $reports;
+		$this->price_reconciliation = $price_reconciliation;
 	}
 
 	/**
@@ -126,6 +136,34 @@ abstract class Feed_Export_Gateway implements Export_Gateway, Receives_Export_Cl
 	 */
 	final public function feed_first_served_at( int $account_id, string $offer_id ): ?int {
 		return $this->publication ? $this->publication->first_served_at( $account_id, $offer_id ) : null;
+	}
+
+	/**
+	 * Observes a verified normalized report after its rows are stored.
+	 *
+	 * Use an exact id and a stable, strictly increasing order per distinct report in this account.
+	 * A new terminal success signals the ordinary import polls, even when its rows were unchanged.
+	 * A successful replay can resume comparison without emitting another completion signal.
+	 *
+	 * @since 2.1.63
+	 * @param int    $account_id Account id.
+	 * @param string $report_id  Exact normalized report id, up to 191 bytes.
+	 * @param int    $order      Positive order assigned to this report across all its observations.
+	 * @param string $state      Processing, success or error (lowercase).
+	 * @return bool Whether this is the current successful report, including on retry.
+	 */
+	final public function observe_import_report( int $account_id, string $report_id, int $order, string $state ): bool {
+		return null !== $this->reports && $this->reports->observe( $account_id, $report_id, $order, $state );
+	}
+
+	/**
+	 * Returns the optional admission API for corrective price sends on this tracked feed.
+	 *
+	 * @since 2.1.63
+	 * @return Feed_Price_Reconciliation|null
+	 */
+	final public function price_reconciliation(): ?Feed_Price_Reconciliation {
+		return $this->price_reconciliation;
 	}
 
 	/**

@@ -244,9 +244,22 @@ final class Feed_References {
 	 * @return int|null UTC Unix seconds, or null until confirmed.
 	 */
 	public function first_served_at( int $account_id, string $article ): ?int {
+		return $this->version_exposure( $account_id, $article )['first_served_at'] ?? null;
+	}
+
+	/**
+	 * Reads one served offer incarnation and its receipt in the same statement.
+	 *
+	 * @internal
+	 * @since 2.1.63
+	 * @param int    $account_id Account id.
+	 * @param string $article    Exact offer id in the feed.
+	 * @return array{id:int,version:int,first_served_at:int}|null
+	 */
+	public function version_exposure( int $account_id, string $article ): ?array {
 		$row = $this->db->get_row(
 			$this->db->prepare(
-				"SELECT item.first_served_at, (
+				"SELECT item.id, item.offer_version, item.first_served_at, (
 					SELECT MIN(completed.stamp)
 					FROM %i AS membership
 					JOIN %i AS completed ON completed.account_id = membership.account_id AND completed.kind = 'served'
@@ -269,8 +282,12 @@ final class Feed_References {
 			throw new Persistence_Exception( 'Could not read the catalogue exposure.' );
 		}
 
-		$stamps = array_filter( array_map( 'intval', $row ?? [] ) );
-		return [] === $stamps ? null : min( $stamps );
+		$stamps = array_filter( [ (int) ( $row['first_served_at'] ?? 0 ), (int) ( $row['generation_stamp'] ?? 0 ) ] );
+		return [] === $stamps ? null : [
+			'id'              => (int) $row['id'],
+			'version'         => (int) $row['offer_version'],
+			'first_served_at' => min( $stamps ),
+		];
 	}
 
 	/**

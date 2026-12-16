@@ -61,6 +61,7 @@ use Woodev\Framework\Marketplace\Flow_Wiring;
 use Woodev\Framework\Marketplace\Flows\Link_Detacher;
 use Woodev\Framework\Marketplace\Flows\Export_Service;
 use Woodev\Framework\Marketplace\Flows\Initial_Offer_Id_Source;
+use Woodev\Framework\Marketplace\Governor\Sync_Cadence;
 use Woodev\Framework\Marketplace\Jobs\Export_Not_Scheduled;
 use Woodev\Framework\Marketplace\Jobs\Export_Scheduler;
 use Woodev\Framework\Marketplace\Jobs\Job_Names;
@@ -98,6 +99,8 @@ use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace_Adapter;
 require_once __DIR__ . '/Feed_Connection_Fixture.php';
 
 class FeedPublicationTest extends TestCase {
+	private array $reconciliation_pushes = [];
+
 
 	private string $directory;
 	private Schema $schema;
@@ -146,6 +149,27 @@ class FeedPublicationTest extends TestCase {
 					'capabilities' => [ Capability::IMPORT_PRODUCTS, Capability::CEIL_PRICE_TO_UNIT ],
 					'price_pusher' => $pusher,
 					'sync_limits'  => new Sync_Limits( 100, 100, 1.0 ),
+				]
+			);
+		}
+		if ( 0 === strpos( $this->getName( false ), 'test_price_reconciliation_' ) ) {
+			$this->reconciliation_pushes = [];
+			$pusher = $this->createMock( Price_Pusher::class );
+			$pusher->method( 'submit' )->willReturnCallback(
+				function ( Account $account, array $lines ): Push_Receipt {
+					$this->assertCount( 1, $lines );
+					$link_id = $lines[0]->link()->link_id();
+					$this->reconciliation_pushes[] = [ $account->id(), $link_id, $lines[0]->pair()->price()->to_string() ];
+					return Push_Receipt::immediate( [ $link_id => Item_Result::success( $link_id ) ] );
+				}
+			);
+			$this->adapter = new Fake_Exposure_Adapter(
+				null,
+				[
+					'capabilities'  => [ Capability::IMPORT_PRODUCTS, Capability::CEIL_PRICE_TO_UNIT ],
+					'price_pusher'  => $pusher,
+					'price_cadence' => new Sync_Cadence( 600, 4 ),
+					'sync_limits'   => new Sync_Limits( 100, 100, 1.0 ),
 				]
 			);
 		}
@@ -2024,13 +2048,13 @@ class FeedPublicationTest extends TestCase {
 		return [ $product, $this->submit_position( $account, $product, $article, $listing ) ];
 	}
 
-	private function submit_position( Account $account, \WC_Product $product, string $article, string $listing ): int {
+	private function submit_position( Account $account, \WC_Product $product, string $article, string $listing, string $price = '17.25' ): int {
 		$links = $this->links();
 		$this->assertTrue( $links->insert_if_absent( Link_Record::offer( $account->id(), $product->get_id(), $product->get_parent_id(), $article, [ 'card_state' => Link_Record::STATE_CREATED, 'remote_ids' => [ 'card_ref' => $listing ] ] ) ) );
 		$link_id = (int) $links->find( $account->id(), $product->get_id() )->link_id();
 		$gateway = $this->adapter->export_gateway();
 		$gateway->receive_export_claim( $account, static function (): void {} );
-		$gateway->submit( $account, [ $link_id => [ 'article' => $article, 'item' => [ 'id' => $article, 'text' => $article ], 'price' => '17.25' ] ], 'export_batch' );
+		$gateway->submit( $account, [ $link_id => [ 'article' => $article, 'item' => [ 'id' => $article, 'text' => $article ], 'price' => $price ] ], 'export_batch' );
 
 		return $link_id;
 	}
@@ -2414,6 +2438,238 @@ class FeedPublicationTest extends TestCase {
 		$this->build( $account );
 		$this->assertSame( '1482.00', $this->stored_item( $account, $link_id )['price'] );
 		$this->assertStringContainsString( 'price="1482.00">whole-price', $this->fetch( $account )[1] );
+	}
+
+	public function test_import_report_completion_signals_without_changed_rows(): void {
+		$first   = $this->account( 'first' )->id();
+		$second  = $this->account( 'second' )->id();
+		$gateway = $this->adapter->export_gateway();
+		$signals = [];
+		add_action(
+			( new Export_Scheduler( new Job_Names( 'feed-test' ) ) )->results_arrived_hook(),
+			static function ( int $account_id ) use ( &$signals ): void {
+				$signals[] = $account_id;
+			}
+		);
+
+		$this->assertFalse( $gateway->observe_import_report( $first, 'A', 1, 'processing' ) );
+		$this->assertSame( [], $signals );
+		$this->assertTrue( $gateway->observe_import_report( $first, 'A', 1, 'success' ) );
+		$this->assertTrue( $gateway->observe_import_report( $first, 'A', 1, 'success' ) );
+		$this->assertFalse( $gateway->observe_import_report( $first, 'A', 1, 'processing' ) );
+		$this->assertFalse( $gateway->observe_import_report( $first, 'A', 2, 'success' ), 'The same id cannot change its order.' );
+		$this->assertFalse( $gateway->observe_import_report( $first, 'different-id', 1, 'success' ), 'Different reports need different orders.' );
+		$this->assertSame( [ $first ], $signals );
+
+		$this->assertFalse( $gateway->observe_import_report( $first, 'C', 3, 'processing' ) );
+		$this->assertFalse( $gateway->observe_import_report( $first, 'B', 2, 'success' ) );
+		$this->assertFalse( $gateway->observe_import_report( $first, 'C', 3, 'error' ) );
+		$this->assertFalse( $gateway->observe_import_report( $first, 'C', 3, 'success' ), 'Terminal error is final.' );
+		$this->assertTrue( $gateway->observe_import_report( $second, 'A', 1, 'success' ) );
+		$this->assertTrue( $gateway->observe_import_report( $first, 'D', 4, 'success' ), 'A successful report can be first seen terminal.' );
+		$this->assertSame( [ $first, $second, $first ], $signals );
+		$this->assertFalse( $gateway->observe_import_report( 99999, 'A', 1, 'success' ) );
+	}
+
+	public function test_price_reconciliation_queues_one_correction_per_corroborating_report(): void {
+		[ $account, $link_id ] = $this->settled_reconciliation_offer();
+		$id      = $account->id();
+		$other   = $this->account( 'other' )->id();
+		$gateway = $this->adapter->export_gateway();
+		$prices  = $gateway->price_reconciliation();
+
+		$this->assertFalse( $gateway->observe_import_report( $id, 'A', 1, 'processing' ) );
+		$this->assertNull( $prices->target( $id, $link_id, 'whole-price', 'A', 1 ) );
+		$this->assertTrue( $gateway->observe_import_report( $id, 'A', 1, 'success' ) );
+		$this->assertNull( $prices->target( $other, $link_id, 'whole-price', 'A', 1 ) );
+		$this->assertNull( $prices->target( $id, $link_id, 'WHOLE-PRICE', 'A', 1 ) );
+		$target = $prices->target( $id, $link_id, 'whole-price', 'A', 1 );
+		$this->assertNotNull( $target );
+		$this->assertSame( '741', $target['card_id'] );
+		$this->assertSame( '1482.00', $target['payload']['price'] );
+		$this->assertSame( $gateway->feed_first_served_at( $id, 'whole-price' ), $target['first_served_at'] );
+
+		// Adapter fixture: correlate the report first, then compare the selling price in the cabinet currency.
+		$expected = Money::from_string( $target['payload']['price'], $target['payload']['currency_code'] );
+		$observe  = static function ( string $actual ) use ( $expected, $prices, $target ): bool {
+			$read_back = Money::from_string( $actual, 'RUB' );
+			return $read_back->minor() !== $expected->minor() && $prices->queue( $target );
+		};
+		$this->assertFalse( $observe( '1482' ) );
+		do_action( 'woodev_feed_test_flush_sync', $id );
+		$this->assertSame( [], $this->reconciliation_pushes );
+
+		// Two callers captured this target. Let the competing caller queue while the first is at its UPDATE.
+		$joined = false;
+		$race   = function ( string $sql ) use ( &$joined, $observe ): string {
+			if ( ! $joined && false !== strpos( $sql, 'SET s.sent_payload = NULL, s.price_report_order' ) ) {
+				$joined = true;
+				$this->assertTrue( $observe( '1483' ) );
+			}
+			return $sql;
+		};
+		add_filter( 'query', $race );
+		try {
+			$this->assertFalse( $observe( '1483' ) );
+		} finally {
+			remove_filter( 'query', $race );
+		}
+		$this->assertTrue( $joined );
+
+		// The existing sender still observes the write gate.
+		$this->allow_next_reconciliation_send( $id, $link_id );
+		$this->writes_allowed = false;
+		do_action( 'woodev_feed_test_flush_sync', $id );
+		$this->assertSame( [], $this->reconciliation_pushes );
+		$this->writes_allowed = true;
+		do_action( 'woodev_feed_test_flush_sync', $id );
+		$this->assertSame( [ [ $id, $link_id, '1482.00' ] ], $this->reconciliation_pushes );
+		$this->assertFalse( $observe( '1483' ), 'The spent cause survives a successful send.' );
+		$this->assertTrue( $gateway->observe_import_report( $id, 'A', 1, 'success' ) );
+		$this->assertNull( $prices->target( $id, $link_id, 'whole-price', 'A', 1 ) );
+		do_action( 'woodev_feed_test_flush_sync', $id );
+		$this->assertCount( 1, $this->reconciliation_pushes );
+
+		$this->assertTrue( $gateway->observe_import_report( $id, 'B', 2, 'success' ) );
+		$this->assertFalse( $gateway->observe_import_report( $id, 'A', 1, 'success' ) );
+		$later = $prices->target( $id, $link_id, 'whole-price', 'B', 2 );
+		$this->assertNotNull( $later );
+		$this->assertTrue( $prices->queue( $later ), 'Another verified 1483 read-back can queue the same 1482 again.' );
+		do_action( 'woodev_feed_test_flush_sync', $id );
+		$this->assertCount( 1, $this->reconciliation_pushes, 'The usual cooldown still applies to a correction.' );
+		$this->allow_next_reconciliation_send( $id, $link_id );
+		do_action( 'woodev_feed_test_flush_sync', $other );
+		$this->assertCount( 1, $this->reconciliation_pushes );
+		do_action( 'woodev_feed_test_flush_sync', $id );
+		$this->assertSame( [ [ $id, $link_id, '1482.00' ], [ $id, $link_id, '1482.00' ] ], $this->reconciliation_pushes );
+	}
+
+	public function test_price_reconciliation_leaves_newer_edits_and_send_state_alone(): void {
+		global $wpdb;
+
+		[ $account, $link_id, $product ] = $this->settled_reconciliation_offer();
+		$id      = $account->id();
+		$gateway = $this->adapter->export_gateway();
+		$prices  = $gateway->price_reconciliation();
+		$table   = $this->schema->table_name( 'sync_state', $wpdb->prefix );
+		$key     = [ 'account_id' => $id, 'link_id' => $link_id, 'kind' => 'price', 'warehouse_id' => 0 ];
+		$sql     = $wpdb->prepare( 'SELECT * FROM %i WHERE account_id = %d AND link_id = %d AND kind = %s', $table, $id, $link_id, 'price' );
+		$settled = $wpdb->get_row( $sql, ARRAY_A );
+
+		$this->assertTrue( $gateway->observe_import_report( $id, 'A', 1, 'success' ) );
+		$target = $prices->target( $id, $link_id, 'whole-price', 'A', 1 );
+		$this->assertNotNull( $target );
+
+		foreach ( [
+			[ 'in_flight_payload' => $settled['pending_payload'], 'in_flight_rev' => $settled['pending_rev'], 'task_id' => 15 ],
+			[ 'in_flight_payload' => $settled['pending_payload'], 'in_flight_rev' => $settled['pending_rev'] ],
+			[ 'refused_payload' => $settled['pending_payload'], 'error_code' => 'refused' ],
+			[ 'error_code' => 'price_group_differs' ],
+			[ 'next_attempt_at' => gmdate( 'Y-m-d H:i:s', time() + 300 ), 'attempts' => 1 ],
+		] as $changes ) {
+			$wpdb->update( $table, $changes, $key );
+			$before = $wpdb->get_row( $sql, ARRAY_A );
+			$this->assertNull( $prices->target( $id, $link_id, 'whole-price', 'A', 1 ) );
+			$this->assertFalse( $prices->queue( $target ) );
+			$this->assertSame( $before, $wpdb->get_row( $sql, ARRAY_A ) );
+			$wpdb->update( $table, array_intersect_key( $settled, $changes ), $key );
+		}
+
+		// A real newer calculation becomes pending after this report's target was captured.
+		$product->set_regular_price( '1240.00' );
+		$product->set_price( '1240.00' );
+		$product->save();
+		$pending = $wpdb->get_row( $sql, ARRAY_A );
+		$this->assertGreaterThan( (int) $settled['pending_rev'], (int) $pending['pending_rev'] );
+		$this->assertFalse( $prices->queue( $target ) );
+		$this->assertSame( $pending, $wpdb->get_row( $sql, ARRAY_A ) );
+
+		// Return to the old payload. The newer revision must win even when the shared calculation matches again.
+		$product->set_regular_price( '1234.50' );
+		$product->set_price( '1234.50' );
+		$product->save();
+		$this->assertFalse( $prices->queue( $target ) );
+		$this->assertNotNull( $prices->target( $id, $link_id, 'whole-price', 'A', 1 ) );
+		$this->assertSame( [], $this->reconciliation_pushes );
+	}
+
+	public function test_price_reconciliation_requires_current_report_feed_version_and_live_link(): void {
+		global $wpdb;
+
+		[ $account, $link_id ] = $this->settled_reconciliation_offer();
+		$id      = $account->id();
+		$gateway = $this->adapter->export_gateway();
+		$prices  = $gateway->price_reconciliation();
+		$this->assertTrue( $gateway->observe_import_report( $id, 'A', 1, 'success' ) );
+		$target = $prices->target( $id, $link_id, 'whole-price', 'A', 1 );
+		$this->assertNotNull( $target );
+		$this->assertFalse( $gateway->observe_import_report( $id, 'B', 2, 'processing' ) );
+		$this->assertFalse( $prices->queue( $target ) );
+		$this->assertTrue( $gateway->observe_import_report( $id, 'B', 2, 'success' ) );
+		$target = $prices->target( $id, $link_id, 'whole-price', 'B', 2 );
+		$this->assertNotNull( $target );
+
+		// Replace only the stored content, leaving the offer id and calculated price unchanged.
+		$gateway->receive_export_claim( $account, static function (): void {} );
+		$gateway->submit( $account, [ $link_id => [ 'article' => 'whole-price', 'item' => [ 'id' => 'whole-price', 'text' => 'new content' ], 'price' => '1482.00' ] ], 'export_batch' );
+		$this->assertFalse( $prices->queue( $target ) );
+		$this->assertNull( $prices->target( $id, $link_id, 'whole-price', 'B', 2 ) );
+		$this->build( $account );
+		$this->fetch( $account );
+		$this->assertTrue( $gateway->observe_import_report( $id, 'C', 3, 'success' ) );
+		$target = $prices->target( $id, $link_id, 'whole-price', 'C', 3 );
+		$this->assertNotNull( $target );
+
+		$this->links()->update_settings( $link_id, [ 'sync_price' => false ] );
+		$this->assertFalse( $prices->queue( $target ) );
+		$this->links()->update_settings( $link_id, [ 'sync_price' => true ] );
+		$this->links()->set_state( $link_id, Link_Record::STATE_ARCHIVED );
+		$this->assertFalse( $prices->queue( $target ) );
+		$this->links()->set_state( $link_id, Link_Record::STATE_CREATED );
+		// The link store starts its own transaction, which would commit this test's pending refresh.
+		$this->assertSame( 1, $wpdb->delete( $this->schema->table_name( 'links', $wpdb->prefix ), [ 'link_id' => $link_id ] ) );
+		$this->assertFalse( $prices->queue( $target ) );
+		do_action( 'woodev_feed_test_flush_sync', $id );
+		$this->assertSame( [], $this->reconciliation_pushes );
+	}
+
+	private function settled_reconciliation_offer(): array {
+		$account = $this->account( 'reconciliation' );
+		$id      = $account->id();
+		$this->accounts->update_fields( $id, [ 'price_direction' => Wpdb_Account_Store::PRICE_TO_MARKETPLACE ] );
+		$this->accounts->update_settings(
+			$id,
+			static fn( array $settings ): array => [ 'price_rule' => [ 'markup_kind' => 'percent', 'markup' => '20', 'rounding' => 'to_1' ] ] + $settings
+		);
+		$account = $this->accounts->get( $id );
+		$product = new \WC_Product_Simple();
+		$product->set_name( 'whole-price' );
+		$product->set_regular_price( '1234.50' );
+		$product->set_price( '1234.50' );
+		$product->save();
+		$link_id = $this->submit_position( $account, $product, 'whole-price', '741', '1482.00' );
+		$this->links()->update_settings( $link_id, [ 'sync_price' => true ] );
+		do_action( 'woocommerce_product_object_updated_props', $product, [ 'price' ] );
+		$this->build( $account );
+		$this->assertStringContainsString( 'price="1482.00"', $this->fetch( $account )[1] );
+		do_action( 'woodev_feed_test_flush_sync', $id );
+		$this->assertSame( [ [ $id, $link_id, '1482.00' ] ], $this->reconciliation_pushes, implode( "\n", $this->flow_errors ) );
+		$this->reconciliation_pushes = [];
+
+		return [ $account, $link_id, $product ];
+	}
+
+	private function allow_next_reconciliation_send( int $account_id, int $link_id ): void {
+		global $wpdb;
+
+		$this->assertSame(
+			1,
+			$wpdb->update(
+				$this->schema->table_name( 'sync_state', $wpdb->prefix ),
+				[ 'sent_at' => gmdate( 'Y-m-d H:i:s', time() - HOUR_IN_SECONDS ) ],
+				[ 'account_id' => $account_id, 'link_id' => $link_id, 'kind' => 'price' ]
+			)
+		);
 	}
 
 	public function test_catalog_value_saves_coalesce_into_an_account_scoped_refresh_with_inheritance_and_conditions(): void {
