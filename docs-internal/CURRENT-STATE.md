@@ -7,9 +7,9 @@
 > Program map → `specs/2026-06-25-shipping-module-decisions.md`.
 > This file is the shared truth of the direct and the bot mode (`wiki/bot-mode.md`).
 
-**[2.1.57](../CHANGELOG.md) is the latest published release** (Framework item 206, Avito AP2).
+**2.1.57** shipped Avito AP2 (Framework item 206).
 
-**2.1.58 pending publication** (Framework item 212, Avito AP3). AF2c (#2333) adds off-by-default
+**[2.1.58](../CHANGELOG.md) is published** (Framework item 212, Avito AP3). AF2c (#2333) adds off-by-default
 auto-add to file feeds and category exclusions that can withdraw offers. AF12 (#2334) adds opt-in
 listing title and description rules shared by validation and export. Feed schema 3 and common
 marketplace schema 11 carry forward. Photo refresh and retention (#2335) is separate. The next
