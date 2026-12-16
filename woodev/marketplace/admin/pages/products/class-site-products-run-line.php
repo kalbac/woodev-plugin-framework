@@ -241,9 +241,14 @@ final class Site_Products_Run_Line {
 	 *
 	 * @param string $action      Action id.
 	 * @param string $marketplace Merchant-facing marketplace name.
+	 * @param bool   $has_feed    Whether unlinking withdraws the listing from a feed.
 	 * @return string
 	 */
-	public static function effect( string $action, string $marketplace ): string {
+	public static function effect( string $action, string $marketplace, bool $has_feed = false ): string {
+		if ( Site_Products_Bulk::DETACH === $action && $has_feed ) {
+			return __( 'Сайт забудет карточки всех товаров по фильтру.', 'woodev-plugin-framework' );
+		}
+
 		$sentences = [
 			Site_Products_Bulk::EXPORT         => __( 'Каждый товар будет проверен перед отправкой; прошедшие проверку уйдут в очередь частями по 100. Товары с ошибками останутся как есть — список причин будет в итоге.', 'woodev-plugin-framework' ),
 			Site_Products_Bulk::SEND_STOCK     => __( 'Текущие остатки с сайта будут поставлены в очередь на отправку на %s для всех связанных товаров по фильтру. Несвязанные и выключенные пропустим.', 'woodev-plugin-framework' ),

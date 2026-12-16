@@ -37,12 +37,13 @@ final class Site_Products_Definition {
 	 * @param string                                      $marketplace Merchant-facing marketplace name.
 	 * @param array<int,array{value:string,label:string}> $categories  Product categories for the filter.
 	 * @param string[]                                    $withheld    Action ids the adapter cannot serve (for example linking without the import capability).
+	 * @param bool                                        $has_feed       Whether unlinking withdraws the listing from a feed.
 	 * @param string                                      $detach_warning The adapter's warning of taking a link off ({@see Detach_Warning_Text}), '' for the framework's. Added in 2.1.44.
 	 * @param bool                                        $waiting_reset Whether a row that waits for the marketplace may carry its own
 	 *                                                              «Сбросить состояние» (since 2.1.45).
 	 * @return array<string,mixed>
 	 */
-	public static function build( array $accounts, string $marketplace, array $categories, array $withheld = [], string $detach_warning = '', bool $waiting_reset = false ): array {
+	public static function build( array $accounts, string $marketplace, array $categories, array $withheld = [], string $detach_warning = '', bool $waiting_reset = false, bool $has_feed = false ): array {
 		$state_options = [];
 
 		foreach ( State_Groups::labels() as $group => $label ) {
@@ -114,7 +115,7 @@ final class Site_Products_Definition {
 				],
 				$waiting_reset ? [ self::waiting_reset() ] : []
 			),
-			'bulk_actions' => self::bulk_actions( $marketplace, $withheld, Detach_Warning_Text::text( $detach_warning, $marketplace ) ),
+			'bulk_actions' => self::bulk_actions( $marketplace, $withheld, Detach_Warning_Text::table_scope( Detach_Warning_Text::text( $detach_warning, $marketplace ), $has_feed ) ),
 			'children'     => [
 				'default_per_page' => 20,
 				'max_per_page'     => 100,
@@ -317,7 +318,7 @@ final class Site_Products_Definition {
 				[ 'tone' => 'danger' ]
 			),
 			array_merge(
-				self::action( Site_Products_Bulk::DETACH, self::label_of( Site_Products_Bulk::DETACH ), mb_substr( __( 'Сайт забудет карточку: товар можно будет выгрузить заново или связать с другой карточкой. Карточка на маркетплейсе не меняется.', 'woodev-plugin-framework' ) . ' ' . $detach_warning, 0, Records_Definition::MAX_STRING_LENGTH ), $links ),
+				self::action( Site_Products_Bulk::DETACH, self::label_of( Site_Products_Bulk::DETACH ), mb_substr( $detach_warning, 0, Records_Definition::MAX_STRING_LENGTH ), $links ),
 				[ 'tone' => 'danger' ]
 			),
 			self::action( Site_Products_Bulk::RESET, self::label_of( Site_Products_Bulk::RESET ), __( 'Сбросятся ожидание ответа маркетплейса и ошибка. Товар с уже созданной карточкой останется в «Создан» или вернётся в него, остальные станут «Не связан». На маркетплейсе ничего не меняется. Забыть карточку можно только через «Снять связь».', 'woodev-plugin-framework' ), $links ),

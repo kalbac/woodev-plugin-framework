@@ -9,6 +9,10 @@ namespace Woodev\Tests\Integration\Marketplace;
 
 use Woodev\Framework\Marketplace\Account\Account;
 use Woodev\Framework\Marketplace\Account\Secret_Cipher;
+use Woodev\Framework\Marketplace\Admin\Pages\Products\Site_Products_Bulk;
+use Woodev\Framework\Marketplace\Admin\Pages\Products\Site_Products_Run_Line;
+use Woodev\Framework\Marketplace\Admin\Shared\Detach_Warning;
+use Woodev\Framework\Marketplace\Admin\Shared\Detach_Warning_Text;
 use Woodev\Framework\Marketplace\Capabilities\Capability;
 use Woodev\Framework\Marketplace\Catalog\Mapping;
 use Woodev\Framework\Marketplace\Catalog\Profile;
@@ -25,9 +29,12 @@ use Woodev\Framework\Marketplace\Feed\Feed_Export_Gateway;
 use Woodev\Framework\Marketplace\Feed\Feed_Files;
 use Woodev\Framework\Marketplace\Feed\Feed_Storage;
 use Woodev\Framework\Marketplace\Flow_Wiring;
+use Woodev\Framework\Marketplace\Flows\Link_Detacher;
+use Woodev\Framework\Marketplace\Jobs\Job_Names;
 use Woodev\Framework\Marketplace\Jobs\License_Gate;
 use Woodev\Framework\Marketplace\Ledger\Wpdb_Task_Ledger;
 use Woodev\Framework\Marketplace\Marketplace_Plugin;
+use Woodev\Framework\Marketplace\Stock\Sync_State_Queue;
 use Woodev\Tests\Integration\TestCase;
 use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace\Scripted_Article_Lifecycle;
 use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace_Adapter;
@@ -40,6 +47,7 @@ class FeedPublicationTest extends TestCase {
 	private Wpdb_Account_Store $accounts;
 	private \WP_REST_Server $server;
 	private bool $licensed = true;
+	private array $fixture_links = [];
 
 	protected function setUp(): void {
 		global $wpdb, $wp_rest_server;
@@ -174,6 +182,346 @@ class FeedPublicationTest extends TestCase {
 		$this->assertSame( 200, $this->request( $url )[0]->get_status() );
 	}
 
+	/**
+	 * @dataProvider order_stores
+	 */
+	public function test_product_lifecycle_in_both_order_stores( bool $hpos ): void {
+		$account = $this->account( 'one' );
+		[ $product, $link_id ] = $this->managed_item( $account, 'lifecycle', '10021' );
+		$gateway = $this->adapter->export_gateway();
+		$active  = '<catalogue><item price="17.25">lifecycle</item></catalogue>';
+		$closed  = '<catalogue><closed><Id>lifecycle</Id><DateEnd>2000-01-01</DateEnd></closed></catalogue>';
+		$this->build( $account );
+		$this->assertSame( $active, $this->fetch( $account )[1] );
+
+		$product->set_manage_stock( true );
+		$product->set_stock_quantity( 1 );
+		$product->save();
+		$this->sell_last_item( $product, $hpos );
+		$this->assertSame( 0, (int) wc_get_product( $product->get_id() )->get_stock_quantity() );
+		do_action( 'woodev_feed_test_feed_daily' );
+		$this->build( $account );
+		$this->assertSame( $active, $this->fetch( $account )[1] );
+
+		wp_trash_post( $product->get_id() );
+		$this->build( $account );
+		$this->assertSame( $closed, $this->fetch( $account )[1] );
+		wp_untrash_post( $product->get_id() );
+		$this->build( $account );
+		$this->assertSame( $active, $this->fetch( $account )[1] );
+
+		foreach ( [ 'draft', 'pending', 'private' ] as $status ) {
+			wp_update_post( [ 'ID' => $product->get_id(), 'post_status' => $status ] );
+			$this->build( $account );
+			$this->assertSame( $closed, $this->fetch( $account )[1], $status );
+			wp_update_post( [ 'ID' => $product->get_id(), 'post_status' => 'publish' ] );
+			$this->build( $account );
+			$this->assertSame( $active, $this->fetch( $account )[1], $status );
+		}
+
+		$category = self::factory()->term->create( [ 'taxonomy' => 'product_cat' ] );
+		$other    = self::factory()->term->create( [ 'taxonomy' => 'product_cat' ] );
+		wp_set_object_terms( $product->get_id(), [ $other, $category ], 'product_cat' );
+		$this->accounts->update_settings( $account->id(), static fn( array $settings ): array => [ 'feed_excluded_categories' => [ $category ] ] + $settings );
+		$gateway->feed_categories_changed( $account->id() );
+		$this->build( $account );
+		$this->assertSame( $closed, $this->fetch( $account )[1] );
+		$this->assertSame( 'category_excluded', $gateway->feed_removed_listing( $account->id(), '10021' )['reason'] );
+		wp_remove_object_terms( $product->get_id(), [ $category ], 'product_cat' );
+		$this->build( $account );
+		$this->assertSame( $active, $this->fetch( $account )[1] );
+
+		$this->assertSame( 'lifecycle', $this->links()->get( $link_id )->offer_id() );
+		$this->assertNull( $gateway->feed_removed_listing( $account->id(), '10021', 'lifecycle' ) );
+	}
+
+	public static function order_stores(): array {
+		return [ 'CPT' => [ false ], 'HPOS' => [ true ] ];
+	}
+
+	private function sell_last_item( \WC_Product $product, bool $hpos ): void {
+		if ( $hpos ) {
+			$store = wc_get_container()->get( \Automattic\WooCommerce\Internal\DataStores\Orders\OrdersTableDataStore::class );
+			dbDelta( $store->get_database_schema() );
+		}
+
+		// Configure the datastore only after the link store's own transaction is complete.
+		$options = [
+			'woocommerce_custom_orders_table_data_sync_enabled' => 'no',
+			'woocommerce_manage_stock' => 'yes',
+			'woocommerce_custom_orders_table_enabled' => $hpos ? 'yes' : 'no',
+		];
+		$before = [];
+		$order  = null;
+		try {
+			foreach ( $options as $name => $value ) {
+				$before[ $name ] = get_option( $name );
+				update_option( $name, $value );
+			}
+			$this->assertSame( $hpos, \Woodev_Plugin_Compatibility::is_hpos_enabled() );
+			$order = wc_create_order();
+			$order->add_product( $product );
+			$order->save();
+			wc_reduce_stock_levels( $order );
+		} finally {
+			try {
+				if ( $order instanceof \WC_Order ) {
+					$order->delete( true );
+				}
+			} finally {
+				foreach ( array_reverse( $before, true ) as $name => $value ) {
+					if ( false === $value ) {
+						delete_option( $name );
+					} else {
+						update_option( $name, $value );
+					}
+				}
+			}
+		}
+	}
+
+	public function test_cleanup_and_current_link_identity_survive_unlink_and_delete(): void {
+		global $wpdb;
+
+		$account = $this->account( 'one' );
+		$gateway = $this->adapter->export_gateway();
+		[ $first, $link_id ] = $this->managed_item( $account, 'unlink-me', '10001' );
+		$this->build( $account );
+		wp_update_post( [ 'ID' => $first->get_id(), 'post_status' => 'draft' ] );
+		$removed = $gateway->feed_removed_listing( $account->id(), '10001' );
+		$this->assertFalse( $removed['tombstone'] );
+		$gateway->confirm_feed_closure( $account->id(), 'unlink-me', '10001', $removed['removed_at'] + 1 );
+		$this->assertFalse( $gateway->feed_removed_listing( $account->id(), '10001' )['tombstone'], 'An unpublished closure cannot be settled.' );
+		$this->build( $account );
+		$published = $this->closed_at( $account, 'unlink-me' );
+		$this->assertGreaterThan( 0, $published );
+		$gateway->confirm_feed_closure( $account->id(), 'unlink-me', '10001', $published );
+		$this->assertFalse( $gateway->feed_removed_listing( $account->id(), '10001' )['tombstone'], 'A report from the publication second is ambiguous.' );
+		$gateway->confirm_feed_closure( $account->id(), 'unlink-me', 'different-listing', $published + 1 );
+		$this->assertFalse( $gateway->feed_removed_listing( $account->id(), '10001' )['tombstone'], 'An article fallback cannot settle a different known listing.' );
+		$gateway->confirm_feed_closure( $account->id(), 'wrong-article', '10001', $published + 1 );
+		$this->build( $account );
+		$this->assertSame( 404, $this->fetch( $account )[0]->get_status(), 'Once settled, the old dated closure cannot keep being served.' );
+		$this->assertTrue( $gateway->feed_removed_listing( $account->id(), '10001', 'wrong-article' )['tombstone'] );
+
+		$ledger   = new Wpdb_Task_Ledger( $wpdb, $this->schema->table_name( 'tasks', $wpdb->prefix ), $this->schema->table_name( 'task_items', $wpdb->prefix ) );
+		$queue    = new Sync_State_Queue( $wpdb, $this->schema->table_name( 'sync_state', $wpdb->prefix ), $this->schema->table_name( 'accounts', $wpdb->prefix ), $this->adapter->stock_cadence() );
+		$links    = $this->links();
+		$detacher = ( new Link_Detacher( $links, $queue, $ledger, $this->accounts ) )->with_feed( $this->adapter, $wpdb, new Job_Names( 'feed-test' ) );
+		$this->assertSame( 1, $detacher->detach( $account->id(), [ $links->get( $link_id ) ] )['detached'] );
+		$this->assertSame( [], $links->get( $link_id )->remote_ids() );
+		$this->assertSame( 'unlinked', $gateway->feed_removed_listing( $account->id(), '10001' )['reason'] );
+
+		[ $second, $second_link ] = $this->managed_item( $account, 'delete-me', '10002' );
+		$this->build( $account );
+		wp_delete_post( $second->get_id(), true );
+		$this->assertNull( $links->get( $second_link ) );
+		$this->build( $account );
+		$this->assertStringContainsString( '<Id>delete-me</Id><DateEnd>', $this->fetch( $account )[1] );
+
+		$table = $this->schema->table_name( 'feed_items', $wpdb->prefix );
+		$wpdb->update( $table, [ 'closed_at' => time() - 31 * DAY_IN_SECONDS ], [ 'article' => 'delete-me' ] );
+		do_action( 'woodev_feed_test_feed_daily' );
+		$this->build( $account );
+		$this->assertTrue( $gateway->feed_removed_listing( $account->id(), '10002' )['tombstone'] );
+		$this->assertSame( 'delete-me', $gateway->feed_removed_listing( $account->id(), '10002' )['article'] );
+		$this->assertSame( 'unlink-me', $gateway->feed_removed_listing( $account->id(), '10001' )['article'] );
+	}
+
+	public function test_returns_under_the_same_article_after_snapshot_cleanup(): void {
+		global $wpdb;
+
+		$account = $this->account( 'one' );
+		[ $product ] = $this->managed_item( $account, 'kept-id', '11000' );
+		$this->build( $account );
+		wp_update_post( [ 'ID' => $product->get_id(), 'post_status' => 'draft' ] );
+		$this->build( $account );
+		$gateway = $this->adapter->export_gateway();
+		$gateway->confirm_feed_closure( $account->id(), 'kept-id', '', $this->closed_at( $account, 'kept-id' ) + 1 );
+		$this->build( $account );
+		$this->assertTrue( $gateway->feed_removed_listing( $account->id(), '11000' )['tombstone'] );
+
+		wp_update_post( [ 'ID' => $product->get_id(), 'post_status' => 'publish', 'post_title' => 'invalid snapshot' ] );
+		$this->assertSame( 'complete', $this->build( $account ) );
+		$this->assertTrue( $gateway->feed_removed_listing( $account->id(), '11000' )['tombstone'] );
+		$table = $this->schema->table_name( 'feed_items', $wpdb->prefix );
+		$this->assertNotEmpty( $wpdb->get_var( $wpdb->prepare( "SELECT return_error FROM {$table} WHERE account_id = %d AND article = 'kept-id'", $account->id() ) ) );
+
+		wp_update_post( [ 'ID' => $product->get_id(), 'post_title' => 'fresh snapshot' ] );
+		do_action( 'woodev_feed_test_feed_daily' );
+		$this->build( $account );
+		$this->assertSame( '<catalogue><item price="17.25">fresh snapshot</item></catalogue>', $this->fetch( $account )[1] );
+		$this->assertNull( $gateway->feed_removed_listing( $account->id(), '11000', 'kept-id' ) );
+	}
+
+	private function closed_at( Account $account, string $article ): int {
+		global $wpdb;
+		$table = $this->schema->table_name( 'feed_items', $wpdb->prefix );
+		return (int) $wpdb->get_var( $wpdb->prepare( "SELECT closed_at FROM {$table} WHERE account_id = %d AND article = %s", $account->id(), $article ) );
+	}
+
+	public function test_settling_a_headerless_file_removes_both_files(): void {
+		$this->adapter->headerless = true;
+		$account = $this->account( 'one' );
+		[ $product ] = $this->managed_item( $account, 'headerless', '11241' );
+		$this->build( $account );
+		wp_trash_post( $product->get_id() );
+		$this->build( $account );
+		$this->adapter->export_gateway()->confirm_feed_closure( $account->id(), '', '11241', $this->closed_at( $account, 'headerless' ) + 1 );
+		$this->assertSame( 'complete', $this->build( $account ) );
+		$this->assertSame( 404, $this->fetch( $account )[0]->get_status() );
+		$this->assertFileDoesNotExist( $this->files( $account )->path( 'building' ) );
+	}
+
+	public function test_category_exclusions_show_the_withdrawal_notice_in_admin(): void {
+		require_once ABSPATH . 'wp-admin/includes/admin.php';
+
+		$account  = $this->account( 'one' );
+		$category = self::factory()->term->create( [ 'taxonomy' => 'product_cat' ] );
+		[ $product ] = $this->managed_item( $account, 'notice', '11009' );
+		$this->build( $account );
+		wp_set_object_terms( $product->get_id(), [ $category ], 'product_cat' );
+
+		$user = get_current_user_id();
+		$screen = $GLOBALS['current_screen'] ?? null;
+		wp_set_current_user( self::factory()->user->create( [ 'role' => 'administrator' ] ) );
+		set_current_screen( 'product' );
+		try {
+			$this->accounts->update_settings( $account->id(), static fn( array $settings ): array => [ 'feed_excluded_categories' => [ $category ] ] + $settings );
+			$this->adapter->export_gateway()->feed_categories_changed( $account->id() );
+			$this->assertStringContainsString( 'уйдут в архив', $this->admin_notice() );
+			$this->build( $account );
+			wp_remove_object_terms( $product->get_id(), [ $category ], 'product_cat' );
+			$this->build( $account );
+			wp_add_object_terms( $product->get_id(), [ $category ], 'product_cat' );
+			$this->assertStringContainsString( 'уйдут в архив', $this->admin_notice() );
+			$this->assertSame( 'category_excluded', $this->status( $account )['pending_closures'][0]['removed_reason'] );
+		} finally {
+			$GLOBALS['current_screen'] = $screen;
+			wp_set_current_user( $user );
+		}
+	}
+
+	private function admin_notice(): string {
+		ob_start();
+		try {
+			do_action( 'admin_notices' );
+			return (string) ob_get_contents();
+		} finally {
+			ob_end_clean();
+		}
+	}
+
+	public function test_feed_detach_copy_keeps_custom_warnings_and_legacy_scope(): void {
+		$this->assertStringContainsString( 'уйдёт в архив', Detach_Warning_Text::own( $this->adapter ) );
+		$this->adapter->custom_detach_warning = '  Custom listing warning.  ';
+		$this->assertSame( 'Custom listing warning.', Detach_Warning_Text::own( $this->adapter ) );
+		$this->assertSame(
+			'Сайт забудет карточку: товар можно будет выгрузить заново или связать с другой карточкой. Карточка на маркетплейсе не меняется. Legacy warning.',
+			Detach_Warning_Text::table_scope( 'Legacy warning.', false )
+		);
+		$this->assertSame( 'Сайт забудет карточки всех товаров по фильтру. Карточки на Авито не меняются.', Site_Products_Run_Line::effect( Site_Products_Bulk::DETACH, 'Авито' ) );
+		$this->assertSame( 'Сайт забудет карточки всех товаров по фильтру.', Site_Products_Run_Line::effect( Site_Products_Bulk::DETACH, 'Авито', true ) );
+	}
+
+	public function test_permanent_deletion_retains_a_link_claimed_after_the_initial_read(): void {
+		global $wpdb;
+
+		$account = $this->account( 'one' );
+		[ $product, $link_id ] = $this->managed_item( $account, 'in-flight', '11010' );
+		$this->build( $account );
+		$table = $this->schema->table_name( 'links', $wpdb->prefix );
+		$wpdb->update( $table, [ 'card_state' => Link_Record::STATE_QUEUED ], [ 'link_id' => $link_id ] );
+		$claimed = false;
+		$claim_before_lock = static function ( string $sql ) use ( $wpdb, $table, $link_id, &$claimed ): string {
+			if ( ! $claimed && false !== strpos( $sql, 'SELECT link_id, account_id, card_state' ) && false !== strpos( $sql, 'FOR UPDATE' ) ) {
+				$claimed = true;
+				$wpdb->update( $table, [ 'card_state' => Link_Record::STATE_SUBMITTED ], [ 'link_id' => $link_id ] );
+			}
+			return $sql;
+		};
+		add_filter( 'query', $claim_before_lock );
+		try {
+			wp_delete_post( $product->get_id(), true );
+		} finally {
+			remove_filter( 'query', $claim_before_lock );
+		}
+		$this->assertTrue( $claimed );
+		$this->assertSame( Link_Record::STATE_SUBMITTED, $this->links()->get( $link_id )->card_state() );
+		$this->build( $account );
+		$this->assertStringContainsString( '<Id>in-flight</Id><DateEnd>', $this->fetch( $account )[1] );
+	}
+
+	public function test_variation_follows_its_status_and_its_parent_category_and_status(): void {
+		$account  = $this->account( 'one' );
+		$category = self::factory()->term->create( [ 'taxonomy' => 'product_cat' ] );
+		$parent   = new \WC_Product_Variable();
+		$parent->set_name( 'parent' );
+		$parent->set_status( 'publish' );
+		$parent->save();
+		$variation = new \WC_Product_Variation();
+		$variation->set_parent_id( $parent->get_id() );
+		$variation->set_status( 'publish' );
+		$variation->set_regular_price( '17.25' );
+		$variation->save();
+		$this->submit_position( $account, $variation, 'variation', '11200' );
+		$this->build( $account );
+		$active = $this->fetch( $account )[1];
+		$this->assertStringContainsString( '<item ', $active );
+
+		wp_update_post( [ 'ID' => $variation->get_id(), 'post_status' => 'private' ] );
+		$this->build( $account );
+		$closed = $this->fetch( $account )[1];
+		$this->assertStringContainsString( '<Id>variation</Id><DateEnd>', $closed );
+		wp_update_post( [ 'ID' => $variation->get_id(), 'post_status' => 'publish' ] );
+		$this->build( $account );
+		$this->assertSame( $active, $this->fetch( $account )[1] );
+
+		wp_update_post( [ 'ID' => $parent->get_id(), 'post_status' => 'draft' ] );
+		$this->build( $account );
+		$this->assertSame( $closed, $this->fetch( $account )[1] );
+		wp_update_post( [ 'ID' => $parent->get_id(), 'post_status' => 'publish' ] );
+		$this->build( $account );
+		$this->assertSame( $active, $this->fetch( $account )[1] );
+
+		wp_add_object_terms( $parent->get_id(), [ $category ], 'product_cat' );
+		$this->accounts->update_settings( $account->id(), static fn( array $settings ): array => [ 'feed_excluded_categories' => [ $category ] ] + $settings );
+		$this->adapter->export_gateway()->feed_categories_changed( $account->id() );
+		$this->build( $account );
+		$this->assertSame( $closed, $this->fetch( $account )[1] );
+
+		$this->accounts->update_settings( $account->id(), static fn( array $settings ): array => [ 'feed_excluded_categories' => [] ] + $settings );
+		$this->adapter->export_gateway()->feed_categories_changed( $account->id() );
+		$this->build( $account );
+		$this->assertSame( $active, $this->fetch( $account )[1] );
+	}
+
+	private function links(): Wpdb_Link_Store {
+		global $wpdb;
+		return new Wpdb_Link_Store( $wpdb, $this->schema->table_name( 'links', $wpdb->prefix ), $this->schema->table_name( 'link_ids', $wpdb->prefix ) );
+	}
+
+	private function managed_item( Account $account, string $article, string $listing ): array {
+		$product = new \WC_Product_Simple();
+		$product->set_name( $article );
+		$product->set_sku( $article . '-' . wp_generate_uuid4() );
+		$product->set_regular_price( '17.25' );
+		$product->set_status( 'publish' );
+		$product->save();
+		return [ $product, $this->submit_position( $account, $product, $article, $listing ) ];
+	}
+
+	private function submit_position( Account $account, \WC_Product $product, string $article, string $listing ): int {
+		$links = $this->links();
+		$this->assertTrue( $links->insert_if_absent( Link_Record::offer( $account->id(), $product->get_id(), $product->get_parent_id(), $article, [ 'card_state' => Link_Record::STATE_CREATED, 'remote_ids' => [ 'card_ref' => $listing ] ] ) ) );
+		$link_id = (int) $links->find( $account->id(), $product->get_id() )->link_id();
+		$gateway = $this->adapter->export_gateway();
+		$gateway->receive_export_claim( $account, static function (): void {} );
+		$gateway->submit( $account, [ $link_id => [ 'article' => $article, 'item' => [ 'id' => $article, 'text' => $article ], 'price' => '17.25' ] ], 'export_batch' );
+
+		return $link_id;
+	}
+
 	public function test_shared_rest_filter_leaves_other_responses_and_filter_values_alone(): void {
 		$request  = new \WP_REST_Request( 'GET', '/unrelated/v1/test' );
 		$response = new \WP_HTTP_Response( 'unrelated' );
@@ -194,6 +542,10 @@ class FeedPublicationTest extends TestCase {
 		$this->assertSame( $old, $this->fetch( $account )[1] );
 		$this->assertCount( 1, $this->pending( $account ) );
 		$this->assertSame( [], $this->pending( $account, true ) );
+		$checkpoint = $this->files( $account )->read( 'build.json' );
+		$this->assertGreaterThan( 0, $checkpoint['cursor'] );
+		$this->adapter->export_gateway()->confirm_feed_closure( $account->id(), 'unknown', '', time() );
+		$this->assertSame( $checkpoint, $this->files( $account )->read( 'build.json' ) );
 
 		// Simulate a process killed after a partial append and before writing its checkpoint.
 		file_put_contents( $this->files( $account )->path( 'building' ), '<torn', FILE_APPEND );
@@ -430,9 +782,33 @@ class FeedPublicationTest extends TestCase {
 	}
 
 	private function submit( Account $account, int $first, int $last, string $text = 'test' ): void {
+		global $wpdb;
+
 		$items = [];
+		$id    = $account->id();
+		$table = $this->schema->table_name( 'links', $wpdb->prefix );
+		$this->fixture_links[ $id ] = $this->fixture_links[ $id ] ?? [];
+
+		// Give the bulk assembly fixtures real post/link pairs without running thousands of product save hooks.
+		$missing = array_diff( range( $first, $last ), array_keys( $this->fixture_links[ $id ] ) );
+		foreach ( array_chunk( $missing, 500 ) as $chunk ) {
+			$posts = implode( ', ', array_fill( 0, count( $chunk ), "('test','','','','','','product','publish')" ) );
+			$this->assertSame( count( $chunk ), $wpdb->query( "INSERT INTO {$wpdb->posts} (post_title,post_content,post_excerpt,to_ping,pinged,post_content_filtered,post_type,post_status) VALUES {$posts}" ) );
+			$post_id = (int) $wpdb->insert_id;
+			$values  = [];
+			foreach ( $chunk as $n ) {
+				$values[] = $wpdb->prepare( '(%d,%d,%s,%s)', $id, $post_id++, 'offer-' . $n, 'offer' );
+			}
+			$values = implode( ', ', $values );
+			$this->assertSame( count( $chunk ), $wpdb->query( "INSERT INTO {$table} (account_id,wc_product_id,offer_id,kind) VALUES {$values}" ) );
+			$link_id = (int) $wpdb->insert_id;
+			foreach ( $chunk as $n ) {
+				$this->fixture_links[ $id ][ $n ] = $link_id++;
+			}
+		}
+
 		for ( $n = $first; $n <= $last; ++$n ) {
-			$items[ $n ] = [ 'article' => 'offer-' . $n, 'item' => [ 'text' => $text ], 'price' => '17.25' ];
+			$items[ $this->fixture_links[ $id ][ $n ] ] = [ 'article' => 'offer-' . $n, 'item' => [ 'text' => $text ], 'price' => '17.25' ];
 		}
 
 		$gateway = $this->adapter->export_gateway();
@@ -486,11 +862,13 @@ class FeedPublicationTest extends TestCase {
 	}
 }
 
-final class Fake_File_Adapter extends Fake_Marketplace_Adapter implements Feed_Document {
+final class Fake_File_Adapter extends Fake_Marketplace_Adapter implements Feed_Document, Detach_Warning {
 
 	public int $limit = 50_000;
 	public int $byte_limit = 500_000_000;
 	public bool $temporary_tail_failure = false;
+	public bool $headerless = false;
+	public string $custom_detach_warning = '';
 
 	public function __construct() {
 		parent::__construct(
@@ -512,15 +890,19 @@ final class Fake_File_Adapter extends Fake_Marketplace_Adapter implements Feed_D
 		return parent::export_gateway();
 	}
 
+	public function detach_warning(): string {
+		return $this->custom_detach_warning;
+	}
+
 	public function feed_head( Account $account ): string {
-		return '<catalogue>';
+		return $this->headerless ? '' : '<catalogue>';
 	}
 
 	public function feed_tail( Account $account ): string {
 		if ( $this->temporary_tail_failure ) {
 			throw new \RuntimeException( 'Temporary storage failure.' );
 		}
-		return '</catalogue>';
+		return $this->headerless ? '' : '</catalogue>';
 	}
 
 	public function feed_item( array $item, string $price ): string {
@@ -528,7 +910,7 @@ final class Fake_File_Adapter extends Fake_Marketplace_Adapter implements Feed_D
 	}
 
 	public function feed_closed_item( array $item, string $price ): string {
-		return '';
+		return '<closed><Id>' . ( $item['id'] ?? 'fixture' ) . '</Id><DateEnd>2000-01-01</DateEnd></closed>';
 	}
 
 	public function feed_content_type(): string {
@@ -545,7 +927,7 @@ final class Fake_File_Gateway extends Feed_Export_Gateway {
 	protected function build_feed_item( Link_Record $link, \WC_Product $product, Mapping $mapping, array $overrides, Profile $profile, Validation_Context $context ): array {
 		$name = $product->get_name();
 		return [
-			'item'  => [ 'text' => 'invalid snapshot' === $name ? NAN : $name ],
+			'item'  => [ 'text' => 'invalid snapshot' === $name ? NAN : $name, 'id' => $link->offer_id() ],
 			'price' => 'invalid price' === $name ? '' : '17.25',
 		];
 	}

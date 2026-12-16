@@ -209,7 +209,7 @@ final class Lifecycle extends \Woodev_Lifecycle {
 		}
 
 		return ! in_array( 'feed_items', $this->get_schema()->table_keys(), true )
-			|| (bool) get_option( Uninstaller::option_prefix( $this->get_plugin()->get_id() ) . self::FEED_SCHEMA_OPTION );
+			|| (int) get_option( Uninstaller::option_prefix( $this->get_plugin()->get_id() ) . self::FEED_SCHEMA_OPTION ) >= Schema::FEED_REVISION;
 	}
 
 	/**
@@ -222,7 +222,7 @@ final class Lifecycle extends \Woodev_Lifecycle {
 		update_option( $prefix . self::SCHEMA_REVISION_OPTION, Schema::REVISION );
 
 		if ( in_array( 'feed_items', $this->get_schema()->table_keys(), true ) ) {
-			update_option( $prefix . self::FEED_SCHEMA_OPTION, true );
+			update_option( $prefix . self::FEED_SCHEMA_OPTION, Schema::FEED_REVISION );
 		}
 	}
 
@@ -410,6 +410,13 @@ final class Lifecycle extends \Woodev_Lifecycle {
 		$accounts = $this->get_schema()->table_name( 'accounts', $wpdb->prefix );
 		if ( ! Schema::has_confirmed_seller_index( $wpdb, $accounts ) ) {
 			throw new Schema_Exception( 'Required unique index accounts.confirmed_seller is missing or invalid after dbDelta.' );
+		}
+
+		if ( in_array( 'feed_items', $this->get_schema()->table_keys(), true ) ) {
+			$table = $this->get_schema()->table_name( 'feed_items', $wpdb->prefix );
+			if ( ! Schema::has_feed_indexes( $wpdb, $table ) ) {
+				throw new Schema_Exception( 'Required feed_items indexes are missing or invalid after dbDelta.' );
+			}
 		}
 	}
 

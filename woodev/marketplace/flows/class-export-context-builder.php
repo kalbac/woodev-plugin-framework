@@ -175,12 +175,7 @@ final class Export_Context_Builder implements Price_Context {
 	 * @return Export_Context
 	 */
 	public function build( Account $account, \WC_Product $product, ?Link_Record $link ): Export_Context {
-		list( $mapping, $overrides ) = $this->resolver->resolve(
-			$account,
-			(int) $product->get_id(),
-			(array) call_user_func( $this->term_ids, $product ),
-			(int) $product->get_parent_id()
-		);
+		list( $mapping, $overrides ) = $this->resolve_mapping( $account, $product );
 		$mapping = $mapping ?? new Mapping( null, [], null );
 		$profile = $this->profile( $mapping );
 		$link    = $link ?? Link_Record::offer( $account->id(), (int) $product->get_id(), (int) $product->get_parent_id(), '' );
@@ -463,9 +458,23 @@ final class Export_Context_Builder implements Price_Context {
 	 * @return Mapping
 	 */
 	private function mapping( Account $account, \WC_Product $product ): Mapping {
-		$terms = (array) call_user_func( $this->term_ids, $product );
+		return $this->resolve_mapping( $account, $product )[0] ?? new Mapping( null, [], null );
+	}
 
-		return $this->resolver->effective_mapping( $account->id(), (int) $product->get_id(), $terms, (int) $product->get_parent_id() ) ?? new Mapping( null, [], null );
+	/**
+	 * Resolves the same four value layers for the current product and its siblings.
+	 *
+	 * @param Account     $account Account.
+	 * @param \WC_Product $product Product.
+	 * @return array{Mapping|null,array<string,array<int,array<string,mixed>>>}
+	 */
+	private function resolve_mapping( Account $account, \WC_Product $product ): array {
+		return $this->resolver->resolve(
+			$account,
+			(int) $product->get_id(),
+			(array) call_user_func( $this->term_ids, $product ),
+			(int) $product->get_parent_id()
+		);
 	}
 
 	/**

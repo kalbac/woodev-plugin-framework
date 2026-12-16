@@ -14878,6 +14878,39 @@ msgstr ""
 msgid "Сохраняйте учётные данные одного кабинета за раз."
 msgstr ""
 
+#: marketplace/admin/shared/class-detach-warning-text.php
+msgid "При следующей загрузке объявление уйдёт в архив."
+msgstr ""
+
+#: marketplace/deletion/class-account-deletion-preview.php
+msgid "Ссылка на файл перестанет работать. Перед удалением аккаунта уберите её в личном кабинете маркетплейса."
+msgstr ""
+
+#: marketplace/feed/class-feed-publication.php
+msgid "При следующей загрузке объявления снятых с публикации товаров уйдут в архив."
+msgstr ""
+
+#: marketplace/jobs/class-export-batch-runner.php
+msgid "Категория товара исключена из файла."
+msgstr ""
+
+#: marketplace/jobs/class-export-batch-runner.php
+msgid "Товар или его вариация не опубликованы."
+msgstr ""
+
+#: marketplace/admin/pages/products/class-remote-cards-definition.php
+#: marketplace/admin/pages/products/class-site-products-definition.php
+msgid "Сайт забудет карточку: товар можно будет выгрузить заново или связать с другой карточкой."
+msgstr ""
+
+#: marketplace/admin/product/class-panel-view.php
+msgid "Сайт забудет связь с карточкой маркетплейса."
+msgstr ""
+
+#: marketplace/admin/pages/products/class-site-products-run-line.php
+msgid "Сайт забудет карточки всех товаров по фильтру."
+msgstr ""
+
 #: marketplace/admin/product/class-link-settings-writer.php
 msgid "Выберите допустимые значения полей товара."
 msgstr ""

@@ -8,9 +8,14 @@
 namespace Woodev\Framework\Marketplace\Flows;
 
 use Woodev\Framework\Marketplace\Data\Link_Record;
+use Woodev\Framework\Marketplace\Data\Feed_Item_Store;
+use Woodev\Framework\Marketplace\Data\Schema;
 use Woodev\Framework\Marketplace\Data\Wpdb_Account_Store;
 use Woodev\Framework\Marketplace\Data\Wpdb_Link_Store;
 use Woodev\Framework\Marketplace\Ledger\Task_Ledger;
+use Woodev\Framework\Marketplace\Feed\Feed_Document;
+use Woodev\Framework\Marketplace\Jobs\Job_Names;
+use Woodev\Framework\Marketplace\Capabilities\Marketplace_Adapter;
 use Woodev\Framework\Marketplace\Stock\Sync_State_Queue;
 
 defined( 'ABSPATH' ) || exit;
@@ -66,6 +71,15 @@ final class Link_Detacher {
 	 */
 	private $accounts;
 
+	/** @var callable|null */
+	private $feed_retire = null;
+
+	/** @var callable|null */
+	private $feed_changed = null;
+
+	/** @var callable|null */
+	private $feed_managed = null;
+
 	/**
 	 * Creates the detacher.
 	 *
@@ -81,6 +95,48 @@ final class Link_Detacher {
 		$this->queue    = $queue;
 		$this->ledger   = $ledger;
 		$this->accounts = $accounts;
+	}
+
+	/**
+	 * Adds feed retirement to every normal detachment entry point for an opted-in adapter.
+	 *
+	 * @since 2.1.57
+	 *
+	 * @param Marketplace_Adapter $adapter Adapter.
+	 * @param \wpdb               $db      Database.
+	 * @param Job_Names           $names   Plugin hooks.
+	 * @return self
+	 */
+	public function with_feed( Marketplace_Adapter $adapter, \wpdb $db, Job_Names $names ): self {
+		if ( $adapter instanceof Feed_Document ) {
+			$schema = new Schema( $adapter->id(), true );
+			$store  = new Feed_Item_Store( $db, $schema->table_name( 'feed_items', $db->prefix ) );
+			$name   = $adapter->card_lifecycle()->card_id_name();
+			$hook   = $names->hook( 'feed_changed' );
+
+			$this->feed_retire  = static function ( int $link_id, string $table, string $reason ) use ( $store, $name ): void {
+				$store->disconnect( $link_id, $table, $name, $reason );
+			};
+			$this->feed_managed = [ $store, 'is_managed' ];
+			$this->feed_changed = static function ( int $account_id ) use ( $hook ): void {
+				do_action( $hook, $account_id ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.DynamicHooknameFound -- Job_Names applies the plugin prefix.
+			};
+		}
+
+		return $this;
+	}
+
+	/**
+	 * Binds the reason that the link-store transaction must record.
+	 *
+	 * @param string $reason Permanent removal reason.
+	 * @return callable|null
+	 */
+	private function retire_feed( string $reason ): ?callable {
+		$retire = $this->feed_retire;
+		return null === $retire ? null : static function ( int $id, string $table ) use ( $retire, $reason ): void {
+			$retire( $id, $table, $reason );
+		};
 	}
 
 	/**
@@ -118,9 +174,13 @@ final class Link_Detacher {
 
 				$this->guard( $guard );
 
-				if ( ! $this->links->detach( $account_id, $link_id ) ) {
+				if ( ! $this->links->detach( $account_id, $link_id, $this->retire_feed( 'unlinked' ) ) ) {
 					++$kept; // Being submitted right now: the request carries its article.
 					continue;
+				}
+
+				if ( null !== $this->feed_changed ) {
+					( $this->feed_changed )( $account_id );
 				}
 
 				$this->guard( $guard );
@@ -200,13 +260,16 @@ final class Link_Detacher {
 	 * @throws \RuntimeException When the database refuses a write.
 	 */
 	public function release_deleted( int $wc_product_id ): int {
-		$released = $this->links->delete_product_rows( $wc_product_id );
+		$released = $this->links->delete_product_rows( $wc_product_id, $this->retire_feed( 'deleted' ), $this->feed_managed );
 
 		foreach ( $released as $link_id => $account_id ) {
 			$this->ledger->forget_sent( $link_id );
 		}
 
 		foreach ( array_unique( $released ) as $account_id ) {
+			if ( null !== $this->feed_changed ) {
+				( $this->feed_changed )( $account_id );
+			}
 			$token = $this->accounts->claim( $account_id, self::CLAIM_TTL );
 
 			if ( null === $token ) {
@@ -239,7 +302,10 @@ final class Link_Detacher {
 	public function release_link( Link_Record $link, string $token ): void {
 		$link_id = (int) $link->link_id();
 
-		$this->links->delete_link( $link_id );
+		$this->links->delete_link( $link_id, $this->retire_feed( 'deleted' ) );
+		if ( null !== $this->feed_changed ) {
+			( $this->feed_changed )( $link->account_id() );
+		}
 		$this->ledger->forget_sent( $link_id );
 		$this->queue->forget_link( $link->account_id(), $link_id, $token );
 	}

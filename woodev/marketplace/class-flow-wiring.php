@@ -37,6 +37,7 @@ use Woodev\Framework\Marketplace\Data\Wpdb_Shipment_Store;
 use Woodev\Framework\Marketplace\Diagnostics\Api_Error_Ring;
 use Woodev\Framework\Marketplace\Feed\Feed_Document;
 use Woodev\Framework\Marketplace\Feed\Feed_Export_Gateway;
+use Woodev\Framework\Marketplace\Feed\Feed_Lifecycle;
 use Woodev\Framework\Marketplace\Feed\Feed_Publication;
 use Woodev\Framework\Marketplace\Feed\Feed_Storage;
 use Woodev\Framework\Marketplace\Flows\Article_Keyed_Lifecycle;
@@ -573,6 +574,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Marketplace\\Flow_Wiring' ) ) :
 			$by_article = $lifecycle instanceof Article_Keyed_Lifecycle ? $lifecycle : null;
 			$schedule   = $lifecycle instanceof Import_Poll_Schedule ? $lifecycle : null;
 			$gateway    = $adapter->export_gateway();
+			$validator  = new Export_Validator( $adapter->export_rules() );
 
 			if ( $adapter instanceof Feed_Document ) {
 				if ( ! $gateway instanceof Feed_Export_Gateway || null === $by_article ) {
@@ -581,12 +583,13 @@ if ( ! class_exists( '\\Woodev\\Framework\\Marketplace\\Flow_Wiring' ) ) :
 
 				$store       = new Feed_Item_Store( $this->db, $this->table( 'feed_items' ) );
 				$storage     = new Feed_Storage( $this->db, Uninstaller::option_prefix( $this->plugin_id ) );
-				$publication = new Feed_Publication( $adapter->id(), $names, $this->accounts, $this->gate, $store, $storage, $adapter, $this->log_error );
+				$eligibility = new Feed_Lifecycle( $store, $this->links, [ $this->table( 'links' ), $this->table( 'link_ids' ), $by_article->card_id_name() ], $this->contexts, $validator, $gateway );
+				$publication = new Feed_Publication( $adapter->id(), $names, $this->accounts, $this->gate, $store, $storage, $adapter, $this->links, $eligibility, $this->log_error );
 				$gateway->connect( $publication );
 				$publication->register();
 			}
 
-			( new Export_Batch_Runner( $this->gate, $this->links, $ledger, $this->contexts, new Export_Validator( $adapter->export_rules() ), $gateway, $scheduler, $classifier, $this->ring, $this->log_error, $by_article, $schedule ) )->register();
+			( new Export_Batch_Runner( $this->gate, $this->links, $ledger, $this->contexts, $validator, $gateway, $scheduler, $classifier, $this->ring, $this->log_error, $by_article, $schedule ) )->register();
 			( new Poll_Task_Runner(
 				$this->gate,
 				$this->links,
@@ -616,7 +619,8 @@ if ( ! class_exists( '\\Woodev\\Framework\\Marketplace\\Flow_Wiring' ) ) :
 		 */
 		private function deleted_product_releaser( Sync_State_Queue $queue ): Deleted_Product_Releaser {
 			$ledger   = new Wpdb_Task_Ledger( $this->db, $this->table( 'tasks' ), $this->table( 'task_items' ) );
-			$releaser = new Deleted_Product_Releaser( new Link_Detacher( $this->links, $queue, $ledger, $this->accounts ), $this->log_error );
+			$detacher = ( new Link_Detacher( $this->links, $queue, $ledger, $this->accounts ) )->with_feed( $this->adapter, $this->db, $this->names );
+			$releaser = new Deleted_Product_Releaser( $detacher, $this->log_error );
 
 			$releaser->register();
 

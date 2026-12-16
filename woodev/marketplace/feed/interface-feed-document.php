@@ -50,7 +50,7 @@ interface Feed_Document {
 	public function feed_item( array $item, string $price ): string;
 
 	/**
-	 * Renders one closed item in the document's format.
+	 * Renders one closed item in the document's format, with the same article and a validity end in the past.
 	 *
 	 * @since 2.1.56
 	 *

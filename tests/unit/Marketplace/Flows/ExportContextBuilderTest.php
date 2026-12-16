@@ -11,6 +11,7 @@ use Woodev\Framework\Marketplace\Catalog\Conditional_Catalog_Schema;
 use Woodev\Framework\Marketplace\Catalog\Export_Validator;
 use Woodev\Framework\Marketplace\Catalog\Field_Definition;
 use Woodev\Framework\Marketplace\Catalog\Rules\Required_Fields_Rule;
+use Woodev\Framework\Marketplace\Catalog\Rules\Variation_Group_Rule;
 use Woodev\Framework\Marketplace\Catalog\Source;
 use Woodev\Framework\Marketplace\Data\Link_Record;
 use Woodev\Framework\Marketplace\Price\Money;
@@ -38,6 +39,27 @@ final class ExportContextBuilderTest extends Export_Test_Case {
 
 		$this->assertNotNull( $plain->mapping()->source_for( 'dependent' ) );
 		$this->assertNull( $ruled->mapping()->source_for( 'dependent' ) );
+	}
+
+	public function test_variation_grouping_compares_siblings_with_the_same_account_defaults(): void {
+		$this->set_account( [ Catalog_Value_Fields::ACCOUNT_KEY => [ 'address' => 'Shared address', 'condition' => '0' ] ] );
+		$this->facts->facts['shared_field_ids'] = [ 'Address' ];
+		$this->facts->facts['aspect_field_ids'] = [ 'Condition' ];
+		$first = $this->add_product( [ 'parent_id' => 400 ] );
+		$second = $this->add_product( [ 'parent_id' => 400 ] );
+		$this->add_product( [ 'id' => 400, 'type' => 'variable', 'children' => [ $first->get_id(), $second->get_id() ] ] );
+		$builder = $this->contexts( null, new Fake_Catalog_Value_Adapter() );
+		$validator = new Export_Validator( [ new Variation_Group_Rule() ] );
+		$account = $this->account_now();
+
+		$context = $builder->build( $account, $first, null );
+		$report = $validator->validate( $first, $context->mapping(), $context->profile(), $context->raw_context() );
+		$this->assertSame( [ Variation_Group_Rule::CODE_ASPECT ], array_column( $report->errors(), 'code' ) );
+
+		$this->add_link( $second, Link_Record::STATE_UNLINKED, [ 'attribute_overrides' => [ 'Condition' => Catalog_Value_Fields::entries( 'new' ) ] ] );
+		$context = $builder->build( $account, $first, null );
+		$report = $validator->validate( $first, $context->mapping(), $context->profile(), $context->raw_context() );
+		$this->assertSame( [], $report->errors() );
 	}
 
 	public function test_hidden_and_required_fields_follow_all_four_value_levels(): void {

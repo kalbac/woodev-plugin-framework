@@ -498,7 +498,7 @@ final class Accounts_Sections implements Connection_Section_Provider, Table_Back
 	}
 
 	/**
-	 * Validates credential formats, duplicate identifiers, half-filled `new` blocks and coupled `Price_Rule` fields.
+	 * Validates account credentials, coupled price rules and adapter-declared catalog values.
 	 *
 	 * @since 2.1.2
 	 *
@@ -512,7 +512,19 @@ final class Accounts_Sections implements Connection_Section_Provider, Table_Back
 
 		foreach ( $values as $setting_id => $raw_value ) {
 			$parsed = $this->parse( (string) $setting_id );
-			if ( null === $parsed || ! in_array( $parsed['field'], $cred_all, true ) ) {
+			if ( null === $parsed ) {
+				continue;
+			}
+
+			$catalog_field = $this->catalog_field( $parsed['field'] );
+			if ( null !== $catalog_field ) {
+				if ( ! $catalog_field->accepts( $raw_value ) ) {
+					$errors[ (string) $setting_id ] = __( 'Некорректное значение.', 'woodev-plugin-framework' );
+				}
+				continue;
+			}
+
+			if ( ! in_array( $parsed['field'], $cred_all, true ) ) {
 				continue;
 			}
 
