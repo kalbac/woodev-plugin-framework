@@ -70,11 +70,11 @@ final class Schema {
 	public const REVISION = 12;
 
 	/**
-	 * Optional feed schema: 1 installed the table, 2 adds the listing lifecycle 3 adds refresh errors and 4 adds asset references.
+	 * Optional feed schema: 1 installed the table, 2 adds the listing lifecycle 3 adds refresh errors, 4 adds asset references and 5 adds offer exposure.
 	 *
 	 * @since 2.1.57
 	 */
-	public const FEED_REVISION = 4;
+	public const FEED_REVISION = 5;
 
 	/**
 	 * The columns that a table of an earlier revision lacks and a revision above added, by table name without any prefix. {@see Lifecycle}
@@ -261,7 +261,7 @@ final class Schema {
 		}
 
 		if ( $this->file_publication ) {
-			$columns[ $this->table_name( 'feed_items', $prefix ) ] = [ 'removed_at', 'removed_reason', 'listing_id', 'closed_at', 'return_error', 'refresh_error', 'asset_revision' ];
+			$columns[ $this->table_name( 'feed_items', $prefix ) ] = [ 'removed_at', 'removed_reason', 'listing_id', 'closed_at', 'return_error', 'refresh_error', 'asset_revision', 'offer_version', 'first_served_at' ];
 		}
 
 		return $columns;
@@ -387,6 +387,8 @@ final class Schema {
 			closed_at bigint(20) NOT NULL DEFAULT 0,
 			return_error text NULL,
 			refresh_error text NULL,
+			offer_version bigint(20) unsigned NOT NULL DEFAULT 1,
+			first_served_at bigint(20) unsigned NOT NULL DEFAULT 0,
 			asset_revision varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL DEFAULT '',
 			PRIMARY KEY  (id),
 			UNIQUE KEY account_article (account_id,article_hash),

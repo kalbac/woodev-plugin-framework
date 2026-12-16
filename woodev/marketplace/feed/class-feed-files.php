@@ -82,11 +82,11 @@ final class Feed_Files {
 	}
 
 	/**
-	 * Reads the single commit point for asset-bearing XML and its manifest.
+	 * Reads the single commit point for the XML and its manifests.
 	 *
 	 * @internal
 	 * @since 2.1.59
-	 * @return array{generation?:string,retired?:bool}
+	 * @return array{generation?:string,retired?:bool,exposure?:bool,bytes?:int}
 	 */
 	public function publication(): array {
 		$pointer = $this->read( 'published.json' );
@@ -101,10 +101,11 @@ final class Feed_Files {
 	 *
 	 * @internal
 	 * @since 2.1.59
+	 * @param array{generation?:string,retired?:bool,exposure?:bool,bytes?:int}|null $pointer Publication already read under the reader lock.
 	 * @return string|null
 	 */
-	public function published_path(): ?string {
-		$pointer = $this->publication();
+	public function published_path( ?array $pointer = null ): ?string {
+		$pointer = $pointer ?? $this->publication();
 		if ( ! isset( $pointer['generation'] ) ) {
 			return $this->path( 'published' );
 		}

@@ -37,6 +37,11 @@ final class Feed_Address {
 
 	private ?\WP_REST_Response $response = null;
 
+	private ?Feed_References $exposure;
+
+	/** @var array{int,string,int}|null Account, generation and bytes bound to the open XML. */
+	private ?array $opened_xml = null;
+
 	/** @var resource|null */
 	private $stream;
 
@@ -45,16 +50,18 @@ final class Feed_Address {
 	 *
 	 * @since 2.1.56
 	 *
-	 * @param string             $plugin_id Job group (unique to the plugin).
-	 * @param Feed_Storage       $storage   Site and adapter storage.
-	 * @param Wpdb_Account_Store $accounts  Accounts.
-	 * @param Feed_Document      $document  Document format.
-	 * @param callable           $log_error Plugin error logger.
+	 * @param string               $plugin_id Job group (unique to the plugin).
+	 * @param Feed_Storage         $storage   Site and adapter storage.
+	 * @param Wpdb_Account_Store   $accounts  Accounts.
+	 * @param Feed_Document        $document  Document format.
+	 * @param callable             $log_error Plugin error logger.
+	 * @param Feed_References|null $exposure Tracking for an opted-in document.
 	 */
-	public function __construct( string $plugin_id, Feed_Storage $storage, Wpdb_Account_Store $accounts, Feed_Document $document, callable $log_error ) {
+	public function __construct( string $plugin_id, Feed_Storage $storage, Wpdb_Account_Store $accounts, Feed_Document $document, callable $log_error, ?Feed_References $exposure = null ) {
 		$this->namespace = $plugin_id . '/v1';
 		$this->storage   = $storage;
 		$this->assets    = $document instanceof Feed_Item_Assets;
+		$this->exposure  = $exposure;
 		$this->accounts  = $accounts;
 		$this->log_error = $log_error;
 		$media_type      = $document->feed_content_type();
@@ -141,6 +148,7 @@ final class Feed_Address {
 		$asset = (string) ( $request->get_url_params()['asset'] ?? '' );
 		$token = (string) $request['token'];
 		$files = null;
+		$pointer = [];
 		$this->close_stream();
 		try {
 			if ( '' !== $asset ) {
@@ -157,11 +165,13 @@ final class Feed_Address {
 				if ( null === $files ) {
 					return $response;
 				}
-				$this->reader = $this->assets ? $files->pin_reader() : null;
-				if ( $this->assets && null === $this->reader ) {
+				$pin = $this->assets || null !== $this->exposure;
+				$this->reader = $pin ? $files->pin_reader() : null;
+				if ( $pin && null === $this->reader ) {
 					return $response;
 				}
-				$path = $files->published_path();
+				$pointer = $files->publication();
+				$path = $files->published_path( $pointer );
 			}
 
 			// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen, WordPress.PHP.NoSilencedErrors.Discouraged -- A valid address can lack a file.
@@ -172,6 +182,10 @@ final class Feed_Address {
 				$response->set_status( 200 );
 				$response->header( 'Content-Type', '' !== $type ? $type : 'application/octet-stream' );
 				$response->header( 'Content-Length', (string) $stat['size'] );
+				if ( null !== $this->exposure && ! empty( $pointer['exposure'] ) && isset( $pointer['generation'] )
+					&& ( $pointer['bytes'] ?? null ) === $stat['size'] ) {
+					$this->opened_xml = [ $account_id, $pointer['generation'], $stat['size'] ];
+				}
 			} else {
 				$this->close_stream();
 			}
@@ -210,6 +224,19 @@ final class Feed_Address {
 			if ( ! $served && 200 === $status && 'HEAD' !== $request->get_method() && is_resource( $this->stream ) ) {
 				$sent  = fpassthru( $this->stream );
 				$bytes = false === $sent ? 0 : $sent;
+				if ( null !== $this->exposure && null !== $this->opened_xml && $bytes === $this->opened_xml[2]
+					&& 'GET' === $request->get_method() && 'GET' === ( $_SERVER['REQUEST_METHOD'] ?? 'GET' )
+					&& ( $response->get_headers()['Content-Length'] ?? null ) === (string) $bytes ) {
+					// Give the SAPI a chance to report a disconnect before recording completion.
+					flush();
+					if ( CONNECTION_NORMAL === connection_status() && 200 === ( http_response_code() ?: 200 ) ) {
+						try {
+							$this->exposure->complete_get( $this->opened_xml[0], $this->opened_xml[1], time() );
+						} catch ( \Throwable $error ) {
+							( $this->log_error )( $error->getMessage() );
+						}
+					}
+				}
 				return true;
 			}
 
@@ -231,6 +258,7 @@ final class Feed_Address {
 		}
 		$this->stream = null;
 		$this->reader = null;
+		$this->opened_xml = null;
 	}
 
 	/**

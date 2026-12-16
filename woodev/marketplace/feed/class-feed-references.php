@@ -165,6 +165,107 @@ final class Feed_References {
 	}
 
 	/**
+	 * Discards membership written after the last durable XML checkpoint.
+	 *
+	 * @internal
+	 * @since 2.1.60
+	 * @param int    $account_id Account id.
+	 * @param string $generation Draft generation.
+	 * @param int    $cursor     Last checkpointed item id.
+	 * @return void
+	 */
+	public function rewind_offers( int $account_id, string $generation, int $cursor ): void {
+		$this->query(
+			$this->db->prepare(
+				"DELETE FROM %i WHERE account_id = %d AND kind = 'offer' AND owner = %s AND ref > %s",
+				$this->table,
+				$account_id,
+				$generation,
+				sprintf( '%020d', $cursor )
+			)
+		);
+	}
+
+	/**
+	 * Records the versions actually appended in one bounded page.
+	 *
+	 * @internal
+	 * @since 2.1.60
+	 * @param int               $account_id Account id.
+	 * @param string            $generation Draft generation.
+	 * @param array<int,string> $versions   Row id to stored offer version.
+	 * @return void
+	 */
+	public function include_offers( int $account_id, string $generation, array $versions ): void {
+		if ( [] === $versions ) {
+			return;
+		}
+
+		$tuples = implode( ', ', array_fill( 0, count( $versions ), "(%d, 'offer', %s, %s, %s)" ) );
+		$args = [ $this->table ];
+		foreach ( $versions as $id => $version ) {
+			array_push( $args, $account_id, $generation, sprintf( '%020d', $id ), $version );
+		}
+
+		$this->query( $this->db->prepare( "INSERT INTO %i (account_id, kind, owner, ref, stamp) VALUES {$tuples}", $args ) );
+	}
+
+	/**
+	 * Records the completed generation and atomically stamps its still-current offer versions.
+	 *
+	 * @internal
+	 * @since 2.1.60
+	 * @param int    $account_id Account id bound to the open file.
+	 * @param string $generation Generation bound to the open file.
+	 * @param int    $served_at  Server completion time in Unix seconds.
+	 * @return void
+	 */
+	public function complete_get( int $account_id, string $generation, int $served_at ): void {
+		$this->query(
+			$this->db->prepare(
+				"UPDATE %i AS completed
+				STRAIGHT_JOIN %i AS membership ON membership.account_id = completed.account_id AND membership.kind = 'offer' AND membership.owner = completed.ref
+				LEFT JOIN %i AS item ON item.id = CAST(membership.ref AS UNSIGNED) AND item.account_id = membership.account_id AND item.offer_version = membership.stamp
+				SET completed.stamp = %d, item.first_served_at = IF(item.first_served_at = 0, %d, LEAST(item.first_served_at, %d))
+				WHERE completed.account_id = %d AND completed.kind = 'served' AND completed.owner = '' AND completed.ref = %s
+				AND (completed.stamp = 0 OR completed.stamp > %d)",
+				$this->table,
+				$this->table,
+				$this->items,
+				$served_at,
+				$served_at,
+				$served_at,
+				$account_id,
+				$generation,
+				$served_at
+			)
+		);
+	}
+
+	/**
+	 * Reads the current stored offer's first confirmed XML GET.
+	 *
+	 * @internal
+	 * @since 2.1.60
+	 * @param int    $account_id Account id.
+	 * @param string $article    Exact offer id in the feed.
+	 * @return int|null UTC Unix seconds, or null until confirmed.
+	 */
+	public function first_served_at( int $account_id, string $article ): ?int {
+		$value = $this->column(
+			$this->db->prepare(
+				"SELECT first_served_at FROM %i WHERE account_id = %d AND article_hash = %s AND BINARY article = BINARY %s AND item <> ''",
+				$this->items,
+				$account_id,
+				hash( 'sha256', $article ),
+				$article
+			)
+		);
+
+		return ! empty( $value[0] ) ? (int) $value[0] : null;
+	}
+
+	/**
 	 * Reserves a file before exposing it, or sets a generation's earliest collection time.
 	 *
 	 * @since 2.1.59
@@ -213,6 +314,11 @@ final class Feed_References {
 	 */
 	public function forget( int $account_id, string $kind, string $ref ): void {
 		if ( 'generation' === $kind ) {
+			$deleted = $this->query( $this->db->prepare( "DELETE FROM %i WHERE account_id = %d AND kind = 'offer' AND owner = %s LIMIT 1000", $this->table, $account_id, $ref ) );
+			if ( 1000 === $deleted ) {
+				return;
+			}
+			$this->query( $this->db->prepare( "DELETE FROM %i WHERE account_id = %d AND kind = 'served' AND owner = '' AND ref = %s", $this->table, $account_id, $ref ) );
 			$this->query( $this->db->prepare( "DELETE FROM %i WHERE account_id = %d AND kind = 'build' AND owner = %s", $this->table, $account_id, $ref ) );
 		}
 
@@ -271,7 +377,7 @@ final class Feed_References {
 	private function query( string $sql ): int {
 		$result = $this->db->query( $sql );
 		if ( false === $result ) {
-			throw new Persistence_Exception( 'Could not write the catalogue asset references.' );
+			throw new Persistence_Exception( 'Could not write the catalogue references.' );
 		}
 		return (int) $result;
 	}
@@ -280,7 +386,7 @@ final class Feed_References {
 	private function column( string $sql ): array {
 		$result = $this->db->get_col( $sql );
 		if ( '' !== $this->db->last_error ) {
-			throw new Persistence_Exception( 'Could not read the catalogue asset references.' );
+			throw new Persistence_Exception( 'Could not read the catalogue references.' );
 		}
 		return $result;
 	}

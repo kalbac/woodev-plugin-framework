@@ -57,6 +57,8 @@ final class Feed_Publication {
 
 	private ?Feed_References $refs;
 
+	private ?Feed_References $exposure;
+
 	private ?Feed_Item_Assets $asset_document;
 
 	private Feed_Document $document;
@@ -76,7 +78,7 @@ final class Feed_Publication {
 	 * @param Wpdb_Link_Store      $links      Offer links.
 	 * @param Feed_Lifecycle       $lifecycle  Shop eligibility.
 	 * @param callable             $log_error Plugin error logger.
-	 * @param Feed_References|null $refs   Optional asset index.
+	 * @param Feed_References|null $refs      Optional generation references.
 	 */
 	public function __construct( string $adapter_id, Job_Names $names, Wpdb_Account_Store $accounts, Job_Gate $gate, Feed_Item_Store $items, Feed_Storage $storage, Feed_Document $document, Wpdb_Link_Store $links, Feed_Lifecycle $lifecycle, callable $log_error, ?Feed_References $refs = null ) {
 		$this->adapter_id = $adapter_id;
@@ -84,13 +86,14 @@ final class Feed_Publication {
 		$this->accounts   = $accounts;
 		$this->gate       = $gate;
 		$this->items      = $items;
-		$this->refs       = $refs;
+		$this->refs       = $document instanceof Feed_Item_Assets ? $refs : null;
+		$this->exposure   = $document instanceof Tracks_Feed_Exposure ? $refs : null;
 		$this->asset_document = $document instanceof Feed_Item_Assets ? $document : null;
 		$this->document = $document;
 		$this->builder    = new Feed_Builder( $items, $document, $refs );
 		$this->lifecycle  = $lifecycle;
 		$this->jobs       = new Feed_Jobs( $names );
-		$this->address    = new Feed_Address( $names->group(), $storage, $accounts, $document, $log_error );
+		$this->address    = new Feed_Address( $names->group(), $storage, $accounts, $document, $log_error, $this->exposure );
 		$this->log_error  = $log_error;
 		$this->links      = $links;
 		$this->change_hook = $names->hook( 'feed_changed' );
@@ -482,10 +485,25 @@ final class Feed_Publication {
 
 		try {
 			$old_item = json_decode( $before, true, 512, JSON_THROW_ON_ERROR );
-			return ! is_array( $old_item ) || $rendered !== $this->document->feed_item( $old_item, $price );
+			return null !== $this->exposure || ! is_array( $old_item ) || $rendered !== $this->document->feed_item( $old_item, $price );
 		} catch ( \Throwable $error ) {
 			return true;
 		}
+	}
+
+	/**
+	 * Reads the current version's first complete XML GET.
+	 *
+	 * @internal
+	 * @since 2.1.60
+	 * @param int    $account_id Account id.
+	 * @param string $article    Exact offer id.
+	 * @return int|null UTC Unix seconds, or null until confirmed.
+	 */
+	public function first_served_at( int $account_id, string $article ): ?int {
+		return null === $this->exposure || null === $this->storage->token( $account_id )
+			? null
+			: $this->exposure->first_served_at( $account_id, $article );
 	}
 
 	/**

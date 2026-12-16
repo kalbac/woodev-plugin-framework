@@ -52,6 +52,8 @@ use Woodev\Framework\Marketplace\Feed\Feed_Address;
 use Woodev\Framework\Marketplace\Feed\Feed_Builder;
 use Woodev\Framework\Marketplace\Feed\Feed_Document;
 use Woodev\Framework\Marketplace\Feed\Feed_Item_Assets;
+use Woodev\Framework\Marketplace\Feed\Feed_References;
+use Woodev\Framework\Marketplace\Feed\Tracks_Feed_Exposure;
 use Woodev\Framework\Marketplace\Feed\Feed_Export_Gateway;
 use Woodev\Framework\Marketplace\Feed\Feed_Files;
 use Woodev\Framework\Marketplace\Feed\Feed_Storage;
@@ -92,6 +94,9 @@ use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace\Fake_Export_Facts;
 use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace\Fake_Article_Policy;
 use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace_Adapter;
 
+// Feed_Address resolves this test-only SAPI double from the production namespace.
+require_once __DIR__ . '/Feed_Connection_Fixture.php';
+
 class FeedPublicationTest extends TestCase {
 
 	private string $directory;
@@ -108,6 +113,11 @@ class FeedPublicationTest extends TestCase {
 
 		$this->directory = sys_get_temp_dir() . '/framework-af1-test-' . bin2hex( random_bytes( 8 ) );
 		$this->adapter   = 0 === strpos( $this->getName( false ), 'test_assets_' ) ? new Fake_Asset_Adapter() : new Fake_File_Adapter();
+		if ( 'test_exposure_ignores_asset_gets_and_is_erased_with_the_account' === $this->getName( false ) ) {
+			$this->adapter = new Fake_Exposure_Asset_Adapter();
+		} elseif ( 0 === strpos( $this->getName( false ), 'test_exposure_' ) ) {
+			$this->adapter = new Fake_Exposure_Adapter();
+		}
 		$facts = $this->getProvidedData()[0] ?? null;
 		if ( $facts instanceof Initial_Article_Fixture ) {
 			$this->adapter = new Fake_File_Adapter(
@@ -200,6 +210,256 @@ class FeedPublicationTest extends TestCase {
 		}
 	}
 
+	public function test_exposure_requires_a_complete_get_of_the_open_xml(): void {
+		$account = $this->account( 'exposure' );
+		$other   = $this->account( 'other' );
+		$gateway = $this->adapter->export_gateway();
+
+		$this->submit( $account, 1, 2 );
+		$this->submit( $other, 1, 1 );
+		$this->assertSame( 404, $this->fetch( $account )[0]->get_status() );
+		$this->build( $account );
+		$this->build( $other );
+		$this->assertSame( 200, $this->fetch( $account, 'HEAD' )[0]->get_status() );
+		$this->assertSame( 404, $this->fetch( $account, 'GET', str_repeat( '0', 64 ) )[0]->get_status() );
+
+		[ $request, $response ] = $this->open_download( $account );
+		$this->assertSame( '', $this->serve_download( $request, $response, true ) );
+		$this->assertSame( '', $this->serve_download( $request, $response ) );
+
+		[ $request, $response ] = $this->open_download( $account );
+		$path = $this->files( $account )->published_path();
+		$xml  = file_get_contents( $path );
+		file_put_contents( $path, '<short' );
+		$this->assertSame( '<short', $this->serve_download( $request, $response ) );
+		file_put_contents( $path, $xml );
+		$this->assertNull( $gateway->feed_first_served_at( $account->id(), 'offer-1' ) );
+		$this->assertNull( $gateway->feed_first_served_at( $account->id(), 'offer-2' ) );
+
+		// Abort reporting is a SAPI input. This fixture forces the known-abort result
+		// after a complete write to prove the byte count cannot override it.
+		Feed_Connection_Fixture::$status = CONNECTION_ABORTED;
+		try {
+			$this->assertSame( $xml, $this->fetch( $account )[1] );
+		} finally {
+			Feed_Connection_Fixture::$status = null;
+		}
+		$this->assertNull( $gateway->feed_first_served_at( $account->id(), 'offer-1' ) );
+
+		$started = time();
+		$this->assertSame( $xml, $this->fetch( $account )[1] );
+		$first = $gateway->feed_first_served_at( $account->id(), 'offer-1' );
+		$this->assertIsInt( $first );
+		$this->assertGreaterThanOrEqual( $started, $first );
+		$this->assertLessThanOrEqual( time(), $first );
+		$this->assertSame( $first, $gateway->feed_first_served_at( $account->id(), 'offer-2' ) );
+		$this->assertNull( $gateway->feed_first_served_at( $other->id(), 'offer-1' ) );
+		$this->assertNull( $gateway->feed_first_served_at( $account->id(), 'OFFER-1' ) );
+
+		sleep( 1 ); // An overwrite on a later GET must be observable in Unix seconds.
+		$this->submit( $account, 1, 2 );
+		$this->build( $account );
+		$this->fetch( $account );
+		$this->assertSame( $first, $gateway->feed_first_served_at( $account->id(), 'offer-1' ) );
+		$this->assertSame( [], $this->flow_errors );
+	}
+
+	public function test_exposure_fences_aba_and_attributes_the_other_versions_in_last_good_xml(): void {
+		global $wpdb;
+
+		$account = $this->account( 'aba' );
+		$gateway = $this->adapter->export_gateway();
+		$this->submit( $account, 1, 2, 'A' );
+		$this->build( $account );
+		$files = $this->files( $account );
+		$old = $files->publication()['generation'];
+		[ $request, $response ] = $this->open_download( $account );
+
+		$refs_table = $this->schema->table_name( 'feed_refs', $wpdb->prefix );
+		$refs = new Feed_References( $wpdb, $refs_table, $this->schema->table_name( 'feed_items', $wpdb->prefix ) );
+		$address = new Feed_Address( 'woodev-feed-test', $this->storage(), $this->accounts, $this->adapter, static function ( string $message ): void {
+			throw new \RuntimeException( $message );
+		}, $refs );
+		$second = clone $request;
+		$second_response = $address->download( $second );
+		$this->assertSame( 200, $second_response->get_status() );
+
+		$this->submit( $account, 1, 1, 'B' );
+		$this->submit( $account, 1, 1, 'A' );
+		$this->assertNull( $gateway->feed_first_served_at( $account->id(), 'offer-1' ) );
+
+		$barrier = fopen( $files->path( 'readers.lock' ), 'c' );
+		try {
+			$this->assertFalse( flock( $barrier, LOCK_EX | LOCK_NB ), 'Publication waits for the open readers.' );
+			$xml = $this->serve_download( $request, $response );
+			$this->assertStringContainsString( '>A</item>', $xml );
+			$first = $gateway->feed_first_served_at( $account->id(), 'offer-2' );
+			$this->assertIsInt( $first );
+			$this->assertNull( $gateway->feed_first_served_at( $account->id(), 'offer-1' ) );
+			ob_start();
+			try {
+				$address->serve( false, $second_response, $second, $this->server );
+				$this->assertSame( $xml, ob_get_contents() );
+			} finally {
+				ob_end_clean();
+			}
+			$this->assertTrue( flock( $barrier, LOCK_EX | LOCK_NB ) );
+			$this->assertSame( $first, $gateway->feed_first_served_at( $account->id(), 'offer-2' ) );
+		} finally {
+			fclose( $barrier );
+		}
+
+		$this->adapter->limit = 1;
+		$this->assertSame( 'failed', $this->build( $account ) );
+		$this->assertSame( $old, $files->publication()['generation'] );
+		$this->assertSame( $xml, $this->fetch( $account )[1] );
+		$this->assertNull( $gateway->feed_first_served_at( $account->id(), 'offer-1' ) );
+
+		$this->adapter->limit = 50_000;
+		do_action( 'woodev_feed_test_feed_daily' );
+		$this->assertSame( 'complete', $this->build( $account ) );
+		$this->assertNotSame( $old, $files->publication()['generation'] );
+		$this->assertSame( $xml, $this->fetch( $account )[1], 'A-to-B-to-A has the same XML bytes.' );
+		$this->assertIsInt( $gateway->feed_first_served_at( $account->id(), 'offer-1' ) );
+		$this->assertSame( $first, $gateway->feed_first_served_at( $account->id(), 'offer-2' ) );
+		$this->assertSame( [], $this->flow_errors );
+	}
+
+	public function test_exposure_resumes_xml_and_membership_from_the_same_checkpoint(): void {
+		global $wpdb;
+
+		$account = $this->account( 'checkpoint' );
+		$gateway = $this->adapter->export_gateway();
+		$this->submit( $account, 1, 2, 'A' );
+		$this->build( $account );
+		$files = $this->files( $account );
+		$old = $files->publication()['generation'];
+		$this->submit( $account, 1, 1, 'B' );
+		$this->adapter->pause_next_fragment = true;
+		$this->assertSame( 'complete', $this->build( $account ) );
+		$state = $files->read( 'build.json' );
+		$this->assertSame( 1, $state['count'] );
+		$this->assertSame( $old, $files->publication()['generation'] );
+
+		// The draft membership can reach the database before the next checkpoint reaches disk.
+		$table = $this->schema->table_name( 'feed_items', $wpdb->prefix );
+		$refs_table = $this->schema->table_name( 'feed_refs', $wpdb->prefix );
+		$row = $wpdb->get_row( $wpdb->prepare( 'SELECT id, offer_version FROM %i WHERE account_id = %d AND article = %s', $table, $account->id(), 'offer-2' ), ARRAY_A );
+		$refs = new Feed_References( $wpdb, $refs_table, $table );
+		$refs->include_offers( $account->id(), $state['generation'], [ (int) $row['id'] => $row['offer_version'] ] );
+		file_put_contents( $files->path( 'building' ), '<torn', FILE_APPEND );
+
+		$this->assertStringNotContainsString( '>B</item>', $this->fetch( $account )[1] );
+		$this->assertNull( $gateway->feed_first_served_at( $account->id(), 'offer-1' ) );
+		$first = $gateway->feed_first_served_at( $account->id(), 'offer-2' );
+		$this->assertIsInt( $first );
+
+		$this->assertSame( 'complete', $this->build( $account ) );
+		$this->assertSame( $state['generation'], $files->publication()['generation'] );
+		$xml = $this->fetch( $account )[1];
+		$this->assertStringContainsString( '>B</item>', $xml );
+		$this->assertStringNotContainsString( '<torn', $xml );
+		$this->assertIsInt( $gateway->feed_first_served_at( $account->id(), 'offer-1' ) );
+		$this->assertSame( $first, $gateway->feed_first_served_at( $account->id(), 'offer-2' ) );
+
+		$wpdb->update( $refs_table, [ 'stamp' => 0 ], [ 'account_id' => $account->id(), 'kind' => 'generation', 'ref' => $old ] );
+		do_action( 'woodev_feed_test_feed_daily' );
+		$this->assertSame( 'complete', $this->build( $account ) );
+		$this->assertFileDoesNotExist( $files->path( 'xml-' . $old ) );
+		$this->assertSame( '0', $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM %i WHERE account_id = %d AND (owner = %s OR ref = %s)", $refs_table, $account->id(), $old, $old ) ) );
+		$this->assertSame( $first, $gateway->feed_first_served_at( $account->id(), 'offer-2' ) );
+		$this->assertSame( [], $this->flow_errors );
+	}
+
+	public function test_exposure_requires_a_new_build_for_legacy_xml_and_tracks_a_price_only_edit(): void {
+		$account = $this->account( 'legacy' );
+		$product = new \WC_Product_Simple();
+		$link_id = $this->manage( $account, $product, 'price-only' );
+		$gateway = $this->adapter->export_gateway();
+
+		$files = $this->files( $account );
+		$legacy = file_get_contents( $files->published_path() );
+		file_put_contents( $files->path( 'published' ), $legacy );
+		$files->write( 'published.json', [] );
+		do_action( 'woodev_feed_test_feed_daily' );
+		$this->assertSame( $legacy, $this->fetch( $account )[1] );
+		$this->assertNull( $gateway->feed_first_served_at( $account->id(), 'price-only' ) );
+		$this->assertSame( 'complete', $this->build( $account ) );
+		$this->assertSame( $legacy, $this->fetch( $account )[1] );
+		$this->assertIsInt( $gateway->feed_first_served_at( $account->id(), 'price-only' ) );
+		$before = $this->stored_item( $account, $link_id );
+
+		$product->set_regular_price( '42.75' );
+		$product->set_price( '42.75' );
+		$product->save();
+		$this->refresh( $account );
+		$this->assertSame( array_replace( $before, [ 'price' => '42.75' ] ), $this->stored_item( $account, $link_id ) );
+		$this->assertNull( $gateway->feed_first_served_at( $account->id(), 'price-only' ) );
+		$this->assertSame( $legacy, $this->fetch( $account )[1] );
+		$this->assertNull( $gateway->feed_first_served_at( $account->id(), 'price-only' ) );
+
+		$this->assertSame( 'complete', $this->build( $account ) );
+		$this->assertStringContainsString( 'price="42.75"', $this->fetch( $account )[1] );
+		$this->assertIsInt( $gateway->feed_first_served_at( $account->id(), 'price-only' ) );
+
+		wp_trash_post( $product->get_id() );
+		$this->assertNull( $gateway->feed_first_served_at( $account->id(), 'price-only' ) );
+		$this->assertSame( 'complete', $this->build( $account ) );
+		$this->assertStringContainsString( '<closed>', $this->fetch( $account )[1] );
+		$this->assertIsInt( $gateway->feed_first_served_at( $account->id(), 'price-only' ) );
+		wp_untrash_post( $product->get_id() );
+		$this->assertNull( $gateway->feed_first_served_at( $account->id(), 'price-only' ) );
+	}
+
+	public function test_exposure_ignores_asset_gets_and_is_erased_with_the_account(): void {
+		global $wpdb;
+
+		$account = $this->account( 'erase' );
+		$other   = $this->account( 'keep' );
+		$gateway = $this->adapter->export_gateway();
+		foreach ( [ $account, $other ] as $seller ) {
+			$product = new \WC_Product_Simple();
+			$product->set_gallery_image_ids( [ $this->attachment( 'exposure' ) ] );
+			$article = 'photo-' . $seller->id();
+			$link_id = $this->manage( $seller, $product, $article );
+			$this->refresh( $seller );
+			$photo   = json_decode( $this->stored_item( $seller, $link_id )['item'], true )['urls'][0];
+			$this->assertSame( 200, $this->request( $photo )[0]->get_status() );
+			$this->assertNull( $gateway->feed_first_served_at( $seller->id(), $article ) );
+			$this->assertSame( 200, $this->fetch( $seller )[0]->get_status() );
+			$this->assertIsInt( $gateway->feed_first_served_at( $seller->id(), $article ) );
+		}
+
+		$url = $this->url( $account );
+		$first = $gateway->feed_first_served_at( $other->id(), 'photo-' . $other->id() );
+		$plugin = $this->createMock( Marketplace_Plugin::class );
+		$plugin->method( 'get_id' )->willReturn( 'feed-test' );
+		$plugin->method( 'get_marketplace_adapter' )->willReturn( $this->adapter );
+		$this->accounts->set_enabled( $account->id(), false );
+		Deletion_Module::build( $plugin, $this->accounts, $wpdb )['job']->run( $account->id() );
+
+		$this->assertNull( $gateway->feed_first_served_at( $account->id(), 'photo-' . $account->id() ) );
+		$this->assertSame( 404, $this->request( $url )[0]->get_status() );
+		$this->assertSame( $first, $gateway->feed_first_served_at( $other->id(), 'photo-' . $other->id() ) );
+		$table = $this->schema->table_name( 'feed_refs', $wpdb->prefix );
+		$this->assertSame( [ $other->id() ], array_map( 'intval', $wpdb->get_col( "SELECT DISTINCT account_id FROM {$table} WHERE kind IN ('offer', 'served')" ) ) );
+	}
+
+	private function open_download( Account $account ): array {
+		$request = new \WP_REST_Request( 'GET', substr( $this->url( $account ), strlen( rest_url() ) - 1 ) );
+		return [ $request, $this->server->dispatch( $request ) ];
+	}
+
+	private function serve_download( \WP_REST_Request $request, \WP_REST_Response $response, bool $served = false ): string {
+		ob_start();
+		try {
+			apply_filters( 'rest_pre_serve_request', $served, $response, $request, $this->server );
+			return ob_get_contents();
+		} finally {
+			ob_end_clean();
+		}
+	}
+
 	public function test_opted_in_export_publishes_to_anonymous_account_address(): void {
 		global $wpdb;
 
@@ -237,6 +497,8 @@ class FeedPublicationTest extends TestCase {
 		$this->assertSame( 200, $response->get_status() );
 		$this->assertSame( 'application/xml', $response->get_headers()['Content-Type'] );
 		$this->assertSame( '<catalogue><item price="17.25">test</item></catalogue>', $body );
+		$this->assertNull( $this->adapter->export_gateway()->feed_first_served_at( $account->id(), 'offer-1' ) );
+		$this->assertSame( [], $this->files( $account )->publication(), 'The adapter did not opt into exposure.' );
 
 		[ $head, $head_body ] = $this->fetch( $account, 'HEAD' );
 		$this->assertSame( (string) strlen( $body ), $head->get_headers()['Content-Length'] );
@@ -2907,7 +3169,7 @@ class Fake_File_Gateway extends Feed_Export_Gateway {
 	}
 }
 
-final class Fake_Asset_Adapter extends Fake_File_Adapter implements Feed_Item_Assets {
+class Fake_Asset_Adapter extends Fake_File_Adapter implements Feed_Item_Assets {
 	public bool $pause_next_fragment = false;
 
 	public function __construct() {
@@ -2934,6 +3196,20 @@ final class Fake_Asset_Adapter extends Fake_File_Adapter implements Feed_Item_As
 		return implode( '', array_map( static fn( string $url ): string => '<Image>' . htmlspecialchars( $url, ENT_XML1 ) . '</Image>', $item['urls'] ) );
 	}
 }
+
+final class Fake_Exposure_Adapter extends Fake_File_Adapter implements Tracks_Feed_Exposure {
+	public bool $pause_next_fragment = false;
+
+	public function feed_item( array $item, string $price ): string {
+		if ( $this->pause_next_fragment ) {
+			$this->pause_next_fragment = false;
+			usleep( 4_050_000 );
+		}
+		return parent::feed_item( $item, $price );
+	}
+}
+
+final class Fake_Exposure_Asset_Adapter extends Fake_Asset_Adapter implements Tracks_Feed_Exposure {}
 
 final class Fake_Asset_Gateway extends Fake_File_Gateway {
 	public array $products_built = [];
