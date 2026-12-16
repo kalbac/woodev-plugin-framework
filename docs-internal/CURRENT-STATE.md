@@ -7,9 +7,9 @@
 > Program map → `specs/2026-06-25-shipping-module-decisions.md`.
 > This file is the shared truth of the direct and the bot mode (`wiki/bot-mode.md`).
 
-**2.1.56** is the latest published release. It shipped AP1 (#2323) and common marketplace schema revision 11.
+**2.1.56** shipped AP1 (#2323) and common marketplace schema revision 11.
 
-**2.1.57 pending publication** (Framework item 206). AP2 adds conditional catalog fields (#2329)
+**[2.1.57](../CHANGELOG.md) is published** (Framework item 206). AP2 adds conditional catalog fields (#2329)
 and account defaults and product overrides (#2330). Values resolve from product to parent to category mapping
 to account default. The release also includes opt-in catalogue file publication (#2324), offer withdrawal
 and return (#2327), and refresh of stored content and prices (#2328). The optional feed schema reaches
