@@ -1,6 +1,18 @@
 # Changelog
 
 All notable changes to Woodev Plugin Framework are documented here.
+## [2.1.62] — 2026-12-16
+### Documentation
+- **release**: Record published framework 2.1.61
+
+
+### Features
+- **marketplace**: Add opt-in local autoload page
+
+- **marketplace**: Framework 2.1.62 adds an opt-in Autoload page
+
+
+
 ## [2.1.61] — 2026-12-16
 ### Bug Fixes
 - **feed**: Hold catalogue builds after mass removal (#2352)
