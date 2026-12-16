@@ -39,6 +39,7 @@ final class Feed_Refresh {
 	private const PAGE_SIZE = 25;
 	private const WATCHDOG = 120;
 	private const QUIET_SECONDS = 5;
+	private const STORAGE_RETRY_DELAYS = [ 30, 120, 600 ];
 
 	private string $adapter_id;
 
@@ -77,7 +78,7 @@ final class Feed_Refresh {
 	 * Connects the refresh worker to the same source, validation and storage as export.
 	 *
 	 * @since 2.1.57
-	 * @since 2.1.59 Added automatic export admission.
+	 * @since 2.1.58 Added automatic export admission.
 	 * @param string                 $adapter_id  Adapter id.
 	 * @param Job_Names              $names       Plugin's job names.
 	 * @param Wpdb_Account_Store     $accounts    Accounts.
@@ -267,7 +268,7 @@ final class Feed_Refresh {
 	/**
 	 * Admits a new WooCommerce admin variation once its edit form is saved.
 	 *
-	 * @since 2.1.59
+	 * @since 2.1.58
 	 * @param int $product_id Variation id.
 	 * @return void
 	 */
@@ -286,7 +287,7 @@ final class Feed_Refresh {
 	/**
 	 * Drops automatic additions still awaiting admission when publication access is refused.
 	 *
-	 * @since 2.1.59
+	 * @since 2.1.58
 	 * @param string $table      Changed accounts table.
 	 * @param int    $account_id Account id.
 	 * @return void
@@ -593,11 +594,10 @@ final class Feed_Refresh {
 	private function step( Account $account, Feed_Files $files, callable $hold ): void {
 		$id    = $account->id();
 		$state = $files->read( self::STATE );
-		if ( [] === $state ) {
-			if ( null === $this->refs || ! $this->refs->has_dirty( $id, $this->link_table ) ) {
-				return;
-			}
-			$state = [ 'pending' => [ 'attachment' => [] ] ];
+		$due   = (int) ( $state['retry_due'] ?? 0 );
+		if ( $due > time() ) {
+			$this->jobs->queue_refresh( $id, $due );
+			return;
 		}
 
 		$this->jobs->queue_refresh( $id, time() + self::WATCHDOG, true );
@@ -629,9 +629,12 @@ final class Feed_Refresh {
 		}
 
 		if ( empty( $state['active'] ) && empty( $state['pending'] ) ) {
-			$files->write( self::STATE, [] );
-			$this->jobs->cancel_refresh_watchdog( $id );
-			return;
+			if ( null === $this->refs || ! $this->refs->has_dirty( $id, $this->link_table ) ) {
+				$files->write( self::STATE, [] );
+				$this->jobs->cancel_refresh_watchdog( $id );
+				return;
+			}
+			$state['pending'] = [ 'attachment' => [] ];
 		}
 
 		if ( empty( $state['active'] ) ) {
@@ -649,8 +652,20 @@ final class Feed_Refresh {
 		$rows = $this->items->refresh_page( $id, $this->link_table, $state['cursor'], self::PAGE_SIZE, $products, $this->refs, $attachments );
 		$deadline = microtime( true ) + 5;
 		foreach ( $rows as $row ) {
-			$this->rebuild( $account, $files, $row, $scope, $hold );
-			$state['cursor'] = (int) $row['id'];
+			$row_id = (int) $row['id'];
+			$attempt = ( $state['retry_row'] ?? 0 ) === $row_id ? (int) $state['retry_attempt'] : 0;
+			$retry = $this->rebuild( $account, $files, $row, $scope, $hold, $attempt );
+			if ( null !== $retry ) {
+				$state['retry_row'] = $row_id;
+				$state['retry_attempt'] = $attempt + 1;
+				$state['retry_due'] = time() + $retry;
+				$files->write( self::STATE, $state );
+				$this->jobs->queue_refresh( $id, $state['retry_due'] );
+				$this->jobs->cancel_refresh_watchdog( $id );
+				return;
+			}
+			unset( $state['retry_row'], $state['retry_attempt'], $state['retry_due'] );
+			$state['cursor'] = $row_id;
 			$files->write( self::STATE, $state );
 			if ( microtime( true ) >= $deadline ) {
 				$this->jobs->queue_refresh( $id, time() );
@@ -676,8 +691,10 @@ final class Feed_Refresh {
 	 * @param array{id:string,link_id:string,article:string,item:string,price:string,refresh_error:string|null,asset_revision:string,asset_dirty:string} $row Stored row.
 	 * @param array<string,array<int,true>>                                                                                                              $scope   Dirty sources.
 	 * @param callable                                                                                                                                   $hold    Export claim guard.
+	 * @param int                                                                                                                                        $attempt Failed attempts for this row.
+	 * @return int|null Retry delay, or null when the row can be checkpointed.
 	 */
-	private function rebuild( Account $account, Feed_Files $files, array $row, array $scope, callable $hold ): void {
+	private function rebuild( Account $account, Feed_Files $files, array $row, array $scope, callable $hold, int $attempt ): ?int {
 		$link_id = (int) $row['link_id'];
 		$link    = $this->links->get( $link_id );
 		if ( null === $link || ! $link->is_offer() || $link->offer_id() !== $row['article'] ) {
@@ -685,7 +702,7 @@ final class Feed_Refresh {
 			if ( null !== $this->refs && (bool) $row['asset_dirty'] ) {
 				$this->refs->acknowledge( $account->id(), $row['asset_revision'], $this->refs->observation() );
 			}
-			return;
+			return null;
 		}
 
 		$observed = null === $this->refs ? 0 : $this->refs->observation();
@@ -694,7 +711,7 @@ final class Feed_Refresh {
 			if ( null !== $this->refs && (bool) $row['asset_dirty'] ) {
 				$this->refs->acknowledge( $account->id(), $row['asset_revision'], $observed );
 			}
-			return; // A missing product is handled by the catalogue lifecycle.
+			return null; // A missing product is handled by the catalogue lifecycle.
 		}
 
 		$revision = null;
@@ -702,6 +719,7 @@ final class Feed_Refresh {
 		$item  = null;
 		$price = null;
 		$error = null;
+		$retry = null;
 		try {
 			$resolved = $this->contexts->resolve_mapping( $account, $product );
 			$mapping  = $resolved[0];
@@ -711,7 +729,7 @@ final class Feed_Refresh {
 				&& ! isset( $scope['mapping'][ (int) $mapping->id() ] )
 				&& ! isset( $scope['profile'][ (int) $mapping->profile_id() ] )
 				&& ( empty( $scope['category'] ) || [] === array_intersect( array_keys( $scope['category'] ), Category_Ancestry::for_product( $product ) ) ) ) {
-				return;
+				return null;
 			}
 
 			$context = $this->contexts->build( $account, $product, $link, $resolved );
@@ -737,6 +755,9 @@ final class Feed_Refresh {
 		} catch ( Persistence_Exception $exception ) {
 			throw $exception;
 		} catch ( \Throwable $exception ) {
+			if ( null !== $this->refs && $exception instanceof \RuntimeException ) {
+				$retry = self::STORAGE_RETRY_DELAYS[ $attempt ] ?? null;
+			}
 			$error = $exception->getMessage();
 			if ( '' === $error ) {
 				$error = get_class( $exception );
@@ -744,6 +765,10 @@ final class Feed_Refresh {
 		}
 
 		$hold();
+		if ( null !== $retry ) {
+			$this->items->refresh( $account->id(), (int) $row['id'], $link_id, $row['article'], null, null, $error );
+			return $retry;
+		}
 		$price_changed = null !== $price && $price !== $row['price'];
 		if ( ( null !== $item && $xml_changed ) || $price_changed ) {
 			$this->publication->request_build( $account->id(), $files );
@@ -754,5 +779,6 @@ final class Feed_Refresh {
 		if ( null !== $this->refs && null === $revision && (bool) $row['asset_dirty'] ) {
 			$this->refs->acknowledge( $account->id(), $row['asset_revision'], $observed );
 		}
+		return null;
 	}
 }

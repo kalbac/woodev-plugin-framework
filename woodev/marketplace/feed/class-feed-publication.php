@@ -262,7 +262,7 @@ final class Feed_Publication {
 	/**
 	 * Returns the withdrawal warning for the settings schema refreshed after a save.
 	 *
-	 * @since 2.1.59
+	 * @since 2.1.58
 	 * @param string $account_saved_hook Account's settings hook.
 	 * @param int    $account_id         Account id.
 	 * @return string
@@ -634,7 +634,11 @@ final class Feed_Publication {
 		if ( ! isset( $state['closure_marker'] ) ) {
 			// An AF1 checkpoint can still describe a partial file from before lifecycle reconciliation existed.
 			unset( $state['cursor'], $state['count'], $state['bytes'] );
-			$cursor = $this->lifecycle->prepare( $account, (int) ( $state['prepare_cursor'] ?? 0 ) );
+			$cursor = $this->lifecycle->prepare(
+				$account,
+				(int) ( $state['prepare_cursor'] ?? 0 ),
+				null === $this->refs ? null : fn() => $this->jobs->queue_refresh( $account->id(), time() )
+			);
 			if ( null !== $cursor ) {
 				$state['prepare_cursor'] = $cursor;
 				unset( $state['retry'] );

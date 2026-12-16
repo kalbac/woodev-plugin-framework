@@ -66,18 +66,22 @@ final class Feed_Storage {
 		}
 
 		$root = $this->root( $key );
-		if ( $create && ! wp_mkdir_p( $root ) ) {
+		$recorded = $create ? $this->stored_root() : null;
+		// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- A recorded location may be outside the current host's open_basedir.
+		if ( $create && ( ( null !== $recorded && ! @is_dir( $root ) ) || ! wp_mkdir_p( $root ) ) ) {
 			throw new \RuntimeException( 'Cannot initialize the private catalogue directory.' );
 		}
 
 		if ( $remember_root ) {
-			$this->remember_root( $root );
+			$this->remember_root( $root, $key );
 		}
 
 		return new Feed_Files(
 			$root,
 			self::account_path( $root, $key, $account_id ),
-			fn(): bool => $token === $this->token( $account_id ) && $key === $this->key( $this->options . 'feed_storage_key', false )
+			fn(): bool => $token === $this->token( $account_id )
+				&& $key === $this->key( $this->options . 'feed_storage_key', false )
+				&& $root === ( $this->stored_root() ?? $root )
 		);
 	}
 
@@ -107,6 +111,18 @@ final class Feed_Storage {
 	}
 
 	/**
+	 * Stops new XML downloads before erasure starts, preserving the token for existing readers' assets.
+	 *
+	 * @internal
+	 * @since 2.1.59
+	 * @param int $account_id Account id.
+	 * @return void
+	 */
+	public function revoke_account( int $account_id ): void {
+		$this->key( $this->options . 'feed_retired_' . $account_id, true );
+	}
+
+	/**
 	 * Removes one account's files and token under the exclusive storage lock.
 	 *
 	 * @since 2.1.56
@@ -120,13 +136,13 @@ final class Feed_Storage {
 			return;
 		}
 
-		$root = $this->root( $key );
+		$root = $this->root_for_erase( $key );
 		Feed_Files::locked(
 			$root,
 			'storage.lock',
 			LOCK_EX,
 			function () use ( $root, $key, $account_id ): void {
-				$this->key( $this->options . 'feed_retired_' . $account_id, true );
+				$this->revoke_account( $account_id );
 				self::remove_retired_directory( self::account_path( $root, $key, $account_id ) );
 				delete_option( $this->token_option( $account_id ) );
 				if ( null !== $this->key( $this->token_option( $account_id ), false ) ) {
@@ -149,16 +165,16 @@ final class Feed_Storage {
 			return;
 		}
 
-		$root = $this->root( $key );
+		$root = $this->root_for_erase( $key );
 		if ( is_dir( $root ) ) {
 			Feed_Files::locked(
 				$root,
 				'storage.lock',
 				LOCK_EX,
-				function () use ( $root ): void {
+				function () use ( $root, $key ): void {
 					$this->key( $this->options . 'feed_retired', true );
 					foreach ( new \FilesystemIterator( $root ) as $entry ) {
-						if ( ! in_array( $entry->getFilename(), [ 'storage.lock', '.htaccess', 'index.html' ], true ) ) {
+						if ( ! in_array( $entry->getFilename(), [ 'storage.lock', '.htaccess', 'index.html', self::scope_filename( $key ) ], true ) ) {
 							self::remove_retired_directory( $entry->getPathname() );
 						}
 					}
@@ -218,7 +234,13 @@ final class Feed_Storage {
 	}
 
 	/** Records the first directory before an opted-in account can publish to it. */
-	private function remember_root( string $root ): void {
+	private function remember_root( string $root, string $key ): void {
+		$marker = $root . '/' . self::scope_filename( $key );
+		// phpcs:ignore WordPress.WP.AlternativeFunctions, WordPress.PHP.NoSilencedErrors.Discouraged -- Mark the exact namespace so an unrelated directory cannot be adopted.
+		if ( is_link( $root ) || is_link( $marker ) || ( ! is_file( $marker ) && ! @touch( $marker ) ) ) {
+			throw new \RuntimeException( 'Cannot mark the catalogue asset directory.' );
+		}
+
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.NotPrepared -- An existing location must never be replaced by a racing writer.
 		$result = $this->db->query( $this->db->prepare( "INSERT IGNORE INTO %i (option_name, option_value, autoload) VALUES (%s, %s, 'no')", $this->db->options, $this->options . 'feed_asset_root', $root ) );
 		if ( false === $result || $root !== $this->stored_root() ) {
@@ -244,9 +266,14 @@ final class Feed_Storage {
 	private function root( string $key ): string {
 		$directory = '/woodev-feed-' . hash( 'sha256', $key );
 		$saved     = $this->stored_root();
-		if ( null !== $saved ) {
-			if ( substr( $saved, -strlen( $directory ) ) !== $directory ) {
-				throw new \RuntimeException( 'Invalid recorded catalogue asset directory.' );
+		if ( null !== $saved && substr( $saved, -strlen( $directory ) ) !== $directory ) {
+			throw new \RuntimeException( 'Invalid recorded catalogue asset directory.' );
+		}
+
+		// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- The previous host's path may lie outside open_basedir.
+		if ( null !== $saved && @is_dir( $saved ) ) {
+			if ( ! self::has_scope( $saved, $key ) ) {
+				throw new \RuntimeException( 'Cannot verify ownership of the recorded catalogue asset directory.' );
 			}
 			return $saved;
 		}
@@ -254,10 +281,48 @@ final class Feed_Storage {
 		$uploads = wp_upload_dir( null, false );
 		$base    = (string) apply_filters( 'woodev_marketplace_feed_directory', $uploads['basedir'] );
 		if ( '' === $base ) {
+			if ( null !== $saved ) {
+				return $saved;
+			}
 			throw new \RuntimeException( 'The catalogue storage directory is unavailable.' );
 		}
 
-		return rtrim( $base, '/\\' ) . $directory;
+		$candidate = rtrim( $base, '/\\' ) . $directory;
+		if ( null === $saved ) {
+			return $candidate;
+		}
+
+		// A generic storage lock alone cannot establish that the copied namespace belongs to this plugin.
+		if ( $candidate === $saved || ! self::has_scope( $candidate, $key )
+			|| is_link( $candidate . '/storage.lock' ) || ! is_file( $candidate . '/storage.lock' ) ) {
+			return $saved;
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.NotPrepared -- Replace only the exact old location read above.
+		$result = $this->db->query( $this->db->prepare( 'UPDATE %i SET option_value = %s WHERE option_name = %s AND BINARY option_value = %s', $this->db->options, $candidate, $this->options . 'feed_asset_root', $saved ) );
+		if ( false === $result || $candidate !== $this->stored_root() ) {
+			throw new \RuntimeException( 'Cannot record the relocated catalogue asset directory.' );
+		}
+		return $candidate;
+	}
+
+	/** Keep the erase retryable when the recorded namespace cannot be located. */
+	private function root_for_erase( string $key ): string {
+		$root = $this->root( $key );
+		// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- A previous host's path can be outside open_basedir.
+		if ( null !== $this->stored_root() && ! @is_dir( $root ) ) {
+			throw new \RuntimeException( 'Cannot locate the recorded catalogue asset directory for erasure.' );
+		}
+		return $root;
+	}
+
+	private static function has_scope( string $root, string $key ): bool {
+		$marker = $root . '/' . self::scope_filename( $key );
+		return ! is_link( $root ) && ! is_link( $marker ) && is_file( $marker );
+	}
+
+	private static function scope_filename( string $key ): string {
+		return 'scope-' . hash_hmac( 'sha256', 'feed-root', $key );
 	}
 
 	/**

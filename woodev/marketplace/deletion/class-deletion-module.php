@@ -142,6 +142,12 @@ final class Deletion_Module {
 		if ( $adapter instanceof Feed_Document ) {
 			$feed_store          = new Feed_Item_Store( $db, $schema->table_name( 'feed_items', $db->prefix ) );
 			$feed_storage        = new Feed_Storage( $db, $options );
+			$steps = [
+				'feed_revoke' => static function ( int $account_id ) use ( $feed_storage ): int {
+					$feed_storage->revoke_account( $account_id );
+					return 0;
+				},
+			] + $steps;
 			$steps['feed_files'] = static function ( int $account_id ) use ( $feed_storage ): int {
 				$feed_storage->remove_account( $account_id );
 				return 0;

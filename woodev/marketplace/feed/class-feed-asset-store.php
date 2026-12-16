@@ -86,11 +86,11 @@ final class Feed_Asset_Store {
 					}
 
 					$this->references->reserve( $this->account_id, 'file', $id, time() + self::RESERVATION );
+					Feed_Files::share_with_group( $temp );
 					// phpcs:ignore WordPress.WP.AlternativeFunctions, WordPress.PHP.NoSilencedErrors.Discouraged -- The scoped lock makes this a publish-once rename.
 					if ( ! is_file( $path ) && ! @rename( $temp, $path ) ) {
 						throw new \RuntimeException( 'Cannot publish the prepared catalogue asset.' );
 					}
-					Feed_Files::share_with_group( $path );
 					return new Feed_Asset( $id, ( $this->url )( $id ) );
 				} finally {
 					self::clear_stage( $this->files );

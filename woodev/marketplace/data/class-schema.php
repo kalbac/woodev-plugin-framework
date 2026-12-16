@@ -289,7 +289,7 @@ final class Schema {
 	}
 
 	/**
-	 * Checks both full-column indexes added for the optional feed lifecycle.
+	 * Checks the required full-column indexes on stored feed items.
 	 *
 	 * @since 2.1.57
 	 *
@@ -299,7 +299,7 @@ final class Schema {
 	 */
 	public static function has_feed_indexes( \wpdb $db, string $table ): bool {
 		$rows = $db->get_results(
-			$db->prepare( "SHOW INDEX FROM %i WHERE Key_name IN ('account_listing', 'feed_link')", $table ),
+			$db->prepare( "SHOW INDEX FROM %i WHERE Key_name IN ('account_listing', 'feed_link', 'asset_revision')", $table ),
 			'ARRAY_A'
 		);
 		$columns = [];
@@ -314,7 +314,11 @@ final class Schema {
 			1 => 'account_id',
 			2 => 'listing_id',
 		] == ( $columns['account_listing'] ?? [] )
-			&& [ 1 => 'link_id' ] === ( $columns['feed_link'] ?? [] );
+			&& [ 1 => 'link_id' ] === ( $columns['feed_link'] ?? [] )
+			&& [
+				1 => 'account_id',
+				2 => 'asset_revision',
+			] === ( $columns['asset_revision'] ?? [] );
 	}
 
 	/**

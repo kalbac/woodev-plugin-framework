@@ -23,10 +23,10 @@ defined( 'ABSPATH' ) || exit;
  * @since 2.1.57
  */
 final class Feed_Lifecycle {
-	/** @since 2.1.59 */
+	/** @since 2.1.58 */
 	public const AUTO_ADD = 'feed_auto_add';
 
-	/** @since 2.1.59 */
+	/** @since 2.1.58 */
 	public const EXCLUDED_CATEGORIES = 'feed_excluded_categories';
 
 	private Feed_Item_Store $items;
@@ -87,7 +87,7 @@ final class Feed_Lifecycle {
 	/**
 	 * Checks direct category assignments, using the parent's categories for a variation.
 	 *
-	 * @since 2.1.59
+	 * @since 2.1.58
 	 * @param Account $account Account settings.
 	 * @param int     $product Product id.
 	 * @param int     $parent  Variable parent id or 0.
@@ -112,17 +112,18 @@ final class Feed_Lifecycle {
 	 *
 	 * @since 2.1.57
 	 *
-	 * @param Account $account Feed account.
-	 * @param int     $cursor  Last reconciled row.
+	 * @param Account       $account Feed account.
+	 * @param int           $cursor  Last reconciled row.
+	 * @param callable|null $before_return Queues a refresh before committing restored asset references.
 	 * @return int|null Next cursor, or null when assembly can start.
 	 */
-	public function prepare( Account $account, int $cursor ): ?int {
+	public function prepare( Account $account, int $cursor, ?callable $before_return = null ): ?int {
 		$deadline = microtime( true ) + 4;
 		$returns  = 0;
 		for ( $page = 0; $page < 64; ++$page ) {
 			$rows = $this->items->shop_page( $account, $cursor, 200, $this->link_source );
 			foreach ( $rows as $row ) {
-				$this->reconcile( $account, $row, true );
+				$this->reconcile( $account, $row, true, $before_return );
 				$cursor = (int) $row['id'];
 				if ( '' === $row['reason'] && 0 < (int) $row['removed_at'] && $this->needs_return_snapshot( $row ) ) {
 					++$returns;
@@ -180,9 +181,10 @@ final class Feed_Lifecycle {
 	 * @param Account                   $account   Feed account.
 	 * @param array<string,string|null> $row       Observed state.
 	 * @param bool                      $rehydrate Whether a cleaned-up snapshot may be rebuilt now.
+	 * @param callable|null             $before_return Queues a refresh before committing restored asset references.
 	 * @return void
 	 */
-	private function reconcile( Account $account, array $row, bool $rehydrate ): void {
+	private function reconcile( Account $account, array $row, bool $rehydrate, ?callable $before_return = null ): void {
 		$reason  = $row['reason'] ?? ( $row['removed_reason'] ?: 'unlinked' );
 		$listing = (string) $row['remote_listing'];
 		$changes = [];
@@ -234,6 +236,10 @@ final class Feed_Lifecycle {
 			}
 		}
 
+		if ( isset( $changes['asset_revision'] ) && null !== $before_return ) {
+			// A source edited while the row was removed cannot have queued this account itself.
+			$before_return();
+		}
 		if ( [] !== $changes && ! $this->items->change( $row, $changes ) ) {
 			throw new \RuntimeException( 'A link was retired during catalogue reconciliation.' );
 		}

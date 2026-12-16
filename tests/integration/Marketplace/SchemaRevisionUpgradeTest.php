@@ -20,6 +20,8 @@ use Woodev\Framework\Marketplace\Account\Secret_Cipher;
 use Woodev\Framework\Marketplace\Data\Claim_Fence;
 use Woodev\Framework\Marketplace\Data\Link_Record;
 use Woodev\Framework\Marketplace\Data\Lifecycle;
+use Woodev\Framework\Marketplace\Data\Feed_Item_Store;
+use Woodev\Framework\Marketplace\Feed\Feed_References;
 use Woodev\Framework\Marketplace\Data\Schema;
 use Woodev\Framework\Marketplace\Data\Wpdb_Account_Store;
 use Woodev\Framework\Marketplace\Data\Wpdb_Link_Store;
@@ -139,7 +141,7 @@ class SchemaRevisionUpgradeTest extends TestCase {
 
 		$this->assertSame( 11, Schema::REVISION );
 		$this->assertSame( '11', (string) get_option( $options . 'schema_revision' ) );
-		$this->assertSame( 3, (int) get_option( $options . 'feed_schema_installed' ) );
+		$this->assertSame( 4, (int) get_option( $options . 'feed_schema_installed' ) );
 		$this->assertTrue( Schema::has_confirmed_seller_index( $this->conn, $accounts ) );
 		$this->assertSame( $feed_items, $this->conn->get_var( $this->conn->prepare( 'SHOW TABLES LIKE %s', $this->conn->esc_like( $feed_items ) ) ) );
 	}
@@ -149,7 +151,7 @@ class SchemaRevisionUpgradeTest extends TestCase {
 		$table        = $this->table( 'feed_items' );
 		$ddl          = $this->schema->statements( $this->conn->prefix, $this->conn->get_charset_collate() );
 		$this->assertNotFalse( $this->conn->query( $ddl[ $table ] ) );
-		$this->assertNotFalse( $this->conn->query( "ALTER TABLE {$table} DROP KEY account_listing, DROP KEY feed_link, DROP COLUMN listing_id, DROP COLUMN removed_at, DROP COLUMN removed_reason, DROP COLUMN closed_at, DROP COLUMN return_error, DROP COLUMN refresh_error" ) );
+		$this->assertNotFalse( $this->conn->query( "ALTER TABLE {$table} DROP KEY account_listing, DROP KEY feed_link, DROP COLUMN listing_id, DROP COLUMN removed_at, DROP COLUMN removed_reason, DROP COLUMN closed_at, DROP COLUMN return_error, DROP COLUMN refresh_error, DROP KEY asset_revision, DROP COLUMN asset_revision" ) );
 		$this->assertSame( 1, $this->conn->insert( $table, [ 'account_id' => 1, 'link_id' => 10, 'article_hash' => hash( 'sha256', 'existing' ), 'article' => 'existing', 'item' => '{"text":"legacy"}', 'price' => '17.25' ] ) );
 
 		$options = 'woodev_' . self::PLUGIN_ID . '_';
@@ -159,7 +161,7 @@ class SchemaRevisionUpgradeTest extends TestCase {
 		( new Lifecycle( $this->plugin(), $this->schema ) )->bring_schema_up_to_date();
 
 		$this->assertSame( '11', (string) get_option( $options . 'schema_revision' ) );
-		$this->assertSame( 3, (int) get_option( $options . 'feed_schema_installed' ) );
+		$this->assertSame( 4, (int) get_option( $options . 'feed_schema_installed' ) );
 		$this->assertTrue( Schema::has_feed_indexes( $this->conn, $table ) );
 		$row = $this->conn->get_row( "SELECT * FROM {$table}", ARRAY_A );
 		$this->assertSame( 'existing', $row['article'] );
@@ -175,7 +177,7 @@ class SchemaRevisionUpgradeTest extends TestCase {
 		$table        = $this->table( 'feed_items' );
 		$ddl          = $this->schema->statements( $this->conn->prefix, $this->conn->get_charset_collate() );
 		$this->assertNotFalse( $this->conn->query( $ddl[ $table ] ) );
-		$this->assertNotFalse( $this->conn->query( "ALTER TABLE {$table} DROP COLUMN refresh_error" ) );
+		$this->assertNotFalse( $this->conn->query( "ALTER TABLE {$table} DROP COLUMN refresh_error, DROP KEY asset_revision, DROP COLUMN asset_revision" ) );
 		$this->assertSame(
 			1,
 			$this->conn->insert(
@@ -204,9 +206,69 @@ class SchemaRevisionUpgradeTest extends TestCase {
 		( new Lifecycle( $this->plugin(), $this->schema ) )->bring_schema_up_to_date();
 
 		$this->assertSame( '11', (string) get_option( $options . 'schema_revision' ) );
-		$this->assertSame( 3, (int) get_option( $options . 'feed_schema_installed' ) );
+		$this->assertSame( 4, (int) get_option( $options . 'feed_schema_installed' ) );
 		$this->assertTrue( Schema::has_feed_indexes( $this->conn, $table ) );
-		$this->assertEquals( $predecessor + [ 'refresh_error' => null ], $this->conn->get_row( "SELECT * FROM {$table}", ARRAY_A ) );
+		$this->assertEquals( $predecessor + [ 'refresh_error' => null, 'asset_revision' => '' ], $this->conn->get_row( "SELECT * FROM {$table}", ARRAY_A ) );
+	}
+
+	public function test_feed_revision_three_retries_the_required_asset_index_and_preserves_a_utf8_row(): void {
+		$this->schema = new Schema( self::ADAPTER, true );
+		$table = $this->table( 'feed_items' );
+		$refs_table = $this->table( 'feed_refs' );
+		$ddl = $this->schema->statements( $this->conn->prefix, $this->conn->get_charset_collate() );
+		$this->assertNotFalse( $this->conn->query( $ddl[ $table ] ) );
+		$this->assertNotFalse( $this->conn->query( "ALTER TABLE {$table} DROP KEY asset_revision, DROP COLUMN asset_revision" ) );
+		$this->assertNull( $this->conn->get_var( $this->conn->prepare( 'SHOW TABLES LIKE %s', $this->conn->esc_like( $refs_table ) ) ) );
+		$this->assertSame( 1, $this->conn->insert( $table, [
+			'account_id' => 1,
+			'link_id' => 10,
+			'article_hash' => hash( 'sha256', 'existing' ),
+			'article' => 'existing',
+			'item' => '{"text":"Старый снимок"}',
+			'price' => '17.25',
+		] ) );
+		$legacy = $this->conn->get_row( "SELECT * FROM {$table}", ARRAY_A );
+		$options = 'woodev_' . self::PLUGIN_ID . '_';
+		$retry = $options . 'schema_retry';
+		update_option( $options . 'version', self::VERSION );
+		update_option( $options . 'schema_revision', 11 );
+		update_option( $options . 'feed_schema_installed', 3 );
+		$refused = 0;
+		$refuse = static function ( string $sql ) use ( &$refused ): string {
+			if ( preg_match( '/^ALTER TABLE .* ADD (?:KEY|INDEX) .?asset_revision\b/i', $sql ) ) {
+				++$refused;
+				return '';
+			}
+			return $sql;
+		};
+		$lifecycle = new Lifecycle( $this->plugin(), $this->schema );
+		add_filter( 'query', $refuse );
+		try {
+			$lifecycle->bring_schema_up_to_date();
+			$this->assertSame( 1, $refused );
+			$this->assertSame( 3, (int) get_option( $options . 'feed_schema_installed' ) );
+			$this->assertNotFalse( get_transient( $retry ) );
+			$this->assertFalse( Schema::has_feed_indexes( $this->conn, $table ) );
+			$this->assertSame( $legacy + [ 'asset_revision' => '' ], $this->conn->get_row( "SELECT * FROM {$table}", ARRAY_A ) );
+		} finally {
+			remove_filter( 'query', $refuse );
+			delete_transient( $retry );
+		}
+
+		$lifecycle->bring_schema_up_to_date();
+		$this->assertSame( 4, (int) get_option( $options . 'feed_schema_installed' ) );
+		$this->assertTrue( Schema::has_feed_indexes( $this->conn, $table ) );
+		$this->assertSame( $legacy + [ 'asset_revision' => '' ], $this->conn->get_row( "SELECT * FROM {$table}", ARRAY_A ) );
+		$this->assertSame( $refs_table, $this->conn->get_var( $this->conn->prepare( 'SHOW TABLES LIKE %s', $this->conn->esc_like( $refs_table ) ) ) );
+
+		$refs = new Feed_References( $this->conn, $refs_table, $table );
+		$revision = $refs->snapshot( 1, [ 'attachment_ids' => [ 71 ], 'asset_ids' => [] ], $refs->observation() );
+		( new Feed_Item_Store( $this->conn, $table ) )->refresh( 1, (int) $legacy['id'], 10, 'existing', '{"text":"Новый снимок"}', null, 'Ошибка сборки', $revision );
+		$row = $this->conn->get_row( "SELECT * FROM {$table}", ARRAY_A );
+		$this->assertSame( $revision, $row['asset_revision'] );
+		$this->assertSame( '{"text":"Новый снимок"}', $row['item'] );
+		$this->assertSame( 'Ошибка сборки', $row['refresh_error'] );
+		$this->assertSame( [ 1 ], $refs->signal( 71 ) );
 	}
 
 	private function table( string $name ): string {

@@ -1554,14 +1554,16 @@ WordPress attachment edits, media metadata changes, trash, restoration and delet
 queue a refresh through the attachment reverse index. A file writer that replaces
 bytes directly must call `do_action('woodev_marketplace_feed_attachment_changed', $id)`
 after committing the replacement. A failed refresh retains the last valid snapshot.
-Attachment signals refresh existing active rows and cannot admit new products.
+Attachment signals refresh existing active rows and cannot admit new products. Photo staging runtime failures retry the same snapshot with bounded backoff and keep the last valid snapshot.
 
 A build records references from the snapshots it renders and switches XML and manifest
 together. Superseded generations protect their files for 24 hours after publication
 changes. Staging reserves uncommitted files for one hour. Disabling an account retains
 its published document and media. Explicit erasure revokes XML first and keeps its
 media readable until the account's open XML streams drain. It then removes the owned files. Data-deleting uninstall uses
-the recorded directory and the same reader barrier. Generated media uses bearer URLs
+the recorded directory and the same reader barrier. After a hosting move, the framework adopts a copied private namespace under the current
+feed directory when the recorded path is unavailable. The copy must include its
+private scope marker and `storage.lock`. The framework leaves a reachable recorded directory in use and preserves the record if erasure cannot locate the owned directory. Generated media uses bearer URLs
 under the feed's REST route and shares the feed's filesystem requirements.
 
 ## A marketplace with its own poll cadence (#2100, `2.1.36`)

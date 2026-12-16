@@ -812,6 +812,8 @@ final class LifecycleTest extends TestCase {
 						[ 'Key_name' => 'account_listing', 'Seq_in_index' => 1, 'Column_name' => 'account_id', 'Sub_part' => null ],
 						[ 'Key_name' => 'account_listing', 'Seq_in_index' => 2, 'Column_name' => 'listing_id', 'Sub_part' => null ],
 						[ 'Key_name' => 'feed_link', 'Seq_in_index' => 1, 'Column_name' => 'link_id', 'Sub_part' => null ],
+						[ 'Key_name' => 'asset_revision', 'Seq_in_index' => 1, 'Column_name' => 'account_id', 'Sub_part' => null ],
+						[ 'Key_name' => 'asset_revision', 'Seq_in_index' => 2, 'Column_name' => 'asset_revision', 'Sub_part' => null ],
 					];
 				}
 				return [
