@@ -183,6 +183,16 @@ public function posting_noun(): Posting_Noun {
   `read_cards()` must answer for such a link after the deadline (#2097). One signal reaches 50 finished tasks at most, so
   keep signalling as results keep arriving; a task is read at most hourly, and five failed reads in a row end its late reads.
 
+## A marketplace adapter: report completion and price reconciliation
+
+Call `Feed_Export_Gateway::observe_import_report()` after persisting verified report observations,
+including a same-ID transition to success with identical rows. With `Tracks_Feed_Exposure` and
+a price sender, get a target from the gateway's `price_reconciliation()` before reading the
+remote price. Correlate the report and row to the target's current offer version and card.
+Queue the original target after a verified mismatch. Recording the same value through ordinary
+`Price_Intents::record_for_link()` coalesces with an already accepted price. The adapter owns
+the schedule, report identity and ordering, remote read and price comparison. [Framework API](../../../docs-internal/wiki/marketplace-admin.md#report-completion-and-corrective-price-sends-2354)
+
 ## A marketplace adapter: a notification handler whose account is busy
 
 A `Jobs\Event_Handler` of your own that writes under the account claim (`Wpdb_Account_Store::claim()`) can find it held by the

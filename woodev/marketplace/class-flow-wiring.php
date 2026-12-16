@@ -38,7 +38,9 @@ use Woodev\Framework\Marketplace\Diagnostics\Api_Error_Ring;
 use Woodev\Framework\Marketplace\Feed\Feed_Document;
 use Woodev\Framework\Marketplace\Feed\Feed_Export_Gateway;
 use Woodev\Framework\Marketplace\Feed\Feed_Lifecycle;
+use Woodev\Framework\Marketplace\Feed\Feed_Price_Reconciliation;
 use Woodev\Framework\Marketplace\Feed\Feed_Publication;
+use Woodev\Framework\Marketplace\Feed\Tracks_Feed_Exposure;
 use Woodev\Framework\Marketplace\Feed\Feed_Refresh;
 use Woodev\Framework\Marketplace\Feed\Feed_Item_Assets;
 use Woodev\Framework\Marketplace\Feed\Feed_References;
@@ -94,6 +96,7 @@ use Woodev\Framework\Marketplace\Jobs\Export_Batch_Runner;
 use Woodev\Framework\Marketplace\Jobs\Export_Scheduler;
 use Woodev\Framework\Marketplace\Jobs\Flush_Sync_Runner;
 use Woodev\Framework\Marketplace\Jobs\Import_Jobs;
+use Woodev\Framework\Marketplace\Jobs\Import_Report_Observations;
 use Woodev\Framework\Marketplace\Jobs\Import_Scheduler;
 use Woodev\Framework\Marketplace\Jobs\Job_Gate;
 use Woodev\Framework\Marketplace\Jobs\Job_Names;
@@ -604,7 +607,11 @@ if ( ! class_exists( '\\Woodev\\Framework\\Marketplace\\Flow_Wiring' ) ) :
 				$eligibility = new Feed_Lifecycle( $store, $this->links, [ $this->table( 'links' ), $this->table( 'link_ids' ), $by_article->card_id_name() ], $this->contexts, $validator, $gateway );
 				$refs        = new Feed_References( $this->db, $this->table( 'feed_refs' ), $this->table( 'feed_items' ) );
 				$publication = new Feed_Publication( $adapter->id(), $names, $this->accounts, $this->gate, $store, $storage, $adapter, $this->links, $eligibility, $this->log_error, $refs, $this->table( 'links' ) );
-				$gateway->connect( $publication );
+				$reports = new Import_Report_Observations( $this->db, $this->table( 'accounts' ), $scheduler );
+				$prices  = $adapter instanceof Tracks_Feed_Exposure && null !== $adapter->price_pusher()
+					? new Feed_Price_Reconciliation( $this->db, $this->schema, $this->accounts, $this->links, $this->contexts, $publication, $by_article->card_id_name() )
+					: null;
+				$gateway->connect( $publication, $reports, $prices );
 				$this->connected_feed_gateway = $gateway;
 				$publication->register();
 				$export = new Export_Service( $this->links, $this->contexts, $scheduler, $adapter->export_facts(), $validator );

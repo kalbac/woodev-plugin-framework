@@ -542,9 +542,22 @@ final class Feed_Publication {
 	 * @return int|null UTC Unix seconds, or null until confirmed.
 	 */
 	public function first_served_at( int $account_id, string $article ): ?int {
+		return $this->version_exposure( $account_id, $article )['first_served_at'] ?? null;
+	}
+
+	/**
+	 * Reads the current version and its first complete XML GET together.
+	 *
+	 * @internal
+	 * @since 2.1.63
+	 * @param int    $account_id Account id.
+	 * @param string $article    Exact offer id.
+	 * @return array{id:int,version:int,first_served_at:int}|null
+	 */
+	public function version_exposure( int $account_id, string $article ): ?array {
 		return null === $this->exposure || null === $this->storage->token( $account_id )
 			? null
-			: $this->exposure->first_served_at( $account_id, $article );
+			: $this->exposure->version_exposure( $account_id, $article );
 	}
 
 	/**

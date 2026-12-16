@@ -1676,6 +1676,52 @@ Host and proxy buffering can delay detection of a downstream disconnect. The tim
 measures server-side response completion and cannot establish client receipt or
 marketplace import.
 
+### Report completion and corrective price sends (#2354)
+
+Starting in 2.1.63, after committing its normalized report rows, a file adapter calls
+`Feed_Export_Gateway::observe_import_report($account_id, $report_id, $order, $state)`.
+Call it even when the rows are unchanged. The account-local report ID is exact, up to 191 bytes.
+Use a positive order that is stable for that ID and strictly increases across distinct reports.
+The states are `processing`, `success` and `error`. The current report can go from processing
+to either terminal state. A newer observation supersedes it, including a newer processing or
+failed report.
+
+On a new success, Framework stores the state, checks that the report is still current and
+then emits the existing account-only results-arrived action. The receiver can advance eligible
+open polls and a bounded set of late reads, subject to the existing holds and quiet times.
+A newer report can arrive between the check and the action, so the wake is only a request to
+poll that account. If the process stops after storing success and before the wake, this input
+will not emit that wake again. Open polls keep their scheduled cadence, and finished tasks
+depend on an eligible recovery sweep, an already scheduled late read or a later wake.
+
+On a tracked feed with a price sender, `Feed_Export_Gateway::price_reconciliation()`
+provides `target($account_id, $link_id, $offer_id, $report_id, $order)`. Capture the target
+before the remote price read. A target contains the card and offer identity, the feed version
+and its confirmed first-served time, and the canonical price payload and revision. The adapter
+correlates the report and row to that exact identity and exposure, reads the card's current
+price and compares it in the cabinet currency. Pass the original target to `queue($target)`
+only after corroborating a discrepancy. A null target or a false queue result means no correction
+was admitted.
+
+On retry, submit the same verified report identity, order and state. A replay of the current
+success returns true without another automatic wake. The adapter can explicitly fire its existing
+account-only results-arrived action when a retry needs to recover an interrupted wake. To resume
+price comparison, get a current target and perform a fresh read-back. If an earlier attempt queued
+the correction before stopping, the consumed report order prevents a duplicate.
+
+Admission checks the current report, active feed incarnation, link, card, price revision and
+settled payload in one conditional update. It invalidates the accepted payload on that one price
+row and records the consumed report order in the same write. The ordinary sender enforces its
+cooldown, limits, refusal handling and task polling. A newer calculation can still replace the
+pending revision. The same report cannot queue that price row again after settlement. A later
+verified report can corroborate another discrepancy. A report that is stale when admission runs
+cannot make a price send due. A correction admitted while its report was current remains ordinary
+pending price work if a newer report arrives afterwards.
+
+Marketplace schema 14 adds the account observation and price-row receipt with empty defaults.
+Optional feed schema remains at revision 5. For Listings Seller, verify M4/M11 correlation before
+enabling this path.
+
 ## A marketplace with its own poll cadence (#2100, `2.1.36`)
 
 Card AF4 of the Avito design (§10). A task is polled every minute for ten minutes, then every five; a marketplace whose results
