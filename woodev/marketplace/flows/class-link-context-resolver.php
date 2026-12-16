@@ -74,16 +74,17 @@ final class Link_Context_Resolver {
 	 * Resolves the mapping and all override entries from the same link rows.
 	 *
 	 * @since 2.1.57
-	 * @param Account $account       Account.
-	 * @param int     $wc_product_id  Product or variation ID.
-	 * @param int[]   $term_ids       Category term IDs, closest first.
-	 * @param int     $wc_parent_id   WooCommerce parent ID when known.
+	 * @param Account  $account       Account.
+	 * @param int      $wc_product_id Product or variation ID.
+	 * @param int[]    $term_ids       Category term IDs, closest first.
+	 * @param int      $wc_parent_id   WooCommerce parent ID when known.
+	 * @param string[] $inherit_empty  Fields where an empty override inherits the next value.
 	 * @return array{Mapping|null,array<string,array<int,array<string,mixed>>>}
 	 */
-	public function resolve( Account $account, int $wc_product_id, array $term_ids, int $wc_parent_id = 0 ): array {
+	public function resolve( Account $account, int $wc_product_id, array $term_ids, int $wc_parent_id = 0, array $inherit_empty = [] ): array {
 		list( $own, $parent_row ) = $this->rows( $account->id(), $wc_product_id, $wc_parent_id );
 		$base      = $this->base_mapping( $own, $parent_row, $term_ids );
-		$overrides = $this->override_layers( $own, $parent_row );
+		$overrides = $this->override_layers( $own, $parent_row, $inherit_empty );
 
 		if ( null === $base ) {
 			return [ null, $overrides ];
@@ -99,7 +100,10 @@ final class Link_Context_Resolver {
 
 			$value = Catalog_Value_Fields::account_value( $account, $field );
 			if ( $field->accepts( $saved[ $field->id() ] ?? null ) || ( '' !== $value && [] !== $value ) ) {
-				$overrides[ (string) $attribute ] = Catalog_Value_Fields::entries( $value );
+				$entries = Catalog_Value_Fields::entries( $value );
+				if ( ! in_array( (string) $attribute, $inherit_empty, true ) || self::has_override_value( $entries ) ) {
+					$overrides[ (string) $attribute ] = $entries;
+				}
 			}
 		}
 
@@ -273,19 +277,35 @@ final class Link_Context_Resolver {
 	 * Merges the override layers: the parent's first, the product's own laid over it, attribute by attribute.
 	 *
 	 * @param Link_Record|null $own    The product's row.
-	 * @param Link_Record|null $parent_row The parent row.
+	 * @param Link_Record|null $parent_row    The parent row.
+	 * @param string[]         $inherit_empty Fields where empty overrides inherit.
 	 * @return array<string,array<int,array<string,mixed>>>
 	 */
-	private function override_layers( ?Link_Record $own, ?Link_Record $parent_row ): array {
+	private function override_layers( ?Link_Record $own, ?Link_Record $parent_row, array $inherit_empty = [] ): array {
 		$merged = [];
 
 		foreach ( [ $parent_row, $own ] as $row ) {
 			foreach ( null === $row ? [] : (array) $row->attribute_overrides() as $attribute_id => $entries ) {
-				$merged[ (string) $attribute_id ] = (array) $entries;
+				$entries = (array) $entries;
+				if ( ! in_array( (string) $attribute_id, $inherit_empty, true ) || self::has_override_value( $entries ) ) {
+					$merged[ (string) $attribute_id ] = $entries;
+				}
 			}
 		}
 
 		return $merged;
+	}
+
+	/**
+	 * Tells whether the override supplies a fixed value or a dictionary ID.
+	 *
+	 * @param array<int,array<string,mixed>> $entries Override entries.
+	 * @return bool
+	 */
+	private static function has_override_value( array $entries ): bool {
+		$source = self::fixed_source( $entries );
+
+		return '' !== trim( $source->value() ) || null !== $source->dictionary_value_id();
 	}
 
 	/**

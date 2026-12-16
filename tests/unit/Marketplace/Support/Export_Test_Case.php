@@ -187,7 +187,7 @@ abstract class Export_Test_Case extends Sync_Test_Case {
 				return $this->skus[ $id ];
 			}
 		);
-		$product->shouldReceive( 'get_name' )->andReturn( 'Товар ' . $id );
+		$product->shouldReceive( 'get_name' )->andReturn( $props['name'] ?? 'Товар ' . $id );
 		$product->shouldReceive( 'get_price' )->andReturn( $props['price'] );
 		$product->shouldReceive( 'get_regular_price' )->andReturn( $props['regular_price'] );
 		// The sale fields a price intent keeps beside its payload (#1797): none on these doubles unless a test says so.

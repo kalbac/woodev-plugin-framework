@@ -61,6 +61,8 @@ use Woodev\Framework\Marketplace\Marketplace_Plugin;
 use Woodev\Framework\Marketplace\Settings\Effective_Settings;
 use Woodev\Framework\Marketplace\Settings\Accounts_Sections;
 use Woodev\Framework\Marketplace\Settings\Account_Status;
+use Woodev\Framework\Marketplace\Settings\Account_Catalog_Settings;
+use Woodev\Framework\Marketplace\Settings\Listing_Text_Settings;
 use Woodev\Framework\Marketplace\Settings\Catalog_Value_Fields;
 use Woodev\Framework\Marketplace\Settings\Catalog_Value_Settings;
 use Woodev\Framework\Marketplace\Settings\Extension_Field;
@@ -68,6 +70,7 @@ use Woodev\Framework\Marketplace\Settings\Warehouse_Options;
 use Woodev\Framework\Marketplace\Stock\Sync_State_Queue;
 use Woodev\Tests\Integration\TestCase;
 use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace\Scripted_Article_Lifecycle;
+use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace\Fake_Export_Facts;
 use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace_Adapter;
 
 class FeedPublicationTest extends TestCase {
@@ -1005,6 +1008,46 @@ class FeedPublicationTest extends TestCase {
 		$this->assertSame( $other_item, $this->stored_item( $other, $other_link_id ) );
 	}
 
+	public function test_account_only_listing_text_controls_refresh_and_keep_the_last_valid_snapshot(): void {
+		global $wpdb;
+
+		$account = $this->account( 'af12' );
+		$table = fn( string $name ): string => $this->schema->table_name( $name, $wpdb->prefix );
+		$warehouses = new Warehouse_Options( new Wpdb_Catalog_Cache( $wpdb, $table( 'catalog_cache' ) ) );
+		$settings = new Accounts_Sections( $this->accounts, $this->adapter, new Account_Status( $this->accounts, $this->adapter ), $warehouses, 'feed-test' );
+		$field = Accounts_Sections::setting_id( (string) $account->id(), 'catalog_value_listing_text' );
+		$settings->write( $field, 'Initial description' );
+
+		$mappings = new Wpdb_Mapping_Store( $wpdb, $table( 'mappings' ), $table( 'mapping_terms' ) );
+		$mapping_id = $mappings->create( 'AF12 fixture', null, [ 'id' => 73 ], null, [] );
+		$term = wp_insert_term( 'AF12 fixture', 'product_cat' );
+		$this->assertIsArray( $term );
+		$mappings->link_term_if_absent( $term['term_id'], $mapping_id );
+		$product = new \WC_Product_Simple();
+		$product->set_category_ids( [ $term['term_id'] ] );
+		$link_id = $this->manage( $account, $product, 'af12-product' );
+		$this->assertStringContainsString( 'Initial description', $this->stored_item( $account, $link_id )['item'] );
+
+		$settings->write( $field, str_repeat( 'ё', 7500 ) );
+		$this->refresh( $account );
+		$last_good = $this->stored_item( $account, $link_id );
+		$item = json_decode( $last_good['item'], true, 512, JSON_THROW_ON_ERROR );
+		$this->assertSame( str_repeat( 'ё', 7500 ), $item['text'] );
+		$builds = $this->adapter->export_gateway()->builds;
+
+		$settings->write( $field, str_repeat( 'ё', 7501 ) );
+		$this->refresh( $account );
+		$this->assertSame( $builds, $this->adapter->export_gateway()->builds );
+		$this->assertSame( $last_good, $this->stored_item( $account, $link_id ) );
+		$error = $this->links()->last_error( $link_id );
+		$this->assertSame( 'feed_rebuild_failed', $error['code'] );
+		$this->assertStringContainsString( 'Описание длиннее 7500 знаков', $error['text'] );
+
+		$settings->write( $field, 'Recovered description' );
+		$this->refresh( $account );
+		$this->assertStringContainsString( 'Recovered description', $this->stored_item( $account, $link_id )['item'] );
+	}
+
 	private function stored_item( Account $account, int $link_id ): array {
 		global $wpdb;
 
@@ -1373,7 +1416,7 @@ class FeedPublicationTest extends TestCase {
 	}
 }
 
-final class Fake_File_Adapter extends Fake_Marketplace_Adapter implements Feed_Document, Detach_Warning, Product_Tab_Facts, Catalog_Value_Settings {
+final class Fake_File_Adapter extends Fake_Marketplace_Adapter implements Feed_Document, Detach_Warning, Product_Tab_Facts, Catalog_Value_Settings, Account_Catalog_Settings {
 
 	public int $limit = 50_000;
 	public int $byte_limit = 500_000_000;
@@ -1400,6 +1443,18 @@ final class Fake_File_Adapter extends Fake_Marketplace_Adapter implements Feed_D
 					}
 				} ],
 				'export_gateway' => new Fake_File_Gateway(),
+				'export_facts'   => new class() extends Fake_Export_Facts implements Listing_Text_Settings {
+					public function listing_text_settings( Account $account ): array {
+						$text = Catalog_Value_Fields::account_value( $account, Fake_File_Adapter::listing_text_field() );
+
+						return '' === $text ? [] : [
+							'description_field' => 'Description',
+							'blocks' => [ 'free_text' ],
+							'free_text' => $text,
+							'description_limit' => 7500,
+						];
+					}
+				},
 				'card_lifecycle' => new Scripted_Article_Lifecycle(),
 			]
 		);
@@ -1418,6 +1473,14 @@ final class Fake_File_Adapter extends Fake_Marketplace_Adapter implements Feed_D
 			'Address' => Extension_Field::text( 'address', 'Address' ),
 			'HiddenNote' => Extension_Field::text( 'hidden_note', 'Hidden note' ),
 		];
+	}
+
+	public static function listing_text_field(): Extension_Field {
+		return Extension_Field::text( 'listing_text', 'Listing description' );
+	}
+
+	public function account_catalog_fields(): array {
+		return [ self::listing_text_field() ];
 	}
 
 	public function export_gateway(): Feed_Export_Gateway {
@@ -1476,7 +1539,9 @@ final class Fake_File_Gateway extends Feed_Export_Gateway {
 	protected function build_feed_item( Link_Record $link, \WC_Product $product, Mapping $mapping, array $overrides, Profile $profile, Validation_Context $context ): array {
 		++$this->builds;
 		$name = $product->get_name();
-		$item = [ 'text' => 'invalid snapshot' === $name ? NAN : $name, 'id' => $link->offer_id() ];
+		$description = $mapping->source_for( 'Description' );
+		$text = null !== $description ? $description->value() : $name;
+		$item = [ 'text' => 'invalid snapshot' === $name ? NAN : $text, 'id' => $link->offer_id() ];
 		if ( $this->capture_catalog ) {
 			$item['catalog'] = [
 				'address' => $mapping->source_for( 'Address' ) ? $mapping->source_for( 'Address' )->value() : null,

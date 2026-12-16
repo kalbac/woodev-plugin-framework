@@ -7173,6 +7173,24 @@ msgstr ""
 msgid "Название слишком длинное — не больше %d символов."
 msgstr ""
 
+#. translators: %d: maximum listing title length.
+#: marketplace/flows/class-listing-text.php
+#, php-format
+msgid "Название сокращено до %d знаков"
+msgstr ""
+
+#. translators: %d: maximum listing title length.
+#: marketplace/flows/class-listing-text.php
+#, php-format
+msgid "Название длиннее %d знаков"
+msgstr ""
+
+#. translators: %d: maximum listing description length.
+#: marketplace/flows/class-listing-text.php
+#, php-format
+msgid "Описание длиннее %d знаков"
+msgstr ""
+
 #: marketplace/admin/pages/mappings/class-mapping-messages.php:73
 msgid "Такой категории нет в каталоге маркетплейса. Выберите её из списка."
 msgstr ""

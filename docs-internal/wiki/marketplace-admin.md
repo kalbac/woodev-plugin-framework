@@ -1374,6 +1374,26 @@ Account values live in the account's `catalog_value_defaults` settings entry. Pr
 variation values use the account's existing `attribute_overrides` link data. Shop-wide
 `Settings_Extension` fields keep their existing option and product-meta storage.
 
+### Account rules for listing text (#2109)
+
+Implement `Settings\Listing_Text_Settings` on the adapter's `Export_Facts` to provide the
+account's assembled title and description rules. For those fields, a blank catalog setting or
+link override inherits the next value. The selected mapping still takes precedence over the
+account default. When every layer is absent, the export context resolves the assembled text to
+a fixed source, so validation and the file builder consume the same text. Declare a product
+title override with `Catalog_Value_Settings`.
+
+The adapter supplies the length limits, the description HTML allowlist and any additional
+title checks. The account can supply the ordered blocks, separator, free text, hidden tags and
+whether to append the variation's values. Declare account-only controls through
+`Settings\Account_Catalog_Settings` and read them with `Catalog_Value_Fields::account_value()`.
+Changing those controls uses the existing catalog-value change hook.
+
+The hooks `woodev_marketplace_{id}_listing_title` and
+`woodev_marketplace_{id}_listing_description` receive the assembled string, exported product,
+account and parent (when present). Final sanitization also applies to the filtered string.
+Length validation checks the resolved text for assembled, mapped and overridden fields.
+
 ## Bulk runs: «все по фильтру» for «Товары сайта» (framework 2.1.8, #1795)
 
 An action ticked on «Выбрать все … по фильтру» never processes products in the request. `Site_Products_Provider::apply_matching()` stores a

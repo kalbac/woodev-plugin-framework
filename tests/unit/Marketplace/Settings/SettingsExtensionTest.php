@@ -7,6 +7,7 @@
 
 namespace Woodev\Tests\Unit\Marketplace\Settings;
 
+use Brain\Monkey\Actions;
 use Brain\Monkey\Functions;
 use Woodev\Framework\Marketplace\Account\Account;
 use Woodev\Framework\Marketplace\Account\Credential_Fields;
@@ -14,7 +15,9 @@ use Woodev\Framework\Marketplace\Account\Secret_Cipher;
 use Woodev\Framework\Marketplace\Data\Schema;
 use Woodev\Framework\Marketplace\Data\Wpdb_Account_Store;
 use Woodev\Framework\Marketplace\Data\Wpdb_Catalog_Cache;
+use Woodev\Framework\Marketplace\Jobs\Job_Names;
 use Woodev\Framework\Marketplace\Settings\Accounts_Sections;
+use Woodev\Framework\Marketplace\Settings\Account_Catalog_Settings;
 use Woodev\Framework\Marketplace\Settings\Account_Status;
 use Woodev\Framework\Marketplace\Settings\Catalog_Value_Fields;
 use Woodev\Framework\Marketplace\Settings\Catalog_Value_Settings;
@@ -233,11 +236,15 @@ final class SettingsExtensionTest extends TestCase {
 				'credential_fields' => new Credential_Fields( 'merchant_uid', [ 'access_token' ] ),
 				'settings_descriptor' => $this->descriptor(),
 			]
-		) extends Fake_Marketplace_Adapter implements Catalog_Value_Settings {
+		) extends Fake_Marketplace_Adapter implements Catalog_Value_Settings, Account_Catalog_Settings {
 			public function catalog_value_fields(): array {
 				return ( new Fake_Catalog_Value_Adapter() )->catalog_value_fields() + [
 					'Optional' => Extension_Field::select( 'optional', 'Optional', [ '' => 'Empty', 'set' => 'Set' ], 'set' ),
 				];
+			}
+
+			public function account_catalog_fields(): array {
+				return [ Extension_Field::toggle( 'append_variation_values', 'Добавлять значения атрибутов вариации в название' ) ];
 			}
 		};
 		$store = $this->store( $adapter );
@@ -250,11 +257,20 @@ final class SettingsExtensionTest extends TestCase {
 		$choice = Accounts_Sections::setting_id( (string) $id, 'catalog_value_condition' );
 		$multi = Accounts_Sections::setting_id( (string) $id, 'catalog_value_delivery' );
 		$optional = Accounts_Sections::setting_id( (string) $id, 'catalog_value_optional' );
-		$values = [ $address => 'Лесная, 1', $choice => '0', $multi => [ 'courier', 'pickup' ] ];
+		$append = Accounts_Sections::setting_id( (string) $id, 'catalog_value_append_variation_values' );
+		$values = [ $address => 'Лесная, 1', $choice => '0', $multi => [ 'courier', 'pickup' ], $append => true ];
 
 		$this->assertSame( [], $handler->validate_values( $values ) );
 		$this->assertArrayHasKey( $multi, $handler->validate_values( [ $multi => [ 'unknown' ] ] ) );
 		$this->assertTrue( $handler->get_setting( $multi )->is_is_multi() );
+		$catalog_group = array_values( array_filter(
+			$provider->parameter_sections()[0]->get_groups(),
+			static function ( $group ) use ( $id ): bool {
+				return 'catalog_values_' . $id === $group->get_id();
+			}
+		) )[0];
+		$this->assertContains( $append, $catalog_group->get_setting_ids() );
+		$this->assertArrayNotHasKey( 'append_variation_values', ( new Catalog_Value_Fields( $adapter, $adapter->account_catalog_fields() ) )->fields() );
 		foreach ( $values as $key => $value ) {
 			$handler->get_setting( $key )->set_value( $value );
 			$handler->save( $key );
@@ -262,7 +278,7 @@ final class SettingsExtensionTest extends TestCase {
 		}
 
 		$this->assertSame(
-			[ 'address' => 'Лесная, 1', 'condition' => '0', 'delivery' => [ 'courier', 'pickup' ] ],
+			[ 'address' => 'Лесная, 1', 'condition' => '0', 'delivery' => [ 'courier', 'pickup' ], 'append_variation_values' => true ],
 			$store->get( $id )->setting( Catalog_Value_Fields::ACCOUNT_KEY )
 		);
 		$this->assertFalse( $store->get( $id )->setting( 'existing' ) );
@@ -285,12 +301,46 @@ final class SettingsExtensionTest extends TestCase {
 		$this->assertSame( [ $choice, $multi ], array_keys( $rejected->get_error_data()['errors'] ) );
 		$this->assertSame( 'Лесная, 1', $store->get( $id )->setting( Catalog_Value_Fields::ACCOUNT_KEY )['address'] );
 
-		$accepted = $save( [ $address => '', $multi => [], $optional => '' ] );
+		$accepted = $save( [ $address => '', $multi => [], $optional => '', $append => false ] );
 		$this->assertTrue( $accepted['saved'] );
 		$this->assertSame(
-			[ 'address' => '', 'condition' => '0', 'delivery' => [], 'optional' => '' ],
+			[ 'address' => '', 'condition' => '0', 'delivery' => [], 'append_variation_values' => false, 'optional' => '' ],
 			$store->get( $id )->setting( Catalog_Value_Fields::ACCOUNT_KEY )
 		);
+	}
+
+	public function test_account_only_catalog_settings_register_and_dispatch_a_change(): void {
+		Functions\when( 'wp_strip_all_tags' )->alias( 'strip_tags' );
+		Functions\when( 'wc_price' )->justReturn( '1000' );
+		$adapter = new class(
+			null,
+			[
+				'id' => Sqlite_Tables::MARKETPLACE_ID,
+				'credential_fields' => new Credential_Fields( 'merchant_uid', [ 'access_token' ] ),
+				'settings_descriptor' => $this->descriptor(),
+			]
+		) extends Fake_Marketplace_Adapter implements Account_Catalog_Settings {
+			public function account_catalog_fields(): array {
+				return [ Extension_Field::toggle( 'listing_suffix', 'Добавлять атрибуты вариации' ) ];
+			}
+		};
+		$store = $this->store( $adapter );
+		$id = $store->save( new Account( 0, $adapter->id(), 'Fixture', true, [ 'merchant_uid' => 'fixture', 'access_token' => 'test' ] ) );
+		$warehouses = new Warehouse_Options( new Wpdb_Catalog_Cache( $this->db, $this->schema->table_name( 'catalog_cache', Sqlite_Tables::PREFIX ) ) );
+		$sections = new Accounts_Sections( $store, $adapter, new Account_Status( $store, $adapter ), $warehouses, self::PLUGIN );
+		$handler = new Settings_Handler( self::PLUGIN, [ $sections ], 'Acme' );
+		$setting_id = Accounts_Sections::setting_id( (string) $id, 'catalog_value_listing_suffix' );
+		$field = $adapter->account_catalog_fields()[0];
+
+		$this->assertContains( $setting_id, $sections->parameter_sections()[0]->get_setting_ids() );
+		$this->assertFalse( $sections->read( $setting_id ) );
+		$this->assertSame( [], ( new Catalog_Value_Fields( null, [ $field ] ) )->fields() );
+
+		Actions\expectDone( ( new Job_Names( self::PLUGIN ) )->hook( 'account_catalog_values_changed' ) )->once()->with( $id );
+		$handler->get_setting( $setting_id )->set_value( true );
+		$handler->save( $setting_id );
+		$handler->save( $setting_id );
+		$this->assertTrue( Catalog_Value_Fields::account_value( $store->get( $id ), $field ) );
 	}
 
 	/**
