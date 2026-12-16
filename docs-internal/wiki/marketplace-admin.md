@@ -390,7 +390,7 @@ without one adopts or completes the order through the usual single-order path. K
 clauses when purchase keys are account-local so orphan recovery also resolves the right order. A newer instant uses the normal
 status and merchant ownership rules. The registry stores the version separately from group-member snapshots in schema revision 13.
 Adapters without a verified ordered source keep calling `upsert()`. For adapters supporting older framework copies, use
-`method_exists( $writer, 'upsert_versioned' )` before enabling the versioned import path.
+`method_exists( $writer, 'upsert_versioned' )` before enabling the versioned import path. Live Avito activation awaits M13 confirmation of the timestamp source.
 
 `Wc_Order_Store` and the registry must share one WordPress MySQLi session. The versioned scope turns MySQLi errors into
 exceptions before core `wpdb::query()` can reconnect and replay interrupted SQL. The scope restores the previous reporting mode
@@ -1587,6 +1587,19 @@ the published file and at least 20 listings. Closed XML entries and tombstones
 are excluded from the active count. While a candidate is held, the previous file
 stays available. Confirming the current candidate releases it. Daily maintenance
 preserves a held candidate's ID.
+
+`Feed_Export_Gateway::feed_status( int $account_id ): ?array` includes a nullable
+`hold` with `candidate_id` (string) and `previous_count`, `candidate_count`, and
+`removed` (integers). After authorizing the request, use
+`Feed_Export_Gateway::confirm_held_feed( int $account_id, string $candidate_id ): bool`
+with the current candidate ID. Confirmation requires an account for the adapter
+with publication and writes allowed, and no pending source refresh or dirty
+asset references. A stale candidate returns `false`. A merchant confirmation
+screen requires a separate adapter integration.
+
+The account-level filters `woodev_marketplace_feed_hold_removed_fraction` and
+`woodev_marketplace_feed_hold_min_removed` receive the default value and the `Account`.
+The removal must exceed the configured fraction and meet or exceed the minimum.
 
 Files published before 2.1.61 have no recorded active count. The current item store
 can already differ from the served file, exposure records do not distinguish closed
