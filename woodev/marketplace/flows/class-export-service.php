@@ -10,6 +10,7 @@ namespace Woodev\Framework\Marketplace\Flows;
 use Woodev\Framework\Marketplace\Account\Account;
 use Woodev\Framework\Marketplace\Catalog\Bulk_Validation_Report;
 use Woodev\Framework\Marketplace\Catalog\Export_Validator;
+use Woodev\Framework\Marketplace\Catalog\Rules\Offer_Id_Rule;
 use Woodev\Framework\Marketplace\Data\Link_Record;
 use Woodev\Framework\Marketplace\Data\Wpdb_Link_Store;
 use Woodev\Framework\Marketplace\Jobs\Export_Not_Scheduled;
@@ -153,6 +154,7 @@ final class Export_Service {
 		$refused  = [];
 		$previous = [];
 		$groups   = [];
+		$freeze   = $this->contexts->uses_initial_offer_id();
 
 		foreach ( $this->offers( $product_ids ) as $product ) {
 			$link = $this->links->find( $account->id(), (int) $product->get_id() );
@@ -172,7 +174,7 @@ final class Export_Service {
 				$this->guard( $guard );
 			}
 
-			$link    = $link ?? $this->create_link( $account, $product, $article );
+			$link = $link ?? $this->create_link( $account, $product, $freeze ? '' : $article );
 
 			if ( null === $link ) {
 				continue;
@@ -190,7 +192,7 @@ final class Export_Service {
 
 			$this->guard( $guard );
 
-			if ( $this->links->queue( (int) $link->link_id(), $article ) ) {
+			if ( $this->links->queue( (int) $link->link_id(), $article, $freeze ) ) {
 				$link_ids[]                          = (int) $link->link_id();
 				$queued[]                            = (int) $product->get_id();
 				$previous[ (int) $link->link_id() ] = $before;
@@ -200,6 +202,16 @@ final class Export_Service {
 				}
 			} else {
 				$refused[ (int) $product->get_id() ] = $link->card_state();
+				if ( $freeze ) {
+					// A second export may have claimed the article between validation and the locked write.
+					$report = ( new Offer_Id_Rule() )->check( $product, $context->mapping(), $context->profile(), $context->context(), $report );
+					$bulk->add( (int) $product->get_id(), $report );
+
+					if ( ! $report->is_valid() ) {
+						$this->guard( $guard );
+						$this->links->record_blocked( (int) $link->link_id(), Offer_Id_Rule::CODE, implode( "\n", array_column( $report->errors(), 'message' ) ) );
+					}
+				}
 			}
 		}
 
@@ -379,13 +391,12 @@ final class Export_Service {
 	}
 
 	/**
-	 * Creates the offer row of a product seen for the first time, with stock and price sync on (the merchant exports to sell). When
-	 * the article is taken by another product, no row can exist (the article is unique per account); the report already says so
-	 * through `offer_id_taken`.
+	 * Creates the offer row of a product seen for the first time, with stock and price sync on.
+	 * An opt-in article is only assigned by the subsequent locked queue write.
 	 *
 	 * @param Account     $account  Account.
 	 * @param \WC_Product $product  Product.
-	 * @param string      $offer_id Article it will be sent with.
+	 * @param string      $offer_id Initial legacy article, or empty before locked admission.
 	 * @return Link_Record|null
 	 * @throws \RuntimeException When the database refuses the insert.
 	 */

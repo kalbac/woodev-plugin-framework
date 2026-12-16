@@ -38,6 +38,7 @@ use Woodev\Framework\Marketplace\Catalog\Rules\Selling_Price_Rule;
 use Woodev\Framework\Marketplace\Catalog\Rules\Required_Fields_Rule;
 use Woodev\Framework\Marketplace\Data\Feed_Item_Store;
 use Woodev\Framework\Marketplace\Data\Link_Record;
+use Woodev\Framework\Marketplace\Data\Pinned_Offer_Id;
 use Woodev\Framework\Marketplace\Data\Schema;
 use Woodev\Framework\Marketplace\Data\Uninstaller;
 use Woodev\Framework\Marketplace\Data\Wpdb_Account_Store;
@@ -56,6 +57,7 @@ use Woodev\Framework\Marketplace\Feed\Feed_Storage;
 use Woodev\Framework\Marketplace\Flow_Wiring;
 use Woodev\Framework\Marketplace\Flows\Link_Detacher;
 use Woodev\Framework\Marketplace\Flows\Export_Service;
+use Woodev\Framework\Marketplace\Flows\Initial_Offer_Id_Source;
 use Woodev\Framework\Marketplace\Jobs\Export_Scheduler;
 use Woodev\Framework\Marketplace\Jobs\Job_Names;
 use Woodev\Framework\Marketplace\Jobs\License_Gate;
@@ -84,6 +86,7 @@ use Woodev\Framework\Settings\Settings_Page_Registry;
 use Woodev\Tests\Integration\TestCase;
 use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace\Scripted_Article_Lifecycle;
 use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace\Fake_Export_Facts;
+use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace\Fake_Article_Policy;
 use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace_Adapter;
 
 class FeedPublicationTest extends TestCase {
@@ -102,6 +105,17 @@ class FeedPublicationTest extends TestCase {
 
 		$this->directory = sys_get_temp_dir() . '/framework-af1-test-' . bin2hex( random_bytes( 8 ) );
 		$this->adapter   = 0 === strpos( $this->getName( false ), 'test_assets_' ) ? new Fake_Asset_Adapter() : new Fake_File_Adapter();
+		$facts = $this->getProvidedData()[0] ?? null;
+		if ( $facts instanceof Initial_Article_Fixture ) {
+			$this->adapter = new Fake_File_Adapter(
+				null,
+				[
+					'capabilities'   => [ Capability::IMPORT_PRODUCTS, Capability::CEIL_PRICE_TO_UNIT ],
+					'article_policy' => new Fake_Article_Policy( 100 ),
+					'export_facts'   => $facts,
+				]
+			);
+		}
 		if ( 'test_destination_ceiling_reaches_the_feed_and_price_sender' === $this->getName( false ) ) {
 			$pusher = $this->createMock( Price_Pusher::class );
 			$pusher->expects( $this->once() )->method( 'submit' )->willReturnCallback(
@@ -165,6 +179,10 @@ class FeedPublicationTest extends TestCase {
 		$wp_rest_server = null;
 		Flow_Wiring::forget();
 		parent::tearDown();
+
+		foreach ( $this->export_actions() as $action ) {
+			\ActionScheduler::store()->cancel_action( $action );
+		}
 
 		foreach ( $this->schema->table_names( $wpdb->prefix ) as $table ) {
 			$wpdb->query( "DROP TABLE IF EXISTS {$table}" );
@@ -297,6 +315,203 @@ class FeedPublicationTest extends TestCase {
 		$this->assertNull( $this->links()->find( $account->id(), $cancelled->get_id() ) );
 		$this->assertSame( [], $this->export_actions() );
 		$this->assertSame( [], $this->flow_errors );
+	}
+
+	public static function initial_article_facts(): array {
+		return [ [ new Initial_Article_Fixture() ] ];
+	}
+
+	/**
+	 * @dataProvider initial_article_facts
+	 */
+	public function test_configured_initial_article_matches_manual_and_automatic_export( Initial_Article_Fixture $facts ): void {
+		$term = self::factory()->term->create( [ 'taxonomy' => 'product_cat', 'name' => 'Initial articles' ] );
+		$this->map_feed_category( $term );
+		$post_id = wp_insert_post( [ 'import_id' => 470, 'post_type' => 'product', 'post_status' => 'draft', 'post_title' => 'Initial article' ] );
+		$this->assertSame( 470, $post_id );
+		$product = new \WC_Product_Simple( $post_id );
+		$product->set_sku( 'A-7' );
+		$product->set_regular_price( '1234.50' );
+		$product->set_price( '1234.50' );
+		$product->set_category_ids( [ $term ] );
+		$product->save();
+
+		$pricing    = [ 'price_rule' => [ 'markup_kind' => 'percent', 'markup' => '20', 'rounding' => 'to_1' ] ];
+		$manual_sku = $this->identity_account( 'manual-sku', 'sku', '', false, $pricing );
+		$manual_woo = $this->identity_account( 'manual-woo', 'woo', 'shop-', false, $pricing );
+		$auto_sku   = $this->identity_account( 'auto-sku', 'sku', '', true, $pricing );
+		$auto_woo   = $this->identity_account( 'auto-woo', 'woo', 'shop-', true, $pricing );
+		$before = get_post( $post_id );
+		$product->set_status( 'publish' );
+		$product->save();
+		$post = get_post( $post_id );
+		do_action( 'wp_after_insert_post', $post_id, $post, true, $before );
+
+		$service = $this->identity_export( $this->links() );
+		foreach ( [ $manual_sku, $manual_woo ] as $account ) {
+			$this->assertTrue( $service->preview( $account, [ $post_id ] )->report_for( $post_id )->is_valid() );
+			$this->assertNull( $this->links()->find( $account->id(), $post_id ) );
+			$this->assertSame( [ $post_id ], $service->enqueue( $account, [ $post_id ] )['queued'] );
+		}
+		$this->refresh( $auto_sku );
+		$this->refresh( $auto_woo );
+
+		$articles = [ $manual_sku->id() => 'A-7', $auto_sku->id() => 'A-7', $manual_woo->id() => 'shop-470', $auto_woo->id() => 'shop-470' ];
+		foreach ( $articles as $account_id => $article ) {
+			$this->assertSame( $article, $this->links()->find( $account_id, $post_id )->frozen_offer_id() );
+			$this->assertTrue( $this->accounts->update_settings( $account_id, static function ( array $settings ): array {
+				return array_merge( $settings, [ 'identity_source' => 'woo', 'identity_prefix' => 'changed-' ] );
+			} ) );
+		}
+		$product->set_sku( 'changed-sku' );
+		$product->save();
+
+		foreach ( $this->export_actions() as $action ) {
+			\ActionScheduler_QueueRunner::instance()->process_action( $action, 'Initial article test' );
+		}
+		foreach ( $articles as $account_id => $article ) {
+			$account = $this->accounts->get( $account_id );
+			$link    = $this->links()->find( $account_id, $post_id );
+			$this->assertSame( Link_Record::STATE_SUBMITTED, $link->card_state() );
+			$stored = $this->stored_item( $account, $link->link_id() );
+			$this->assertSame( $article, $stored['article'] );
+			$this->assertSame( '1482.00', $stored['price'] );
+			$this->build( $account );
+			$this->assertStringContainsString( 'price="1482.00">Initial article', $this->fetch( $account )[1] );
+		}
+
+		// Re-queue before the next submission from an unsent local state.
+		$link = $this->links()->find( $manual_sku->id(), $post_id );
+		$this->links()->set_state( $link->link_id(), Link_Record::STATE_FAILED );
+		$this->assertSame( [ $post_id ], $service->enqueue( $this->accounts->get( $manual_sku->id() ), [ $post_id ] )['queued'] );
+		$this->assertSame( 'A-7', $this->links()->get( $link->link_id() )->offer_id() );
+	}
+
+	/**
+	 * @dataProvider initial_article_facts
+	 */
+	public function test_initial_article_honours_the_variation_pin_and_existing_identity( Initial_Article_Fixture $facts ): void {
+		$sku = $this->identity_account( 'sku-required', 'sku' );
+		$woo = $this->identity_account( 'id-without-sku', 'woo', 'shop-' );
+		$too_long = $this->identity_account( 'long-prefix', 'woo', str_repeat( 'x', 100 ) );
+		$parent = new \WC_Product_Variable();
+		$parent->set_name( 'Variable fixture' );
+		$parent->save();
+		$variation = new \WC_Product_Variation();
+		$variation->set_parent_id( $parent->get_id() );
+		$variation->set_regular_price( '17.25' );
+		$variation->save();
+		$id = $variation->get_id();
+		$service = $this->identity_export( $this->links() );
+
+		foreach ( [ $sku, $too_long ] as $account ) {
+			$this->assertSame( 'initial_offer_id_invalid', $service->preview( $account, [ $id ] )->report_for( $id )->first_error()['code'] );
+			$this->assertSame( [], $service->enqueue( $account, [ $id ] )['queued'] );
+			$this->assertNull( $this->links()->find( $account->id(), $id )->offer_id() );
+		}
+		$pinned = new Pinned_Offer_Id( $this->adapter->id(), $this->adapter->article_policy() );
+		$pinned->store( $variation, $woo->id(), 'invalid pin' );
+		$this->assertSame( [ $id ], $service->enqueue( $woo, [ $id ] )['queued'] );
+		$this->assertSame( 'shop-' . $id, $this->links()->find( $woo->id(), $id )->offer_id() );
+
+		$pinned->store( $variation, $sku->id(), 'explicit-pin' );
+		$this->assertSame( [ $id ], $service->enqueue( $sku, [ $id ] )['queued'] );
+		$this->assertSame( 'explicit-pin', $this->links()->find( $sku->id(), $id )->frozen_offer_id() );
+		$pinned->store( $variation, $sku->id(), 'other-pin' );
+		$this->assertTrue( $service->preview( $sku, [ $id ] )->report_for( $id )->is_valid() );
+		$this->assertSame( 'explicit-pin', $this->links()->find( $sku->id(), $id )->offer_id() );
+
+		$pinned->store( $variation, $too_long->id(), 'would-replace' );
+		$links = $this->links();
+		$adopted = $links->find( $too_long->id(), $id );
+		$this->assertTrue( $links->adopt_card( $adopted->link_id(), [
+			'offer_id' => 'ad-91',
+			'remote_ids' => [ 'product_id' => 91 ],
+			'state' => Link_Record::STATE_CREATED,
+			'is_created' => true,
+			'error_text' => '',
+		] ) );
+		$this->assertSame( [ $id ], $service->enqueue( $too_long, [ $id ] )['queued'] );
+		$this->assertSame( 'ad-91', $links->get( $adopted->link_id() )->frozen_offer_id() );
+
+		$variation->set_sku( 'invalid sku' );
+		$variation->save();
+		$bad_sku = $this->identity_account( 'invalid-sku', 'sku' );
+		$this->assertSame( 'initial_offer_id_invalid', $service->preview( $bad_sku, [ $id ] )->report_for( $id )->first_error()['code'] );
+	}
+
+	/**
+	 * @dataProvider initial_article_facts
+	 */
+	public function test_competing_admission_uses_the_account_claim_and_preserves_the_winner( Initial_Article_Fixture $facts ): void {
+		global $wpdb;
+
+		$account = $this->identity_account( 'race', 'sku' );
+		$isolated = $this->identity_account( 'isolated', 'sku' );
+		$product = $this->save_catalogue_product( 'racing-sku', [] );
+		$table = fn( string $name ): string => $this->schema->table_name( $name, $wpdb->prefix );
+		$first = new \wpdb( DB_USER, DB_PASSWORD, DB_NAME, DB_HOST );
+		$second = new \wpdb( DB_USER, DB_PASSWORD, DB_NAME, DB_HOST );
+		try {
+			$links = new Wpdb_Link_Store( $first, $table( 'links' ), $table( 'link_ids' ) );
+			$competing = new Wpdb_Link_Store( $second, $table( 'links' ), $table( 'link_ids' ) );
+			$service = $this->identity_export( $links );
+			$id = $product->get_id();
+			$this->assertTrue( $service->preview( $account, [ $id ] )->report_for( $id )->is_valid() );
+
+			// Inject the second connection's real admission after the first validated, before it writes.
+			$winner_id = $id + 1_000_000;
+			$interleaved = false;
+			$result = $service->enqueue( $account, [ $id ], function () use ( $account, $competing, $winner_id, &$interleaved ): void {
+				if ( $interleaved ) {
+					return;
+				}
+				$interleaved = true;
+				$this->assertTrue( $competing->insert_if_absent( Link_Record::offer( $account->id(), $winner_id, 0, '' ) ) );
+				$winner = $competing->find( $account->id(), $winner_id );
+				$this->assertTrue( $competing->queue( $winner->link_id(), 'racing-sku', true ) );
+			} );
+			$this->assertSame( [], $result['queued'] );
+			$this->assertSame( 'offer_id_taken', $result['report']->report_for( $id )->first_error()['code'] );
+			$this->assertSame( $winner_id, $links->owner_of_article( $account->id(), 'racing-sku' )->wc_product_id() );
+			$this->assertNull( $links->find( $account->id(), $id )->offer_id() );
+
+			$this->assertSame( [ $id ], $service->enqueue( $isolated, [ $id ] )['queued'] );
+			$isolated_link = $links->find( $isolated->id(), $id );
+			$competing->queue( $isolated_link->link_id(), 'stale-candidate', true );
+			$this->assertSame( 'racing-sku', $links->get( $isolated_link->link_id() )->frozen_offer_id() );
+			$this->assertNull( $links->owner_of_article( $isolated->id(), 'stale-candidate' ) );
+		} finally {
+			$first->close();
+			$second->close();
+		}
+	}
+
+	private function identity_account( string $cabinet, string $source, string $prefix = '', bool $auto = false, array $extra = [] ): Account {
+		$account = $this->account( $cabinet );
+		$this->assertTrue( $this->accounts->update_settings( $account->id(), static function ( array $settings ) use ( $source, $prefix, $auto, $extra ): array {
+			return array_merge( $settings, $extra, [
+				'identity_source' => $source,
+				'identity_prefix' => $prefix,
+				'feed_auto_add' => $auto,
+			] );
+		} ) );
+
+		return $this->accounts->get( $account->id() );
+	}
+
+	private function identity_export( Wpdb_Link_Store $links ): Export_Service {
+		global $wpdb;
+
+		$table = fn( string $name ): string => $this->schema->table_name( $name, $wpdb->prefix );
+		$ledger = new Wpdb_Task_Ledger( $wpdb, $table( 'tasks' ), $table( 'task_items' ) );
+		$builder = new \ReflectionMethod( Site_Products_Module::class, 'export_contexts' );
+		if ( PHP_VERSION_ID < 80100 ) {
+			$builder->setAccessible( true );
+		}
+		$contexts = $builder->invoke( null, $this->adapter, $wpdb, $links, $ledger, $table );
+
+		return new Export_Service( $links, $contexts, new Export_Scheduler( new Job_Names( 'feed-test' ) ), $this->adapter->export_facts(), new Export_Validator( [] ) );
 	}
 
 	public function test_auto_add_expands_a_newly_published_parent_using_its_category(): void {
@@ -2369,6 +2584,15 @@ class FeedPublicationTest extends TestCase {
 		}
 
 		return [ $response, $body ];
+	}
+}
+
+final class Initial_Article_Fixture extends Fake_Export_Facts implements Initial_Offer_Id_Source {
+	public function initial_offer_id( Account $account, \WC_Product $product ): ?string {
+		$source = $account->setting( 'identity_source', 'sku' );
+		$value  = 'woo' === $source ? (string) $product->get_id() : (string) $product->get_sku();
+
+		return '' === $value ? null : $account->setting( 'identity_prefix', '' ) . $value;
 	}
 }
 

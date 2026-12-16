@@ -681,19 +681,31 @@ final class Wpdb_Link_Store implements Link_Store {
 	 *
 	 * @param int    $link_id  Link id.
 	 * @param string $offer_id Article the card will be sent with.
+	 * @param bool   $freeze   Freeze the first admitted article (since 2.1.59).
 	 * @return bool True when the row is now queued.
 	 */
-	public function queue( int $link_id, string $offer_id ): bool {
+	public function queue( int $link_id, string $offer_id, bool $freeze = false ): bool {
 		$account_id = $this->account_of( $link_id );
 
 		return $this->article_lock->run(
 			$account_id,
-			function () use ( $account_id, $link_id, $offer_id ): bool {
-				if ( $this->offer_id_is_reserved( $account_id, $offer_id, $link_id ) ) {
-					return false; // The article is spoken for by a change that waits for the marketplace.
+			function () use ( $account_id, $link_id, $offer_id, $freeze ): bool {
+				if ( $freeze ) {
+					$row = $this->get( $link_id );
+					if ( null === $row ) {
+						return false;
+					}
+
+					// Another export or an adoption may already have fixed this row's article since validation.
+					$offer_id = $row->frozen_offer_id() ?? $offer_id;
+					if ( '' === $offer_id || $this->offer_id_is_taken( $account_id, $offer_id, $link_id ) ) {
+						return false;
+					}
+				} elseif ( $this->offer_id_is_reserved( $account_id, $offer_id, $link_id ) ) {
+					return false;
 				}
 
-				return $this->write_queued( $link_id, $offer_id );
+				return $this->write_queued( $link_id, $offer_id, $freeze );
 			}
 		);
 	}
@@ -703,12 +715,13 @@ final class Wpdb_Link_Store implements Link_Store {
 	 *
 	 * @param int    $link_id  Link id.
 	 * @param string $offer_id Article the card will be sent with.
+	 * @param bool   $freeze   Freeze the first admitted article.
 	 * @return bool True when the row is now queued.
 	 */
-	private function write_queued( int $link_id, string $offer_id ): bool {
+	private function write_queued( int $link_id, string $offer_id, bool $freeze ): bool {
 		$now = $this->format_time( $this->now() );
 		$sql = $this->db->prepare(
-			'UPDATE %i SET card_state = %s, offer_id = CASE WHEN NOT EXISTS (SELECT 1 FROM %i AS known WHERE known.link_id = %i.link_id) AND card_state IN (%s, %s, %s) THEN %s ELSE offer_id END, last_task_id = NULL, last_error_code = NULL, last_error_text = NULL, updated_at = %s WHERE link_id = %d AND kind = %s AND card_state NOT IN (%s, %s)',
+			'UPDATE %i SET card_state = %s, offer_id = CASE WHEN offer_id_frozen = 0 AND NOT EXISTS (SELECT 1 FROM %i AS known WHERE known.link_id = %i.link_id) AND card_state IN (%s, %s, %s) THEN %s ELSE offer_id END, offer_id_frozen = CASE WHEN %d = 1 THEN 1 ELSE offer_id_frozen END, last_task_id = NULL, last_error_code = NULL, last_error_text = NULL, updated_at = %s WHERE link_id = %d AND kind = %s AND card_state NOT IN (%s, %s)',
 			$this->table,
 			Link_Record::STATE_QUEUED,
 			$this->ids_table,
@@ -717,6 +730,7 @@ final class Wpdb_Link_Store implements Link_Store {
 			Link_Record::STATE_QUEUED,
 			Link_Record::STATE_FAILED,
 			$offer_id,
+			(int) $freeze,
 			$now,
 			$link_id,
 			Link_Record::KIND_OFFER,
@@ -1466,7 +1480,7 @@ final class Wpdb_Link_Store implements Link_Store {
 	 */
 	public function detach( int $account_id, int $link_id, ?callable $retire = null ): bool {
 		$sql = $this->db->prepare(
-			'UPDATE %i SET card_state = %s, offer_id = NULL, pending_offer_id = NULL, rename_error = NULL, rename_confirmed = 0, is_created = 0, last_task_id = NULL, last_error_code = NULL, last_error_text = NULL, updated_at = %s WHERE link_id = %d AND account_id = %d AND kind = %s AND card_state <> %s',
+			'UPDATE %i SET card_state = %s, offer_id = NULL, offer_id_frozen = 0, pending_offer_id = NULL, rename_error = NULL, rename_confirmed = 0, is_created = 0, last_task_id = NULL, last_error_code = NULL, last_error_text = NULL, updated_at = %s WHERE link_id = %d AND account_id = %d AND kind = %s AND card_state <> %s',
 			$this->table,
 			Link_Record::STATE_UNLINKED,
 			$this->format_time( $this->now() ),

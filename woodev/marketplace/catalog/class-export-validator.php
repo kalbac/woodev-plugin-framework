@@ -96,12 +96,21 @@ final class Export_Validator {
 		}
 
 		$require_price_currency = ! empty( $context['require_price_currency'] );
+		$configured_article     = self::SCOPE_MAPPING !== ( $context['scope'] ?? null ) && ! empty( $context['initial_offer_id_source'] );
 		$text_issues = $context['listing_text_issues'] ?? [];
 		$states      = $context['field_states'] ?? [];
 		$context     = new Validation_Context( $context );
 		$report      = new Validation_Report();
 
+		if ( $configured_article ) {
+			$report = ( new Rules\Offer_Id_Rule() )->check( $product, $mapping, $profile, $context, $report );
+		}
+
 		foreach ( $this->rules( $context->scope() ) as $rule ) {
+			if ( $configured_article && $rule instanceof Rules\Offer_Id_Rule ) {
+				continue;
+			}
+
 			$report = $rule->check( $product, $mapping, $profile, $context, $report );
 		}
 

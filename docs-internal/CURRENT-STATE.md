@@ -20,6 +20,9 @@ marketplace schema 11 carry forward. 2.1.59 tracks feed assets (#2335) and the o
 
 **Earlier sessions:** `SESSION-LOG.md` (index) and `sessions/sNN.md` hold the per-session state of every earlier session.
 
+**#2341 (Avito item 215):** Common schema 12 freezes configured articles at admission. Listings Seller
+will opt in through [Initial_Offer_Id_Source](wiki/marketplace-admin.md#initial-articles-by-account).
+
 **#2273 / PR #2275:** Bulk labels R1 fixes preparing-order exclusions and batched checks; review/CI before merge.
 
 ✅ **Fixtures carry real download ids `9001`-`9005`** (#910), so `LicenseCommandEndpointTest` drives

@@ -43,6 +43,11 @@ internals (class-map wiring, build/CI, rig) are left out on purpose. Shipping-sp
 
 ## WooCommerce product saves
 
+- For account-specific initial marketplace articles, implement `Flows\Initial_Offer_Id_Source` on
+  the object returned by `export_facts()`. Supply the final policy-valid value from the account and
+  the individual product or variation. Return `null` when the selected source cannot supply an article.
+  The shared export admission covers the preview, manual export and automatic additions to a file.
+  [Framework contract](../../../docs-internal/wiki/marketplace-admin.md#initial-articles-by-account)
 - **Add variation** creates a published post before the merchant saves its values. Follow
   `woocommerce_save_product_variation` for exports deferred from that provisional admin insert. →
   `docs-internal/gotchas/woocommerce-admin-inserts-variations-before-saving-the-form.md`

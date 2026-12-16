@@ -334,20 +334,24 @@ final class Export_Batch_Runner {
 	}
 
 	/**
-	 * Brings the article of each queued, never-sent link up to the current WooCommerce SKU before the claim freezes it: the link,
-	 * the task item and the request then carry the same article. A frozen article is left as it is by the store.
+	 * Updates older queued rows before task assignment so the link, the task item and the request carry the same article.
+	 * An opt-in article already frozen at admission needs no refresh.
 	 *
 	 * @param Account $account  Account.
 	 * @param int[]   $link_ids Link ids.
 	 * @return void
 	 */
 	private function refresh_articles( Account $account, array $link_ids ): void {
+		$freeze = $this->contexts->uses_initial_offer_id();
 		foreach ( $link_ids as $link_id ) {
-			$link    = $this->links->get( (int) $link_id );
-			$product = null === $link || Link_Record::STATE_QUEUED !== $link->card_state() ? null : $this->contexts->product( $link->wc_product_id() );
+			$link = $this->links->get( (int) $link_id );
+			if ( null === $link || $account->id() !== $link->account_id() || Link_Record::STATE_QUEUED !== $link->card_state() || ( $freeze && null !== $link->frozen_offer_id() ) ) {
+				continue;
+			}
 
-			if ( null !== $link && null !== $product ) {
-				$this->links->queue( (int) $link_id, $this->contexts->offer_id( $account, $product, $link ) );
+			$product = $this->contexts->product( $link->wc_product_id() );
+			if ( null !== $product ) {
+				$this->links->queue( (int) $link_id, $this->contexts->offer_id( $account, $product, $link ), $freeze );
 			}
 		}
 	}
@@ -393,8 +397,14 @@ final class Export_Batch_Runner {
 				continue;
 			}
 
+			$validation = $context->context();
+			if ( $validation->uses_initial_offer_id() && $link->offer_id() !== $validation->frozen_offer_id() ) {
+				$this->fail_link( $task_id, $link_id, 'initial_offer_id_not_saved', __( 'Не удалось сохранить артикул. Запустите выгрузку товара ещё раз.', 'woodev-plugin-framework' ), $fence );
+				continue;
+			}
+
 			try {
-				$items[ $link_id ] = $this->gateway->build_item( $link, $product, $context->mapping(), $context->overrides(), $context->profile(), $context->context() );
+				$items[ $link_id ] = $this->gateway->build_item( $link, $product, $context->mapping(), $context->overrides(), $context->profile(), $validation );
 			} catch ( \InvalidArgumentException $e ) {
 				$this->fail_link( $task_id, $link_id, 'build_failed', sprintf( /* translators: %s: reason. */ __( 'Карточку не удалось собрать: %s', 'woodev-plugin-framework' ), $e->getMessage() ), $fence );
 			}

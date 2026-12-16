@@ -166,6 +166,7 @@ final class Link_Record {
 				'wc_parent_id'        => (int) ( $row['wc_parent_id'] ?? 0 ),
 				'kind'                => self::KIND_PARENT === ( $row['kind'] ?? self::KIND_OFFER ) ? self::KIND_PARENT : self::KIND_OFFER,
 				'offer_id'            => null === $offer_id || '' === $offer_id ? null : (string) $offer_id,
+				'offer_id_frozen'     => (int) ( $row['offer_id_frozen'] ?? 0 ),
 				'pending_offer_id'    => self::nullable_text( $row['pending_offer_id'] ?? null ),
 				'rename_error'        => self::nullable_text( $row['rename_error'] ?? null ),
 				'rename_confirmed'    => (int) ( $row['rename_confirmed'] ?? 0 ),
@@ -337,15 +338,14 @@ final class Link_Record {
 	}
 
 	/**
-	 * Returns the article once it is frozen: the marketplace knows the card (a product id) or a submit has carried it. Before that
-	 * the article follows the WooCommerce SKU.
+	 * Returns the article once frozen by opt-in admission, a remote identifier or a submit state.
 	 *
 	 * @return string|null
 	 */
 	public function frozen_offer_id(): ?string {
-		$sent = [] !== $this->remote_ids() || in_array( $this->card_state(), self::SENT_STATES, true );
+		$frozen = ! empty( $this->fields['offer_id_frozen'] ) || [] !== $this->remote_ids() || in_array( $this->card_state(), self::SENT_STATES, true );
 
-		return $sent ? $this->offer_id() : null;
+		return $frozen ? $this->offer_id() : null;
 	}
 
 	/**
