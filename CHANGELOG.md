@@ -1,6 +1,22 @@
 # Changelog
 
 All notable changes to Woodev Plugin Framework are documented here.
+## [2.1.61] — 2026-12-16
+### Bug Fixes
+- **feed**: Hold catalogue builds after mass removal (#2352)
+
+
+### Documentation
+- **release**: Record published framework 2.1.60 (#2353)
+
+
+### Features
+- **marketplace**: Fence versioned single-order imports (#2349)
+
+- **marketplace**: Framework 2.1.61 holds mass feed removals and versions single-order imports (#2355)
+
+
+
 ## [2.1.60] — 2026-12-16
 ### Documentation
 - **release**: Record published framework 2.1.59 (#2345)
