@@ -13,6 +13,8 @@ use Woodev\Framework\Marketplace\Feed\Feed_Lifecycle;
 use Woodev\Framework\Marketplace\Account\Account;
 use Woodev\Framework\Marketplace\Account\Account_Part;
 use Woodev\Framework\Marketplace\Catalog\Export_Validator;
+use Woodev\Framework\Marketplace\Catalog\Rules\Offer_Id_Rule;
+use Woodev\Framework\Marketplace\Catalog\Validation_Report;
 use Woodev\Framework\Marketplace\Data\Claim_Fence;
 use Woodev\Framework\Marketplace\Data\Link_Record;
 use Woodev\Framework\Marketplace\Data\Persistence_Exception;
@@ -272,10 +274,10 @@ final class Export_Batch_Runner {
 	 */
 	private function execute( Account $account, array $link_ids, int $attempt, Claim_Fence $fence, Export_Run $run ): void {
 		$this->hand_over_claim( $account, $fence );
-		$this->refresh_articles( $account, $link_ids );
+		$this->refresh_articles( $account, $link_ids, $attempt, $fence );
 
 		$run->task_id = $this->ledger->open( new Async_Task( $account->id(), Async_Task::KIND_IMPORT ), [] );
-		$claimed      = $this->links->claim_for_task( $run->task_id, $link_ids, $fence );
+		$claimed      = $this->links->claim_for_task( $run->task_id, $link_ids, $fence, $this->contexts->uses_initial_offer_id() );
 
 		if ( [] === $claimed ) {
 			$this->ledger->record_poll( $run->task_id, Async_Task::STATUS_FAILED, [ 'reason' => 'nothing_queued' ] );
@@ -337,22 +339,79 @@ final class Export_Batch_Runner {
 	 * Updates older queued rows before task assignment so the link, the task item and the request carry the same article.
 	 * An opt-in article already frozen at admission needs no refresh.
 	 *
-	 * @param Account $account  Account.
-	 * @param int[]   $link_ids Link ids.
+	 * @param Account     $account  Account.
+	 * @param int[]       $link_ids Link ids.
+	 * @param int         $attempt  Failed attempts so far.
+	 * @param Claim_Fence $fence    The run's claim.
 	 * @return void
 	 */
-	private function refresh_articles( Account $account, array $link_ids ): void {
+	private function refresh_articles( Account $account, array $link_ids, int $attempt, Claim_Fence $fence ): void {
 		$freeze = $this->contexts->uses_initial_offer_id();
 		foreach ( $link_ids as $link_id ) {
 			$link = $this->links->get( (int) $link_id );
-			if ( null === $link || $account->id() !== $link->account_id() || Link_Record::STATE_QUEUED !== $link->card_state() || ( $freeze && null !== $link->frozen_offer_id() ) ) {
+			if ( null === $link || $account->id() !== $link->account_id() || Link_Record::STATE_QUEUED !== $link->card_state() ) {
 				continue;
 			}
 
-			$product = $this->contexts->product( $link->wc_product_id() );
-			if ( null !== $product ) {
-				$this->links->queue( (int) $link_id, $this->contexts->offer_id( $account, $product, $link ), $freeze );
+			if ( $freeze ) {
+				$this->admit_queued_article( $account, $link, $attempt, $fence );
+			} else {
+				$product = $this->contexts->product( $link->wc_product_id() );
+				if ( null !== $product ) {
+					$this->links->queue( (int) $link_id, $this->contexts->offer_id( $account, $product, $link ) );
+				}
 			}
+		}
+	}
+
+	/**
+	 * Admits a row queued before the configured article contract was in use. The task claim only accepts admitted rows.
+	 *
+	 * @param Account     $account Account.
+	 * @param Link_Record $link    The queued row before claiming it.
+	 * @param int         $attempt Failed attempts so far.
+	 * @param Claim_Fence $fence   The run's claim.
+	 * @return void
+	 */
+	private function admit_queued_article( Account $account, Link_Record $link, int $attempt, Claim_Fence $fence ): void {
+		$admitted = $link->initial_offer_id_frozen();
+		if ( true === $admitted ) {
+			return;
+		}
+		if ( null === $admitted ) {
+			throw Persistence_Exception::database( 'the first article: the link schema must be upgraded' );
+		}
+
+		$link_id = (int) $link->link_id();
+		$product = $this->contexts->product( $link->wc_product_id() );
+		if ( null === $product ) {
+			$this->links->refuse_queued_article( $link_id, 'product_missing', __( 'Товар удалён с сайта или недоступен.', 'woodev-plugin-framework' ), $fence );
+			return;
+		}
+
+		try {
+			if ( $this->links->queue( $link_id, $this->contexts->offer_id( $account, $product, $link ), true ) ) {
+				return;
+			}
+
+			$current = $this->links->get( $link_id );
+			if ( null === $current || Link_Record::STATE_QUEUED !== $current->card_state() || true === $current->initial_offer_id_frozen() ) {
+				return;
+			}
+
+			$context = $this->contexts->build( $account, $product, $current );
+			$error   = ( new Offer_Id_Rule() )->check( $product, $context->mapping(), $context->profile(), $context->context(), new Validation_Report() )->first_error();
+			if ( null === $error ) {
+				throw Persistence_Exception::database( 'the first article of a queued offer' );
+			}
+
+			$this->links->refuse_queued_article( $link_id, $error['code'], $error['message'], $fence );
+		} catch ( Persistence_Exception $e ) {
+			if ( $attempt + 1 < self::MAX_ATTEMPTS ) {
+				throw $e;
+			}
+
+			$this->links->refuse_queued_article( $link_id, 'initial_offer_id_not_saved', __( 'Не удалось сохранить артикул. Запустите выгрузку товара ещё раз.', 'woodev-plugin-framework' ), $fence );
 		}
 	}
 
@@ -397,14 +456,8 @@ final class Export_Batch_Runner {
 				continue;
 			}
 
-			$validation = $context->context();
-			if ( $validation->uses_initial_offer_id() && $link->offer_id() !== $validation->frozen_offer_id() ) {
-				$this->fail_link( $task_id, $link_id, 'initial_offer_id_not_saved', __( 'Не удалось сохранить артикул. Запустите выгрузку товара ещё раз.', 'woodev-plugin-framework' ), $fence );
-				continue;
-			}
-
 			try {
-				$items[ $link_id ] = $this->gateway->build_item( $link, $product, $context->mapping(), $context->overrides(), $context->profile(), $validation );
+				$items[ $link_id ] = $this->gateway->build_item( $link, $product, $context->mapping(), $context->overrides(), $context->profile(), $context->context() );
 			} catch ( \InvalidArgumentException $e ) {
 				$this->fail_link( $task_id, $link_id, 'build_failed', sprintf( /* translators: %s: reason. */ __( 'Карточку не удалось собрать: %s', 'woodev-plugin-framework' ), $e->getMessage() ), $fence );
 			}

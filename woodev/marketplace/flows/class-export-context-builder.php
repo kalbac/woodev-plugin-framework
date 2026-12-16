@@ -284,14 +284,30 @@ final class Export_Context_Builder implements Price_Context {
 			return $frozen;
 		}
 
-		$pinned = $this->pinned->of( $product, $account->id() );
-		if ( null !== $pinned && null === $this->pinned->problem( $pinned ) ) {
-			return $pinned;
+		return self::configured_offer_id( $this->facts, $account, $product, $this->pinned, $this->pinned->of( $product, $account->id() ) );
+	}
+
+	/**
+	 * Resolves the article of a new offer after any saved identity has been considered.
+	 * Pass the product's pin when previewing what will be sent, or omit it to show the account default.
+	 *
+	 * @since 2.1.59
+	 *
+	 * @param Initial_Offer_Id_Source $source  The adapter's configured source.
+	 * @param Account                 $account Account.
+	 * @param \WC_Product             $product Sellable unit.
+	 * @param Pinned_Offer_Id         $policy  Validator shared with the explicit pin control.
+	 * @param string|null             $pin     The explicit pin, when applicable.
+	 * @return string Empty when no valid configured article exists.
+	 */
+	public static function configured_offer_id( Initial_Offer_Id_Source $source, Account $account, \WC_Product $product, Pinned_Offer_Id $policy, ?string $pin = null ): string {
+		if ( null !== $pin && '' !== $pin && null === $policy->problem( $pin ) ) {
+			return $pin;
 		}
 
-		$candidate = $this->facts->initial_offer_id( $account, $product );
+		$candidate = $source->initial_offer_id( $account, $product );
 
-		return null !== $candidate && null === $this->pinned->problem( $candidate ) ? $candidate : '';
+		return null !== $candidate && null === $policy->problem( $candidate ) ? $candidate : '';
 	}
 
 	/**

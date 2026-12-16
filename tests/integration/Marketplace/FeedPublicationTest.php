@@ -39,6 +39,7 @@ use Woodev\Framework\Marketplace\Catalog\Rules\Required_Fields_Rule;
 use Woodev\Framework\Marketplace\Data\Feed_Item_Store;
 use Woodev\Framework\Marketplace\Data\Link_Record;
 use Woodev\Framework\Marketplace\Data\Pinned_Offer_Id;
+use Woodev\Framework\Marketplace\Data\Persistence_Exception;
 use Woodev\Framework\Marketplace\Data\Schema;
 use Woodev\Framework\Marketplace\Data\Uninstaller;
 use Woodev\Framework\Marketplace\Data\Wpdb_Account_Store;
@@ -58,9 +59,11 @@ use Woodev\Framework\Marketplace\Flow_Wiring;
 use Woodev\Framework\Marketplace\Flows\Link_Detacher;
 use Woodev\Framework\Marketplace\Flows\Export_Service;
 use Woodev\Framework\Marketplace\Flows\Initial_Offer_Id_Source;
+use Woodev\Framework\Marketplace\Jobs\Export_Not_Scheduled;
 use Woodev\Framework\Marketplace\Jobs\Export_Scheduler;
 use Woodev\Framework\Marketplace\Jobs\Job_Names;
 use Woodev\Framework\Marketplace\Jobs\License_Gate;
+use Woodev\Framework\Marketplace\Ledger\Async_Task;
 use Woodev\Framework\Marketplace\Ledger\Wpdb_Task_Ledger;
 use Woodev\Framework\Marketplace\Marketplace_Plugin;
 use Woodev\Framework\Marketplace\Ledger\Item_Result;
@@ -449,6 +452,7 @@ class FeedPublicationTest extends TestCase {
 		$account = $this->identity_account( 'race', 'sku' );
 		$isolated = $this->identity_account( 'isolated', 'sku' );
 		$product = $this->save_catalogue_product( 'racing-sku', [] );
+		$second_product = $this->save_catalogue_product( 'interleaving-product', [] );
 		$table = fn( string $name ): string => $this->schema->table_name( $name, $wpdb->prefix );
 		$first = new \wpdb( DB_USER, DB_PASSWORD, DB_NAME, DB_HOST );
 		$second = new \wpdb( DB_USER, DB_PASSWORD, DB_NAME, DB_HOST );
@@ -461,15 +465,15 @@ class FeedPublicationTest extends TestCase {
 
 			// Inject the second connection's real admission after the first validated, before it writes.
 			$winner_id = $id + 1_000_000;
-			$interleaved = false;
-			$result = $service->enqueue( $account, [ $id ], function () use ( $account, $competing, $winner_id, &$interleaved ): void {
-				if ( $interleaved ) {
-					return;
+			$result = $service->enqueue( $account, [ $id, $second_product->get_id() ], null, function ( \WC_Product $unit ) use ( $account, $competing, $winner_id, $id ): bool {
+				if ( $id === $unit->get_id() ) {
+					return true;
 				}
-				$interleaved = true;
 				$this->assertTrue( $competing->insert_if_absent( Link_Record::offer( $account->id(), $winner_id, 0, '' ) ) );
 				$winner = $competing->find( $account->id(), $winner_id );
 				$this->assertTrue( $competing->queue( $winner->link_id(), 'racing-sku', true ) );
+
+				return false;
 			} );
 			$this->assertSame( [], $result['queued'] );
 			$this->assertSame( 'offer_id_taken', $result['report']->report_for( $id )->first_error()['code'] );
@@ -481,10 +485,177 @@ class FeedPublicationTest extends TestCase {
 			$competing->queue( $isolated_link->link_id(), 'stale-candidate', true );
 			$this->assertSame( 'racing-sku', $links->get( $isolated_link->link_id() )->frozen_offer_id() );
 			$this->assertNull( $links->owner_of_article( $isolated->id(), 'stale-candidate' ) );
+
+			// A stale validation must never attach its refusal to a different article already being submitted.
+			$submitted = $this->identity_account( 'submitted-race', 'sku' );
+			$service->enqueue( $submitted, [ $id, $second_product->get_id() ], null, function ( \WC_Product $unit ) use ( $submitted, $competing, $id, $winner_id ): bool {
+				if ( $id === $unit->get_id() ) {
+					return true;
+				}
+
+				$this->assertTrue( $competing->insert_if_absent( Link_Record::offer( $submitted->id(), $winner_id, 0, 'racing-sku' ) ) );
+				$this->assertTrue( $competing->insert_if_absent( Link_Record::offer( $submitted->id(), $id, 0, 'already-sent', [ 'card_state' => Link_Record::STATE_SUBMITTED ] ) ) );
+
+				return false;
+			} );
+			$sent = $links->find( $submitted->id(), $id );
+			$this->assertSame( Link_Record::STATE_SUBMITTED, $sent->card_state() );
+			$this->assertSame( 'already-sent', $sent->offer_id() );
+			$this->assertSame( '', $links->last_error( $sent->link_id() )['text'] );
+			$this->assertSame( $winner_id, $links->owner_of_article( $submitted->id(), 'racing-sku' )->wc_product_id() );
 		} finally {
 			$first->close();
 			$second->close();
 		}
+	}
+
+	/**
+	 * @dataProvider initial_article_facts
+	 */
+	public function test_upgraded_queued_articles_must_pass_admission_before_publication( Initial_Article_Fixture $facts ): void {
+		global $wpdb;
+
+		$account = $this->identity_account( 'upgraded', 'sku' );
+		$links   = $this->links();
+		$table   = fn( string $name ): string => $this->schema->table_name( $name, $wpdb->prefix );
+		$ledger  = new Wpdb_Task_Ledger( $wpdb, $table( 'tasks' ), $table( 'task_items' ) );
+		$invalid = $this->legacy_queued_offer( $account, '' );
+		$taken   = $this->legacy_queued_offer( $account, 'already-owned' );
+		$valid   = $this->legacy_queued_offer( $account, 'configured-new' );
+		$sent    = $this->legacy_queued_offer( $account, 'changed-since-send' );
+		$adopted = $this->legacy_queued_offer( $account, 'changed-since-adoption', [ 'product_id' => 91 ] );
+
+		$this->assertTrue( $links->insert_if_absent( Link_Record::offer( $account->id(), 900000, 0, 'already-owned' ) ) );
+		$task = $ledger->open( new Async_Task( $account->id(), Async_Task::KIND_IMPORT ), [ $sent->link_id() => 'actual-sent-id' ] );
+		$ledger->mark_sending( $task, 'prior-send', [ $sent->link_id() ] );
+
+		do_action( 'woodev_feed_test_export_batch', $account->id(), [ $invalid->link_id(), $taken->link_id(), $valid->link_id(), $sent->link_id(), $adopted->link_id() ], 0 );
+		foreach ( [ [ $invalid, 'initial_offer_id_invalid' ], [ $taken, 'offer_id_taken' ] ] as [ $refused, $code ] ) {
+			$row = $links->get( $refused->link_id() );
+			$this->assertSame( Link_Record::STATE_FAILED, $row->card_state() );
+			$this->assertFalse( $row->initial_offer_id_frozen() );
+			$this->assertSame( $code, $links->last_error( $row->link_id() )['code'] );
+		}
+		$this->assertSame( 900000, $links->owner_of_article( $account->id(), 'already-owned' )->wc_product_id() );
+		$stored = ( new Feed_Item_Store( $wpdb, $table( 'feed_items' ) ) )->page( $account->id(), 0, 10 );
+		$this->assertCount( 3, $stored );
+		foreach ( [ [ $valid, 'configured-new' ], [ $sent, 'actual-sent-id' ], [ $adopted, $adopted->offer_id() ] ] as [ $admitted, $article ] ) {
+			$this->assertSame( $article, $links->get( $admitted->link_id() )->frozen_offer_id() );
+			$this->assertSame( $article, $this->stored_item( $account, $admitted->link_id() )['article'] );
+		}
+	}
+
+	/**
+	 * @dataProvider initial_article_facts
+	 */
+	public function test_upgraded_queued_article_retries_a_refused_freeze_before_publication( Initial_Article_Fixture $facts ): void {
+		global $wpdb;
+
+		$account = $this->identity_account( 'retry-upgrade', 'sku' );
+		$queued  = $this->legacy_queued_offer( $account, 'configured-retry' );
+		$failed_attempts = 0;
+		$refuse = static function ( string $sql ) use ( &$failed_attempts ): string {
+			if ( 0 === strpos( $sql, 'UPDATE ' ) && false !== strpos( $sql, 'offer_id_frozen = 1, last_task_id' ) ) {
+				++$failed_attempts;
+				return '';
+			}
+			return $sql;
+		};
+		add_filter( 'query', $refuse );
+		try {
+			do_action( 'woodev_feed_test_export_batch', $account->id(), [ $queued->link_id() ], 0 );
+		} finally {
+			remove_filter( 'query', $refuse );
+		}
+
+		$this->assertSame( 1, $failed_attempts );
+		$current = $this->links()->get( $queued->link_id() );
+		$this->assertSame( Link_Record::STATE_QUEUED, $current->card_state() );
+		$this->assertSame( $queued->offer_id(), $current->offer_id() );
+		$this->assertFalse( $current->initial_offer_id_frozen() );
+		$items = new Feed_Item_Store( $wpdb, $this->schema->table_name( 'feed_items', $wpdb->prefix ) );
+		$this->assertSame( [], $items->page( $account->id(), 0, 10 ) );
+		$this->assertCount( 1, $this->export_actions() );
+		do_action( 'woodev_feed_test_export_batch', $account->id(), [ $queued->link_id() ], 1 );
+		$this->assertSame( 'configured-retry', $this->stored_item( $account, $queued->link_id() )['article'] );
+	}
+
+	/**
+	 * @dataProvider initial_article_facts
+	 */
+	public function test_unscheduled_initial_article_does_not_stay_frozen( Initial_Article_Fixture $facts ): void {
+		$account = $this->identity_account( 'unscheduled', 'woo', 'first-' );
+		$product = $this->save_catalogue_product( 'unscheduled-offer', [] );
+		$links = $this->links();
+		$export = $this->identity_export( $links );
+		$refuse = static function ( $pre, string $hook ) {
+			return 'woodev_feed_test_export_batch' === $hook ? 0 : $pre;
+		};
+		add_filter( 'pre_as_enqueue_async_action', $refuse, 10, 2 );
+		try {
+			$export->enqueue( $account, [ $product->get_id() ] );
+			$this->fail( 'The scheduler must refuse this batch.' );
+		} catch ( Export_Not_Scheduled $e ) {
+			$row = $links->find( $account->id(), $product->get_id() );
+			$this->assertSame( Link_Record::STATE_UNLINKED, $row->card_state() );
+			$this->assertNull( $row->offer_id() );
+			$this->assertFalse( $row->initial_offer_id_frozen() );
+		} finally {
+			remove_filter( 'pre_as_enqueue_async_action', $refuse, 10 );
+		}
+
+		$this->accounts->update_settings( $account->id(), static fn( array $settings ): array => [ 'identity_prefix' => 'second-' ] + $settings );
+		$this->assertSame( [ $product->get_id() ], $export->enqueue( $this->accounts->get( $account->id() ), [ $product->get_id() ] )['queued'] );
+		$this->assertSame( 'second-' . $product->get_id(), $links->find( $account->id(), $product->get_id() )->frozen_offer_id() );
+	}
+
+	/**
+	 * @dataProvider initial_article_facts
+	 */
+	public function test_a_failed_admission_releases_earlier_unscheduled_articles( Initial_Article_Fixture $facts ): void {
+		$account = $this->identity_account( 'partial-write', 'woo', 'first-' );
+		$first = $this->save_catalogue_product( 'First unscheduled offer', [] )->get_id();
+		$second = $this->save_catalogue_product( 'Second unscheduled offer', [] )->get_id();
+		$links = $this->links();
+		$writes = 0;
+		$refuse = static function ( string $sql ) use ( &$writes ): string {
+			if ( 0 === strpos( $sql, 'UPDATE ' ) && false !== strpos( $sql, 'offer_id_frozen = 1, last_task_id' ) && 2 === ++$writes ) {
+				return '';
+			}
+			return $sql;
+		};
+		add_filter( 'query', $refuse );
+		try {
+			$this->identity_export( $links )->enqueue( $account, [ $first, $second ] );
+			$this->fail( 'The second admission must throw.' );
+		} catch ( Persistence_Exception $e ) {
+			$this->assertSame( 2, $writes );
+		} finally {
+			remove_filter( 'query', $refuse );
+		}
+
+		foreach ( [ $first, $second ] as $product_id ) {
+			$row = $links->find( $account->id(), $product_id );
+			$this->assertSame( Link_Record::STATE_UNLINKED, $row->card_state() );
+			$this->assertFalse( $row->initial_offer_id_frozen() );
+			$this->assertNull( $row->offer_id() );
+		}
+		$this->assertSame( [], $this->export_actions() );
+	}
+
+	private function legacy_queued_offer( Account $account, string $sku, array $remote_ids = [] ): Link_Record {
+		$product = $this->save_catalogue_product( 'Legacy queued offer', [] );
+		$product->set_sku( $sku );
+		$product->save();
+		$links = $this->links();
+		$this->assertTrue( $links->insert_if_absent( Link_Record::offer( $account->id(), $product->get_id(), 0, 'legacy-' . $product->get_id(), [
+			'card_state' => Link_Record::STATE_QUEUED,
+			'remote_ids' => $remote_ids,
+		] ) ) );
+		$row = $links->find( $account->id(), $product->get_id() );
+		$this->assertFalse( $row->initial_offer_id_frozen() );
+
+		return $row;
 	}
 
 	private function identity_account( string $cabinet, string $source, string $prefix = '', bool $auto = false, array $extra = [] ): Account {

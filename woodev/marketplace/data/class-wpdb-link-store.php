@@ -674,6 +674,30 @@ final class Wpdb_Link_Store implements Link_Store {
 	}
 
 	/**
+	 * Serializes a configured export's admissions and schedule rollback with other article writes in the account.
+	 *
+	 * @since 2.1.59
+	 *
+	 * @template T
+	 * @param int      $account_id Account.
+	 * @param callable $work       Receives a function to admit links while the account lock is held.
+	 * @phpstan-param callable(callable(int, string): bool): T $work
+	 * @return T
+	 */
+	public function with_article_admission( int $account_id, callable $work ) {
+		$admit = function ( int $link_id, string $offer_id ) use ( $account_id ): bool {
+			return $this->queue_under_lock( $account_id, $link_id, $offer_id, true );
+		};
+
+		return $this->article_lock->run(
+			$account_id,
+			static function () use ( $work, $admit ) {
+				return $work( $admit );
+			}
+		);
+	}
+
+	/**
 	 * Puts a validated offer row into the export queue (`unlinked` → `queued`) and records its article. The
 	 * article is written only while it is not frozen. A row being submitted right now and an archived card are left alone; any
 	 * other row (a created card included: an update resends the whole card) is queued and loses its task fence, so a poll of an
@@ -690,24 +714,40 @@ final class Wpdb_Link_Store implements Link_Store {
 		return $this->article_lock->run(
 			$account_id,
 			function () use ( $account_id, $link_id, $offer_id, $freeze ): bool {
-				if ( $freeze ) {
-					$row = $this->get( $link_id );
-					if ( null === $row ) {
-						return false;
-					}
-
-					// Another export or an adoption may already have fixed this row's article since validation.
-					$offer_id = $row->frozen_offer_id() ?? $offer_id;
-					if ( '' === $offer_id || $this->offer_id_is_taken( $account_id, $offer_id, $link_id ) ) {
-						return false;
-					}
-				} elseif ( $this->offer_id_is_reserved( $account_id, $offer_id, $link_id ) ) {
-					return false;
-				}
-
-				return $this->write_queued( $link_id, $offer_id, $freeze );
+				return $this->queue_under_lock( $account_id, $link_id, $offer_id, $freeze );
 			}
 		);
+	}
+
+	/**
+	 * @param int    $account_id Account whose article lock is held.
+	 * @param int    $link_id    Link to queue.
+	 * @param string $offer_id   Candidate article.
+	 * @param bool   $freeze     Freeze the first admitted article.
+	 * @return bool
+	 */
+	private function queue_under_lock( int $account_id, int $link_id, string $offer_id, bool $freeze ): bool {
+		$row = $this->get( $link_id );
+		if ( null === $row || $account_id !== $row->account_id() ) {
+			return false;
+		}
+
+		$tracks_admission = null !== $row->initial_offer_id_frozen();
+		if ( $freeze ) {
+			if ( ! $tracks_admission ) {
+				throw Persistence_Exception::database( 'the first article: the link schema must be upgraded' );
+			}
+
+			// Another export or an adoption may already have fixed this row's article since validation.
+			$offer_id = $row->frozen_offer_id() ?? $offer_id;
+			if ( '' === $offer_id || $this->offer_id_is_taken( $account_id, $offer_id, $link_id ) ) {
+				return false;
+			}
+		} elseif ( $this->offer_id_is_reserved( $account_id, $offer_id, $link_id ) ) {
+			return false;
+		}
+
+		return $this->write_queued( $link_id, $offer_id, $freeze, $tracks_admission );
 	}
 
 	/**
@@ -715,13 +755,16 @@ final class Wpdb_Link_Store implements Link_Store {
 	 *
 	 * @param int    $link_id  Link id.
 	 * @param string $offer_id Article the card will be sent with.
-	 * @param bool   $freeze   Freeze the first admitted article.
+	 * @param bool   $freeze           Freeze the first admitted article.
+	 * @param bool   $tracks_admission The table supports the admission flag.
 	 * @return bool True when the row is now queued.
 	 */
-	private function write_queued( int $link_id, string $offer_id, bool $freeze ): bool {
-		$now = $this->format_time( $this->now() );
+	private function write_queued( int $link_id, string $offer_id, bool $freeze, bool $tracks_admission ): bool {
+		$now          = $this->format_time( $this->now() );
+		$may_change   = $tracks_admission ? 'offer_id_frozen = 0 AND ' : '';
+		$mark_frozen  = $freeze ? 'offer_id_frozen = 1, ' : '';
 		$sql = $this->db->prepare(
-			'UPDATE %i SET card_state = %s, offer_id = CASE WHEN offer_id_frozen = 0 AND NOT EXISTS (SELECT 1 FROM %i AS known WHERE known.link_id = %i.link_id) AND card_state IN (%s, %s, %s) THEN %s ELSE offer_id END, offer_id_frozen = CASE WHEN %d = 1 THEN 1 ELSE offer_id_frozen END, last_task_id = NULL, last_error_code = NULL, last_error_text = NULL, updated_at = %s WHERE link_id = %d AND kind = %s AND card_state NOT IN (%s, %s)',
+			'UPDATE %i SET card_state = %s, offer_id = CASE WHEN ' . $may_change . 'NOT EXISTS (SELECT 1 FROM %i AS known WHERE known.link_id = %i.link_id) AND card_state IN (%s, %s, %s) THEN %s ELSE offer_id END, ' . $mark_frozen . 'last_task_id = NULL, last_error_code = NULL, last_error_text = NULL, updated_at = %s WHERE link_id = %d AND kind = %s AND card_state NOT IN (%s, %s)',
 			$this->table,
 			Link_Record::STATE_QUEUED,
 			$this->ids_table,
@@ -730,7 +773,6 @@ final class Wpdb_Link_Store implements Link_Store {
 			Link_Record::STATE_QUEUED,
 			Link_Record::STATE_FAILED,
 			$offer_id,
-			(int) $freeze,
 			$now,
 			$link_id,
 			Link_Record::KIND_OFFER,
@@ -738,18 +780,29 @@ final class Wpdb_Link_Store implements Link_Store {
 			Link_Record::STATE_ARCHIVED
 		);
 
-		return 1 === $this->affected( $sql ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Prepared above.
+		$changed = $this->db->query( $sql ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.DirectDatabaseQuery -- Own table, prepared above.
+		if ( $freeze && false === $changed ) {
+			throw Persistence_Exception::database( 'the first article', (string) $this->db->last_error );
+		}
+
+		return 1 === $changed;
 	}
 
 	/**
 	 * Stores the validation result of a product that was not queued without changing its state.
 	 *
-	 * @param int    $link_id Link id.
-	 * @param string $code    First error code.
-	 * @param string $text    The report, for the merchant.
+	 * @param int         $link_id Link id.
+	 * @param string      $code    First error code.
+	 * @param string      $text    The report, for the merchant.
+	 * @param string|null $state Only write while this state still holds, when given.
 	 * @return void
 	 */
-	public function record_blocked( int $link_id, string $code, string $text ): void {
+	public function record_blocked( int $link_id, string $code, string $text, ?string $state = null ): void {
+		$where = [ 'link_id' => $link_id ];
+		if ( null !== $state ) {
+			$where['card_state'] = $state;
+		}
+
 		$this->db->update(
 			$this->table,
 			[
@@ -757,8 +810,62 @@ final class Wpdb_Link_Store implements Link_Store {
 				'last_error_text' => $text,
 				'updated_at'      => $this->format_time( $this->now() ),
 			],
-			[ 'link_id' => $link_id ]
+			$where
 		);
+	}
+
+	/**
+	 * Restores the row of a newly scheduled export that the scheduler refused.
+	 * The caller still holds the account's article lock. A running task owns its row.
+	 *
+	 * @since 2.1.59
+	 *
+	 * @param Link_Record $before The row before admission.
+	 * @param string|null $error   The scheduler refusal shown on the product.
+	 * @return void
+	 */
+	public function restore_unscheduled_article( Link_Record $before, ?string $error ): void {
+		$changed = $this->db->update(
+			$this->table,
+			[
+				'card_state'      => $before->card_state(),
+				'offer_id'        => $before->offer_id(),
+				'offer_id_frozen' => (int) $before->initial_offer_id_frozen(),
+				'last_error_text' => $error,
+				'updated_at'      => $this->format_time( $this->now() ),
+			],
+			[
+				'link_id'      => $before->link_id(),
+				'account_id'   => $before->account_id(),
+				'card_state'   => Link_Record::STATE_QUEUED,
+				'last_task_id' => null,
+			]
+		);
+		if ( false === $changed ) {
+			throw Persistence_Exception::database( 'the article after a refused export batch', (string) $this->db->last_error );
+		}
+	}
+
+	/**
+	 * Records a refusal on a provisional row before it can enter a task.
+	 *
+	 * @since 2.1.59
+	 *
+	 * @param int         $link_id Link id.
+	 * @param string      $code    Refusal code.
+	 * @param string      $text    Reason shown to the merchant.
+	 * @param Claim_Fence $fence   The runner's account claim.
+	 * @return void
+	 */
+	public function refuse_queued_article( int $link_id, string $code, string $text, Claim_Fence $fence ): void {
+		list( $fence_sql, $fence_args ) = $this->fence_clause( $fence );
+		$sql = $this->db->prepare(
+			'UPDATE %i SET card_state = %s, last_error_code = %s, last_error_text = %s, updated_at = %s WHERE link_id = %d AND kind = %s AND card_state = %s AND offer_id_frozen = 0' . $fence_sql, // phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- The fence contains only placeholders.
+			array_merge( [ $this->table, Link_Record::STATE_FAILED, $code, $text, $this->format_time( $this->now() ), $link_id, Link_Record::KIND_OFFER, Link_Record::STATE_QUEUED ], $fence_args )
+		);
+		if ( false === $this->db->query( $sql ) ) { // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.DirectDatabaseQuery -- Own table, prepared above.
+			throw Persistence_Exception::database( 'the first article refusal', (string) $this->db->last_error );
+		}
 	}
 
 	/**
@@ -769,11 +876,12 @@ final class Wpdb_Link_Store implements Link_Store {
 	 *
 	 * @param int              $task_id  Task id.
 	 * @param int[]            $link_ids Link ids.
-	 * @param Claim_Fence|null $fence    The account claim the run holds, or null.
+	 * @param Claim_Fence|null $fence            The account claim the run holds, or null.
+	 * @param bool             $require_admitted Claim only rows whose article was frozen at admission (since 2.1.59).
 	 * @return Link_Record[] The rows now owned by the task.
-	 * @throws Persistence_Exception When the database refused a read (since 2.1.31).
+	 * @throws Persistence_Exception When the database refused a read or a configured claim write.
 	 */
-	public function claim_for_task( int $task_id, array $link_ids, ?Claim_Fence $fence = null ): array {
+	public function claim_for_task( int $task_id, array $link_ids, ?Claim_Fence $fence = null, bool $require_admitted = false ): array {
 		$ids = array_values( array_unique( array_filter( array_map( 'intval', $link_ids ) ) ) );
 
 		if ( [] === $ids ) {
@@ -782,12 +890,15 @@ final class Wpdb_Link_Store implements Link_Store {
 
 		list( $fence_sql, $fence_args ) = $this->fence_clause( $fence );
 
-		$in  = implode( ', ', array_fill( 0, count( $ids ), '%d' ) );
-		$sql = $this->db->prepare(
-			'UPDATE %i SET card_state = %s, last_task_id = %d, updated_at = %s WHERE kind = %s AND card_state = %s AND link_id IN (' . $in . ')' . $fence_sql, // phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- Only placeholders are concatenated.
+		$in        = implode( ', ', array_fill( 0, count( $ids ), '%d' ) );
+		$admission = $require_admitted ? ' AND offer_id_frozen = 1' : '';
+		$sql       = $this->db->prepare(
+			'UPDATE %i SET card_state = %s, last_task_id = %d, updated_at = %s WHERE kind = %s AND card_state = %s AND link_id IN (' . $in . ')' . $admission . $fence_sql, // phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- Only placeholders are concatenated.
 			array_merge( [ $this->table, Link_Record::STATE_SUBMITTED, $task_id, $this->format_time( $this->now() ), Link_Record::KIND_OFFER, Link_Record::STATE_QUEUED ], $ids, $fence_args )
 		);
-		$this->affected( $sql ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Prepared above.
+		if ( false === $this->db->query( $sql ) && $require_admitted ) { // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.DirectDatabaseQuery -- Own table, prepared above.
+			throw Persistence_Exception::database( 'the export claim for admitted articles', (string) $this->db->last_error );
+		}
 
 		return $this->by_task( $task_id, [ Link_Record::STATE_SUBMITTED ] );
 	}
@@ -1479,8 +1590,10 @@ final class Wpdb_Link_Store implements Link_Store {
 	 * @return bool True when the row was detached.
 	 */
 	public function detach( int $account_id, int $link_id, ?callable $retire = null ): bool {
+		$row = $this->get( $link_id );
+		$clear_admission = null !== $row && null !== $row->initial_offer_id_frozen() ? 'offer_id_frozen = 0, ' : '';
 		$sql = $this->db->prepare(
-			'UPDATE %i SET card_state = %s, offer_id = NULL, offer_id_frozen = 0, pending_offer_id = NULL, rename_error = NULL, rename_confirmed = 0, is_created = 0, last_task_id = NULL, last_error_code = NULL, last_error_text = NULL, updated_at = %s WHERE link_id = %d AND account_id = %d AND kind = %s AND card_state <> %s',
+			'UPDATE %i SET card_state = %s, offer_id = NULL, ' . $clear_admission . 'pending_offer_id = NULL, rename_error = NULL, rename_confirmed = 0, is_created = 0, last_task_id = NULL, last_error_code = NULL, last_error_text = NULL, updated_at = %s WHERE link_id = %d AND account_id = %d AND kind = %s AND card_state <> %s',
 			$this->table,
 			Link_Record::STATE_UNLINKED,
 			$this->format_time( $this->now() ),

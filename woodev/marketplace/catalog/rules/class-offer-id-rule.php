@@ -24,6 +24,7 @@ defined( 'ABSPATH' ) || exit;
  */
 final class Offer_Id_Rule implements Validation_Rule {
 	public const CODE = 'offer_id_taken';
+	public const CODE_INVALID = 'initial_offer_id_invalid';
 
 	/**
 	 * Checks the product.
@@ -42,7 +43,7 @@ final class Offer_Id_Rule implements Validation_Rule {
 		if ( $configured && null === $context->frozen_offer_id() ) {
 			return $report->with_issue(
 				Validation_Report::ERROR,
-				'initial_offer_id_invalid',
+				self::CODE_INVALID,
 				'Не удалось выбрать артикул. Проверьте источник и префикс артикула в настройках кабинета. Если выбран SKU, укажите допустимый артикул товара.',
 				null,
 				Validation_Report::FIX_ACCOUNT

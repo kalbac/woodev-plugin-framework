@@ -1385,8 +1385,12 @@ the selection without falling back to another source.
 The shared preview and export selection keeps a frozen, sent or adopted article first, then uses a
 valid pinned article, then calls the hook. The first successful queue write reserves and freezes the
 article under the account's existing article lock. Failed validation can leave a diagnostic row
-without claiming an article. Retries keep the frozen value, and an explicit detach clears it.
+without claiming an article. A refused batch schedule restores the prior article and admission flag.
+The batch runner admits provisional links queued before the upgrade before it claims them for a task.
+Invalid or taken articles are refused locally, and a failed write is retried before publication.
+Retries of an admitted export keep the frozen value, and an explicit detach clears it.
 Adapters that do not implement the interface keep their existing `offer_id_for()` selection.
+Their link writes also work while the previous schema is still installed.
 
 ### Account rules for listing text (#2109)
 

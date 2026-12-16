@@ -28,6 +28,20 @@ final class PanelViewTest extends TestCase {
 		Functions\when( 'checked' )->justReturn( '' );
 	}
 
+	public function test_configured_article_control_uses_the_account_default_and_policy_limit(): void {
+		$block = $this->block();
+		$block['ids']['editable'] = true;
+		$block['ids']['auto'] = 'shop-41';
+		$block['ids']['offer_id'] = 'pinned';
+		$block['ids']['planned'] = 'pinned';
+		$block['ids']['configured_article'] = true;
+		$block['ids']['article_limit'] = 100;
+
+		$html = $this->render_tab( [ $block ], [] );
+		$this->assertStringContainsString( 'value="pinned" placeholder="shop-41" maxlength="100"', $html );
+		$this->assertStringContainsString( 'Источник артикула задан в настройках кабинета.', $html );
+	}
+
 	public function test_without_accounts_the_tab_links_to_the_settings(): void {
 		$html = $this->render_tab( [], [] );
 

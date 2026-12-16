@@ -24,6 +24,7 @@ use Woodev\Framework\Marketplace\Diagnostics\Sync_Reason;
 use Woodev\Framework\Marketplace\Diagnostics\Why_Not_Syncing;
 use Woodev\Framework\Marketplace\Flows\Export_Context_Builder;
 use Woodev\Framework\Marketplace\Flows\Export_Facts;
+use Woodev\Framework\Marketplace\Flows\Initial_Offer_Id_Source;
 use Woodev\Framework\Marketplace\Jobs\License_Gate;
 use Woodev\Framework\Marketplace\Settings\Catalog_Value_Fields;
 use Woodev\Framework\Marketplace\Settings\Catalog_Value_Settings;
@@ -438,9 +439,17 @@ final class Panel_Reader {
 	private function identifiers( Account $account, \WC_Product $product, ?Link_Record $record, Link_Record $shown ): array {
 		$editable = Link_Settings_Writer::article_is_editable( $record );
 		$pinned   = $editable ? $this->pinned->of( $product, $account->id() ) : null;
-		$auto     = $editable && $this->contexts->uses_initial_offer_id()
-			? $this->contexts->offer_id( $account, $product, $shown )
-			: $this->automatic_article( $product );
+		if ( $editable && $this->facts instanceof Initial_Offer_Id_Source ) {
+			$configured = true;
+			$auto       = Export_Context_Builder::configured_offer_id( $this->facts, $account, $product, $this->pinned );
+			$planned    = null !== $pinned && null === $this->pinned->problem( $pinned ) ? $pinned : $auto;
+			$limit      = $this->article_policy->max_length();
+		} else {
+			$configured = false;
+			$auto       = $this->automatic_article( $product );
+			$planned    = $pinned ?? $auto;
+			$limit      = 50;
+		}
 
 		// A sent card keeps its article unless the adapter can change it there: then the article is a line with «изменить» again, showing the article the
 		// merchant asked for while the marketplace has not answered (or has refused), and the answer of a refusal.
@@ -457,6 +466,9 @@ final class Panel_Reader {
 			'offer_id'     => $editable ? (string) $pinned : $this->articles->of_link( $account->id(), (string) $shown->offer_id() ),
 			'notice'       => $this->sku_notice( $account, $product ),
 			'auto'     => $auto,
+			'planned'  => $planned,
+			'configured_article' => $configured,
+			'article_limit' => $limit,
 			'summary'  => $this->tab_facts->identifier_summary( $shown ),
 			'card_url' => $this->tab_facts->card_url( $shown ),
 		];
