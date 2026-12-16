@@ -11,8 +11,7 @@ defined( 'ABSPATH' ) || exit;
 
 /**
  * Describes a field once, for both screens: «Общие» registers it through {@see Field_Kit} (and so draws and validates it like any
- * other setting), the product tab prints it as a row of its own form. Two kinds exist because they are what both screens can draw
- * today: a select and an on/off switch.
+ * other setting), and product forms can draw the fields they support. Catalog value fields can also use text and multiple choices.
  *
  * A select's value is one of the option keys, as a string; the empty string is a legitimate option (on the product tab it is the
  * «as in the shop settings» choice and stores nothing). A toggle's value is a bool.
@@ -20,8 +19,10 @@ defined( 'ABSPATH' ) || exit;
  * @since 2.1.7
  */
 final class Extension_Field {
-	public const TYPE_SELECT = 'select';
-	public const TYPE_TOGGLE = 'toggle';
+	public const TYPE_SELECT      = 'select';
+	public const TYPE_TOGGLE      = 'toggle';
+	public const TYPE_TEXT        = 'text';
+	public const TYPE_MULTISELECT = 'multiselect';
 
 	/**
 	 * Id.
@@ -54,7 +55,7 @@ final class Extension_Field {
 	/**
 	 * Default value: a string for a select, a bool for a toggle.
 	 *
-	 * @var string|bool
+	 * @var string|bool|string[]
 	 */
 	private $default;
 
@@ -72,7 +73,7 @@ final class Extension_Field {
 	 * @param string               $type    `self::TYPE_*`.
 	 * @param string               $label   Label.
 	 * @param array<string,string> $options Options of a select.
-	 * @param string|bool          $default Default.
+	 * @param string|bool|string[] $default Default.
 	 * @param string               $tooltip Tooltip.
 	 */
 	private function __construct( string $id, string $type, string $label, array $options, $default, string $tooltip ) {
@@ -137,6 +138,44 @@ final class Extension_Field {
 	}
 
 	/**
+	 * A single-line text field.
+	 *
+	 * @since 2.1.57
+	 * @param string $id      Field ID.
+	 * @param string $label   Label.
+	 * @param string $default Default value.
+	 * @param string $tooltip Tooltip.
+	 * @return self
+	 */
+	public static function text( string $id, string $label, string $default = '', string $tooltip = '' ): self {
+		return new self( $id, self::TYPE_TEXT, $label, [], $default, $tooltip );
+	}
+
+	/**
+	 * A multiple-choice field.
+	 *
+	 * @since 2.1.57
+	 * @param string               $id      Field ID.
+	 * @param string               $label   Label.
+	 * @param array<string,string> $options Value => label.
+	 * @param string[]             $default Default values.
+	 * @param string               $tooltip Tooltip.
+	 * @return self
+	 * @throws \InvalidArgumentException When a choice is missing or invalid.
+	 */
+	public static function multiselect( string $id, string $label, array $options, array $default = [], string $tooltip = '' ): self {
+		$field = new self( $id, self::TYPE_MULTISELECT, $label, $options, $default, $tooltip );
+
+		if ( [] === $options || ! $field->accepts( $default ) ) {
+			throw new \InvalidArgumentException( 'A multiselect needs options and every default must be one of them.' );
+		}
+
+		$field->default = array_values( array_unique( $default ) );
+
+		return $field;
+	}
+
+	/**
 	 * Name of the product meta that holds the value a merchant chose on the product tab.
 	 *
 	 * @since 2.1.7
@@ -198,7 +237,7 @@ final class Extension_Field {
 	 *
 	 * @since 2.1.7
 	 *
-	 * @return string|bool
+	 * @return string|bool|string[]
 	 */
 	public function default() {
 		return $this->default;
@@ -228,20 +267,46 @@ final class Extension_Field {
 			return is_bool( $value ) || in_array( $value, [ '0', '1', 0, 1 ], true );
 		}
 
+		if ( self::TYPE_TEXT === $this->type ) {
+			return is_string( $value );
+		}
+
+		if ( self::TYPE_MULTISELECT === $this->type ) {
+			if ( ! is_array( $value ) || array_values( $value ) !== $value ) {
+				return false;
+			}
+
+			foreach ( $value as $item ) {
+				if ( ! is_string( $item ) || ! array_key_exists( $item, $this->options ) ) {
+					return false;
+				}
+			}
+
+			return true;
+		}
+
 		return is_string( $value ) && array_key_exists( $value, $this->options );
 	}
 
 	/**
-	 * Turns an accepted value into the form that is stored: a string for a select, a bool for a toggle.
+	 * Sanitizes text, deduplicates lists and stores toggle values as booleans.
 	 *
 	 * @since 2.1.7
 	 *
 	 * @param mixed $value A value {@see self::accepts()} said yes to.
-	 * @return string|bool
+	 * @return string|bool|string[]
 	 */
 	public function normalize( $value ) {
 		if ( self::TYPE_TOGGLE === $this->type ) {
 			return true === $value || 1 === $value || '1' === $value;
+		}
+
+		if ( self::TYPE_TEXT === $this->type ) {
+			return sanitize_text_field( (string) $value );
+		}
+
+		if ( self::TYPE_MULTISELECT === $this->type ) {
+			return array_values( array_unique( (array) $value ) );
 		}
 
 		return (string) $value;

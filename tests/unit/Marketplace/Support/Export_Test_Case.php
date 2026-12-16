@@ -10,6 +10,7 @@ namespace Woodev\Tests\Unit\Marketplace\Support;
 use Brain\Monkey\Functions;
 use Woodev\Framework\Marketplace\Account\Account;
 use Woodev\Framework\Marketplace\Catalog\Catalog_Schema;
+use Woodev\Framework\Marketplace\Settings\Catalog_Value_Settings;
 use Woodev\Framework\Marketplace\Catalog\Export_Validator;
 use Woodev\Framework\Marketplace\Data\Link_Record;
 use Woodev\Framework\Marketplace\Data\Link_Report_Store;
@@ -321,9 +322,9 @@ abstract class Export_Test_Case extends Sync_Test_Case {
 	 * @param Catalog_Schema|null $schema Optional schema for field rules.
 	 * @return Export_Context_Builder
 	 */
-	protected function contexts( ?Catalog_Schema $schema = null ): Export_Context_Builder {
+	protected function contexts( ?Catalog_Schema $schema = null, ?Catalog_Value_Settings $values = null ): Export_Context_Builder {
 		return new Export_Context_Builder(
-			new Link_Context_Resolver( $this->links(), $this->mappings() ),
+			new Link_Context_Resolver( $this->links(), $this->mappings(), $values ),
 			$this->profiles(),
 			$this->links(),
 			$this->facts,

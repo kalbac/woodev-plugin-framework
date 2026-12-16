@@ -8,20 +8,28 @@
 namespace Woodev\Tests\Unit\Marketplace\Settings;
 
 use Brain\Monkey\Functions;
+use Woodev\Framework\Marketplace\Account\Account;
 use Woodev\Framework\Marketplace\Account\Credential_Fields;
 use Woodev\Framework\Marketplace\Account\Secret_Cipher;
 use Woodev\Framework\Marketplace\Data\Schema;
 use Woodev\Framework\Marketplace\Data\Wpdb_Account_Store;
+use Woodev\Framework\Marketplace\Data\Wpdb_Catalog_Cache;
+use Woodev\Framework\Marketplace\Settings\Accounts_Sections;
+use Woodev\Framework\Marketplace\Settings\Account_Status;
+use Woodev\Framework\Marketplace\Settings\Catalog_Value_Fields;
+use Woodev\Framework\Marketplace\Settings\Catalog_Value_Settings;
 use Woodev\Framework\Marketplace\Settings\Credential_Field_Spec;
 use Woodev\Framework\Marketplace\Settings\Defaults_Section;
 use Woodev\Framework\Marketplace\Settings\Effective_Settings;
 use Woodev\Framework\Marketplace\Settings\Extension_Field;
 use Woodev\Framework\Marketplace\Settings\Settings_Extension;
 use Woodev\Framework\Marketplace\Settings\Settings_Handler;
+use Woodev\Framework\Marketplace\Settings\Warehouse_Options;
 use Woodev\Tests\Unit\Marketplace\Data\Support\Sqlite_Tables;
 use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace\Fake_Settings_Descriptor;
 use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace\Fake_Settings_Extension;
 use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace_Adapter;
+use Woodev\Tests\Unit\Marketplace\Support\Fake_Catalog_Value_Adapter;
 use Woodev\Tests\Unit\Marketplace\Support\Sqlite_Wpdb;
 use Woodev\Tests\Unit\TestCase;
 
@@ -210,6 +218,79 @@ final class SettingsExtensionTest extends TestCase {
 		$this->expectException( \InvalidArgumentException::class );
 
 		Extension_Field::select( 'a', 'A', [ 'x' => 'X' ], 'y' );
+	}
+
+	public function test_catalog_values_validate_and_save_through_account_rest(): void {
+		Functions\when( 'sanitize_text_field' )->alias( 'strip_tags' );
+		Functions\when( 'wp_strip_all_tags' )->alias( 'strip_tags' );
+		Functions\when( 'wc_price' )->justReturn( '1000' );
+		Functions\when( 'rest_ensure_response' )->returnArg( 1 );
+		Functions\when( 'is_wp_error' )->alias( static function ( $value ): bool { return $value instanceof \WP_Error; } );
+		$adapter = new class(
+			null,
+			[
+				'id' => Sqlite_Tables::MARKETPLACE_ID,
+				'credential_fields' => new Credential_Fields( 'merchant_uid', [ 'access_token' ] ),
+				'settings_descriptor' => $this->descriptor(),
+			]
+		) extends Fake_Marketplace_Adapter implements Catalog_Value_Settings {
+			public function catalog_value_fields(): array {
+				return ( new Fake_Catalog_Value_Adapter() )->catalog_value_fields() + [
+					'Optional' => Extension_Field::select( 'optional', 'Optional', [ '' => 'Empty', 'set' => 'Set' ], 'set' ),
+				];
+			}
+		};
+		$store = $this->store( $adapter );
+		$id = $store->save( new Account( 0, $adapter->id(), 'First', true, [ 'merchant_uid' => 'first', 'access_token' => 'test' ], null, [ 'existing' => false ] ) );
+		$other = $store->save( new Account( 0, $adapter->id(), 'Second', true, [ 'merchant_uid' => 'second', 'access_token' => 'test' ] ) );
+		$warehouses = new Warehouse_Options( new Wpdb_Catalog_Cache( $this->db, $this->schema->table_name( 'catalog_cache', Sqlite_Tables::PREFIX ) ) );
+		$provider = new Accounts_Sections( $store, $adapter, new Account_Status( $store, $adapter ), $warehouses, self::PLUGIN );
+		$handler = new Settings_Handler( self::PLUGIN, [ $provider ], 'Acme' );
+		$address = Accounts_Sections::setting_id( (string) $id, 'catalog_value_address' );
+		$choice = Accounts_Sections::setting_id( (string) $id, 'catalog_value_condition' );
+		$multi = Accounts_Sections::setting_id( (string) $id, 'catalog_value_delivery' );
+		$optional = Accounts_Sections::setting_id( (string) $id, 'catalog_value_optional' );
+		$values = [ $address => 'Лесная, 1', $choice => '0', $multi => [ 'courier', 'pickup' ] ];
+
+		$this->assertSame( [], $handler->validate_values( $values ) );
+		$this->assertArrayHasKey( $multi, $handler->validate_values( [ $multi => [ 'unknown' ] ] ) );
+		$this->assertTrue( $handler->get_setting( $multi )->is_is_multi() );
+		foreach ( $values as $key => $value ) {
+			$handler->get_setting( $key )->set_value( $value );
+			$handler->save( $key );
+			$handler->save( $key );
+		}
+
+		$this->assertSame(
+			[ 'address' => 'Лесная, 1', 'condition' => '0', 'delivery' => [ 'courier', 'pickup' ] ],
+			$store->get( $id )->setting( Catalog_Value_Fields::ACCOUNT_KEY )
+		);
+		$this->assertFalse( $store->get( $id )->setting( 'existing' ) );
+		$this->assertNull( $store->get( $other )->setting( Catalog_Value_Fields::ACCOUNT_KEY ) );
+
+		$registry = \Mockery::mock();
+		$registry->shouldReceive( 'get_provider' )->with( self::PLUGIN )->andReturn( $handler->get_settings_provider() );
+		$controller = new \Woodev_REST_API_Settings_Page( $registry );
+		$save = static function ( array $values ) use ( $controller ) {
+			$request = \Mockery::mock( 'WP_REST_Request' );
+			$request->shouldReceive( 'get_param' )->with( 'provider_id' )->andReturn( self::PLUGIN );
+			$request->shouldReceive( 'get_param' )->with( 'values' )->andReturn( $values );
+
+			return $controller->save( $request );
+		};
+
+		$rejected = $save( [ $choice => '', $multi => [ '' ], $address => '' ] );
+		$this->assertInstanceOf( \WP_Error::class, $rejected );
+		$this->assertSame( 400, $rejected->get_error_data()['status'] );
+		$this->assertSame( [ $choice, $multi ], array_keys( $rejected->get_error_data()['errors'] ) );
+		$this->assertSame( 'Лесная, 1', $store->get( $id )->setting( Catalog_Value_Fields::ACCOUNT_KEY )['address'] );
+
+		$accepted = $save( [ $address => '', $multi => [], $optional => '' ] );
+		$this->assertTrue( $accepted['saved'] );
+		$this->assertSame(
+			[ 'address' => '', 'condition' => '0', 'delivery' => [], 'optional' => '' ],
+			$store->get( $id )->setting( Catalog_Value_Fields::ACCOUNT_KEY )
+		);
 	}
 
 	/**

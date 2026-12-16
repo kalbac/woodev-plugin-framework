@@ -607,6 +607,15 @@
 		}
 	);
 
+	$( document ).on( 'change', '.woodev-mp-catalog-value input[type="checkbox"]', function () {
+		var $value = $( this ).closest( '.woodev-mp-catalog-value' ).children( 'input[type="text"], select' );
+
+		$value.prop( 'disabled', ! this.checked );
+		if ( this.checked ) {
+			$value.trigger( 'focus' );
+		}
+	} );
+
 	// Another action was chosen: the question «Применить» asked is no longer about it.
 	$( document ).on(
 		'change',

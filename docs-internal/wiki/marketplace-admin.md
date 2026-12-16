@@ -1355,6 +1355,25 @@ What is settled:
 - **Readers do not normalise.** `extra()` and `product_extra()` return what is stored; the screens show an option the adapter has dropped as the
   default, the readers do not — check the value against your own options.
 
+## Catalog values on accounts and products
+
+An adapter implements `Settings\Catalog_Value_Settings` to expose catalog values. Return
+`Extension_Field::text()`, `::select()` or `::multiselect()` declarations from
+`catalog_value_fields()`, keyed by the exact attribute ID used by the catalog, such as `Delivery`.
+Each field has its own form ID, such as `delivery`. Send the same choice keys in the catalog and
+its conditional rules. The framework puts these fields in «Параметры аккаунта» and in that
+account's block on the product tab and in each variation panel.
+
+The export context checks the product link, the parent link, the selected mapping, then the
+account default. A mapped source takes precedence by presence, including a fixed empty source.
+Unchecking «Своё значение» removes that override. A checked blank field or a checked empty list
+keeps the explicit override. The mapping holds the first fixed value for existing readers.
+The context's `overrides()` carries the complete list for the builder and conditional rules.
+
+Account values live in the account's `catalog_value_defaults` settings entry. Product and
+variation values use the account's existing `attribute_overrides` link data. Shop-wide
+`Settings_Extension` fields keep their existing option and product-meta storage.
+
 ## Bulk runs: «все по фильтру» for «Товары сайта» (framework 2.1.8, #1795)
 
 An action ticked on «Выбрать все … по фильтру» never processes products in the request. `Site_Products_Provider::apply_matching()` stores a

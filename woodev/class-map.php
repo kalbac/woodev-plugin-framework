@@ -560,6 +560,8 @@ return [
 	'Woodev\\Framework\\Marketplace\\Settings\\Account_Status' => 'woodev/marketplace/settings/class-account-status.php',
 	'Woodev\\Framework\\Marketplace\\Settings\\Accounts_Sections' => 'woodev/marketplace/settings/class-accounts-sections.php',
 	'Woodev\\Framework\\Marketplace\\Settings\\Advanced_Section' => 'woodev/marketplace/settings/class-advanced-section.php',
+	'Woodev\\Framework\\Marketplace\\Settings\\Catalog_Value_Fields' => 'woodev/marketplace/settings/class-catalog-value-fields.php',
+	'Woodev\\Framework\\Marketplace\\Settings\\Catalog_Value_Settings' => 'woodev/marketplace/settings/interface-catalog-value-settings.php',
 	'Woodev\\Framework\\Marketplace\\Settings\\Connection_Section_Provider' => 'woodev/marketplace/settings/interface-connection-section-provider.php',
 	'Woodev\\Framework\\Marketplace\\Settings\\Credential_Field_Spec' => 'woodev/marketplace/settings/class-credential-field-spec.php',
 	'Woodev\\Framework\\Marketplace\\Settings\\Credentials_Cabinet_Link' => 'woodev/marketplace/settings/interface-credentials-cabinet-link.php',

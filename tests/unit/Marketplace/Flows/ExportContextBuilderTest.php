@@ -8,12 +8,17 @@
 namespace Woodev\Tests\Unit\Marketplace\Flows;
 
 use Woodev\Framework\Marketplace\Catalog\Conditional_Catalog_Schema;
+use Woodev\Framework\Marketplace\Catalog\Export_Validator;
 use Woodev\Framework\Marketplace\Catalog\Field_Definition;
+use Woodev\Framework\Marketplace\Catalog\Rules\Required_Fields_Rule;
+use Woodev\Framework\Marketplace\Catalog\Rules\Variation_Group_Rule;
 use Woodev\Framework\Marketplace\Catalog\Source;
 use Woodev\Framework\Marketplace\Data\Link_Record;
 use Woodev\Framework\Marketplace\Price\Money;
+use Woodev\Framework\Marketplace\Settings\Catalog_Value_Fields;
 use Woodev\Framework\Marketplace\Sync\Price_Context;
 use Woodev\Tests\Unit\Marketplace\Support\Export_Test_Case;
+use Woodev\Tests\Unit\Marketplace\Support\Fake_Catalog_Value_Adapter;
 
 /**
  * @covers \Woodev\Framework\Marketplace\Flows\Export_Context_Builder
@@ -34,6 +39,69 @@ final class ExportContextBuilderTest extends Export_Test_Case {
 
 		$this->assertNotNull( $plain->mapping()->source_for( 'dependent' ) );
 		$this->assertNull( $ruled->mapping()->source_for( 'dependent' ) );
+	}
+
+	public function test_variation_grouping_compares_siblings_with_the_same_account_defaults(): void {
+		$this->set_account( [ Catalog_Value_Fields::ACCOUNT_KEY => [ 'address' => 'Shared address', 'condition' => '0' ] ] );
+		$this->facts->facts['shared_field_ids'] = [ 'Address' ];
+		$this->facts->facts['aspect_field_ids'] = [ 'Condition' ];
+		$first = $this->add_product( [ 'parent_id' => 400 ] );
+		$second = $this->add_product( [ 'parent_id' => 400 ] );
+		$this->add_product( [ 'id' => 400, 'type' => 'variable', 'children' => [ $first->get_id(), $second->get_id() ] ] );
+		$builder = $this->contexts( null, new Fake_Catalog_Value_Adapter() );
+		$validator = new Export_Validator( [ new Variation_Group_Rule() ] );
+		$account = $this->account_now();
+
+		$context = $builder->build( $account, $first, null );
+		$report = $validator->validate( $first, $context->mapping(), $context->profile(), $context->raw_context() );
+		$this->assertSame( [ Variation_Group_Rule::CODE_ASPECT ], array_column( $report->errors(), 'code' ) );
+
+		$this->add_link( $second, Link_Record::STATE_UNLINKED, [ 'attribute_overrides' => [ 'Condition' => Catalog_Value_Fields::entries( 'new' ) ] ] );
+		$context = $builder->build( $account, $first, null );
+		$report = $validator->validate( $first, $context->mapping(), $context->profile(), $context->raw_context() );
+		$this->assertSame( [], $report->errors() );
+	}
+
+	public function test_hidden_and_required_fields_follow_all_four_value_levels(): void {
+		$schema = \Mockery::mock( Conditional_Catalog_Schema::class );
+		$courier = [ 'operator' => 'and', 'pairs' => [ [ 'field' => 'Delivery', 'operator' => 'value', 'values' => [ 'courier' ] ] ] ];
+		$schema->shouldReceive( 'field_rules' )->times( 4 )->andReturn( [
+			'Address' => [ 'visible' => $courier ],
+			'DeliveryNote' => [ 'required' => $courier ],
+		] );
+		$this->facts->facts['fields'] = [
+			new Field_Definition( 'Address', 'Address', false, Field_Definition::TYPE_STRING ),
+			new Field_Definition( 'DeliveryNote', 'Delivery note', false, Field_Definition::TYPE_STRING ),
+		];
+		$this->set_account( [ Catalog_Value_Fields::ACCOUNT_KEY => [ 'address' => 'Fixture address', 'delivery' => [ 'pickup', 'courier' ] ] ] );
+		$account = $this->account_now();
+		$child = $this->add_product( [ 'parent_id' => 400 ] );
+		$this->add_product( [ 'id' => 400, 'type' => 'variable', 'children' => [ $child->get_id() ] ] );
+		$validator = new Export_Validator( [ new Required_Fields_Rule( true ) ] );
+		$builder = $this->contexts( $schema, new Fake_Catalog_Value_Adapter() );
+
+		$account_context = $builder->build( $account, $child, null );
+		$this->assertSame( 'Fixture address', $account_context->mapping()->source_for( 'Address' )->value() );
+		$this->assertArrayHasKey( 'Address', $account_context->overrides() );
+		$this->assertCount( 1, $validator->validate( $child, $account_context->mapping(), $account_context->profile(), $account_context->raw_context() )->errors() );
+
+		$this->mappings()->update( $this->mapping_id, 'Mapped', [ 'category_ref' => 'c-1' ], null, [ 'Delivery' => [ 'source' => Source::FIXED, 'value' => 'pickup' ] ] );
+		$mapped = $builder->build( $account, $child, null );
+		$this->assertNull( $mapped->mapping()->source_for( 'Address' ) );
+		$this->assertArrayNotHasKey( 'Address', $mapped->overrides() );
+		$this->assertSame( [], $validator->validate( $child, $mapped->mapping(), $mapped->profile(), $mapped->raw_context() )->errors() );
+
+		$this->links()->insert_if_absent( Link_Record::parent_row( $this->account_id, 400, [ 'attribute_overrides' => [ 'Delivery' => Catalog_Value_Fields::entries( [ 'courier' ] ) ] ] ) );
+		$parented = $builder->build( $account, $child, null );
+		$this->assertSame( 'Fixture address', $parented->mapping()->source_for( 'Address' )->value() );
+		$this->assertCount( 1, $validator->validate( $child, $parented->mapping(), $parented->profile(), $parented->raw_context() )->errors() );
+
+		$row = $this->add_link( $child, Link_Record::STATE_UNLINKED, [ 'attribute_overrides' => [ 'Delivery' => [] ] ] );
+		$own = $builder->build( $account, $child, $row );
+		$this->assertSame( [], $own->overrides()['Delivery'] );
+		$this->assertNull( $own->mapping()->source_for( 'Address' ) );
+		$this->assertArrayNotHasKey( 'Address', $own->overrides() );
+		$this->assertSame( [], $validator->validate( $child, $own->mapping(), $own->profile(), $own->raw_context() )->errors() );
 	}
 
 	/**

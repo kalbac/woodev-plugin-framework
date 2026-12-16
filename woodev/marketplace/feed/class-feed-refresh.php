@@ -112,6 +112,7 @@ final class Feed_Refresh {
 		add_action( $names->hook( 'feed_refresh' ), [ $this, 'run' ] );
 		add_action( $names->hook( 'feed_daily' ), [ $this, 'recover' ] );
 		add_action( $names->hook( 'account_price_rules_changed' ), [ $this, 'account_changed' ] );
+		add_action( $names->hook( 'account_catalog_values_changed' ), [ $this, 'account_changed' ] );
 		add_action( $names->hook( 'account_warehouse_changed' ), [ $this, 'account_changed' ] );
 
 		// WooCommerce emits both hooks for price edits. Product IDs in the queue are a set.
@@ -458,7 +459,8 @@ final class Feed_Refresh {
 		$price = null;
 		$error = null;
 		try {
-			$mapping = $this->contexts->mapping( $account, $product );
+			$resolved = $this->contexts->resolve_mapping( $account, $product );
+			$mapping  = $resolved[0];
 			if ( ! isset( $scope['all'] )
 				&& ! isset( $scope['product'][ $link->wc_product_id() ] )
 				&& ! isset( $scope['product'][ $link->wc_parent_id() ] )
@@ -468,7 +470,7 @@ final class Feed_Refresh {
 				return;
 			}
 
-			$context = $this->contexts->build( $account, $product, $link, $mapping );
+			$context = $this->contexts->build( $account, $product, $link, $resolved );
 			$report  = $this->validator->validate( $product, $context->mapping(), $context->profile(), $context->raw_context() );
 			$errors  = $report->errors();
 			$pair    = $context->context()->price_pair();
@@ -479,7 +481,7 @@ final class Feed_Refresh {
 			}
 
 			if ( $report->is_valid() ) {
-				$built = $this->gateway->build_item( $link, $product, $mapping, $context->overrides(), $context->profile(), $context->context() );
+				$built = $this->gateway->build_item( $link, $product, $context->mapping(), $context->overrides(), $context->profile(), $context->context() );
 				$item  = Feed_Item_Store::encode_item( $built );
 				$price = $built['price'];
 			} else {

@@ -1681,6 +1681,61 @@ final class Wpdb_Link_Store implements Link_Store {
 	}
 
 	/**
+	 * Updates only the catalog attributes posted by a product form.
+	 *
+	 * @since 2.1.57
+	 * @param int                                                   $link_id Link ID.
+	 * @param array<string|int,array<int,array<string,mixed>>|null> $changes Attribute entries, or null to inherit.
+	 * @return void
+	 * @throws \RuntimeException When the link cannot be updated.
+	 */
+	public function update_attribute_overrides( int $link_id, array $changes ): void {
+		for ( $attempt = 0; $attempt < 3; $attempt++ ) {
+			$row = $this->db->get_row( $this->db->prepare( 'SELECT * FROM %i WHERE link_id = %d', $this->table, $link_id ), 'ARRAY_A' ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Prepared here.
+			if ( null === $row ) {
+				break;
+			}
+
+			$old    = $row['attribute_overrides'] ?? null;
+			$values = (array) Link_Record::from_row( $row )->attribute_overrides();
+			$next   = $values;
+			foreach ( $changes as $attribute => $entries ) {
+				if ( null === $entries ) {
+					unset( $next[ $attribute ] );
+				} else {
+					$next[ $attribute ] = $entries;
+				}
+			}
+
+			if ( $next === $values ) {
+				return;
+			}
+
+			$json = [] === $next ? '' : wp_json_encode( $next );
+			if ( false === $json ) {
+				break;
+			}
+
+			$updated = $this->format_time( $this->now() );
+			// Compare the previous JSON byte-for-byte, even on a case-insensitive table.
+			$sql = null === $old
+				? $this->db->prepare( "UPDATE %i SET attribute_overrides = NULLIF( %s, '' ), updated_at = %s WHERE link_id = %d AND attribute_overrides IS NULL", $this->table, $json, $updated, $link_id )
+				: $this->db->prepare( "UPDATE %i SET attribute_overrides = NULLIF( %s, '' ), updated_at = %s WHERE link_id = %d AND HEX( attribute_overrides ) = %s", $this->table, $json, $updated, $link_id, strtoupper( bin2hex( (string) $old ) ) );
+			$saved = $this->db->query( $sql ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Both alternatives are prepared above.
+
+			if ( 1 === $saved ) {
+				do_action( 'woodev_marketplace_feed_link_changed', $this->table, [ $link_id ] );
+				return;
+			}
+			if ( false === $saved ) {
+				break;
+			}
+		}
+
+		throw new \RuntimeException( 'The product catalog values could not be saved.' );
+	}
+
+	/**
 	 * Tells whether another row of the account already owns an article or has been asked to change to it. A change that the marketplace
 	 * refused (it carries its error) no longer holds the article.
 	 *

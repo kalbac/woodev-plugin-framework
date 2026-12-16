@@ -13,6 +13,9 @@ use Woodev\Framework\Marketplace\Data\Pinned_Offer_Id;
 use Woodev\Framework\Marketplace\Data\Wpdb_Link_Store;
 use Woodev\Framework\Marketplace\Data\Wpdb_Mapping_Store;
 use Woodev\Framework\Marketplace\Flows\Offer_Id_Renames;
+use Woodev\Framework\Marketplace\Settings\Catalog_Value_Fields;
+use Woodev\Framework\Marketplace\Settings\Catalog_Value_Settings;
+use Woodev\Framework\Marketplace\Settings\Extension_Field;
 use Woodev\Framework\Marketplace\Settings\Warehouse_Options;
 use Woodev\Framework\Marketplace\Sync\Price_Intents;
 use Woodev\Framework\Marketplace\Sync\Stock_Intents;
@@ -100,20 +103,28 @@ final class Link_Settings_Writer {
 	private $read_only_article;
 
 	/**
+	 * Catalog fields declared by the adapter.
+	 *
+	 * @var Catalog_Value_Fields
+	 */
+	private $catalog_values;
+
+	/**
 	 * Creates the writer.
 	 *
 	 * @since 2.1.2
 	 *
-	 * @param Wpdb_Link_Store       $links      Links.
-	 * @param Price_Intents         $intents    Price intents.
-	 * @param Wpdb_Mapping_Store    $mappings   Mappings.
-	 * @param Warehouse_Options     $warehouses Warehouses.
-	 * @param Stock_Intents         $stock      Stock intents.
-	 * @param Pinned_Offer_Id       $pinned     The chosen articles.
-	 * @param Offer_Id_Renames|null $renames Changes of the article of a sent card, null when the adapter cannot make them.
-	 * @param bool                  $read_only_article Whether the article is read-only at the product, so a posted one is ignored.
+	 * @param Wpdb_Link_Store             $links      Links.
+	 * @param Price_Intents               $intents    Price intents.
+	 * @param Wpdb_Mapping_Store          $mappings   Mappings.
+	 * @param Warehouse_Options           $warehouses Warehouses.
+	 * @param Stock_Intents               $stock      Stock intents.
+	 * @param Pinned_Offer_Id             $pinned     The chosen articles.
+	 * @param Offer_Id_Renames|null       $renames Changes of the article of a sent card, null when the adapter cannot make them.
+	 * @param bool                        $read_only_article Whether the article is read-only at the product, so a posted one is ignored.
+	 * @param Catalog_Value_Settings|null $adapter Adapter opt-in (since 2.1.57).
 	 */
-	public function __construct( Wpdb_Link_Store $links, Price_Intents $intents, Wpdb_Mapping_Store $mappings, Warehouse_Options $warehouses, Stock_Intents $stock, Pinned_Offer_Id $pinned, ?Offer_Id_Renames $renames = null, bool $read_only_article = false ) {
+	public function __construct( Wpdb_Link_Store $links, Price_Intents $intents, Wpdb_Mapping_Store $mappings, Warehouse_Options $warehouses, Stock_Intents $stock, Pinned_Offer_Id $pinned, ?Offer_Id_Renames $renames = null, bool $read_only_article = false, ?Catalog_Value_Settings $adapter = null ) {
 		$this->links      = $links;
 		$this->intents    = $intents;
 		$this->mappings   = $mappings;
@@ -123,6 +134,7 @@ final class Link_Settings_Writer {
 		$this->renames    = $renames;
 
 		$this->read_only_article = $read_only_article;
+		$this->catalog_values    = new Catalog_Value_Fields( $adapter );
 	}
 
 	/**
@@ -140,8 +152,13 @@ final class Link_Settings_Writer {
 	public function save( Account $account, \WC_Product $product, array $values ): array {
 		$row    = $this->links->find( $account->id(), (int) $product->get_id() );
 		$errors = $this->unknown_references( $account, $row, $values );
+		$changes = $this->catalog_changes( $row, (array) ( $values['catalog_values'] ?? [] ) );
 
-		if ( [] !== $errors ) {
+		if ( null === $changes ) {
+			$errors[] = __( 'Выберите допустимые значения полей товара.', 'woodev-plugin-framework' );
+		}
+
+		if ( [] !== $errors || null === $changes ) {
 			return $errors;
 		}
 
@@ -161,7 +178,7 @@ final class Link_Settings_Writer {
 		}
 
 		if ( null === $row ) {
-			if ( ! self::asks_for_a_row( $values ) ) {
+			if ( [] === $changes && ! self::asks_for_a_row( $values ) ) {
 				return $notes;
 			}
 
@@ -174,6 +191,10 @@ final class Link_Settings_Writer {
 
 		$this->links->update_settings( (int) $row->link_id(), array_intersect_key( $values, array_flip( $row->is_offer() ? self::ROW_KEYS : self::PARENT_KEYS ) ) );
 
+		if ( [] !== $changes ) {
+			$this->links->update_attribute_overrides( (int) $row->link_id(), $changes );
+		}
+
 		if ( $row->is_offer() ) {
 			$this->save_offer_extras( $account, $row, $values );
 		} elseif ( self::mapping_changed( $row, $values ) ) {
@@ -181,6 +202,58 @@ final class Link_Settings_Writer {
 		}
 
 		return $notes;
+	}
+
+	/**
+	 * Reads catalog controls without replacing unsubmitted values or rewriting old dictionary entries.
+	 *
+	 * @param Link_Record|null $row Product row.
+	 * @param array<mixed>     $posted Form values keyed by field ID.
+	 * @return array<string|int,array<int,array{dictionary_value_id:int,value:string|bool}>|null>|null Null for an invalid submission.
+	 */
+	private function catalog_changes( ?Link_Record $row, array $posted ): ?array {
+		$changes = [];
+		$current = null === $row ? [] : (array) $row->attribute_overrides();
+
+		foreach ( $this->catalog_values->fields() as $attribute => $field ) {
+			if ( ! array_key_exists( $field->id(), $posted ) ) {
+				continue;
+			}
+
+			$input = $posted[ $field->id() ];
+			$own   = is_array( $input ) ? ( $input['own'] ?? null ) : null;
+			if ( '0' === $own ) {
+				if ( array_key_exists( $attribute, $current ) ) {
+					$changes[ $attribute ] = null;
+				}
+				continue;
+			}
+
+			$multi = Extension_Field::TYPE_MULTISELECT === $field->type();
+			$value = $input['value'] ?? ( $multi ? [] : null );
+			if ( '1' !== $own || ( $multi ? ! is_array( $value ) : ! is_string( $value ) ) ) {
+				return null;
+			}
+
+			if ( $multi && array_filter( $value, 'is_string' ) !== $value ) {
+				return null;
+			}
+
+			if ( array_key_exists( $attribute, $current ) ) {
+				$stored = Catalog_Value_Fields::form_value( $field, (array) $current[ $attribute ] );
+				if ( $value === $stored || ( is_array( $value ) && is_array( $stored ) && [] === array_diff( $value, $stored ) && [] === array_diff( $stored, $value ) ) ) {
+					continue;
+				}
+			}
+
+			if ( ! $field->accepts( $value ) ) {
+				return null;
+			}
+
+			$changes[ $attribute ] = Catalog_Value_Fields::entries( $field->normalize( $value ) );
+		}
+
+		return $changes;
 	}
 
 	/**

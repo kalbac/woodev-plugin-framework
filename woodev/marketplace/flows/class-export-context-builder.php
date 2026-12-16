@@ -173,14 +173,14 @@ final class Export_Context_Builder implements Price_Context {
 	 *
 	 * @since 2.1.0
 	 *
-	 * @param Account          $account Account.
-	 * @param \WC_Product      $product Product or variation.
-	 * @param Link_Record|null $link    Its offer row, null when it has none yet.
-	 * @param Mapping|null     $mapping Already-resolved mapping when selecting items for refresh.
+	 * @param Account                                                          $account Account.
+	 * @param \WC_Product                                                      $product Product or variation.
+	 * @param Link_Record|null                                                 $link    Its offer row, null when it has none yet.
+	 * @param array{Mapping,array<string,array<int,array<string,mixed>>>}|null $resolved Mapping and overrides already resolved for feed refresh.
 	 * @return Export_Context
 	 */
-	public function build( Account $account, \WC_Product $product, ?Link_Record $link, ?Mapping $mapping = null ): Export_Context {
-		$mapping = $mapping ?? $this->mapping( $account, $product );
+	public function build( Account $account, \WC_Product $product, ?Link_Record $link, ?array $resolved = null ): Export_Context {
+		list( $mapping, $overrides ) = $resolved ?? $this->resolve_mapping( $account, $product );
 		$profile = $this->profile( $mapping );
 		$link    = $link ?? Link_Record::offer( $account->id(), (int) $product->get_id(), (int) $product->get_parent_id(), '' );
 		$article = $this->facts->offer_id_for( $this->frozen_offer_id( $link ) ?? $this->pinned->of( $product, $account->id() ), $product, $profile );
@@ -210,7 +210,7 @@ final class Export_Context_Builder implements Price_Context {
 		return new Export_Context(
 			$product,
 			$mapping,
-			$this->resolver->override_values( $account->id(), (int) $product->get_id(), (int) $product->get_parent_id() ),
+			$overrides,
 			$profile,
 			$facts
 		);
@@ -469,9 +469,26 @@ final class Export_Context_Builder implements Price_Context {
 	 * @return Mapping
 	 */
 	public function mapping( Account $account, \WC_Product $product ): Mapping {
-		$terms = (array) call_user_func( $this->term_ids, $product );
+		return $this->resolve_mapping( $account, $product )[0];
+	}
 
-		return $this->resolver->effective_mapping( $account->id(), (int) $product->get_id(), $terms, (int) $product->get_parent_id() ) ?? new Mapping( null, [], null );
+	/**
+	 * Resolves the same four value layers for the current product and its siblings.
+	 *
+	 * @since 2.1.57
+	 * @param Account     $account Account.
+	 * @param \WC_Product $product Product.
+	 * @return array{Mapping,array<string,array<int,array<string,mixed>>>}
+	 */
+	public function resolve_mapping( Account $account, \WC_Product $product ): array {
+		list( $mapping, $overrides ) = $this->resolver->resolve(
+			$account,
+			(int) $product->get_id(),
+			(array) call_user_func( $this->term_ids, $product ),
+			(int) $product->get_parent_id()
+		);
+
+		return [ $mapping ?? new Mapping( null, [], null ), $overrides ];
 	}
 
 	/**

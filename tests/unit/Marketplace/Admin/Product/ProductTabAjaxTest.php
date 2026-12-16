@@ -20,14 +20,18 @@ use Woodev\Framework\Marketplace\Admin\Product\Product_Extension;
 use Woodev\Framework\Marketplace\Admin\Product\Product_Tab;
 use Woodev\Framework\Marketplace\Admin\Product\Screen_Names;
 use Woodev\Framework\Marketplace\Data\Pinned_Offer_Id;
+use Woodev\Framework\Marketplace\Data\Wpdb_Mapping_Store;
 use Woodev\Framework\Marketplace\Flows\Export_Service;
 use Woodev\Framework\Marketplace\Flows\Link_Detacher;
 use Woodev\Framework\Marketplace\Jobs\License_Gate;
 use Woodev\Framework\Marketplace\Jobs\Link_Scheduler;
+use Woodev\Framework\Marketplace\Settings\Warehouse_Options;
+use Woodev\Framework\Marketplace\Sync\Price_Intents;
 use Woodev\Tests\Unit\Marketplace\Admin\Support\Json_Answer;
 use Woodev\Tests\Unit\Marketplace\Data\Support\Sqlite_Tables;
 use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace\Fake_Article_Policy;
 use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace\Fake_Settings_Extension;
+use Woodev\Tests\Unit\Marketplace\Support\Fake_Catalog_Value_Adapter;
 use Woodev\Tests\Unit\Marketplace\Support\Sync_Test_Case;
 
 /**
@@ -212,6 +216,44 @@ final class ProductTabAjaxTest extends Sync_Test_Case {
 		$this->assertNull( $this->links()->find( $this->account_id, $id ) );
 	}
 
+	public function test_normal_product_save_sets_and_clears_catalog_overrides_without_touching_other_values(): void {
+		$id = $this->tab_product( 'AF8-1', 5030, false );
+		$_REQUEST['woodev_fake_nonce'] = 'ok:woodev_fake_product_save';
+		$_POST['woodev_fake'] = [
+			$this->account_id => [
+				'catalog_values' => [
+					'address' => [ 'own' => '1', 'value' => '' ],
+					'condition' => [ 'own' => '1', 'value' => '0' ],
+					'delivery' => [ 'own' => '1', 'value' => [ 'pickup', 'courier' ] ],
+				],
+			],
+		];
+		$this->tab()->save_product( $id );
+		$this->assertNull( $this->links()->find( $this->account_id, $id ) );
+
+		$tab = $this->tab( [], false, null, new Fake_Catalog_Value_Adapter() );
+		$tab->save_product( $id );
+		$row = $this->links()->find( $this->account_id, $id );
+		$this->assertSame( '', $row->attribute_overrides()['Address'][0]['value'] );
+		$this->assertSame( '0', $row->attribute_overrides()['Condition'][0]['value'] );
+		$this->assertSame( [ 'pickup', 'courier' ], array_column( $row->attribute_overrides()['Delivery'], 'value' ) );
+
+		$legacy = [ [ 'dictionary_value_id' => 42, 'value' => 'retired' ] ];
+		$this->links()->update_attribute_overrides( (int) $row->link_id(), [ 'Condition' => $legacy, 'Unlisted' => [] ] );
+		$_POST['woodev_fake'][ $this->account_id ]['catalog_values'] = [
+			'address' => [ 'own' => '0' ],
+			'condition' => [ 'own' => '1', 'value' => 'retired' ],
+			'delivery' => [ 'own' => '1' ],
+		];
+		$tab->save_product( $id );
+		$tab->save_product( $id );
+
+		$this->assertSame(
+			[ 'Condition' => $legacy, 'Delivery' => [], 'Unlisted' => [] ],
+			$this->links()->find( $this->account_id, $id )->attribute_overrides()
+		);
+	}
+
 	public function test_the_fields_an_adapter_added_are_saved_with_the_tab_nonce_and_the_product_capability(): void {
 		$id                            = $this->tab_product( 'ART-20', 5020, false );
 		$_POST['woodev_fake_ext']      = [ 'buy_button' => 'always' ];
@@ -277,6 +319,28 @@ final class ProductTabAjaxTest extends Sync_Test_Case {
 		$this->tab()->save_variation( $id, 3 );
 
 		$this->assertNull( $this->links()->find( $this->account_id, $id ) );
+	}
+
+	public function test_variation_catalog_override_saves_to_its_own_link(): void {
+		$id = $this->tab_product( 'AF8-2', 5031, false, 7000 );
+		$_POST['woodev_fake_variation'] = [
+			3 => [
+				$this->account_id => [
+					'catalog_values' => [ 'delivery' => [ 'own' => '1', 'value' => [ 'courier' ] ] ],
+				],
+			],
+		];
+		$_REQUEST['woodev_fake_nonce'] = 'ok:woodev_fake_product_save';
+		$tab = $this->tab( [], false, null, new Fake_Catalog_Value_Adapter() );
+
+		$tab->save_variation( $id, 4 );
+		$this->assertNull( $this->links()->find( $this->account_id, $id ) );
+		$tab->save_variation( $id, 3 );
+
+		$row = $this->links()->find( $this->account_id, $id );
+		$this->assertSame( 7000, $row->wc_parent_id() );
+		$this->assertSame( 'courier', $row->attribute_overrides()['Delivery'][0]['value'] );
+		$this->assertNull( $this->links()->find( $this->account_id, 7000 ) );
 	}
 
 	public function test_the_tab_and_the_hooks_are_named_after_the_marketplace(): void {
@@ -463,7 +527,7 @@ final class ProductTabAjaxTest extends Sync_Test_Case {
 	 * @param Panel_Reader|null $reader   Read side; a bare one when null.
 	 * @return Product_Tab
 	 */
-	private function tab( array $withheld = [], bool $extended = false, ?Panel_Reader $reader = null ): Product_Tab {
+	private function tab( array $withheld = [], bool $extended = false, ?Panel_Reader $reader = null, ?Fake_Catalog_Value_Adapter $catalog = null ): Product_Tab {
 		$names  = new Screen_Names( 'fake', 'Fake' );
 		$pinned = new Pinned_Offer_Id( 'fake', new Fake_Article_Policy() );
 		$gate   = new License_Gate(
@@ -478,8 +542,18 @@ final class ProductTabAjaxTest extends Sync_Test_Case {
 			$this->links(),
 			$reader ?? $this->bare( Panel_Reader::class ),
 			new Panel_View( $names ),
-			$this->bare( Link_Settings_Writer::class ),
-			new Link_Form_Input( $pinned ),
+			null === $catalog ? $this->bare( Link_Settings_Writer::class ) : new Link_Settings_Writer(
+				$this->links(),
+				$this->bare( Price_Intents::class ),
+				$this->bare( Wpdb_Mapping_Store::class ),
+				$this->bare( Warehouse_Options::class ),
+				$this->hook_stock(),
+				$pinned,
+				null,
+				false,
+				$catalog
+			),
+			new Link_Form_Input( $pinned, true, $catalog ),
 			$this->bare( Export_Service::class ),
 			new Link_Scheduler( $this->names() ),
 			$gate,

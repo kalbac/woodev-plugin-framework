@@ -300,7 +300,7 @@ final class Schema {
 	public static function has_feed_indexes( \wpdb $db, string $table ): bool {
 		$rows = $db->get_results(
 			$db->prepare( "SHOW INDEX FROM %i WHERE Key_name IN ('account_listing', 'feed_link')", $table ),
-			ARRAY_A
+			'ARRAY_A'
 		);
 		$columns = [];
 		foreach ( (array) $rows as $row ) {

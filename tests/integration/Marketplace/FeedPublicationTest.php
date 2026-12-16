@@ -22,18 +22,24 @@ use Woodev\Framework\Marketplace\Admin\Product\Product_Tab_Facts;
 use Woodev\Framework\Marketplace\Admin\Product\Variation_Bulk_Actions;
 use Woodev\Framework\Marketplace\Admin\Product\Screen_Names;
 use Woodev\Framework\Marketplace\Capabilities\Capability;
+use Woodev\Framework\Marketplace\Catalog\Catalog_Schema;
+use Woodev\Framework\Marketplace\Catalog\Conditional_Catalog_Schema;
 use Woodev\Framework\Marketplace\Catalog\Export_Validator;
+use Woodev\Framework\Marketplace\Catalog\Field_Definition;
 use Woodev\Framework\Marketplace\Catalog\Mapping;
 use Woodev\Framework\Marketplace\Catalog\Profile;
+use Woodev\Framework\Marketplace\Catalog\Source;
 use Woodev\Framework\Marketplace\Catalog\Validation_Context;
 use Woodev\Framework\Marketplace\Catalog\Validation_Report;
 use Woodev\Framework\Marketplace\Catalog\Validation_Rule;
 use Woodev\Framework\Marketplace\Catalog\Rules\Selling_Price_Rule;
+use Woodev\Framework\Marketplace\Catalog\Rules\Required_Fields_Rule;
 use Woodev\Framework\Marketplace\Data\Feed_Item_Store;
 use Woodev\Framework\Marketplace\Data\Link_Record;
 use Woodev\Framework\Marketplace\Data\Schema;
 use Woodev\Framework\Marketplace\Data\Uninstaller;
 use Woodev\Framework\Marketplace\Data\Wpdb_Account_Store;
+use Woodev\Framework\Marketplace\Data\Wpdb_Catalog_Cache;
 use Woodev\Framework\Marketplace\Data\Wpdb_Link_Store;
 use Woodev\Framework\Marketplace\Data\Wpdb_Mapping_Store;
 use Woodev\Framework\Marketplace\Data\Wpdb_Profile_Store;
@@ -53,6 +59,12 @@ use Woodev\Framework\Marketplace\Jobs\License_Gate;
 use Woodev\Framework\Marketplace\Ledger\Wpdb_Task_Ledger;
 use Woodev\Framework\Marketplace\Marketplace_Plugin;
 use Woodev\Framework\Marketplace\Settings\Effective_Settings;
+use Woodev\Framework\Marketplace\Settings\Accounts_Sections;
+use Woodev\Framework\Marketplace\Settings\Account_Status;
+use Woodev\Framework\Marketplace\Settings\Catalog_Value_Fields;
+use Woodev\Framework\Marketplace\Settings\Catalog_Value_Settings;
+use Woodev\Framework\Marketplace\Settings\Extension_Field;
+use Woodev\Framework\Marketplace\Settings\Warehouse_Options;
 use Woodev\Framework\Marketplace\Stock\Sync_State_Queue;
 use Woodev\Tests\Integration\TestCase;
 use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace\Scripted_Article_Lifecycle;
@@ -893,6 +905,106 @@ class FeedPublicationTest extends TestCase {
 		$this->assertStringContainsString( 'price="49.16">price-only', $this->fetch( $account )[1] );
 	}
 
+	public function test_catalog_value_saves_coalesce_into_an_account_scoped_refresh_with_inheritance_and_conditions(): void {
+		global $wpdb;
+
+		$table = fn( string $name ): string => $this->schema->table_name( $name, $wpdb->prefix );
+		$first = $this->account( 'one' );
+		$other = $this->account( 'two' );
+		$gateway = $this->adapter->export_gateway();
+		$gateway->capture_catalog = true;
+		$this->adapter->catalog_override = new class() implements Conditional_Catalog_Schema {
+			public function categories(): array { return []; }
+			public function fields( array $remote_category ): array { return []; }
+			public function search_dictionary( Field_Definition $field, string $term ): array { return []; }
+			public function field_rules( array $remote_category ): array {
+				$enabled = [ 'operator' => 'and', 'pairs' => [ [ 'field' => 'Trigger', 'operator' => 'value', 'values' => [ 'enabled' ] ] ] ];
+				return [ 'Address' => [ 'required' => $enabled ], 'HiddenNote' => [ 'hidden' => $enabled ] ];
+			}
+		};
+		$this->adapter->export_facts()->facts['fields'] = [
+			new Field_Definition( 'Address', 'Address', false, Field_Definition::TYPE_STRING ),
+		];
+
+		$warehouses = new Warehouse_Options( new Wpdb_Catalog_Cache( $wpdb, $table( 'catalog_cache' ) ) );
+		$settings = new Accounts_Sections( $this->accounts, $this->adapter, new Account_Status( $this->accounts, $this->adapter ), $warehouses, 'feed-test' );
+		$address_id = Accounts_Sections::setting_id( (string) $first->id(), 'catalog_value_address' );
+		$settings->write( $address_id, 'account original' );
+		$settings->write( Accounts_Sections::setting_id( (string) $first->id(), 'catalog_value_hidden_note' ), 'hidden fixture value' );
+
+		$mappings = new Wpdb_Mapping_Store( $wpdb, $table( 'mappings' ), $table( 'mapping_terms' ) );
+		$category = [ 'id' => 73 ];
+		$sources = [ 'Trigger' => [ 'source' => Source::FIXED, 'value' => 'enabled' ] ];
+		$mapping_id = $mappings->create( 'Mapped', null, $category, null, $sources );
+		$parent = new \WC_Product_Variable();
+		$parent->set_name( 'Parent' );
+		$parent->save();
+		$links = $this->links();
+		$links->insert_if_absent( Link_Record::parent_row( $first->id(), $parent->get_id(), [ 'mapping_id' => $mapping_id ] ) );
+		$parent_link_id = (int) $links->find( $first->id(), $parent->get_id() )->link_id();
+		$variation = new \WC_Product_Variation();
+		$variation->set_parent_id( $parent->get_id() );
+		$variation_link_id = $this->manage( $first, $variation, 'variation-af8' );
+		$other_link_id = $this->manage( $other, $variation, 'variation-af8' );
+		$removed = new \WC_Product_Simple();
+		$removed_link_id = $this->manage( $first, $removed, 'removed-af8' );
+		wp_trash_post( $removed->get_id() );
+		$this->build( $first );
+		$this->refresh( $first );
+
+		$removed_item = $this->stored_item( $first, $removed_link_id );
+		$this->assertIsArray( $removed_item );
+		$other_item = $this->stored_item( $other, $other_link_id );
+		$catalog = function () use ( $first, $variation_link_id ): array {
+			return json_decode( $this->stored_item( $first, $variation_link_id )['item'], true, 512, JSON_THROW_ON_ERROR )['catalog'];
+		};
+		$this->assertSame( [ 'address' => 'account original', 'hidden_source' => false, 'hidden_override' => false ], $catalog() );
+
+		$builds = $gateway->builds;
+		$settings->write( $address_id, 'account intermediate' );
+		$settings->write( $address_id, 'account final' );
+		$settings->write( $address_id, 'account final' );
+		$this->refresh( $first );
+		$this->assertSame( ++$builds, $gateway->builds, 'Repeated account saves refresh the active variation once.' );
+		$this->assertSame( 'account final', $catalog()['address'] );
+		$this->assertSame( [], $this->pending_refreshes( $other ) );
+		$this->assertSame( $other_item, $this->stored_item( $other, $other_link_id ) );
+		$this->assertSame( $removed_item, $this->stored_item( $first, $removed_link_id ) );
+		$settings->write( $address_id, 'account final' );
+		$this->assertSame( [], $this->pending_refreshes( $first ), 'A no-op save does not queue a fresh job.' );
+
+		$mappings->update( $mapping_id, 'Mapped', $category, null, $sources + [ 'Address' => [ 'source' => Source::FIXED, 'value' => 'mapped' ] ] );
+		$this->refresh( $first );
+		$this->assertSame( 'mapped', $catalog()['address'] );
+		$this->refresh( $other ); // Mapping edits visit all accounts and filter out links that use a different mapping.
+		$this->assertSame( $other_item, $this->stored_item( $other, $other_link_id ) );
+		$links->update_attribute_overrides( $parent_link_id, [ 'Address' => Catalog_Value_Fields::entries( 'parent override' ) ] );
+		$this->refresh( $first );
+		$this->assertSame( 'parent override', $catalog()['address'] );
+		$builds = $gateway->builds;
+		$links->update_attribute_overrides( $variation_link_id, [ 'Address' => Catalog_Value_Fields::entries( 'variation override' ) ] );
+		$settings->write( $address_id, 'account changed beside the variation' );
+		$this->refresh( $first );
+		$this->assertSame( $builds + 1, $gateway->builds, 'Account and variation writes coalesce into one rebuild.' );
+		$this->assertSame( 'variation override', $catalog()['address'] );
+
+		$links->update_attribute_overrides( $variation_link_id, [ 'Address' => Catalog_Value_Fields::entries( 'variation override' ) ] );
+		$this->assertSame( [], $this->pending_refreshes( $first ) );
+		$last_good = $this->stored_item( $first, $variation_link_id );
+		$builds = $gateway->builds;
+		$links->update_attribute_overrides( $variation_link_id, [ 'Address' => Catalog_Value_Fields::entries( '' ) ] );
+		$this->refresh( $first );
+		$this->assertSame( $builds, $gateway->builds, 'AF7 validation rejects the explicit blank before building an item.' );
+		$this->assertSame( $last_good, $this->stored_item( $first, $variation_link_id ) );
+		$this->assertSame( 'feed_rebuild_failed', $links->last_error( $variation_link_id )['code'] );
+		$links->update_attribute_overrides( $variation_link_id, [ 'Address' => null ] );
+		$this->refresh( $first );
+		$this->assertSame( 'parent override', $catalog()['address'] );
+		$this->assertSame( $removed_item, $this->stored_item( $first, $removed_link_id ) );
+		$this->assertSame( [], $this->pending_refreshes( $other ) );
+		$this->assertSame( $other_item, $this->stored_item( $other, $other_link_id ) );
+	}
+
 	private function stored_item( Account $account, int $link_id ): array {
 		global $wpdb;
 
@@ -1261,7 +1373,7 @@ class FeedPublicationTest extends TestCase {
 	}
 }
 
-final class Fake_File_Adapter extends Fake_Marketplace_Adapter implements Feed_Document, Detach_Warning, Product_Tab_Facts {
+final class Fake_File_Adapter extends Fake_Marketplace_Adapter implements Feed_Document, Detach_Warning, Product_Tab_Facts, Catalog_Value_Settings {
 
 	public int $limit = 50_000;
 	public int $byte_limit = 500_000_000;
@@ -1269,13 +1381,14 @@ final class Fake_File_Adapter extends Fake_Marketplace_Adapter implements Feed_D
 	public bool $headerless = false;
 	public string $custom_detach_warning = '';
 	public bool $validate_selling_price = false;
+	public ?Catalog_Schema $catalog_override = null;
 
 	public function __construct() {
 		parent::__construct(
 			null,
 			[
 				'capabilities'   => [ Capability::IMPORT_PRODUCTS ],
-				'export_rules'   => [ new class( $this ) implements Validation_Rule {
+				'export_rules'   => [ new Required_Fields_Rule( false ), new class( $this ) implements Validation_Rule {
 					private Fake_File_Adapter $adapter;
 
 					public function __construct( Fake_File_Adapter $adapter ) {
@@ -1294,6 +1407,17 @@ final class Fake_File_Adapter extends Fake_Marketplace_Adapter implements Feed_D
 
 	public function id(): string {
 		return 'af1test';
+	}
+
+	public function catalog_schema(): Catalog_Schema {
+		return $this->catalog_override ?? parent::catalog_schema();
+	}
+
+	public function catalog_value_fields(): array {
+		return [
+			'Address' => Extension_Field::text( 'address', 'Address' ),
+			'HiddenNote' => Extension_Field::text( 'hidden_note', 'Hidden note' ),
+		];
 	}
 
 	public function export_gateway(): Feed_Export_Gateway {
@@ -1347,12 +1471,21 @@ final class Fake_File_Adapter extends Fake_Marketplace_Adapter implements Feed_D
 final class Fake_File_Gateway extends Feed_Export_Gateway {
 	public int $builds = 0;
 	public string $fallback_price = '17.25';
+	public bool $capture_catalog = false;
 
 	protected function build_feed_item( Link_Record $link, \WC_Product $product, Mapping $mapping, array $overrides, Profile $profile, Validation_Context $context ): array {
 		++$this->builds;
 		$name = $product->get_name();
+		$item = [ 'text' => 'invalid snapshot' === $name ? NAN : $name, 'id' => $link->offer_id() ];
+		if ( $this->capture_catalog ) {
+			$item['catalog'] = [
+				'address' => $mapping->source_for( 'Address' ) ? $mapping->source_for( 'Address' )->value() : null,
+				'hidden_source' => null !== $mapping->source_for( 'HiddenNote' ),
+				'hidden_override' => array_key_exists( 'HiddenNote', $overrides ),
+			];
+		}
 		return [
-			'item'  => [ 'text' => 'invalid snapshot' === $name ? NAN : $name, 'id' => $link->offer_id() ],
+			'item'  => $item,
 			'price' => 'invalid price' === $name ? '' : $this->fallback_price,
 		];
 	}

@@ -8,6 +8,7 @@
 namespace Woodev\Framework\Marketplace\Admin\Product;
 
 use Woodev\Framework\Marketplace\Data\Pinned_Offer_Id;
+use Woodev\Framework\Marketplace\Settings\Catalog_Value_Settings;
 use Woodev\Framework\Marketplace\Price\Price_Override;
 
 defined( 'ABSPATH' ) || exit;
@@ -53,17 +54,26 @@ final class Link_Form_Input {
 	private $min_price;
 
 	/**
+	 * Whether the adapter accepts catalog override controls.
+	 *
+	 * @var bool
+	 */
+	private $catalog_values;
+
+	/**
 	 * Creates the input reader.
 	 *
 	 * @since 2.1.2
 	 * @since 2.1.49 Added `$min_price`.
 	 *
-	 * @param Pinned_Offer_Id $pinned    The chosen articles.
-	 * @param bool            $min_price Whether the marketplace offers a minimum price field.
+	 * @param Pinned_Offer_Id             $pinned    The chosen articles.
+	 * @param bool                        $min_price Whether the marketplace offers a minimum price field.
+	 * @param Catalog_Value_Settings|null $adapter   Adapter opt-in (since 2.1.57).
 	 */
-	public function __construct( Pinned_Offer_Id $pinned, bool $min_price = true ) {
-		$this->pinned    = $pinned;
-		$this->min_price = $min_price;
+	public function __construct( Pinned_Offer_Id $pinned, bool $min_price = true, ?Catalog_Value_Settings $adapter = null ) {
+		$this->pinned         = $pinned;
+		$this->min_price      = $min_price;
+		$this->catalog_values = null !== $adapter;
 	}
 
 	/**
@@ -84,6 +94,14 @@ final class Link_Form_Input {
 
 		$values = [];
 		$errors = [];
+
+		if ( $this->catalog_values && array_key_exists( 'catalog_values', $raw ) ) {
+			if ( is_array( $raw['catalog_values'] ) ) {
+				$values['catalog_values'] = $raw['catalog_values'];
+			} else {
+				$errors[] = self::bad_request();
+			}
+		}
 
 		foreach ( self::FLAGS as $flag ) {
 			if ( ! array_key_exists( $flag, $raw ) ) {
