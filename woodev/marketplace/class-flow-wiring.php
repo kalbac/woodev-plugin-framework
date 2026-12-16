@@ -379,6 +379,20 @@ if ( ! class_exists( '\\Woodev\\Framework\\Marketplace\\Flow_Wiring' ) ) :
 			return true;
 		}
 
+		private ?Feed_Export_Gateway $connected_feed_gateway = null;
+
+		/**
+		 * Gets the gateway connected by this registration.
+		 *
+		 * @internal
+		 * @since 2.1.62
+		 *
+		 * @return Feed_Export_Gateway|null
+		 */
+		public function connected_feed_gateway(): ?Feed_Export_Gateway {
+			return $this->connected_feed_gateway;
+		}
+
 		/**
 		 * Forgets which plugin ids were hooked. For tests: a process never needs it.
 		 *
@@ -591,6 +605,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Marketplace\\Flow_Wiring' ) ) :
 				$refs        = new Feed_References( $this->db, $this->table( 'feed_refs' ), $this->table( 'feed_items' ) );
 				$publication = new Feed_Publication( $adapter->id(), $names, $this->accounts, $this->gate, $store, $storage, $adapter, $this->links, $eligibility, $this->log_error, $refs, $this->table( 'links' ) );
 				$gateway->connect( $publication );
+				$this->connected_feed_gateway = $gateway;
 				$publication->register();
 				$export = new Export_Service( $this->links, $this->contexts, $scheduler, $adapter->export_facts(), $validator );
 				( new Feed_Refresh( $adapter->id(), $names, $this->accounts, $this->gate, $storage, $store, $this->links, $publication, $this->contexts, $validator, $export, $gateway, $this->table( 'links' ), $this->log_error, $adapter instanceof Feed_Item_Assets ? $refs : null ) )

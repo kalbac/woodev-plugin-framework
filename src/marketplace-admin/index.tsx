@@ -16,6 +16,7 @@ import { readManifest } from './manifest';
 import { buildAdminPages } from './pages';
 import type { WcAdminPage } from './types';
 import './views/diagnostics';
+import './views/feed';
 import './views/mappings';
 import './views/records';
 import './views/tools';

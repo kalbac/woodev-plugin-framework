@@ -1,0 +1,59 @@
+// The autoload view only. Table and footer styles come from admin-records.
+.woodev-feed {
+	display: grid;
+	gap: 16px;
+	min-width: 0;
+
+	.woodev-copy-field {
+		margin: 0 0 1em;
+
+		dt {
+			font-weight: 600;
+		}
+
+		dd {
+			margin: 4px 0 0;
+		}
+
+		&__row {
+			display: flex;
+			align-items: center;
+			gap: 8px;
+		}
+
+		&__input {
+			flex: 1;
+			min-width: 0;
+			text-overflow: ellipsis;
+		}
+
+		.components-button {
+			flex: none;
+		}
+	}
+}
+
+.woodev-feed__account {
+	width: min(100%, 260px);
+}
+
+.woodev-feed__summary {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr));
+	gap: 8px 32px;
+
+	p:first-child {
+		margin-top: 0;
+	}
+}
+
+.woodev-feed__counts {
+	display: grid;
+	grid-template-columns: auto 1fr;
+	gap: 4px 12px;
+	margin: 8px 0 12px;
+
+	dd {
+		margin: 0;
+	}
+}

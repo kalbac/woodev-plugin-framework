@@ -25,6 +25,8 @@ use Woodev\Framework\Marketplace\Admin\Pages\Orders\Site_Orders_Module;
 use Woodev\Framework\Marketplace\Admin\Pages\Shipments\Shipments_Module;
 use Woodev\Framework\Marketplace\Admin\Pages\Products\Site_Products_Module;
 use Woodev\Framework\Marketplace\Admin\Pages\Diagnostics\Diagnostics_Module;
+use Woodev\Framework\Marketplace\Admin\Pages\Feed\Feed_Page_Module;
+use Woodev\Framework\Marketplace\Admin\Pages\Feed\Local_Feed_Page;
 use Woodev\Framework\Marketplace\Admin\Pages\Tools\Tools_Module;
 use Woodev\Framework\Marketplace\Admin\Product\Embedded_Screens;
 use Woodev\Framework\Marketplace\Data\Lifecycle;
@@ -126,7 +128,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Marketplace\\Marketplace_Plugin' ) ) 
 
 			$write_gate = $this->account_write_gate();
 
-			( new Flow_Wiring(
+			$wiring = new Flow_Wiring(
 				$this->get_id(),
 				$this->get_marketplace_adapter(),
 				$accounts,
@@ -140,7 +142,10 @@ if ( ! class_exists( '\\Woodev\\Framework\\Marketplace\\Marketplace_Plugin' ) ) 
 					$this->log_debug( $line );
 				},
 				$write_gate
-			) )->register();
+			);
+			if ( $wiring->register() ) {
+				Feed_Page_Module::register( $this, $accounts, $wpdb, $write_gate, $wiring->connected_feed_gateway() );
+			}
 
 			Embedded_Screens::register( $this, $accounts, $wpdb, $write_gate );
 			Order_Screen_Module::register( $this, $wpdb, $accounts, $write_gate );
@@ -155,10 +160,12 @@ if ( ! class_exists( '\\Woodev\\Framework\\Marketplace\\Marketplace_Plugin' ) ) 
 		}
 
 		/**
-		 * The plugin's write gate: whether an account may write to the marketplace right now. The write runners (stock flush, price flush, export) ask it before they call out, after the licence and pause checks; reads and polls never do. An account it refuses is not claimed, and nothing is sent for it in that run. Return null, the default, to let every account write.
+		 * The plugin's write gate: whether an account may write to the marketplace right now. The write runners (stock flush, price flush, export) ask it before they call out, after the licence and pause checks; sync reads and polls never do. An account it refuses is not claimed, and nothing is sent for it in that run. Return null, the default, to let every account write.
 		 *
-		 * It is read once, when {@see self::register_marketplace_flows()} wires the flows, so the callable itself must answer
-		 * without a remote call or a query. The «Заказы» table and the order screen ask it too: for an account it refuses, «Отменить» and
+		 * The framework obtains the callable when it wires the flows. It must answer without a remote call or a query.
+		 * When the adapter opts into {@see Local_Feed_Page}, the callable must also avoid writes and scheduling work,
+		 * since the autoload page checks it on GET. The «Заказы» table and the order screen ask it too: for an account
+		 * it refuses, «Отменить» and
 		 * «Этикетки» are off, with a sentence that says the key cannot write (or the plugin's own reason, see below), and the server refuses both before any remote call
 		 * ({@see \Woodev\Framework\Marketplace\Admin\Shared\Posting_Action_Gate}). An adapter whose key can be read-only (Ozon) answers
 		 * from the roles it stored when it checked the key.
@@ -241,8 +248,13 @@ if ( ! class_exists( '\\Woodev\\Framework\\Marketplace\\Marketplace_Plugin' ) ) 
 				],
 			];
 
-			if ( Shipments_Module::is_offered( $this->get_marketplace_adapter() ) ) {
-				array_splice( $pages, 2, 0, [ Shipments_Module::page( $this->get_marketplace_adapter() ) ] ); // After «Заказы».
+			$adapter = $this->get_marketplace_adapter();
+			if ( Shipments_Module::is_offered( $adapter ) ) {
+				array_splice( $pages, 2, 0, [ Shipments_Module::page( $adapter ) ] ); // After «Заказы».
+			}
+
+			if ( $adapter instanceof Local_Feed_Page ) {
+				array_splice( $pages, 2, 0, [ Feed_Page_Module::page() ] );
 			}
 
 			return $pages;

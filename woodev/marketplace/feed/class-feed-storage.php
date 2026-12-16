@@ -53,19 +53,47 @@ final class Feed_Storage {
 	 *
 	 * @since 2.1.56
 	 *
-	 * @param int  $account_id Account id.
-	 * @param bool $create     Provision the site key and token if absent.
+	 * @param int  $account_id    Account id.
+	 * @param bool $create        Provision the site key and token if absent.
 	 * @param bool $remember_root Persist the directory before first staging assets.
 	 * @return Feed_Files|null
 	 */
 	public function files( int $account_id, bool $create = false, bool $remember_root = false ): ?Feed_Files {
+		return $this->resolve_files( $account_id, $create, $remember_root, false );
+	}
+
+	/**
+	 * Inspects an existing account's files without provisioning or recording a relocated root.
+	 *
+	 * @internal
+	 * @since 2.1.62
+	 *
+	 * @param int $account_id Account id.
+	 * @return Feed_Files|null
+	 */
+	public function inspect_files( int $account_id ): ?Feed_Files {
+		return $this->resolve_files( $account_id, false, false, true );
+	}
+
+	/**
+	 * Resolves storage, with provisioning and relocation recording controlled by the caller.
+	 *
+	 * @since 2.1.62
+	 *
+	 * @param int  $account_id Account id.
+	 * @param bool $create     Provision the site key and token if absent.
+	 * @param bool $remember_root Persist the directory before first staging assets.
+	 * @param bool $read_only     Resolve storage without recording a relocated root.
+	 * @return Feed_Files|null
+	 */
+	private function resolve_files( int $account_id, bool $create, bool $remember_root, bool $read_only ): ?Feed_Files {
 		$key   = $this->key( $this->options . 'feed_storage_key', $create );
 		$token = $this->token( $account_id, $create );
 		if ( null === $key || null === $token ) {
 			return null;
 		}
 
-		$root = $this->root( $key );
+		$root = $this->root( $key, ! $read_only );
 		$recorded = $create ? $this->stored_root() : null;
 		// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- A recorded location may be outside the current host's open_basedir.
 		if ( $create && ( ( null !== $recorded && ! @is_dir( $root ) ) || ! wp_mkdir_p( $root ) ) ) {
@@ -260,10 +288,11 @@ final class Feed_Storage {
 	/**
 	 * Uses the persistent uploads base even when WordPress changes its release path.
 	 *
-	 * @param string $key Site and plugin storage key.
+	 * @param string $key                Site and plugin storage key.
+	 * @param bool   $persist_relocation Record the relocated root.
 	 * @return string
 	 */
-	private function root( string $key ): string {
+	private function root( string $key, bool $persist_relocation = true ): string {
 		$directory = '/woodev-feed-' . hash( 'sha256', $key );
 		$saved     = $this->stored_root();
 		if ( null !== $saved && substr( $saved, -strlen( $directory ) ) !== $directory ) {
@@ -296,6 +325,10 @@ final class Feed_Storage {
 		if ( $candidate === $saved || ! self::has_scope( $candidate, $key )
 			|| is_link( $candidate . '/storage.lock' ) || ! is_file( $candidate . '/storage.lock' ) ) {
 			return $saved;
+		}
+
+		if ( ! $persist_relocation ) {
+			return $candidate;
 		}
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.NotPrepared -- Replace only the exact old location read above.

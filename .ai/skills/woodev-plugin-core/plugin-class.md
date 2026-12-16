@@ -321,6 +321,10 @@ parts» (#2058). Both interfaces exist from framework 2.1.28 — require it befo
 - **Price and stock on the cards table** come from the rows of your `Flows\Card_List_Source` (`price`, `stock`); the framework
   asks no other method. An absent key shows «—».
 
+- **Local file page (2.1.62):** when opting in via `Admin\Pages\Feed\Local_Feed_Page`, keep `get_job_write_gate()` and its returned
+  callback local and read-only. The page uses the policy on GET to disable write actions, so the callback must read existing
+  state without refreshing credentials, scheduling work, or provisioning storage.
+
 ## Subclassing traps that fatal at declaration time
 
 - A base constructor that ASSIGNS a property the subclass set BEFORE calling `parent::__construct()`
