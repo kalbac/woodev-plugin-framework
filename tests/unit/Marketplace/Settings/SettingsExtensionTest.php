@@ -7,6 +7,7 @@
 
 namespace Woodev\Tests\Unit\Marketplace\Settings;
 
+use Brain\Monkey\Actions;
 use Brain\Monkey\Functions;
 use Woodev\Framework\Marketplace\Account\Account;
 use Woodev\Framework\Marketplace\Account\Credential_Fields;
@@ -14,6 +15,7 @@ use Woodev\Framework\Marketplace\Account\Secret_Cipher;
 use Woodev\Framework\Marketplace\Data\Schema;
 use Woodev\Framework\Marketplace\Data\Wpdb_Account_Store;
 use Woodev\Framework\Marketplace\Data\Wpdb_Catalog_Cache;
+use Woodev\Framework\Marketplace\Jobs\Job_Names;
 use Woodev\Framework\Marketplace\Settings\Accounts_Sections;
 use Woodev\Framework\Marketplace\Settings\Account_Catalog_Settings;
 use Woodev\Framework\Marketplace\Settings\Account_Status;
@@ -305,6 +307,40 @@ final class SettingsExtensionTest extends TestCase {
 			[ 'address' => '', 'condition' => '0', 'delivery' => [], 'append_variation_values' => false, 'optional' => '' ],
 			$store->get( $id )->setting( Catalog_Value_Fields::ACCOUNT_KEY )
 		);
+	}
+
+	public function test_account_only_catalog_settings_register_and_dispatch_a_change(): void {
+		Functions\when( 'wp_strip_all_tags' )->alias( 'strip_tags' );
+		Functions\when( 'wc_price' )->justReturn( '1000' );
+		$adapter = new class(
+			null,
+			[
+				'id' => Sqlite_Tables::MARKETPLACE_ID,
+				'credential_fields' => new Credential_Fields( 'merchant_uid', [ 'access_token' ] ),
+				'settings_descriptor' => $this->descriptor(),
+			]
+		) extends Fake_Marketplace_Adapter implements Account_Catalog_Settings {
+			public function account_catalog_fields(): array {
+				return [ Extension_Field::toggle( 'listing_suffix', 'Добавлять атрибуты вариации' ) ];
+			}
+		};
+		$store = $this->store( $adapter );
+		$id = $store->save( new Account( 0, $adapter->id(), 'Fixture', true, [ 'merchant_uid' => 'fixture', 'access_token' => 'test' ] ) );
+		$warehouses = new Warehouse_Options( new Wpdb_Catalog_Cache( $this->db, $this->schema->table_name( 'catalog_cache', Sqlite_Tables::PREFIX ) ) );
+		$sections = new Accounts_Sections( $store, $adapter, new Account_Status( $store, $adapter ), $warehouses, self::PLUGIN );
+		$handler = new Settings_Handler( self::PLUGIN, [ $sections ], 'Acme' );
+		$setting_id = Accounts_Sections::setting_id( (string) $id, 'catalog_value_listing_suffix' );
+		$field = $adapter->account_catalog_fields()[0];
+
+		$this->assertContains( $setting_id, $sections->parameter_sections()[0]->get_setting_ids() );
+		$this->assertFalse( $sections->read( $setting_id ) );
+		$this->assertSame( [], ( new Catalog_Value_Fields( null, [ $field ] ) )->fields() );
+
+		Actions\expectDone( ( new Job_Names( self::PLUGIN ) )->hook( 'account_catalog_values_changed' ) )->once()->with( $id );
+		$handler->get_setting( $setting_id )->set_value( true );
+		$handler->save( $setting_id );
+		$handler->save( $setting_id );
+		$this->assertTrue( Catalog_Value_Fields::account_value( $store->get( $id ), $field ) );
 	}
 
 	/**

@@ -492,11 +492,15 @@ final class Export_Context_Builder implements Price_Context {
 	 * @return array{Mapping,array<string,array<int,array<string,mixed>>>}
 	 */
 	public function resolve_mapping( Account $account, \WC_Product $product ): array {
+		$text_rules    = $this->facts instanceof Listing_Text_Settings ? $this->facts->listing_text_settings( $account ) : [];
+		$inherit_empty = array_filter( [ $text_rules['title_field'] ?? '', $text_rules['description_field'] ?? '' ], 'strlen' );
+
 		list( $mapping, $overrides ) = $this->resolver->resolve(
 			$account,
 			(int) $product->get_id(),
 			(array) call_user_func( $this->term_ids, $product ),
-			(int) $product->get_parent_id()
+			(int) $product->get_parent_id(),
+			$inherit_empty
 		);
 
 		return [ $mapping ?? new Mapping( null, [], null ), $overrides ];

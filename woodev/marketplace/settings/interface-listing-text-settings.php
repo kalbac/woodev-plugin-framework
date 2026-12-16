@@ -20,8 +20,8 @@ interface Listing_Text_Settings {
 	/**
 	 * Declares the catalog field IDs and composition rules for this account.
 	 *
-	 * Each declared field uses assembly as its default source. A mapped source or a product override
-	 * takes precedence.
+	 * Each declared field uses assembly as its default source. A mapped source or a non-empty
+	 * account or product override takes precedence. Empty overrides inherit the next value.
 	 *
 	 * Description blocks are `short`, `full`, `attributes` and `free_text`, in the chosen order.
 	 * Omitting short and full omits the WooCommerce text block. The title check returns a merchant-facing

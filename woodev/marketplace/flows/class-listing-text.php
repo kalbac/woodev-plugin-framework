@@ -87,25 +87,28 @@ final class Listing_Text {
 			}
 		}
 
-		if ( '' !== $desc && ! isset( $sources[ $desc ] ) ) {
-			$separator = $rules['separator'] ?? '<br>';
-			$allowed   = $rules['allowed_html'] ?? [];
-			$parts     = self::description_parts( $rules['blocks'] ?? [], $product, $parent, isset( $allowed['br'] ) ? '<br>' : "\n", $rules['free_text'] ?? '', $hidden );
-			$parts     = array_map(
-				static function ( string $part ) use ( $hidden, $allowed ): string {
-					return trim( wp_kses( self::without_hidden( $part, $hidden ), $allowed ) );
-				},
-				$parts
-			);
-			$text      = self::filter( 'description', self::join( $separator, $parts ), $account, $product, $parent );
-			$text      = trim( wp_kses( self::without_hidden( $text, $hidden ), $allowed ) );
+		if ( '' !== $desc ) {
+			if ( ! isset( $sources[ $desc ] ) ) {
+				$allowed    = $rules['allowed_html'] ?? [];
+				$line_break = isset( $allowed['br'] ) ? '<br>' : "\n";
+				$separator  = $rules['separator'] ?? $line_break;
+				$parts      = self::description_parts( $rules['blocks'] ?? [], $product, $parent, $line_break, $rules['free_text'] ?? '', $hidden );
+				$parts     = array_map(
+					static function ( string $part ) use ( $hidden, $allowed ): string {
+						return trim( wp_kses( self::without_hidden( $part, $hidden ), $allowed ) );
+					},
+					$parts
+				);
+				$text = self::filter( 'description', self::join( $separator, $parts ), $account, $product, $parent );
+				$sources[ $desc ] = new Source( Source::FIXED, trim( wp_kses( self::without_hidden( $text, $hidden ), $allowed ) ) );
+			}
 
 			$limit = $rules['description_limit'] ?? PHP_INT_MAX;
+			$text  = Source_Resolver::values( $sources[ $desc ], $product, $parent )[0] ?? '';
 			if ( mb_strlen( $text ) > $limit ) {
 				/* translators: %d: maximum listing description length. */
 				$report = $report->with_issue( Validation_Report::ERROR, 'listing_description_too_long', sprintf( __( 'Описание длиннее %d знаков', 'woodev-plugin-framework' ), $limit ), $desc, Validation_Report::FIX_PRODUCT );
 			}
-			$sources[ $desc ] = new Source( Source::FIXED, $text );
 		}
 
 		return [ new Mapping( $mapping->id(), $mapping->remote_category(), $mapping->profile_id(), $sources ), $report ];
@@ -164,12 +167,19 @@ final class Listing_Text {
 
 			$source   = new Source( Source::WC_ATTRIBUTE, '', (string) $key );
 			$variable = $attribute->get_variation();
-			$values   = Source_Resolver::values( $source, $variable ? $product : ( $parent ?? $product ) );
-			if ( [] === $values ) {
+			$values   = array_map(
+				static function ( string $value ) use ( $hidden ): string {
+					return trim( self::without_hidden( $value, $hidden ) );
+				},
+				Source_Resolver::values( $source, $variable ? $product : ( $parent ?? $product ) )
+			);
+			$values = self::join( ', ', $values );
+			if ( '' === $values ) {
 				continue;
 			}
 
-			$line = esc_html( self::without_hidden( wc_attribute_label( $attribute->get_name(), $parent ?? $product ) . ': ' . implode( ', ', $values ), $hidden ) );
+			$label = self::without_hidden( wc_attribute_label( $attribute->get_name(), $parent ?? $product ), $hidden );
+			$line  = esc_html( $label . ': ' . $values );
 			if ( $variable ) {
 				$variation[] = $line;
 			} else {
