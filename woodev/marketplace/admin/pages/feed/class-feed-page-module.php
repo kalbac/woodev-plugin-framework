@@ -27,7 +27,7 @@ defined( 'ABSPATH' ) || exit;
 /**
  * Owns the autoload page descriptor and REST registration.
  *
- * @since 2.1.60
+ * @since 2.1.61
  */
 final class Feed_Page_Module {
 
@@ -36,7 +36,7 @@ final class Feed_Page_Module {
 	/**
 	 * Returns the marketplace menu descriptor.
 	 *
-	 * @since 2.1.60
+	 * @since 2.1.61
 	 *
 	 * @return array<string,mixed>
 	 */
@@ -52,7 +52,7 @@ final class Feed_Page_Module {
 	/**
 	 * Hooks the local endpoint for a plugin that offers the page.
 	 *
-	 * @since 2.1.60
+	 * @since 2.1.61
 	 *
 	 * @param Marketplace_Plugin       $plugin   Marketplace plugin.
 	 * @param Wpdb_Account_Store       $accounts Plugin's account store.
