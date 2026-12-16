@@ -1,6 +1,26 @@
 # Changelog
 
 All notable changes to Woodev Plugin Framework are documented here.
+## [2.1.57] — 2026-12-16
+### Documentation
+- **release**: Record published framework 2.1.56 (#2326)
+
+
+### Features
+- **marketplace**: Publish opt-in catalogue files (#2324)
+
+- **marketplace**: Support conditional category fields (#2329)
+
+- **marketplace**: Manage catalogue offer removal and return (#2327)
+
+- **marketplace**: Refresh stored catalogue item content and prices (#2328)
+
+- **marketplace**: Support account and product catalog values (#2330)
+
+- **marketplace**: Framework 2.1.57 adds conditional catalog fields, account defaults, product overrides and opt-in file feeds (#2331)
+
+
+
 ## [2.1.56] — 2026-12-15
 ### Documentation
 - **avito**: Record M0b access and scheduler rollback evidence (#2314)
