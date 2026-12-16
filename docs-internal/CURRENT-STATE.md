@@ -7,10 +7,10 @@
 > Program map → `specs/2026-06-25-shipping-module-decisions.md`.
 > This file is the shared truth of the direct and the bot mode (`wiki/bot-mode.md`).
 
-**[2.1.58](../CHANGELOG.md) is the latest published release** (Framework item 212, Avito AP3).
+**2.1.58** (Framework item 212, Avito AP3).
 It shipped file feed auto-add (#2333) and listing text rules (#2334).
 
-**2.1.59 pending publication** (Framework item 215, Avito AP3). It adds
+**[2.1.59](../CHANGELOG.md) is the latest published release** (Framework item 215, Avito AP3). It adds
 [feed asset tracking and retention](wiki/marketplace-admin.md#generated-item-assets-2335) (#2335),
 the opt-in shared selling-price ceiling (#2339) and
 [account-specific initial offer IDs](wiki/marketplace-admin.md#initial-articles-by-account) (#2341).
