@@ -24,7 +24,7 @@ defined( 'ABSPATH' ) || exit;
 /**
  * Returns the selected account and the file data this site already has.
  *
- * @since 2.1.61
+ * @since 2.1.62
  */
 final class Feed_Page_Controller {
 	private string $owner;
@@ -49,7 +49,7 @@ final class Feed_Page_Controller {
 	/**
 	 * Creates the endpoint for one plugin.
 	 *
-	 * @since 2.1.61
+	 * @since 2.1.62
 	 *
 	 * @param string                              $owner      Plugin id.
 	 * @param string                              $capability Page capability.
@@ -76,7 +76,7 @@ final class Feed_Page_Controller {
 	/**
 	 * Registers the same-origin GET with the menu's capability.
 	 *
-	 * @since 2.1.61
+	 * @since 2.1.62
 	 *
 	 * @return void
 	 */
@@ -106,7 +106,7 @@ final class Feed_Page_Controller {
 	/**
 	 * Uses WordPress cookie authentication and checks permission to open the page.
 	 *
-	 * @since 2.1.61
+	 * @since 2.1.62
 	 *
 	 * @return true|\WP_Error
 	 */
@@ -117,7 +117,7 @@ final class Feed_Page_Controller {
 	/**
 	 * Reads feed and saved adapter data for exactly one account.
 	 *
-	 * @since 2.1.61
+	 * @since 2.1.62
 	 *
 	 * @param \WP_REST_Request $request Incoming request.
 	 * @return \WP_REST_Response|\WP_Error
@@ -210,7 +210,7 @@ final class Feed_Page_Controller {
 	/**
 	 * Requires the page capability and WooCommerce management permission for changes.
 	 *
-	 * @since 2.1.61
+	 * @since 2.1.62
 	 *
 	 * @return true|\WP_Error
 	 */
@@ -221,7 +221,7 @@ final class Feed_Page_Controller {
 	/**
 	 * Applies one explicit confirmation to the account and revision in its JSON body.
 	 *
-	 * @since 2.1.61
+	 * @since 2.1.62
 	 *
 	 * @param \WP_REST_Request $request Incoming request.
 	 * @return \WP_REST_Response|\WP_Error

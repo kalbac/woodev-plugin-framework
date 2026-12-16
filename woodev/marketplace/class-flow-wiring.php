@@ -385,7 +385,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Marketplace\\Flow_Wiring' ) ) :
 		 * Gets the gateway connected by this registration.
 		 *
 		 * @internal
-		 * @since 2.1.61
+		 * @since 2.1.62
 		 *
 		 * @return Feed_Export_Gateway|null
 		 */

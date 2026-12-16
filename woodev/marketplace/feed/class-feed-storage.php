@@ -66,7 +66,7 @@ final class Feed_Storage {
 	 * Inspects an existing account's files without provisioning or recording a relocated root.
 	 *
 	 * @internal
-	 * @since 2.1.61
+	 * @since 2.1.62
 	 *
 	 * @param int $account_id Account id.
 	 * @return Feed_Files|null
@@ -78,7 +78,7 @@ final class Feed_Storage {
 	/**
 	 * Resolves storage, with provisioning and relocation recording controlled by the caller.
 	 *
-	 * @since 2.1.61
+	 * @since 2.1.62
 	 *
 	 * @param int  $account_id Account id.
 	 * @param bool $create     Provision the site key and token if absent.

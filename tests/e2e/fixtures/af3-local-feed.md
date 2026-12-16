@@ -1,5 +1,7 @@
 # AF3 offline autoload page
 
+AF3 targets framework 2.1.62. The combined fixture uses the AF2e feed hold introduced in 2.1.61.
+
 Use a disposable local WordPress site with WooCommerce active, `WP_ENVIRONMENT_TYPE` set to `local` and external HTTP blocked. From the framework root, run `composer install` and `npm run build:marketplace`. Copy the fixture to `wp-content/mu-plugins/af3-local-feed.php`. Copy `woodev/`, `vendor/` and `tests/unit/Marketplace/Support/` into the same directory, preserving those relative paths so the fixture can load the framework and its fake adapter.
 
 Run `wp eval '$GLOBALS["af3_fixture"]->seed( $GLOBALS["af3_fixture_without"] );'` as the site's filesystem user. The fixture uses synthetic accounts 101, 102 and 104 and 13 downloads. Account 103 belongs to a second adapter without the interface and exercises isolation. The fixture wires the real admin routes and private storage and throws on an attempted WordPress HTTP call from those routes.
