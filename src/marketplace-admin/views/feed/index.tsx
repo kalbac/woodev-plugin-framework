@@ -13,6 +13,7 @@ import { addFilter } from '@wordpress/hooks';
 import { Pager, useFooterSlot } from '../../../admin-records/pager';
 import { EmptyCard, ErrorState, LoadingState } from '../../../admin-records/states';
 import { getNavigate, getTableCard } from '../../../admin-records/wc-runtime';
+import CopyField from '../../../settings-page/copy-field';
 import { WoodevDialog } from '../../../components/woodev-dialog';
 import { PAGE_VIEW_FILTER } from '../../page-view';
 import type { ManifestPage, PageView, PageViewProps } from '../../types';
@@ -40,7 +41,7 @@ interface Confirmation {
 }
 
 interface FeedState {
-	canAct: boolean;
+	canRelease: boolean;
 	loadNow?: string | null;
 	account: string | null;
 	accounts: { value: string; label: string }[];
@@ -138,7 +139,7 @@ function FileSummary( { data, onConfirm }: { data: FeedState; onConfirm: ( confi
 				<div className="woodev-feed__summary">
 					<div>
 						<p><strong>{ file.built_at ? m.published : m.unpublished }</strong></p>
-						{ file.url && <p><strong>{ m.address }</strong><br /><code className="woodev-feed__address">{ file.url }</code></p> }
+						{ file.url && <CopyField field={ { label: m.address, value: file.url } } /> }
 						{ file.built_at && <p><strong>{ m.built }</strong><br />{ file.built_at }</p> }
 						{ file.frozen && <p>{ m.frozen }</p> }
 						{ file.error && <p><strong>{ m.buildError }</strong><br />{ file.error }</p> }
@@ -146,7 +147,7 @@ function FileSummary( { data, onConfirm }: { data: FeedState; onConfirm: ( confi
 							<div>
 								<strong>{ m.held }</strong>
 								<HoldCounts hold={ file.hold } messages={ m } />
-								{ data.canAct && (
+								{ data.canRelease && (
 									<Button
 										variant="secondary"
 										disabled={ file.frozen }
@@ -196,7 +197,7 @@ function ConfirmAction( { data, confirmation, path, close, refresh }: {
 	confirmation: Confirmation;
 	path: string;
 	close: () => void;
-	refresh: () => void;
+	refresh: ( feedback?: string ) => void;
 } ) {
 	const busy = useRef( false );
 	const [ pending, setPending ] = useState( false );
@@ -213,7 +214,7 @@ function ConfirmAction( { data, confirmation, path, close, refresh }: {
 				method: 'POST',
 				data: { account: data.account, revision: confirmation.revision, confirmed: true },
 			} );
-			refresh();
+			refresh( confirmation.action === 'release' ? data.messages.released : data.messages.loadAccepted );
 		} catch ( failure ) {
 			setError( ( failure as Error ).message || data.messages.actionDisabled );
 		} finally {
@@ -246,6 +247,7 @@ function FeedAccount( { owner, selected, query }: { owner: string; selected?: st
 	const [ result, setResult ] = useState< Result | null >( null );
 	const [ confirmation, setConfirmation ] = useState< Confirmation | null >( null );
 	const [ refresh, setRefresh ] = useState( 0 );
+	const [ feedback, setFeedback ] = useState< string | null >( null );
 	const path = `/woodev/v1/admin/marketplace/${ encodeURIComponent( owner ) }/feed`;
 	useEffect( () => {
 		const controller = new AbortController();
@@ -284,6 +286,7 @@ function FeedAccount( { owner, selected, query }: { owner: string; selected?: st
 					/>
 				</div>
 			) }
+			{ feedback && <Notice status="success" onRemove={ () => setFeedback( null ) }>{ feedback }</Notice> }
 			<FileSummary data={ data } onConfirm={ setConfirmation } />
 			{ confirmation && (
 				<ConfirmAction
@@ -291,7 +294,8 @@ function FeedAccount( { owner, selected, query }: { owner: string; selected?: st
 					confirmation={ confirmation }
 					path={ path }
 					close={ () => setConfirmation( null ) }
-					refresh={ () => {
+					refresh={ ( message ) => {
+						setFeedback( message ?? null );
 						setConfirmation( null );
 						setResult( null );
 						setRefresh( ( value ) => value + 1 );

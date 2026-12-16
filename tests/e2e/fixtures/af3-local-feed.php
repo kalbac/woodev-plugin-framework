@@ -50,10 +50,8 @@ final class AF3_Fixture_Gateway extends Feed_Export_Gateway {
 
 final class AF3_Fixture_Adapter extends Fake_Marketplace_Adapter implements Local_Feed_Page, Load_Now {
 
-	private ?AF3_Fixture_Gateway $gateway = null;
-
 	public function export_gateway(): AF3_Fixture_Gateway {
-		return $this->gateway ??= new AF3_Fixture_Gateway();
+		return new AF3_Fixture_Gateway();
 	}
 
 	public function load_now_revision( Account $account ): ?string {
@@ -126,6 +124,7 @@ final class AF3_Fixture_Plugin extends Marketplace_Plugin {
 	public function register_marketplace_flows(): void {
 		global $wpdb;
 		$accounts = $this->get_account_store();
+		$gateway  = null;
 		if ( $this->adapter instanceof AF3_Fixture_Adapter && method_exists( Feed_Export_Gateway::class, 'confirm_held_feed' ) ) {
 			$adapter = $this->adapter;
 			$schema  = new Schema( $adapter->id() );
@@ -154,7 +153,7 @@ final class AF3_Fixture_Plugin extends Marketplace_Plugin {
 				[ $this, 'log_error' ]
 			) );
 		}
-		Feed_Page_Module::register( $this, $accounts, $wpdb );
+		Feed_Page_Module::register( $this, $accounts, $wpdb, null, $gateway );
 	}
 
 	/** Run once with WP-CLI. All rows and files are synthetic. */

@@ -15075,3 +15075,20 @@ msgstr ""
 #: marketplace/admin/pages/feed/class-feed-page-controller.php:305
 msgid "Подтвердить"
 msgstr ""
+
+
+#: marketplace/admin/pages/feed/class-feed-page-controller.php:307
+msgid "Файл выпущен."
+msgstr ""
+
+#: marketplace/admin/pages/feed/class-feed-page-controller.php:308
+msgid "Запрос на загрузку принят."
+msgstr ""
+
+#: marketplace/admin/pages/feed/class-feed-page-controller.php:303
+msgid "Сокращение числа объявлений"
+msgstr ""
+
+#: marketplace/admin/pages/feed/class-feed-page-controller.php:305
+msgid "При следующей загрузке снятые с публикации объявления уйдут в архив."
+msgstr ""

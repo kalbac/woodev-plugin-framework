@@ -14,6 +14,7 @@ use Woodev\Framework\Marketplace\Data\Schema;
 use Woodev\Framework\Marketplace\Data\Uninstaller;
 use Woodev\Framework\Marketplace\Data\Wpdb_Account_Store;
 use Woodev\Framework\Marketplace\Feed\Feed_Address;
+use Woodev\Framework\Marketplace\Feed\Feed_Export_Gateway;
 use Woodev\Framework\Marketplace\Feed\Feed_Storage;
 use Woodev\Framework\Marketplace\Jobs\Account_Pause;
 use Woodev\Framework\Marketplace\Jobs\Job_Gate;
@@ -53,13 +54,14 @@ final class Feed_Page_Module {
 	 *
 	 * @since 2.1.60
 	 *
-	 * @param Marketplace_Plugin $plugin   Marketplace plugin.
-	 * @param Wpdb_Account_Store $accounts Plugin's account store.
-	 * @param \wpdb              $db       WordPress database.
-	 * @param callable|null      $write_gate Plugin's publication write gate.
+	 * @param Marketplace_Plugin       $plugin   Marketplace plugin.
+	 * @param Wpdb_Account_Store       $accounts Plugin's account store.
+	 * @param \wpdb                    $db       WordPress database.
+	 * @param callable|null            $write_gate Plugin's publication write gate.
+	 * @param Feed_Export_Gateway|null $gateway The connected publication gateway.
 	 * @return void
 	 */
-	public static function register( Marketplace_Plugin $plugin, Wpdb_Account_Store $accounts, \wpdb $db, ?callable $write_gate = null ): void {
+	public static function register( Marketplace_Plugin $plugin, Wpdb_Account_Store $accounts, \wpdb $db, ?callable $write_gate = null, ?Feed_Export_Gateway $gateway = null ): void {
 		$adapter = $plugin->get_marketplace_adapter();
 		$owner   = $plugin->get_id();
 		if ( ! $adapter instanceof Local_Feed_Page || 1 !== preg_match( Records_Definition::SLUG_PATTERN, $owner ) ) {
@@ -68,7 +70,7 @@ final class Feed_Page_Module {
 
 		add_action(
 			'rest_api_init',
-			static function () use ( $plugin, $adapter, $owner, $accounts, $db, $write_gate ): void {
+			static function () use ( $plugin, $adapter, $owner, $accounts, $db, $write_gate, $gateway ): void {
 				$menu = $plugin->get_marketplace_admin_menu();
 				$page = null === $menu ? null : $menu->get_page( self::PAGE );
 				if ( null === $menu || null === $page ) {
@@ -81,7 +83,7 @@ final class Feed_Page_Module {
 
 				$gate    = new Job_Gate( $accounts, License_Gate::for_plugin( $plugin ), Account_Pause::over( $accounts, $adapter->error_classifier() ), $write_gate );
 
-				( new Feed_Page_Controller( $owner, $page->get_capability( $menu->get_capability() ), $adapter, $accounts, $storage, $address, $items, $gate ) )->register_routes();
+				( new Feed_Page_Controller( $owner, $page->get_capability( $menu->get_capability() ), $adapter, $accounts, $storage, $address, $items, $gate, $gateway ) )->register_routes();
 			}
 		);
 	}

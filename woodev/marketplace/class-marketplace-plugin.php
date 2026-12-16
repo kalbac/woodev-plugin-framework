@@ -128,7 +128,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Marketplace\\Marketplace_Plugin' ) ) 
 
 			$write_gate = $this->account_write_gate();
 
-			( new Flow_Wiring(
+			$wiring = new Flow_Wiring(
 				$this->get_id(),
 				$this->get_marketplace_adapter(),
 				$accounts,
@@ -142,7 +142,10 @@ if ( ! class_exists( '\\Woodev\\Framework\\Marketplace\\Marketplace_Plugin' ) ) 
 					$this->log_debug( $line );
 				},
 				$write_gate
-			) )->register();
+			);
+			if ( $wiring->register() ) {
+				Feed_Page_Module::register( $this, $accounts, $wpdb, $write_gate, $wiring->connected_feed_gateway() );
+			}
 
 			Embedded_Screens::register( $this, $accounts, $wpdb, $write_gate );
 			Order_Screen_Module::register( $this, $wpdb, $accounts, $write_gate );
@@ -150,7 +153,6 @@ if ( ! class_exists( '\\Woodev\\Framework\\Marketplace\\Marketplace_Plugin' ) ) 
 			Tools_Module::register( $this, $accounts );
 			Deletion_Module::register( $this, $accounts, $wpdb );
 			Diagnostics_Module::register( $this, $accounts );
-			Feed_Page_Module::register( $this, $accounts, $wpdb, $write_gate );
 			Site_Orders_Module::register( $this, $accounts, $wpdb, $write_gate );
 			Shipments_Module::register( $this, $accounts, $wpdb, $write_gate );
 			Order_Source_Filter::register( $this->get_marketplace_adapter(), $accounts, $wpdb );

@@ -4,8 +4,32 @@
 	gap: 16px;
 	min-width: 0;
 
-	.woodev-feed__address {
-		overflow-wrap: anywhere;
+	.woodev-copy-field {
+		margin: 0 0 1em;
+
+		dt {
+			font-weight: 600;
+		}
+
+		dd {
+			margin: 4px 0 0;
+		}
+
+		&__row {
+			display: flex;
+			align-items: center;
+			gap: 8px;
+		}
+
+		&__input {
+			flex: 1;
+			min-width: 0;
+			text-overflow: ellipsis;
+		}
+
+		.components-button {
+			flex: none;
+		}
 	}
 }
 

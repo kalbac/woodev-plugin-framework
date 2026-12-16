@@ -43,6 +43,8 @@ final class Feed_Page_Controller {
 
 	private Job_Gate $gate;
 
+	private ?Feed_Export_Gateway $gateway;
+
 	/**
 	 * Creates the endpoint for one plugin.
 	 *
@@ -56,8 +58,9 @@ final class Feed_Page_Controller {
 	 * @param Feed_Address                        $address    Feed URL builder.
 	 * @param Feed_Item_Store                     $items      Local catalogue items.
 	 * @param Job_Gate                            $gate       Publication gate.
+	 * @param Feed_Export_Gateway|null            $gateway    Connected publication gateway.
 	 */
-	public function __construct( string $owner, string $capability, Marketplace_Adapter $adapter, Account_Store $accounts, Feed_Storage $storage, Feed_Address $address, Feed_Item_Store $items, Job_Gate $gate ) {
+	public function __construct( string $owner, string $capability, Marketplace_Adapter $adapter, Account_Store $accounts, Feed_Storage $storage, Feed_Address $address, Feed_Item_Store $items, Job_Gate $gate, ?Feed_Export_Gateway $gateway ) {
 		$this->owner      = $owner;
 		$this->capability = $capability;
 		$this->adapter    = $adapter;
@@ -66,6 +69,7 @@ final class Feed_Page_Controller {
 		$this->address    = $address;
 		$this->items      = $items;
 		$this->gate       = $gate;
+		$this->gateway    = $gateway;
 	}
 
 	/**
@@ -152,6 +156,7 @@ final class Feed_Page_Controller {
 				'closures' => [],
 				'messages' => self::messages(),
 				'canAct'   => true === $this->check_action_permission(),
+				'canRelease' => true === $this->check_action_permission() && null !== $this->gateway,
 			];
 
 			if ( null !== $selected ) {
@@ -239,10 +244,9 @@ final class Feed_Page_Controller {
 			}
 
 			$applied = false;
-			if ( 'release' === $action && method_exists( Feed_Export_Gateway::class, 'confirm_held_feed' ) ) {
-				$gateway = $this->adapter->export_gateway();
-				$release = [ $gateway, 'confirm_held_feed' ];
-				$applied = $gateway instanceof Feed_Export_Gateway && is_callable( $release ) && true === $release( $enabled->id(), $revision );
+			if ( 'release' === $action && null !== $this->gateway ) {
+				$release = [ $this->gateway, 'confirm_held_feed' ];
+				$applied = is_callable( $release ) && true === $release( $enabled->id(), $revision );
 			} elseif ( 'load-now' === $action && $this->adapter instanceof Load_Now ) {
 				$applied = $revision === $this->adapter->load_now_revision( $enabled ) && $this->adapter->confirm_load_now( $enabled, $revision );
 			}
@@ -296,9 +300,11 @@ final class Feed_Page_Controller {
 			'held'           => __( 'Новый файл удержан', 'woodev-plugin-framework' ),
 			'previous'       => __( 'Объявлений в текущем файле', 'woodev-plugin-framework' ),
 			'candidate'      => __( 'Объявлений в новом файле', 'woodev-plugin-framework' ),
-			'removed'        => __( 'Удалено из нового файла', 'woodev-plugin-framework' ),
+			'removed'        => __( 'Сокращение числа объявлений', 'woodev-plugin-framework' ),
 			'release'        => __( 'Выпустить файл', 'woodev-plugin-framework' ),
-			'releasePrompt'  => __( 'Новый файл заменит текущий файл для этого аккаунта.', 'woodev-plugin-framework' ),
+			'releasePrompt'  => __( 'При следующей загрузке снятые с публикации объявления уйдут в архив.', 'woodev-plugin-framework' ),
+			'released'       => __( 'Файл выпущен.', 'woodev-plugin-framework' ),
+			'loadAccepted'   => __( 'Запрос на загрузку принят.', 'woodev-plugin-framework' ),
 			'loadNow'        => __( 'Загрузить сейчас', 'woodev-plugin-framework' ),
 			'loadPrompt'     => __( 'Ограничения расписания не действуют при немедленной загрузке. Все готовые объявления будут опубликованы. Это может исчерпать пакет размещений или бюджет просмотров.', 'woodev-plugin-framework' ),
 			'actionDisabled' => __( 'Действие сейчас недоступно.', 'woodev-plugin-framework' ),

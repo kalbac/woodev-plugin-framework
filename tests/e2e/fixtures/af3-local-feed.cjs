@@ -7,11 +7,12 @@ if (!['127.0.0.1', 'localhost'].includes(new URL(origin).hostname)) {
 }
 const endpoint = '/woodev/v1/admin/marketplace/af3-demo/feed';
 const expectHold = process.env.AF3_EXPECT_HOLD === '1';
+const width = Number(process.env.AF3_VIEWPORT_WIDTH || 1440);
 (async () => {
     mkdirSync(out, { recursive: true });
     const browser = await chromium.launch({ channel: 'chrome' });
     try {
-        const context = await browser.newContext({ viewport: { width: 1440, height: 1100 } });
+        const context = await browser.newContext({ viewport: { width: Math.max(1440, width), height: 1100 }, permissions: ['clipboard-read', 'clipboard-write'] });
         const blocked = new Set();
         await context.route('**/*', route => {
             if (new URL(route.request().url()).origin === origin) return route.continue();
@@ -46,9 +47,17 @@ const expectHold = process.env.AF3_EXPECT_HOLD === '1';
             await page.locator('#collapse-button').click();
         }
         await expect(page.locator('body')).toHaveClass(/folded/);
+        await page.setViewportSize({ width, height: 1100 });
         await expect(view.getByText('DEMO-CHAIR-17')).toBeVisible();
         await expect(view.getByText(/DEMO-LAMP-08/)).toBeVisible();
         const initial = await read('101');
+        const address = view.getByRole('textbox', { name: 'Адрес файла' });
+        await expect(address).toHaveValue(initial.file.url);
+        const box = await address.boundingBox();
+        expect(box.x + box.width).toBeLessThanOrEqual(width);
+        await view.getByRole('button', { name: 'Копировать', exact: true }).click();
+        await expect(view.getByRole('button', { name: 'Скопировано', exact: true })).toBeVisible();
+        expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(initial.file.url);
         expect(initial.local).not.toHaveProperty('foreign_link');
         if (expectHold) {
             expect(initial.file.hold).toMatchObject({previous_count: 100, candidate_count: 10, removed: 90});
@@ -77,7 +86,7 @@ const expectHold = process.env.AF3_EXPECT_HOLD === '1';
         await expect(view.getByText('Скачиваний пока нет.')).toBeVisible();
         await expect(view.getByText('Сборка приостановлена')).toBeVisible();
         await expect(view.getByText(/DEMO-CHAIR-17|DEMO-LAMP-08|DEMO-TABLE-03|DemoAutoload/)).toHaveCount(0);
-        await expect(view.locator('.woodev-feed__address')).toHaveCount(0);
+        await expect(view.getByRole('textbox', { name: 'Адрес файла' })).toHaveCount(0);
         await expect(view.getByRole('button', { name: 'Загрузить сейчас' })).toHaveAttribute('aria-disabled', 'true');
         await page.screenshot({ path: out + '/03-unpublished.png', fullPage: true });
         await view.getByLabel('Аккаунт').selectOption('101');
@@ -99,6 +108,10 @@ const expectHold = process.env.AF3_EXPECT_HOLD === '1';
             await view.getByRole('button', { name: label }).click();
             const dialog = page.getByRole('dialog', { name: label });
             await expect(dialog.getByText('Демо · мебель')).toBeVisible();
+            if (label === 'Выпустить файл') {
+                await expect(dialog.getByText('При следующей загрузке снятые с публикации объявления уйдут в архив.')).toBeVisible();
+                await expect(dialog.getByText('90', { exact: true })).toBeVisible();
+            }
             await page.screenshot({path: out + '/' + capture, animations: 'disabled'});
             await dialog.getByRole('button', {name: 'Отмена'}).click();
             expect(writes).toHaveLength(count);
@@ -111,13 +124,16 @@ const expectHold = process.env.AF3_EXPECT_HOLD === '1';
 
         if (expectHold) {
             await confirmThroughDialog('Выпустить файл', '04-confirm-release.png');
+            await expect(view.getByText('Файл выпущен.')).toBeVisible();
             await expect(view.getByText('Новый файл удержан')).toHaveCount(0);
+            await page.screenshot({path: out + '/07-release-success.png', fullPage: true});
             expect(writes.at(-1).revision).toBe(holdRevision);
             expect(await post('release', confirmed('101', holdRevision))).toBe(409);
             expect((await read('101')).file.hold).toBeNull();
         }
 
         await confirmThroughDialog('Загрузить сейчас', '05-confirm-load-now.png');
+        await expect(view.getByText('Запрос на загрузку принят.')).toBeVisible();
         await expect(view.getByRole('button', { name: 'Загрузить сейчас' })).toHaveAttribute('aria-disabled', 'true');
         expect(await post('load-now', confirmed('101', 'load-fixture-101'))).toBe(409);
         expect((await read('101')).local).toEqual(initial.local);
