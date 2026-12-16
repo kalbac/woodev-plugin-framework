@@ -42,6 +42,9 @@ final class Feed_Storage {
 	 * @return string|null
 	 */
 	public function token( int $account_id, bool $create = false ): ?string {
+		if ( null !== $this->key( $this->options . 'feed_retired', false ) || null !== $this->key( $this->options . 'feed_retired_' . $account_id, false ) ) {
+			return null;
+		}
 		return $this->key( $this->token_option( $account_id ), $create );
 	}
 
@@ -52,18 +55,23 @@ final class Feed_Storage {
 	 *
 	 * @param int  $account_id Account id.
 	 * @param bool $create     Provision the site key and token if absent.
+	 * @param bool $remember_root Persist the directory before first staging assets.
 	 * @return Feed_Files|null
 	 */
-	public function files( int $account_id, bool $create = false ): ?Feed_Files {
+	public function files( int $account_id, bool $create = false, bool $remember_root = false ): ?Feed_Files {
 		$key   = $this->key( $this->options . 'feed_storage_key', $create );
 		$token = $this->token( $account_id, $create );
 		if ( null === $key || null === $token ) {
 			return null;
 		}
 
-		$root = self::root( $key );
+		$root = $this->root( $key );
 		if ( $create && ! wp_mkdir_p( $root ) ) {
 			throw new \RuntimeException( 'Cannot initialize the private catalogue directory.' );
+		}
+
+		if ( $remember_root ) {
+			$this->remember_root( $root );
 		}
 
 		return new Feed_Files(
@@ -71,6 +79,31 @@ final class Feed_Storage {
 			self::account_path( $root, $key, $account_id ),
 			fn(): bool => $token === $this->token( $account_id ) && $key === $this->key( $this->options . 'feed_storage_key', false )
 		);
+	}
+
+	/**
+	 * Resolves a generated asset with the issued token while an already-open XML stream can still refer to it.
+	 *
+	 * @internal
+	 * @since 2.1.59
+	 * @param int    $account_id Account id.
+	 * @param string $token      Presented bearer token.
+	 * @param string $asset      Immutable asset id.
+	 * @return string|null
+	 */
+	public function asset_path( int $account_id, string $token, string $asset ): ?string {
+		$issued = $this->key( $this->token_option( $account_id ), false );
+		if ( null === $issued || ! hash_equals( $issued, $token ) || ! Feed_Asset_Store::valid_id( $asset ) ) {
+			return null;
+		}
+
+		$key = $this->key( $this->options . 'feed_storage_key', false );
+		if ( null === $key ) {
+			return null;
+		}
+		$root      = $this->root( $key );
+		$directory = self::account_path( $root, $key, $account_id );
+		return is_link( $root ) || is_link( $directory ) ? null : $directory . '/asset-' . $asset;
 	}
 
 	/**
@@ -87,15 +120,16 @@ final class Feed_Storage {
 			return;
 		}
 
-		$root = self::root( $key );
+		$root = $this->root( $key );
 		Feed_Files::locked(
 			$root,
 			'storage.lock',
 			LOCK_EX,
 			function () use ( $root, $key, $account_id ): void {
-				self::remove_tree( self::account_path( $root, $key, $account_id ) );
+				$this->key( $this->options . 'feed_retired_' . $account_id, true );
+				self::remove_retired_directory( self::account_path( $root, $key, $account_id ) );
 				delete_option( $this->token_option( $account_id ) );
-				if ( null !== $this->token( $account_id ) ) {
+				if ( null !== $this->key( $this->token_option( $account_id ), false ) ) {
 					throw new \RuntimeException( 'Cannot remove the catalogue address token.' );
 				}
 			}
@@ -115,16 +149,17 @@ final class Feed_Storage {
 			return;
 		}
 
-		$root = self::root( $key );
+		$root = $this->root( $key );
 		if ( is_dir( $root ) ) {
 			Feed_Files::locked(
 				$root,
 				'storage.lock',
 				LOCK_EX,
 				function () use ( $root ): void {
+					$this->key( $this->options . 'feed_retired', true );
 					foreach ( new \FilesystemIterator( $root ) as $entry ) {
-						if ( 'storage.lock' !== $entry->getFilename() ) {
-							self::remove_tree( $entry->getPathname() );
+						if ( ! in_array( $entry->getFilename(), [ 'storage.lock', '.htaccess', 'index.html' ], true ) ) {
+							self::remove_retired_directory( $entry->getPathname() );
 						}
 					}
 					delete_option( $this->options . 'feed_storage_key' );
@@ -182,20 +217,47 @@ final class Feed_Storage {
 		return $value;
 	}
 
+	/** Records the first directory before an opted-in account can publish to it. */
+	private function remember_root( string $root ): void {
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.NotPrepared -- An existing location must never be replaced by a racing writer.
+		$result = $this->db->query( $this->db->prepare( "INSERT IGNORE INTO %i (option_name, option_value, autoload) VALUES (%s, %s, 'no')", $this->db->options, $this->options . 'feed_asset_root', $root ) );
+		if ( false === $result || $root !== $this->stored_root() ) {
+			throw new \RuntimeException( 'Cannot record the catalogue asset directory.' );
+		}
+	}
+
+	private function stored_root(): ?string {
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.NotPrepared -- Bypass the options cache for consistent cross-process storage ownership.
+		$root = $this->db->get_var( $this->db->prepare( 'SELECT option_value FROM %i WHERE option_name = %s', $this->db->options, $this->options . 'feed_asset_root' ) );
+		if ( '' !== $this->db->last_error ) {
+			throw new \RuntimeException( 'Cannot read the catalogue asset directory.' );
+		}
+		return $root;
+	}
+
 	/**
 	 * Uses the persistent uploads base even when WordPress changes its release path.
 	 *
 	 * @param string $key Site and plugin storage key.
 	 * @return string
 	 */
-	private static function root( string $key ): string {
+	private function root( string $key ): string {
+		$directory = '/woodev-feed-' . hash( 'sha256', $key );
+		$saved     = $this->stored_root();
+		if ( null !== $saved ) {
+			if ( substr( $saved, -strlen( $directory ) ) !== $directory ) {
+				throw new \RuntimeException( 'Invalid recorded catalogue asset directory.' );
+			}
+			return $saved;
+		}
+
 		$uploads = wp_upload_dir( null, false );
 		$base    = (string) apply_filters( 'woodev_marketplace_feed_directory', $uploads['basedir'] );
 		if ( '' === $base ) {
 			throw new \RuntimeException( 'The catalogue storage directory is unavailable.' );
 		}
 
-		return rtrim( $base, '/\\' ) . '/woodev-feed-' . hash( 'sha256', $key );
+		return rtrim( $base, '/\\' ) . $directory;
 	}
 
 	/**
@@ -208,6 +270,15 @@ final class Feed_Storage {
 	 */
 	private static function account_path( string $root, string $key, int $account_id ): string {
 		return $root . '/' . hash_hmac( 'sha256', (string) $account_id, $key );
+	}
+
+	/** Waits for streams that opened before the address was revoked. */
+	private static function remove_retired_directory( string $path ): void {
+		if ( ! is_link( $path ) && is_dir( $path ) ) {
+			Feed_Files::locked( $path, 'readers.lock', LOCK_EX, static fn() => self::remove_tree( $path ), false );
+			return;
+		}
+		self::remove_tree( $path );
 	}
 
 	/**

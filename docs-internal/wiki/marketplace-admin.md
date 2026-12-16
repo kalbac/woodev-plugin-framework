@@ -1534,6 +1534,36 @@ web root. Job and HTTP workers need a shared writable filesystem with locks and 
 rename. Account deletion removes that account's data, and data-deleting uninstall
 removes the plugin's storage directory.
 
+### Generated item assets (#2335)
+
+Implement `Feed_Item_Assets` alongside `Feed_Document` to declare the dependencies of each
+canonical snapshot through `feed_item_assets(array $item)`. Return `attachment_ids` for the
+source candidates whose changes can affect selection, including currently unusable candidates,
+and `asset_ids` for the generated files either item renderer can reference. The adapter
+owns candidate selection, fallback, conversion and document limits. The head and tail
+have no item asset dependencies.
+
+Inside `build_feed_item()`, call `$this->feed_assets()->stage($extension, $write)`. The callback
+receives a temporary pathname with the requested extension and writes complete bytes or
+throws. Save `Feed_Asset::id()` beside `Feed_Asset::url()` in the item. Identical output bytes
+and extension reuse one URL within an account. Reuse an existing snapshot's URL only
+with its matching asset id. Adapters upgrading from asset-free snapshots should accept
+absent asset fields in their renderers.
+
+WordPress attachment edits, media metadata changes, trash, restoration and deletion
+queue a refresh through the attachment reverse index. A file writer that replaces
+bytes directly must call `do_action('woodev_marketplace_feed_attachment_changed', $id)`
+after committing the replacement. A failed refresh retains the last valid snapshot.
+Attachment signals refresh existing active rows and cannot admit new products.
+
+A build records references from the snapshots it renders and switches XML and manifest
+together. Superseded generations protect their files for 24 hours after publication
+changes. Staging reserves uncommitted files for one hour. Disabling an account retains
+its published document and media. Explicit erasure revokes XML first and keeps its
+media readable until the account's open XML streams drain. It then removes the owned files. Data-deleting uninstall uses
+the recorded directory and the same reader barrier. Generated media uses bearer URLs
+under the feed's REST route and shares the feed's filesystem requirements.
+
 ## A marketplace with its own poll cadence (#2100, `2.1.36`)
 
 Card AF4 of the Avito design (§10). A task is polled every minute for ten minutes, then every five; a marketplace whose results

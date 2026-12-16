@@ -68,6 +68,9 @@ internals (class-map wiring, build/CI, rig) are left out on purpose. Shipping-sp
   `docs-internal/gotchas/user-meta-is-network-wide-on-multisite-store-per-site-data-with-user-option.md`
 - A `NOT IN` meta clause drops every row that has no such meta; only `NOT EXISTS` makes a LEFT JOIN. →
   `docs-internal/gotchas/a-not-in-meta-query-silently-drops-rows-that-have-no-meta-at-all.md`
+- Keep Unicode text and identifiers in the table's Unicode character set. An ASCII identifier column can make wpdb reject later
+  writes containing Russian text. Use a matching binary collation for identifier comparisons. →
+  `docs-internal/gotchas/wpdb-rejects-non-ascii-queries-on-mixed-charset-tables.md`
 - Raw SQL through `$wpdb->prepare()`: numbered `%1$s` string placeholders go in UNQUOTED (only bare `%s` is quoted),
   and reusing one numbered placeholder raises `_doing_it_wrong`. Quote `'%1$s'` yourself, one argument per occurrence,
   and run the statement through the real prepare — a fake `wpdb` in a unit test never executes it. →

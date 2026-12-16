@@ -25,6 +25,11 @@ final class Feed_Address {
 
 	private string $media_type;
 
+	private bool $assets;
+
+	/** @var resource|null */
+	private $reader;
+
 	private ?Feed_Files $files = null;
 
 	/** @var callable */
@@ -49,6 +54,7 @@ final class Feed_Address {
 	public function __construct( string $plugin_id, Feed_Storage $storage, Wpdb_Account_Store $accounts, Feed_Document $document, callable $log_error ) {
 		$this->namespace = $plugin_id . '/v1';
 		$this->storage   = $storage;
+		$this->assets    = $document instanceof Feed_Item_Assets;
 		$this->accounts  = $accounts;
 		$this->log_error = $log_error;
 		$media_type      = $document->feed_content_type();
@@ -66,15 +72,16 @@ final class Feed_Address {
 		add_action(
 			'rest_api_init',
 			function (): void {
-				register_rest_route(
-					$this->namespace,
-					'/catalogue/(?P<account>[1-9][0-9]*)/(?P<token>[a-f0-9]{64})',
-					[
-						'methods'             => [ 'GET', 'HEAD' ],
-						'permission_callback' => '__return_true',
-						'callback'            => [ $this, 'download' ],
-					]
-				);
+				$path = '/catalogue/(?P<account>[1-9][0-9]*)/(?P<token>[a-f0-9]{64})';
+				$route = [
+					'methods'             => [ 'GET', 'HEAD' ],
+					'permission_callback' => '__return_true',
+					'callback'            => [ $this, 'download' ],
+				];
+				register_rest_route( $this->namespace, $path, $route );
+				if ( $this->assets ) {
+					register_rest_route( $this->namespace, $path . '/assets/(?P<asset>[a-f0-9]{64}\.[a-z0-9]{1,10})', $route );
+				}
 			}
 		);
 		add_filter( 'rest_pre_serve_request', [ $this, 'serve' ], 10, 4 );
@@ -91,6 +98,20 @@ final class Feed_Address {
 	 */
 	public function url( int $account_id, string $token ): string {
 		return rest_url( $this->namespace . '/catalogue/' . $account_id . '/' . $token );
+	}
+
+	/**
+	 * Returns the scoped URL for an immutable asset.
+	 *
+	 * @internal
+	 * @since 2.1.59
+	 * @param int    $account_id Account id.
+	 * @param string $token      Account token.
+	 * @param string $asset_id   Immutable asset id.
+	 * @return string
+	 */
+	public function asset_url( int $account_id, string $token, string $asset_id ): string {
+		return rest_url( $this->namespace . '/catalogue/' . $account_id . '/' . $token . '/assets/' . $asset_id );
 	}
 
 	/**
@@ -117,28 +138,51 @@ final class Feed_Address {
 			return $response;
 		}
 
-		$token = $this->storage->token( $account_id );
-		if ( null === $token || ! hash_equals( $token, (string) $request['token'] ) || null === $this->accounts->get( $account_id ) ) {
-			return $response;
-		}
+		$asset = (string) ( $request->get_url_params()['asset'] ?? '' );
+		$token = (string) $request['token'];
+		$files = null;
+		$this->close_stream();
+		try {
+			if ( '' !== $asset ) {
+				$path = $this->assets ? $this->storage->asset_path( $account_id, $token, $asset ) : null;
+				if ( null === $path || null === $this->accounts->get( $account_id ) ) {
+					return $response;
+				}
+			} else {
+				$issued = $this->storage->token( $account_id );
+				if ( null === $issued || ! hash_equals( $issued, $token ) || null === $this->accounts->get( $account_id ) ) {
+					return $response;
+				}
+				$files = $this->storage->files( $account_id );
+				if ( null === $files ) {
+					return $response;
+				}
+				$this->reader = $this->assets ? $files->pin_reader() : null;
+				if ( $this->assets && null === $this->reader ) {
+					return $response;
+				}
+				$path = $files->published_path();
+			}
 
-		$files = $this->storage->files( $account_id );
-		if ( null === $files ) {
+			// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen, WordPress.PHP.NoSilencedErrors.Discouraged -- A valid address can lack a file.
+			$this->stream = null === $path || is_link( $path ) ? null : ( @fopen( $path, 'rb' ) ?: null );
+			$stat = null === $this->stream ? false : fstat( $this->stream );
+			if ( false !== $stat && $stat['size'] > 0 ) {
+				$type = '' === $asset ? $this->media_type : (string) wp_check_filetype( $asset )['type'];
+				$response->set_status( 200 );
+				$response->header( 'Content-Type', '' !== $type ? $type : 'application/octet-stream' );
+				$response->header( 'Content-Length', (string) $stat['size'] );
+			} else {
+				$this->close_stream();
+			}
+		} catch ( \Throwable $error ) {
+			$this->close_stream();
+			( $this->log_error )( $error->getMessage() );
 			return $response;
-		}
-		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen, WordPress.PHP.NoSilencedErrors.Discouraged -- A valid address before first publication has no file.
-		$stream = @fopen( $files->path( 'published' ), 'rb' );
-		$stat   = false === $stream ? false : fstat( $stream );
-
-		if ( false !== $stat && $stat['size'] > 0 ) {
-			$response->set_status( 200 );
-			$response->header( 'Content-Type', $this->media_type );
-			$response->header( 'Content-Length', (string) $stat['size'] );
 		}
 
 		$this->response = $response;
 		$this->files    = $files;
-		$this->stream   = false === $stream ? null : $stream;
 
 		return $response;
 	}
@@ -161,32 +205,32 @@ final class Feed_Address {
 
 		$status = $response->get_status();
 		$bytes  = 0;
+		$abort  = ignore_user_abort( true );
 		try {
 			if ( ! $served && 200 === $status && 'HEAD' !== $request->get_method() && is_resource( $this->stream ) ) {
-				// Let PHP finalize the fetch log even if the client drops the connection during streaming.
-				$abort = ignore_user_abort( true );
-				try {
-					$sent  = fpassthru( $this->stream );
-					$bytes = false === $sent ? 0 : $sent;
-					$this->log_fetch( $request, $status, $bytes );
-				} finally {
-					ignore_user_abort( (bool) $abort );
-				}
-
+				$sent  = fpassthru( $this->stream );
+				$bytes = false === $sent ? 0 : $sent;
 				return true;
 			}
 
-			$this->log_fetch( $request, $status, $bytes );
 			return $served || 200 === $status;
 		} finally {
-			if ( is_resource( $this->stream ) ) {
-				// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Close the binary stream opened at dispatch.
-				fclose( $this->stream );
-			}
-			$this->stream   = null;
+			$this->close_stream();
+			$this->log_fetch( $request, $status, $bytes );
 			$this->response = null;
 			$this->files    = null;
+			ignore_user_abort( (bool) $abort );
 		}
+	}
+
+	private function close_stream(): void {
+		foreach ( [ $this->stream, $this->reader ] as $handle ) {
+			if ( is_resource( $handle ) ) {
+				fclose( $handle ); // phpcs:ignore WordPress.WP.AlternativeFunctions -- Release the stream and its reader barrier.
+			}
+		}
+		$this->stream = null;
+		$this->reader = null;
 	}
 
 	/**

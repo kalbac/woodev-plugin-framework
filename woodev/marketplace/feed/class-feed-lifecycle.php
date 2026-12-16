@@ -23,10 +23,10 @@ defined( 'ABSPATH' ) || exit;
  * @since 2.1.57
  */
 final class Feed_Lifecycle {
-	/** @since 2.1.58 */
+	/** @since 2.1.59 */
 	public const AUTO_ADD = 'feed_auto_add';
 
-	/** @since 2.1.58 */
+	/** @since 2.1.59 */
 	public const EXCLUDED_CATEGORIES = 'feed_excluded_categories';
 
 	private Feed_Item_Store $items;
@@ -87,7 +87,7 @@ final class Feed_Lifecycle {
 	/**
 	 * Checks direct category assignments, using the parent's categories for a variation.
 	 *
-	 * @since 2.1.58
+	 * @since 2.1.59
 	 * @param Account $account Account settings.
 	 * @param int     $product Product id.
 	 * @param int     $parent  Variable parent id or 0.
@@ -124,7 +124,7 @@ final class Feed_Lifecycle {
 			foreach ( $rows as $row ) {
 				$this->reconcile( $account, $row, true );
 				$cursor = (int) $row['id'];
-				if ( '' === $row['reason'] && self::needs_return_snapshot( $row ) ) {
+				if ( '' === $row['reason'] && 0 < (int) $row['removed_at'] && $this->needs_return_snapshot( $row ) ) {
 					++$returns;
 				}
 				if ( $returns >= 50 || microtime( true ) >= $deadline ) {
@@ -207,7 +207,7 @@ final class Feed_Lifecycle {
 				'removed_reason' => '',
 				'closed_at'      => 0,
 			];
-			if ( ! self::needs_return_snapshot( $row ) ) {
+			if ( ! $this->needs_return_snapshot( $row ) ) {
 				$changes += $returned;
 			} elseif ( $rehydrate ) {
 				try {
@@ -243,8 +243,8 @@ final class Feed_Lifecycle {
 	 * @param array<string,string|null> $row Observed state.
 	 * @return bool Whether return needs the current shop data.
 	 */
-	private static function needs_return_snapshot( array $row ): bool {
-		return (bool) $row['tombstone'] || 'category_excluded' === $row['removed_reason'];
+	private function needs_return_snapshot( array $row ): bool {
+		return $this->gateway->tracks_feed_assets() || (bool) $row['tombstone'] || 'category_excluded' === $row['removed_reason'];
 	}
 
 	/**
@@ -252,7 +252,7 @@ final class Feed_Lifecycle {
 	 *
 	 * @param Account     $account Account.
 	 * @param Link_Record $link    Existing offer.
-	 * @return array{item:string,price:string}
+	 * @return array{item:string,price:string,asset_revision?:string}
 	 */
 	private function return_snapshot( Account $account, Link_Record $link ): array {
 		$product = $this->contexts->product( $link->wc_product_id() );
@@ -267,9 +267,14 @@ final class Feed_Lifecycle {
 		}
 
 		$row = $this->gateway->build_item( $link, $product, $context->mapping(), $context->overrides(), $context->profile(), $context->context() );
-		return [
+		$snapshot = [
 			'item'  => Feed_Item_Store::encode_item( $row ),
 			'price' => $row['price'],
 		];
+		$revision = $this->gateway->prepare_feed_asset_snapshot( $account->id(), $row );
+		if ( null !== $revision ) {
+			$snapshot['asset_revision'] = $revision;
+		}
+		return $snapshot;
 	}
 }

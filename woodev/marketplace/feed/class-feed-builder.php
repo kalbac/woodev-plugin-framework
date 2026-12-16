@@ -21,6 +21,9 @@ final class Feed_Builder {
 
 	private const PAGE_SIZE = 200;
 
+	// A consumer that just downloaded the previous XML can still request its media.
+	private const RETIREMENT_GRACE = 86400;
+
 	private const MAX_PAGES = 32;
 
 	private const STEP_SECONDS = 4;
@@ -29,17 +32,21 @@ final class Feed_Builder {
 
 	private Feed_Document $document;
 
+	private ?Feed_References $refs;
+
 	/**
 	 * Creates the builder for one adapter.
 	 *
 	 * @since 2.1.56
 	 *
-	 * @param Feed_Item_Store $items     Stored snapshots.
-	 * @param Feed_Document   $document  Marketplace format.
+	 * @param Feed_Item_Store      $items     Stored snapshots.
+	 * @param Feed_Document        $document  Marketplace format.
+	 * @param Feed_References|null $refs Opt-in asset index.
 	 */
-	public function __construct( Feed_Item_Store $items, Feed_Document $document ) {
+	public function __construct( Feed_Item_Store $items, Feed_Document $document, ?Feed_References $refs = null ) {
 		$this->items    = $items;
 		$this->document = $document;
+		$this->refs     = $refs;
 	}
 
 	/**
@@ -52,7 +59,25 @@ final class Feed_Builder {
 	 * @param array<mixed> $state   Last durable checkpoint.
 	 * @return bool Whether the build has finished.
 	 */
-	public function step( Account $account, Feed_Files $files, array $state ): bool {
+	public function step( Account $account, Feed_Files $files, array &$state ): bool {
+		$account_id = $account->id();
+		$generation = (string) ( $state['generation'] ?? '' );
+		if ( null !== $this->refs ) {
+			$served = $files->publication()['generation'] ?? '';
+			if ( '' !== $generation && $served === $generation ) {
+				// The pointer committed before the previous worker could clear its checkpoint.
+				$files->write( 'build.json', [] );
+				return true;
+			}
+			if ( '' === $generation ) {
+				$generation = bin2hex( random_bytes( 16 ) );
+				$this->refs->reserve( $account_id, 'generation', $generation, 0 );
+				$state['generation'] = $generation;
+				unset( $state['cursor'], $state['bytes'], $state['count'] );
+				$files->write( 'build.json', $state );
+			}
+		}
+
 		$draft = $files->path( 'building' );
 		clearstatcache( true, $draft );
 		$resume = is_file( $draft );
@@ -62,6 +87,9 @@ final class Feed_Builder {
 		$rows   = $this->items->page( $account->id(), $cursor, self::PAGE_SIZE );
 
 		if ( 0 === $cursor && [] === $rows ) {
+			if ( '' !== $generation ) {
+				$this->publish_generation( $files, $account_id, $generation, true );
+			}
 			$files->write( 'build.json', [] );
 			return true;
 		}
@@ -88,6 +116,7 @@ final class Feed_Builder {
 			$deadline = microtime( true ) + self::STEP_SECONDS;
 			$complete = false;
 			for ( $page = 1; $page <= self::MAX_PAGES; ++$page ) {
+				$revisions = [];
 				foreach ( $rows as $row ) {
 					$cursor   = (int) $row['id'];
 					if ( '' !== $row['item'] ) {
@@ -105,11 +134,21 @@ final class Feed_Builder {
 							throw new \InvalidArgumentException( 'The catalogue position rendered no content.' );
 						}
 						self::append( $stream, $fragment, $limits['bytes'] );
+						if ( ! empty( $row['asset_revision'] ) ) {
+							$revisions[] = $row['asset_revision'];
+						}
 					}
 
 					if ( microtime( true ) >= $deadline ) {
-						break 2;
+						break;
 					}
+				}
+
+				if ( null !== $this->refs ) {
+					$this->refs->include_snapshots( $account_id, $generation, array_unique( $revisions ) );
+				}
+				if ( microtime( true ) >= $deadline ) {
+					break;
 				}
 
 				if ( count( $rows ) < self::PAGE_SIZE ) {
@@ -136,7 +175,9 @@ final class Feed_Builder {
 
 		if ( $complete ) {
 			$published = $files->path( 'published' );
-			if ( 0 === $count ) {
+			if ( '' !== $generation ) {
+				$this->publish_generation( $files, $account_id, $generation, 0 === $count );
+			} elseif ( 0 === $count ) {
 				// Every closure has settled. Stop serving the dated closures without publishing a blank document.
 				if ( is_file( $draft ) && ! @unlink( $draft ) ) { // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Retry when retiring the draft fails.
 					throw new \RuntimeException( 'Cannot remove the empty catalogue draft.' );
@@ -159,6 +200,73 @@ final class Feed_Builder {
 		unset( $state['retry'] );
 		$files->write( 'build.json', $state );
 		return false;
+	}
+
+	/**
+	 * Collects expired files after reconciling the exact build and served generation pins.
+	 *
+	 * @internal
+	 * @since 2.1.59
+	 * @param int        $account_id Account id.
+	 * @param Feed_Files $files      Account files under the build lock.
+	 * @return void
+	 */
+	public function collect_assets( int $account_id, Feed_Files $files ): void {
+		$refs = $this->refs;
+		if ( null === $refs ) {
+			return;
+		}
+
+		$refs->prune_snapshots( $account_id );
+		Feed_Asset_Store::clear_stage( $files );
+		$published = $files->publication()['generation'] ?? '';
+		if ( '' !== $published ) {
+			Feed_Asset_Store::remove( $files->path( 'published' ) );
+		}
+		$keep = [
+			$published,
+			(string) ( $files->read( 'build.json' )['generation'] ?? '' ),
+		];
+		// Old readers drained before the pointer moved. Asset streams can finish on the opened file handle.
+		foreach ( $refs->expired( $account_id, 'generation', $keep ) as $generation ) {
+			if ( ! preg_match( '/^[a-f0-9]{32}$/D', $generation ) ) {
+				throw new \RuntimeException( 'Invalid catalogue generation id.' );
+			}
+			Feed_Asset_Store::remove( $files->path( 'xml-' . $generation ) );
+			$refs->forget( $account_id, 'generation', $generation );
+		}
+		foreach ( $refs->expired( $account_id, 'file' ) as $asset ) {
+			if ( ! Feed_Asset_Store::valid_id( $asset ) ) {
+				throw new \RuntimeException( 'Invalid generated catalogue file id.' );
+			}
+			Feed_Asset_Store::remove( $files->path( 'asset-' . $asset ) );
+			$refs->forget( $account_id, 'file', $asset );
+		}
+	}
+
+	private function publish_generation( Feed_Files $files, int $account_id, string $generation, bool $retired ): void {
+		$draft = $files->path( 'building' );
+		if ( $retired ) {
+			Feed_Asset_Store::remove( $draft );
+		} elseif ( ! @rename( $draft, $files->path( 'xml-' . $generation ) ) ) { // phpcs:ignore WordPress.WP.AlternativeFunctions, WordPress.PHP.NoSilencedErrors.Discouraged -- The immutable XML must exist before committing its pointer.
+			throw new \RuntimeException( 'Cannot finish the catalogue XML generation.' );
+		}
+
+		$files->without_readers(
+			function () use ( $files, $account_id, $generation, $retired ): void {
+				$previous = $files->publication()['generation'] ?? null;
+				if ( null !== $previous && null !== $this->refs ) {
+					$this->refs->reserve( $account_id, 'generation', $previous, time() + self::RETIREMENT_GRACE );
+				}
+				$files->write(
+					'published.json',
+					[
+						'generation' => $generation,
+						'retired' => $retired,
+					]
+				);
+			}
+		);
 	}
 
 	/**

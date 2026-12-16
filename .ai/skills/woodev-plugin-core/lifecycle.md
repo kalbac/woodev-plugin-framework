@@ -80,6 +80,11 @@ option and the framework's two product-meta families (pinned article, extension 
 in the family and pass every table of your own as `$extra_tables`, or it stays on the shop
 (`woodev/marketplace/data/class-uninstaller.php`, gotcha `uninstall-runs-the-deleted-plugins-own-framework-copy`).
 
+An adapter opting in to generated feed assets must bundle the cleanup-aware version of the framework
+for standalone uninstall. Stage those files through the account's `Feed_Asset_Store` and declare the
+item's references. `Uninstaller` can then revoke the catalogue and drain readers before removing
+the owned files using the directory recorded at publication. See the [asset contract](../../../docs-internal/wiki/marketplace-admin.md#generated-item-assets-2335).
+
 ## Migrating a v1 plugin's data
 
 Method: one checklist per plugin, verified at rewrite time (ADR-005). Templates, both already filled in

@@ -68,6 +68,8 @@ final class Feed_Refresh {
 
 	private string $variation_meta_key;
 
+	private ?Feed_References $refs;
+
 	/** @var callable */
 	private $log_error;
 
@@ -75,7 +77,7 @@ final class Feed_Refresh {
 	 * Connects the refresh worker to the same source, validation and storage as export.
 	 *
 	 * @since 2.1.57
-	 * @since 2.1.58 Added automatic export admission.
+	 * @since 2.1.59 Added automatic export admission.
 	 * @param string                 $adapter_id  Adapter id.
 	 * @param Job_Names              $names       Plugin's job names.
 	 * @param Wpdb_Account_Store     $accounts    Accounts.
@@ -89,9 +91,10 @@ final class Feed_Refresh {
 	 * @param Export_Service         $export      Export admission.
 	 * @param Feed_Export_Gateway    $gateway     Adapter's item builder.
 	 * @param string                 $link_table  Link table.
+	 * @param Feed_References|null   $refs Optional attachment index.
 	 * @param callable               $log_error   Error logger.
 	 */
-	public function __construct( string $adapter_id, Job_Names $names, Wpdb_Account_Store $accounts, Job_Gate $gate, Feed_Storage $storage, Feed_Item_Store $items, Wpdb_Link_Store $links, Feed_Publication $publication, Export_Context_Builder $contexts, Export_Validator $validator, Export_Service $export, Feed_Export_Gateway $gateway, string $link_table, callable $log_error ) {
+	public function __construct( string $adapter_id, Job_Names $names, Wpdb_Account_Store $accounts, Job_Gate $gate, Feed_Storage $storage, Feed_Item_Store $items, Wpdb_Link_Store $links, Feed_Publication $publication, Export_Context_Builder $contexts, Export_Validator $validator, Export_Service $export, Feed_Export_Gateway $gateway, string $link_table, callable $log_error, ?Feed_References $refs = null ) {
 		$this->adapter_id  = $adapter_id;
 		$this->accounts    = $accounts;
 		$this->gate        = $gate;
@@ -107,6 +110,7 @@ final class Feed_Refresh {
 		$this->jobs        = new Feed_Jobs( $names );
 		$this->variation_meta_key = '_' . $names->hook( 'feed_new_variation_accounts' );
 		$this->log_error   = $log_error;
+		$this->refs        = $refs;
 	}
 
 	/**
@@ -136,6 +140,13 @@ final class Feed_Refresh {
 		add_action( 'deleted_term_relationships', [ $this, 'terms_changed' ], 10, 3 );
 		foreach ( [ 'added_post_meta', 'updated_post_meta', 'deleted_post_meta' ] as $hook ) {
 			add_action( $hook, [ $this, 'meta_changed' ], 10, 3 );
+		}
+
+		if ( null !== $this->refs ) {
+			add_action( 'woodev_marketplace_feed_attachment_changed', [ $this, 'attachment_changed' ] );
+			add_action( 'edit_attachment', [ $this, 'attachment_changed' ] );
+			add_action( 'deleted_post', [ $this, 'attachment_deleted' ], 10, 2 );
+			add_action( 'transition_post_status', [ $this, 'attachment_status' ], 10, 3 );
 		}
 
 		add_action( 'woodev_marketplace_feed_link_changed', [ $this, 'links_changed' ], 10, 2 );
@@ -256,7 +267,7 @@ final class Feed_Refresh {
 	/**
 	 * Admits a new WooCommerce admin variation once its edit form is saved.
 	 *
-	 * @since 2.1.58
+	 * @since 2.1.59
 	 * @param int $product_id Variation id.
 	 * @return void
 	 */
@@ -275,7 +286,7 @@ final class Feed_Refresh {
 	/**
 	 * Drops automatic additions still awaiting admission when publication access is refused.
 	 *
-	 * @since 2.1.58
+	 * @since 2.1.59
 	 * @param string $table      Changed accounts table.
 	 * @param int    $account_id Account id.
 	 * @return void
@@ -340,9 +351,63 @@ final class Feed_Refresh {
 	 * @return void
 	 */
 	public function meta_changed( $meta_id, int $id, string $key ): void {
+		$type = get_post_type( $id );
+		if ( 'attachment' === $type && in_array( $key, [ '_wp_attached_file', '_wp_attachment_metadata', '_wp_attachment_backup_sizes', '_wp_attachment_image_alt' ], true ) ) {
+			$this->attachment_changed( $id );
+		}
+
 		if ( ! in_array( $key, [ '_edit_lock', '_edit_last', '_wp_old_slug', '_wp_old_date', '_wp_trash_meta_status', '_wp_trash_meta_time', '_wp_desired_post_slug' ], true )
-			&& in_array( get_post_type( $id ), [ 'product', 'product_variation' ], true ) ) {
+			&& in_array( $type, [ 'product', 'product_variation' ], true ) ) {
 			$this->product_changed( $id );
+		}
+	}
+
+	/**
+	 * Records a committed media change, including an explicit signal from a cooperating file writer.
+	 *
+	 * @since 2.1.59
+	 * @param int $attachment_id Attachment id.
+	 * @return void
+	 */
+	public function attachment_changed( int $attachment_id ): void {
+		if ( $attachment_id <= 0 || null === $this->refs ) {
+			return;
+		}
+		try {
+			foreach ( $this->refs->signal( $attachment_id ) as $account_id ) {
+				$this->queue( $account_id, 'attachment', $attachment_id );
+			}
+		} catch ( \Throwable $error ) {
+			( $this->log_error )( $error->getMessage() );
+		}
+	}
+
+	/**
+	 * Records deletion after WordPress has removed the attachment as a candidate.
+	 *
+	 * @since 2.1.59
+	 * @param int      $id   Former attachment id.
+	 * @param \WP_Post $post Deleted post.
+	 * @return void
+	 */
+	public function attachment_deleted( int $id, \WP_Post $post ): void {
+		if ( 'attachment' === $post->post_type ) {
+			$this->attachment_changed( $id );
+		}
+	}
+
+	/**
+	 * Records media trash and restoration where WordPress supports them.
+	 *
+	 * @since 2.1.59
+	 * @param string   $new_status New status.
+	 * @param string   $old_status Previous status.
+	 * @param \WP_Post $post Affected post.
+	 * @return void
+	 */
+	public function attachment_status( string $new_status, string $old_status, \WP_Post $post ): void {
+		if ( 'attachment' === $post->post_type && $new_status !== $old_status && ( 'trash' === $new_status || 'trash' === $old_status ) ) {
+			$this->attachment_changed( (int) $post->ID );
 		}
 	}
 
@@ -413,7 +478,7 @@ final class Feed_Refresh {
 		foreach ( $this->accounts->all( $this->adapter_id, true ) as $account ) {
 			try {
 				$files = $this->storage->files( $account->id() );
-				if ( null !== $files && [] !== $files->read( self::STATE ) ) {
+				if ( null !== $files && ( [] !== $files->read( self::STATE ) || ( null !== $this->refs && $this->refs->has_dirty( $account->id(), $this->link_table ) ) ) ) {
 					$this->jobs->queue_refresh( $account->id(), time() );
 				}
 			} catch ( \Throwable $error ) {
@@ -431,7 +496,7 @@ final class Feed_Refresh {
 	 */
 	public function run( int $account_id ): void {
 		$files = $this->storage->files( $account_id );
-		if ( null === $files || [] === $files->read( self::STATE ) ) {
+		if ( null === $files || ( null === $this->refs && [] === $files->read( self::STATE ) ) ) {
 			return;
 		}
 
@@ -529,7 +594,10 @@ final class Feed_Refresh {
 		$id    = $account->id();
 		$state = $files->read( self::STATE );
 		if ( [] === $state ) {
-			return;
+			if ( null === $this->refs || ! $this->refs->has_dirty( $id, $this->link_table ) ) {
+				return;
+			}
+			$state = [ 'pending' => [ 'attachment' => [] ] ];
 		}
 
 		$this->jobs->queue_refresh( $id, time() + self::WATCHDOG, true );
@@ -574,9 +642,11 @@ final class Feed_Refresh {
 			$files->write( self::STATE, $state );
 		}
 
-		$scope    = $state['active'];
-		$products = [ 'product' ] === array_keys( $scope ) ? array_keys( $scope['product'] ) : [];
-		$rows     = $this->items->refresh_page( $id, $this->link_table, $state['cursor'], self::PAGE_SIZE, $products );
+		$scope = $state['active'];
+		$narrow = [] === array_diff( array_keys( $scope ), [ 'product', 'attachment' ] );
+		$products = $narrow ? array_keys( $scope['product'] ?? [] ) : [];
+		$attachments = $narrow && isset( $scope['attachment'] ) ? array_keys( $scope['attachment'] ) : null;
+		$rows = $this->items->refresh_page( $id, $this->link_table, $state['cursor'], self::PAGE_SIZE, $products, $this->refs, $attachments );
 		$deadline = microtime( true ) + 5;
 		foreach ( $rows as $row ) {
 			$this->rebuild( $account, $files, $row, $scope, $hold );
@@ -594,38 +664,48 @@ final class Feed_Refresh {
 			$files->write( self::STATE, $state );
 		}
 
-		if ( [] !== $state ) {
+		if ( [] !== $state || ( null !== $this->refs && $this->refs->has_dirty( $id, $this->link_table ) ) ) {
 			$this->jobs->queue_refresh( $id, time() );
 		}
 		$this->jobs->cancel_refresh_watchdog( $id );
 	}
 
 	/**
-	 * @param Account                                                                                           $account Account.
-	 * @param Feed_Files                                                                                        $files   Locked account files.
-	 * @param array{id:string,link_id:string,article:string,item:string,price:string,refresh_error:string|null} $row Stored row.
-	 * @param array<string,array<int,true>>                                                                     $scope   Dirty sources.
-	 * @param callable                                                                                          $hold    Export claim guard.
+	 * @param Account                                                                                                                                    $account Account.
+	 * @param Feed_Files                                                                                                                                 $files   Locked account files.
+	 * @param array{id:string,link_id:string,article:string,item:string,price:string,refresh_error:string|null,asset_revision:string,asset_dirty:string} $row Stored row.
+	 * @param array<string,array<int,true>>                                                                                                              $scope   Dirty sources.
+	 * @param callable                                                                                                                                   $hold    Export claim guard.
 	 */
 	private function rebuild( Account $account, Feed_Files $files, array $row, array $scope, callable $hold ): void {
 		$link_id = (int) $row['link_id'];
 		$link    = $this->links->get( $link_id );
 		if ( null === $link || ! $link->is_offer() || $link->offer_id() !== $row['article'] ) {
+			// A detached or renamed link can no longer refresh this revision.
+			if ( null !== $this->refs && (bool) $row['asset_dirty'] ) {
+				$this->refs->acknowledge( $account->id(), $row['asset_revision'], $this->refs->observation() );
+			}
 			return;
 		}
 
+		$observed = null === $this->refs ? 0 : $this->refs->observation();
 		$product = $this->contexts->product( $link->wc_product_id() );
 		if ( null === $product ) {
+			if ( null !== $this->refs && (bool) $row['asset_dirty'] ) {
+				$this->refs->acknowledge( $account->id(), $row['asset_revision'], $observed );
+			}
 			return; // A missing product is handled by the catalogue lifecycle.
 		}
 
+		$revision = null;
+		$xml_changed = false;
 		$item  = null;
 		$price = null;
 		$error = null;
 		try {
 			$resolved = $this->contexts->resolve_mapping( $account, $product );
 			$mapping  = $resolved[0];
-			if ( ! isset( $scope['all'] )
+			if ( ! (bool) $row['asset_dirty'] && ! isset( $scope['all'] )
 				&& ! isset( $scope['product'][ $link->wc_product_id() ] )
 				&& ! isset( $scope['product'][ $link->wc_parent_id() ] )
 				&& ! isset( $scope['mapping'][ (int) $mapping->id() ] )
@@ -646,8 +726,11 @@ final class Feed_Refresh {
 
 			if ( $report->is_valid() ) {
 				$built = $this->gateway->build_item( $link, $product, $context->mapping(), $context->overrides(), $context->profile(), $context->context() );
-				$item  = Feed_Item_Store::encode_item( $built );
-				$price = $built['price'];
+				$encoded     = Feed_Item_Store::encode_item( $built );
+				$xml_changed = $this->publication->item_xml_changed( $row['item'], $encoded, $built['item'], $row['price'] );
+				$revision    = $this->publication->prepare_asset_snapshot( $account->id(), $built );
+				$item        = $encoded;
+				$price       = $built['price'];
 			} else {
 				$error = implode( "\n", array_column( $errors, 'message' ) );
 			}
@@ -661,12 +744,15 @@ final class Feed_Refresh {
 		}
 
 		$hold();
-		$changed = ( null !== $item && $item !== $row['item'] ) || ( null !== $price && $price !== $row['price'] );
-		if ( $changed ) {
+		$price_changed = null !== $price && $price !== $row['price'];
+		if ( ( null !== $item && $xml_changed ) || $price_changed ) {
 			$this->publication->request_build( $account->id(), $files );
 		}
-		if ( $changed || $error !== $row['refresh_error'] ) {
-			$this->items->refresh( $account->id(), (int) $row['id'], $link_id, $row['article'], $item, $price, $error );
+		if ( ( null !== $item && $item !== $row['item'] ) || $price_changed || $error !== $row['refresh_error'] || null !== $revision ) {
+			$this->items->refresh( $account->id(), (int) $row['id'], $link_id, $row['article'], $item, $price, $error, $revision );
+		}
+		if ( null !== $this->refs && null === $revision && (bool) $row['asset_dirty'] ) {
+			$this->refs->acknowledge( $account->id(), $row['asset_revision'], $observed );
 		}
 	}
 }

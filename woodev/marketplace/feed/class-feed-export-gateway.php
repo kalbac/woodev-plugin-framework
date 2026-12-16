@@ -29,6 +29,8 @@ abstract class Feed_Export_Gateway implements Export_Gateway, Receives_Export_Cl
 
 	private ?int $account_id = null;
 
+	private ?int $item_account_id = null;
+
 	/** @var callable|null */
 	private $hold;
 
@@ -126,7 +128,7 @@ abstract class Feed_Export_Gateway implements Export_Gateway, Receives_Export_Cl
 	 * @param array<string,array<int,array<string,mixed>>> $overrides Link overrides.
 	 * @param Profile                                      $profile   Export profile.
 	 * @param Validation_Context                           $context   Validated export context.
-	 * @return array{article:string,item:array<string,mixed>,price:string}
+	 * @return array{article:string,item:array<string,mixed>,price:string,asset_observed?:int}
 	 */
 	final public function build_item( Link_Record $link, \WC_Product $product, Mapping $mapping, array $overrides, Profile $profile, Validation_Context $context ): array {
 		$article = $link->offer_id();
@@ -139,7 +141,14 @@ abstract class Feed_Export_Gateway implements Export_Gateway, Receives_Export_Cl
 			throw new \InvalidArgumentException( $context->price_error() );
 		}
 
-		$item = $this->build_feed_item( $link, $product, $mapping, $overrides, $profile, $context );
+		$observed = null === $this->publication ? null : $this->publication->asset_observation();
+		$previous = $this->item_account_id;
+		$this->item_account_id = $link->account_id();
+		try {
+			$item = $this->build_feed_item( $link, $product, $mapping, $overrides, $profile, $context );
+		} finally {
+			$this->item_account_id = $previous;
+		}
 		$pair = $context->price_pair();
 		$row  = [
 			'article' => $article,
@@ -147,8 +156,48 @@ abstract class Feed_Export_Gateway implements Export_Gateway, Receives_Export_Cl
 			'price'   => null === $pair ? ( $item['price'] ?? null ) : Export_Price_Policy::payload( $pair )['price'],
 		];
 		Feed_Item_Store::encode_item( $row );
+		if ( null !== $observed ) {
+			$row['asset_observed'] = $observed;
+		}
 
 		return $row;
+	}
+
+	/**
+	 * Gives an opted-in item builder access to its account's asset staging store.
+	 *
+	 * @since 2.1.59
+	 * @return Feed_Asset_Store
+	 */
+	final protected function feed_assets(): Feed_Asset_Store {
+		if ( null === $this->publication || null === $this->item_account_id ) {
+			throw new \LogicException( 'Catalogue assets can only be staged while building an item.' );
+		}
+		return $this->publication->assets( $this->item_account_id );
+	}
+
+	/**
+	 * Prepares asset references for a returning snapshot under the account build lock.
+	 *
+	 * @internal
+	 * @since 2.1.59
+	 * @param int                 $account_id Account id.
+	 * @param array<string,mixed> $row       Item envelope.
+	 * @return string|null
+	 */
+	final public function prepare_feed_asset_snapshot( int $account_id, array $row ): ?string {
+		return null === $this->publication ? null : $this->publication->prepare_asset_snapshot( $account_id, $row );
+	}
+
+	/**
+	 * Identifies a gateway whose document opts in to generated assets.
+	 *
+	 * @internal
+	 * @since 2.1.59
+	 * @return bool
+	 */
+	final public function tracks_feed_assets(): bool {
+		return null !== $this->publication && $this->publication->tracks_assets();
 	}
 
 	/**

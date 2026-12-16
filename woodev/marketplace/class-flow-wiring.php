@@ -40,6 +40,8 @@ use Woodev\Framework\Marketplace\Feed\Feed_Export_Gateway;
 use Woodev\Framework\Marketplace\Feed\Feed_Lifecycle;
 use Woodev\Framework\Marketplace\Feed\Feed_Publication;
 use Woodev\Framework\Marketplace\Feed\Feed_Refresh;
+use Woodev\Framework\Marketplace\Feed\Feed_Item_Assets;
+use Woodev\Framework\Marketplace\Feed\Feed_References;
 use Woodev\Framework\Marketplace\Feed\Feed_Storage;
 use Woodev\Framework\Marketplace\Flows\Article_Keyed_Lifecycle;
 use Woodev\Framework\Marketplace\Flows\Card_Created_Seeder;
@@ -586,11 +588,12 @@ if ( ! class_exists( '\\Woodev\\Framework\\Marketplace\\Flow_Wiring' ) ) :
 				$store       = new Feed_Item_Store( $this->db, $this->table( 'feed_items' ) );
 				$storage     = new Feed_Storage( $this->db, Uninstaller::option_prefix( $this->plugin_id ) );
 				$eligibility = new Feed_Lifecycle( $store, $this->links, [ $this->table( 'links' ), $this->table( 'link_ids' ), $by_article->card_id_name() ], $this->contexts, $validator, $gateway );
-				$publication = new Feed_Publication( $adapter->id(), $names, $this->accounts, $this->gate, $store, $storage, $adapter, $this->links, $eligibility, $this->log_error );
+				$refs        = $adapter instanceof Feed_Item_Assets ? new Feed_References( $this->db, $this->table( 'feed_refs' ), $this->table( 'feed_items' ) ) : null;
+				$publication = new Feed_Publication( $adapter->id(), $names, $this->accounts, $this->gate, $store, $storage, $adapter, $this->links, $eligibility, $this->log_error, $refs );
 				$gateway->connect( $publication );
 				$publication->register();
 				$export = new Export_Service( $this->links, $this->contexts, $scheduler, $adapter->export_facts(), $validator );
-				( new Feed_Refresh( $adapter->id(), $names, $this->accounts, $this->gate, $storage, $store, $this->links, $publication, $this->contexts, $validator, $export, $gateway, $this->table( 'links' ), $this->log_error ) )
+				( new Feed_Refresh( $adapter->id(), $names, $this->accounts, $this->gate, $storage, $store, $this->links, $publication, $this->contexts, $validator, $export, $gateway, $this->table( 'links' ), $this->log_error, $refs ) )
 					->register( $names, $this->table( 'mappings' ), $this->table( 'profiles' ) );
 			}
 
