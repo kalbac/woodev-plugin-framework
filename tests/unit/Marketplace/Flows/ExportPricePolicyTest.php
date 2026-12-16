@@ -70,6 +70,22 @@ final class ExportPricePolicyTest extends TestCase {
 		$this->assertSame( 'CNY', $pair->price()->currency() );
 	}
 
+	public function test_ceiling_applies_after_conversion_and_selling_price_overrides(): void {
+		$product  = $this->product( '1000', '1000' );
+		$currency = $this->cny( 'rate:0.0121', $product );
+		$rule     = new Price_Rule( Price_Rule::BASE_ACTIVE, Price_Rule::MARKUP_PERCENT, '50', Price_Rule::ROUND_TO_1 );
+
+		$percent = [ 'price' => [ 'kind' => 'percent', 'value' => '10' ] ];
+		$fixed   = [ 'price' => [ 'kind' => 'fixed', 'value' => '4.20' ] ];
+		$pair    = Export_Price_Policy::pair( $product, $rule, $percent, $currency, false, true );
+
+		$this->assertSame( '14.00', $pair->price()->to_string() );
+		$this->assertSame( 'CNY', $pair->price()->currency() );
+		$this->assertSame( '5.00', Export_Price_Policy::pair( $product, $rule, $fixed, $currency, false, true )->price()->to_string() );
+		$this->assertSame( '4.20', Export_Price_Policy::pair( $product, $rule, $fixed, $currency )->price()->to_string() );
+		$this->assertSame( '13.00', Export_Price_Policy::pair( $product, $rule, $percent, $currency )->price()->to_string() );
+	}
+
 	/**
 	 * A fixed markup is an amount in the cabinet currency; a percent markup is a percent.
 	 *

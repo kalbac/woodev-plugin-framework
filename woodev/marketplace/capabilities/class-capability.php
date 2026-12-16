@@ -86,6 +86,13 @@ final class Capability {
 	public const NO_MIN_PRICE = 'no_min_price';
 
 	/**
+	 * Rounds the final selling price up to a whole unit of the destination currency.
+	 *
+	 * @since 2.1.59
+	 */
+	public const CEIL_PRICE_TO_UNIT = 'ceil_price_to_unit';
+
+	/**
 	 * The marketplace takes no VAT rate on product cards (Wildberries does not; Ozon does). No profile form offers «Ставка НДС»,
 	 * and a value saved earlier is ignored rather than validated or shown.
 	 *
@@ -132,6 +139,7 @@ final class Capability {
 			self::OVERSIZE_WAREHOUSE,
 			self::NO_WAREHOUSES,
 			self::NO_MIN_PRICE,
+			self::CEIL_PRICE_TO_UNIT,
 			self::NO_VAT_RATE,
 			self::CONFIRMED_SELLER_ID,
 		];

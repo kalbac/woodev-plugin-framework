@@ -22,20 +22,22 @@ final class Price_Calculator {
 	 * Calculates the price triple for a product.
 	 *
 	 * @since 2.0.29
+	 * @since 2.1.59 Added the optional selling-price ceiling.
 	 *
 	 * @param Money      $base    WooCommerce active price (the sale price while a sale runs); must be above zero.
 	 * @param Money|null $regular WooCommerce regular price, or null when unknown.
 	 * @param Price_Rule $rule    Pricing policy.
+	 * @param bool       $ceil_to_unit Whether the destination requires a whole selling price.
 	 * @return Price_Pair
 	 * @throws \InvalidArgumentException When the base price is not above zero or the currencies differ.
 	 */
-	public static function calculate( Money $base, ?Money $regular, Price_Rule $rule ): Price_Pair {
+	public static function calculate( Money $base, ?Money $regular, Price_Rule $rule, bool $ceil_to_unit = false ): Price_Pair {
 		if ( ! $base->is_positive() ) {
 			throw new \InvalidArgumentException( 'A product without a price cannot be priced.' );
 		}
 
 		$use_regular = Price_Rule::BASE_REGULAR === $rule->base() && null !== $regular;
-		$price       = self::apply( $use_regular ? $regular : $base, $rule );
+		$price       = self::apply( $use_regular ? $regular : $base, $rule, $ceil_to_unit );
 
 		return new Price_Pair( $price, self::old_price( $price, $base, $regular, $rule ), self::min_price( $price, $rule ) );
 	}
@@ -73,14 +75,22 @@ final class Price_Calculator {
 	 * Applies markup and rounding to one price.
 	 *
 	 * @param Money      $price Starting price.
-	 * @param Price_Rule $rule  Policy.
+	 * @param Price_Rule $rule Policy.
+	 * @param bool       $ceil_to_unit Whether to ceil to a whole unit.
 	 * @return Money
 	 */
-	private static function apply( Money $price, Price_Rule $rule ): Money {
+	private static function apply( Money $price, Price_Rule $rule, bool $ceil_to_unit = false ): Money {
 		$marked_up = self::mark_up( $price, $rule );
-		$rounded   = self::round( $marked_up, $rule->rounding() );
+		$mode      = $rule->rounding();
+		$rounded   = $ceil_to_unit && Price_Rule::ROUND_TO_1 === $mode ? $marked_up : self::round( $marked_up, $mode );
+		$result    = $rounded->is_positive() ? $rounded : $marked_up;
 
-		return $rounded->is_positive() ? $rounded : $marked_up;
+		// A valid markup keeps a positive price even when its nearest minor unit is zero.
+		if ( $ceil_to_unit && $price->is_positive() && $result->is_zero() ) {
+			$result = Money::of( 1, $price->currency() );
+		}
+
+		return $ceil_to_unit ? $result->ceil_to_unit() : $result;
 	}
 
 	/**
