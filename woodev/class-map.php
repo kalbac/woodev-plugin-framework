@@ -128,6 +128,7 @@ return [
 	'Woodev\\Framework\\Marketplace\\Admin\\Pages\\Diagnostics\\Diagnostics_Payload' => 'woodev/marketplace/admin/pages/diagnostics/class-diagnostics-payload.php',
 	'Woodev\\Framework\\Marketplace\\Admin\\Pages\\Feed\\Feed_Page_Controller' => 'woodev/marketplace/admin/pages/feed/class-feed-page-controller.php',
 	'Woodev\\Framework\\Marketplace\\Admin\\Pages\\Feed\\Feed_Page_Module' => 'woodev/marketplace/admin/pages/feed/class-feed-page-module.php',
+	'Woodev\\Framework\\Marketplace\\Admin\\Pages\\Feed\\Load_Now' => 'woodev/marketplace/admin/pages/feed/interface-load-now.php',
 	'Woodev\\Framework\\Marketplace\\Admin\\Pages\\Feed\\Local_Feed_Page' => 'woodev/marketplace/admin/pages/feed/interface-local-feed-page.php',
 	'Woodev\\Framework\\Marketplace\\Admin\\Pages\\Mappings\\Category_Finder' => 'woodev/marketplace/admin/pages/mappings/class-category-finder.php',
 	'Woodev\\Framework\\Marketplace\\Admin\\Pages\\Mappings\\List_Definition' => 'woodev/marketplace/admin/pages/mappings/class-list-definition.php',

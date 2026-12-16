@@ -15027,3 +15027,51 @@ msgstr ""
 #: marketplace/admin/pages/feed/class-feed-page-controller.php:198
 msgid "Сборка приостановлена"
 msgstr ""
+
+#: marketplace/admin/pages/feed/class-feed-page-controller.php:227
+msgid "Подтвердите действие для выбранного аккаунта."
+msgstr ""
+
+#: marketplace/admin/pages/feed/class-feed-page-controller.php:257
+msgid "Действие больше недоступно. Обновите страницу."
+msgstr ""
+
+#: marketplace/admin/pages/feed/class-feed-page-controller.php:296
+msgid "Новый файл удержан"
+msgstr ""
+
+#: marketplace/admin/pages/feed/class-feed-page-controller.php:297
+msgid "Объявлений в текущем файле"
+msgstr ""
+
+#: marketplace/admin/pages/feed/class-feed-page-controller.php:298
+msgid "Объявлений в новом файле"
+msgstr ""
+
+#: marketplace/admin/pages/feed/class-feed-page-controller.php:299
+msgid "Удалено из нового файла"
+msgstr ""
+
+#: marketplace/admin/pages/feed/class-feed-page-controller.php:300
+msgid "Выпустить файл"
+msgstr ""
+
+#: marketplace/admin/pages/feed/class-feed-page-controller.php:301
+msgid "Новый файл заменит текущий файл для этого аккаунта."
+msgstr ""
+
+#: marketplace/admin/pages/feed/class-feed-page-controller.php:302
+msgid "Загрузить сейчас"
+msgstr ""
+
+#: marketplace/admin/pages/feed/class-feed-page-controller.php:303
+msgid "Ограничения расписания не действуют при немедленной загрузке. Все готовые объявления будут опубликованы. Это может исчерпать пакет размещений или бюджет просмотров."
+msgstr ""
+
+#: marketplace/admin/pages/feed/class-feed-page-controller.php:304
+msgid "Действие сейчас недоступно."
+msgstr ""
+
+#: marketplace/admin/pages/feed/class-feed-page-controller.php:305
+msgid "Подтвердить"
+msgstr ""

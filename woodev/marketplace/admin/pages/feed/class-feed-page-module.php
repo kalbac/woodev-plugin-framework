@@ -56,9 +56,10 @@ final class Feed_Page_Module {
 	 * @param Marketplace_Plugin $plugin   Marketplace plugin.
 	 * @param Wpdb_Account_Store $accounts Plugin's account store.
 	 * @param \wpdb              $db       WordPress database.
+	 * @param callable|null      $write_gate Plugin's publication write gate.
 	 * @return void
 	 */
-	public static function register( Marketplace_Plugin $plugin, Wpdb_Account_Store $accounts, \wpdb $db ): void {
+	public static function register( Marketplace_Plugin $plugin, Wpdb_Account_Store $accounts, \wpdb $db, ?callable $write_gate = null ): void {
 		$adapter = $plugin->get_marketplace_adapter();
 		$owner   = $plugin->get_id();
 		if ( ! $adapter instanceof Local_Feed_Page || 1 !== preg_match( Records_Definition::SLUG_PATTERN, $owner ) ) {
@@ -67,7 +68,7 @@ final class Feed_Page_Module {
 
 		add_action(
 			'rest_api_init',
-			static function () use ( $plugin, $adapter, $owner, $accounts, $db ): void {
+			static function () use ( $plugin, $adapter, $owner, $accounts, $db, $write_gate ): void {
 				$menu = $plugin->get_marketplace_admin_menu();
 				$page = null === $menu ? null : $menu->get_page( self::PAGE );
 				if ( null === $menu || null === $page ) {
@@ -78,7 +79,7 @@ final class Feed_Page_Module {
 				$address = new Feed_Address( ( new Job_Names( $owner ) )->group(), $storage, $accounts, $adapter, [ $plugin, 'log_error' ] );
 				$items   = new Feed_Item_Store( $db, ( new Schema( $adapter->id() ) )->table_name( 'feed_items', $db->prefix ) );
 
-				$gate    = new Job_Gate( $accounts, License_Gate::for_plugin( $plugin ), Account_Pause::over( $accounts, $adapter->error_classifier() ) );
+				$gate    = new Job_Gate( $accounts, License_Gate::for_plugin( $plugin ), Account_Pause::over( $accounts, $adapter->error_classifier() ), $write_gate );
 
 				( new Feed_Page_Controller( $owner, $page->get_capability( $menu->get_capability() ), $adapter, $accounts, $storage, $address, $items, $gate ) )->register_routes();
 			}

@@ -6,6 +6,7 @@ if (!['127.0.0.1', 'localhost'].includes(new URL(origin).hostname)) {
     throw new Error('Use an isolated local AF3 fixture site.');
 }
 const endpoint = '/woodev/v1/admin/marketplace/af3-demo/feed';
+const expectHold = process.env.AF3_EXPECT_HOLD === '1';
 (async () => {
     mkdirSync(out, { recursive: true });
     const browser = await chromium.launch({ channel: 'chrome' });
@@ -26,6 +27,17 @@ const endpoint = '/woodev/v1/admin/marketplace/af3-demo/feed';
         await page.waitForURL(/wp-admin/);
         await page.goto(origin + '/wp-admin/admin.php?page=wc-admin&path=%2Faf3-demo%2Ffeed');
         const view = page.locator('.woodev-feed');
+        const writes = [];
+        page.on('request', request => {
+            if (request.method() === 'POST' && decodeURIComponent(request.url()).includes(endpoint + '/actions/')) {
+                writes.push(request.postDataJSON());
+            }
+        });
+        const read = account => page.evaluate(({path, account}) => window.wp.apiFetch({ path: path + '?account=' + account }), {path: endpoint, account});
+        const post = (action, data) => page.evaluate(({path, data}) =>
+            window.wp.apiFetch({ path, data, method: 'POST', parse: false }).then(r => r.status, e => e.status),
+            {path: endpoint + '/actions/' + action, data}
+        );
         try { await expect(view).toBeVisible({ timeout: 12000 }); } catch (e) {
             console.log((await page.locator('body').innerText()).slice(0, 2500));
             throw e;
@@ -36,7 +48,17 @@ const endpoint = '/woodev/v1/admin/marketplace/af3-demo/feed';
         await expect(page.locator('body')).toHaveClass(/folded/);
         await expect(view.getByText('DEMO-CHAIR-17')).toBeVisible();
         await expect(view.getByText(/DEMO-LAMP-08/)).toBeVisible();
-        await expect(view.getByText(/DEMO-TABLE-03/)).toBeVisible();
+        const initial = await read('101');
+        expect(initial.local).not.toHaveProperty('foreign_link');
+        if (expectHold) {
+            expect(initial.file.hold).toMatchObject({previous_count: 100, candidate_count: 10, removed: 90});
+            await expect(view.getByText('Новый файл удержан')).toBeVisible();
+        } else {
+            expect(initial.file.hold).toBeNull();
+            await expect(view.getByText(/DEMO-TABLE-03/)).toBeVisible();
+            await expect(view.getByRole('button', { name: 'Выпустить файл' })).toHaveCount(0);
+        }
+        expect(writes).toHaveLength(0);
         await expect(view.getByRole('row')).toHaveCount(11);
         await expect(view.locator('.woocommerce-pagination:not(.woodev-records__pager)')).toBeHidden();
         await page.screenshot({ path: out + '/01-published.png', fullPage: true });
@@ -56,9 +78,50 @@ const endpoint = '/woodev/v1/admin/marketplace/af3-demo/feed';
         await expect(view.getByText('Сборка приостановлена')).toBeVisible();
         await expect(view.getByText(/DEMO-CHAIR-17|DEMO-LAMP-08|DEMO-TABLE-03|DemoAutoload/)).toHaveCount(0);
         await expect(view.locator('.woodev-feed__address')).toHaveCount(0);
+        await expect(view.getByRole('button', { name: 'Загрузить сейчас' })).toHaveAttribute('aria-disabled', 'true');
         await page.screenshot({ path: out + '/03-unpublished.png', fullPage: true });
         await view.getByLabel('Аккаунт').selectOption('101');
         await expect(view.getByText('DEMO-CHAIR-17')).toBeVisible();
+
+        const holdRevision = initial.file.hold?.candidate_id ?? 'fixture-no-hold';
+        const confirmed = (account, revision) => ({ account, revision, confirmed: true });
+        expect(await post('release', confirmed('103', holdRevision))).toBe(404);
+        expect(await post('release', confirmed('102', holdRevision))).toBe(403);
+        expect(await post('release', confirmed('104', holdRevision))).toBe(409);
+        expect(await post('release', confirmed('101', 'stale-candidate'))).toBe(409);
+        expect(await post('load-now', confirmed('104', 'load-fixture-101'))).toBe(409);
+        expect(await post('load-now', confirmed('102', 'load-fixture-101'))).toBe(403);
+        expect(await post('load-now', { account: '101', revision: 'load-fixture-101' })).toBe(400);
+        expect(await read('101')).toMatchObject({ file: { hold: initial.file.hold }, local: initial.local, loadNow: 'load-fixture-101' });
+
+        const confirmThroughDialog = async (label, capture) => {
+            const count = writes.length;
+            await view.getByRole('button', { name: label }).click();
+            const dialog = page.getByRole('dialog', { name: label });
+            await expect(dialog.getByText('Демо · мебель')).toBeVisible();
+            await page.screenshot({path: out + '/' + capture, animations: 'disabled'});
+            await dialog.getByRole('button', {name: 'Отмена'}).click();
+            expect(writes).toHaveLength(count);
+            await view.getByRole('button', { name: label }).click();
+            await dialog.getByRole('button', {name: 'Подтвердить'}).evaluate(button => {button.click(); button.click();});
+            await expect(dialog).toHaveCount(0);
+            expect(writes).toHaveLength(count + 1);
+            expect(writes.at(-1)).toMatchObject({account: '101', confirmed: true});
+        };
+
+        if (expectHold) {
+            await confirmThroughDialog('Выпустить файл', '04-confirm-release.png');
+            await expect(view.getByText('Новый файл удержан')).toHaveCount(0);
+            expect(writes.at(-1).revision).toBe(holdRevision);
+            expect(await post('release', confirmed('101', holdRevision))).toBe(409);
+            expect((await read('101')).file.hold).toBeNull();
+        }
+
+        await confirmThroughDialog('Загрузить сейчас', '05-confirm-load-now.png');
+        await expect(view.getByRole('button', { name: 'Загрузить сейчас' })).toHaveAttribute('aria-disabled', 'true');
+        expect(await post('load-now', confirmed('101', 'load-fixture-101'))).toBe(409);
+        expect((await read('101')).local).toEqual(initial.local);
+        await page.screenshot({path: out + '/06-after-confirmations.png', fullPage: true});
 
         const result = await page.evaluate(async (path) => {
             const call = (path, method = 'GET') => window.wp.apiFetch({ path, method, parse: false })
@@ -76,16 +139,20 @@ const endpoint = '/woodev/v1/admin/marketplace/af3-demo/feed';
             };
         }, endpoint);
         expect(result).toMatchObject({
-            state: { account: '102', file: { url: '', built_at: '', error: '', frozen: true, fetches: [] }, local: { profile: 'Выключен' }, closures: [] },
+            state: { account: '102', file: { url: '', built_at: '', error: '', frozen: true, hold: null, fetches: [] }, local: { profile: 'Выключен' }, closures: [] },
             withoutMenu: true, foreign: 404, invalid: 404, arrayAccount: 404, without: 404, post: 404,
         });
         const anonymous = await browser.newContext();
         const response = await anonymous.request.get(origin + '/?rest_route=' + endpoint);
         expect(response.status()).toBe(403);
+        const unauthenticated = await anonymous.request.post(origin + '/?rest_route=' + endpoint + '/actions/load-now', {
+            data: confirmed('101', 'load-fixture-101'),
+        });
+        expect(unauthenticated.status()).toBe(403);
         const catalogue = await anonymous.request.get(origin + '/?rest_route=/woodev-af3-demo/v1/catalogue/101/' + 'a'.repeat(64));
         expect(catalogue.status()).toBe(404);
         expect(await catalogue.json()).toMatchObject({ code: 'rest_no_route' });
-        console.log('Passed: 13 synthetic downloads, 10/25 rows, next page, account isolation, missing/invalid account, opt-in, GET only, anonymous gate, no public catalogue route.');
+        console.log('Passed: offline reads, paging, account and permission gates, stale/replayed revisions, confirmed requests and protected local snapshot. AF2e enabled:', expectHold);
         console.log('Cross-origin browser requests intercepted:', [...blocked]);
     } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

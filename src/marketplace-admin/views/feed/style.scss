@@ -22,3 +22,14 @@
 		margin-top: 0;
 	}
 }
+
+.woodev-feed__counts {
+	display: grid;
+	grid-template-columns: auto 1fr;
+	gap: 4px 12px;
+	margin: 8px 0 12px;
+
+	dd {
+		margin: 0;
+	}
+}

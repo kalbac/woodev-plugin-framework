@@ -150,7 +150,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Marketplace\\Marketplace_Plugin' ) ) 
 			Tools_Module::register( $this, $accounts );
 			Deletion_Module::register( $this, $accounts, $wpdb );
 			Diagnostics_Module::register( $this, $accounts );
-			Feed_Page_Module::register( $this, $accounts, $wpdb );
+			Feed_Page_Module::register( $this, $accounts, $wpdb, $write_gate );
 			Site_Orders_Module::register( $this, $accounts, $wpdb, $write_gate );
 			Shipments_Module::register( $this, $accounts, $wpdb, $write_gate );
 			Order_Source_Filter::register( $this->get_marketplace_adapter(), $accounts, $wpdb );

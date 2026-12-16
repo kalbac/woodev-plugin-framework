@@ -7,12 +7,13 @@
 
 import './style.scss';
 import apiFetch from '@wordpress/api-fetch';
-import { Card, CardBody, CardHeader, SelectControl } from '@wordpress/components';
+import { Button, Card, CardBody, CardHeader, Notice, SelectControl } from '@wordpress/components';
 import { createPortal, useEffect, useRef, useState } from '@wordpress/element';
 import { addFilter } from '@wordpress/hooks';
 import { Pager, useFooterSlot } from '../../../admin-records/pager';
 import { EmptyCard, ErrorState, LoadingState } from '../../../admin-records/states';
 import { getNavigate, getTableCard } from '../../../admin-records/wc-runtime';
+import { WoodevDialog } from '../../../components/woodev-dialog';
 import { PAGE_VIEW_FILTER } from '../../page-view';
 import type { ManifestPage, PageView, PageViewProps } from '../../types';
 
@@ -23,10 +24,27 @@ interface FetchRow {
 	bytes: number;
 }
 
+interface HeldFile {
+	candidate_id: string;
+	previous_count: number;
+	candidate_count: number;
+	removed: number;
+}
+
+interface Confirmation {
+	action: 'release' | 'load-now';
+	revision: string;
+	title: string;
+	prompt: string;
+	hold?: HeldFile;
+}
+
 interface FeedState {
+	canAct: boolean;
+	loadNow?: string | null;
 	account: string | null;
 	accounts: { value: string; label: string }[];
-	file: { url: string; built_at: string; error: string; frozen: boolean; fetches: FetchRow[] } | null;
+	file: { url: string; built_at: string; error: string; frozen: boolean; hold: HeldFile | null; fetches: FetchRow[] } | null;
 	local: {
 		profile?: string;
 		schedule?: string[];
@@ -97,7 +115,17 @@ function Downloads( { data, query }: { data: FeedState; query: PageViewProps[ 'q
 	);
 }
 
-function FileSummary( { data }: { data: FeedState } ) {
+function HoldCounts( { hold, messages: m }: { hold: HeldFile; messages: FeedState[ 'messages' ] } ) {
+	return (
+		<dl className="woodev-feed__counts">
+			<dt>{ m.previous }</dt><dd>{ hold.previous_count }</dd>
+			<dt>{ m.candidate }</dt><dd>{ hold.candidate_count }</dd>
+			<dt>{ m.removed }</dt><dd>{ hold.removed }</dd>
+		</dl>
+	);
+}
+
+function FileSummary( { data, onConfirm }: { data: FeedState; onConfirm: ( confirmation: Confirmation ) => void } ) {
 	const { file, local, closures, messages: m } = data;
 	if ( ! file ) {
 		return null;
@@ -114,9 +142,24 @@ function FileSummary( { data }: { data: FeedState } ) {
 						{ file.built_at && <p><strong>{ m.built }</strong><br />{ file.built_at }</p> }
 						{ file.frozen && <p>{ m.frozen }</p> }
 						{ file.error && <p><strong>{ m.buildError }</strong><br />{ file.error }</p> }
+						{ file.hold && (
+							<div>
+								<strong>{ m.held }</strong>
+								<HoldCounts hold={ file.hold } messages={ m } />
+								{ data.canAct && (
+									<Button
+										variant="secondary"
+										disabled={ file.frozen }
+										onClick={ () => file.hold && onConfirm( { action: 'release', revision: file.hold.candidate_id, title: m.release, prompt: m.releasePrompt, hold: file.hold } ) }
+									>
+										{ m.release }
+									</Button>
+								) }
+							</div>
+						) }
 						{ closures.length > 0 && <p><strong>{ m.closures }</strong><br />{ closures.join( ', ' ) }</p> }
 					</div>
-					{ ( local.profile || local.schedule?.length || local.last_load || local.reconciliation?.length ) ? (
+					{ ( local.profile || local.schedule?.length || local.last_load || local.reconciliation?.length || data.loadNow !== undefined ) ? (
 						<div>
 							{ local.profile && <p><strong>{ m.profile }</strong><br />{ local.profile }</p> }
 							{ Boolean( local.schedule?.length ) && <div><strong>{ m.schedule }</strong><ul>{ local.schedule?.map( ( slot, index ) => <li key={ index }>{ slot }</li> ) }</ul></div> }
@@ -127,6 +170,19 @@ function FileSummary( { data }: { data: FeedState } ) {
 									<ul>{ local.reconciliation?.map( ( { article, status }, index ) => <li key={ index }>{ article } · { status }</li> ) }</ul>
 								</div>
 							) }
+							{ data.loadNow !== undefined && (
+								<p>
+									<Button
+										variant="secondary"
+										disabled={ ! data.loadNow }
+										accessibleWhenDisabled
+										title={ data.loadNow ? undefined : m.actionDisabled }
+										onClick={ () => data.loadNow && onConfirm( { action: 'load-now', revision: data.loadNow, title: m.loadNow, prompt: m.loadPrompt } ) }
+									>
+										{ m.loadNow }
+									</Button>
+								</p>
+							) }
 						</div>
 					) : null }
 				</div>
@@ -135,19 +191,71 @@ function FileSummary( { data }: { data: FeedState } ) {
 	);
 }
 
+function ConfirmAction( { data, confirmation, path, close, refresh }: {
+	data: FeedState;
+	confirmation: Confirmation;
+	path: string;
+	close: () => void;
+	refresh: () => void;
+} ) {
+	const busy = useRef( false );
+	const [ pending, setPending ] = useState( false );
+	const [ error, setError ] = useState< string | null >( null );
+	const confirm = async () => {
+		if ( busy.current || error !== null ) {
+			return;
+		}
+		busy.current = true;
+		setPending( true );
+		try {
+			await apiFetch( {
+				path: `${ path }/actions/${ confirmation.action }`,
+				method: 'POST',
+				data: { account: data.account, revision: confirmation.revision, confirmed: true },
+			} );
+			refresh();
+		} catch ( failure ) {
+			setError( ( failure as Error ).message || data.messages.actionDisabled );
+		} finally {
+			busy.current = false;
+			setPending( false );
+		}
+	};
+
+	const dismiss = () => error === null ? close() : refresh();
+	return (
+		<WoodevDialog
+			title={ confirmation.title }
+			onRequestClose={ dismiss }
+			dismissible={ ! pending }
+			footer={ <>
+				<Button variant="secondary" disabled={ pending } onClick={ dismiss }>{ data.messages.cancel }</Button>
+				<Button variant="primary" isBusy={ pending } disabled={ pending || error !== null } onClick={ confirm }>{ data.messages.confirm }</Button>
+			</> }
+		>
+			<p><strong>{ data.accounts.find( ( account ) => account.value === data.account )?.label }</strong></p>
+			<p>{ confirmation.prompt }</p>
+			{ confirmation.hold && <HoldCounts hold={ confirmation.hold } messages={ data.messages } /> }
+			{ error && <Notice status="error" isDismissible={ false }>{ error }</Notice> }
+		</WoodevDialog>
+	);
+}
+
 /** Remounted on account changes so a delayed answer can never paint the previous account's data. */
 function FeedAccount( { owner, selected, query }: { owner: string; selected?: string; query: PageViewProps[ 'query' ] } ) {
 	const [ result, setResult ] = useState< Result | null >( null );
+	const [ confirmation, setConfirmation ] = useState< Confirmation | null >( null );
+	const [ refresh, setRefresh ] = useState( 0 );
+	const path = `/woodev/v1/admin/marketplace/${ encodeURIComponent( owner ) }/feed`;
 	useEffect( () => {
 		const controller = new AbortController();
-		const path = `/woodev/v1/admin/marketplace/${ encodeURIComponent( owner ) }/feed`;
 		const suffix = selected === undefined ? '' : `?account=${ encodeURIComponent( selected ) }`;
 		apiFetch< FeedState >( { path: path + suffix, signal: controller.signal } ).then(
 			( data ) => { if ( ! controller.signal.aborted ) setResult( { data } ); },
 			( error: Error ) => { if ( ! controller.signal.aborted ) setResult( { error: error.message } ); }
 		);
 		return () => controller.abort();
-	}, [ owner, selected ] );
+	}, [ path, selected, refresh ] );
 
 	if ( ! result ) {
 		return <LoadingState />;
@@ -176,7 +284,20 @@ function FeedAccount( { owner, selected, query }: { owner: string; selected?: st
 					/>
 				</div>
 			) }
-			<FileSummary data={ data } />
+			<FileSummary data={ data } onConfirm={ setConfirmation } />
+			{ confirmation && (
+				<ConfirmAction
+					data={ data }
+					confirmation={ confirmation }
+					path={ path }
+					close={ () => setConfirmation( null ) }
+					refresh={ () => {
+						setConfirmation( null );
+						setResult( null );
+						setRefresh( ( value ) => value + 1 );
+					} }
+				/>
+			) }
 			<Downloads data={ data } query={ query } />
 		</div>
 	);
