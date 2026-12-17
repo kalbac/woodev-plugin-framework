@@ -43,20 +43,43 @@ const width = Number(process.env.AF3_VIEWPORT_WIDTH || 1440);
             console.log((await page.locator('body').innerText()).slice(0, 2500));
             throw e;
         }
-        if (!(await page.locator('body').evaluate(body => body.classList.contains('folded')))) {
+        // The consumer can load the settings stylesheet alongside the AF3 bundle.
+        await page.addStyleTag({ url: origin + '/wp-content/mu-plugins/woodev/assets/build/settings-page/style-index.css' });
+        const folded = await page.locator('body').evaluate(body => body.classList.contains('folded'));
+        if (folded !== (width < 1024)) {
             await page.locator('#collapse-button').click();
         }
-        await expect(page.locator('body')).toHaveClass(/folded/);
         await page.setViewportSize({ width, height: 1100 });
+        if (width >= 1024) {
+            await expect(page.locator('body')).not.toHaveClass(/\bfolded\b/);
+            expect((await page.locator('#adminmenuwrap').boundingBox()).width).toBe(160);
+        }
         await expect(view.getByText('DEMO-CHAIR-17')).toBeVisible();
         await expect(view.getByText(/DEMO-LAMP-08/)).toBeVisible();
         const initial = await read('101');
         const address = view.getByRole('textbox', { name: 'Адрес файла' });
         await expect(address).toHaveValue(initial.file.url);
-        const box = await address.boundingBox();
-        expect(box.x + box.width).toBeLessThanOrEqual(width);
-        await view.getByRole('button', { name: 'Копировать', exact: true }).click();
-        await expect(view.getByRole('button', { name: 'Скопировано', exact: true })).toBeVisible();
+        const copy = view.getByRole('button', { name: 'Копировать', exact: true });
+        const checkFits = async control => {
+            const box = await control.boundingBox();
+            expect(box.x + box.width).toBeLessThanOrEqual(width);
+            return box.width;
+        };
+        const checkPageFits = async () => {
+            const { clientWidth, scrollWidth } = await page.evaluate(() => ({
+                clientWidth: document.documentElement.clientWidth, scrollWidth: document.documentElement.scrollWidth,
+            }));
+            expect(scrollWidth).toBe(clientWidth);
+        };
+        const addressWidth = await checkFits(address);
+        if (width >= 720) expect(addressWidth).toBeGreaterThanOrEqual(240);
+        await checkFits(copy);
+        await checkPageFits();
+        await copy.click();
+        const copied = view.getByRole('button', { name: 'Скопировано', exact: true });
+        await expect(copied).toBeVisible();
+        await checkFits(copied);
+        await checkPageFits();
         expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(initial.file.url);
         expect(initial.local).not.toHaveProperty('foreign_link');
         if (expectHold) {
@@ -105,6 +128,8 @@ const width = Number(process.env.AF3_VIEWPORT_WIDTH || 1440);
         await expect(view.getByText('Сборка приостановлена')).toBeVisible();
         await expect(view.getByText(/DEMO-CHAIR-17|DEMO-LAMP-08|DEMO-TABLE-03|DemoAutoload/)).toHaveCount(0);
         await expect(view.getByRole('textbox', { name: 'Адрес файла' })).toHaveCount(0);
+        await expect(copy).toHaveCount(0);
+        await checkPageFits();
         await expect(view.getByRole('button', { name: 'Загрузить сейчас' })).toHaveAttribute('aria-disabled', 'true');
         await page.screenshot({ path: out + '/03-unpublished.png', fullPage: true });
         await view.getByLabel('Аккаунт').selectOption('101');

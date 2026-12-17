@@ -5,30 +5,37 @@
 	min-width: 0;
 
 	.woodev-copy-field {
+		// The shared facts grid reserves a label column even inside the split feed card.
+		display: block;
 		margin: 0 0 1em;
 
 		dt {
+			margin: 0;
+			padding: 0;
 			font-weight: 600;
 		}
 
 		dd {
 			margin: 4px 0 0;
+			padding: 0;
 		}
 
 		&__row {
 			display: flex;
+			flex-wrap: wrap;
 			align-items: center;
 			gap: 8px;
 		}
 
 		&__input {
-			flex: 1;
+			flex: 1 1 16rem;
 			min-width: 0;
 			text-overflow: ellipsis;
 		}
 
 		.components-button {
 			flex: none;
+			white-space: nowrap;
 		}
 	}
 }
