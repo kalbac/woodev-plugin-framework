@@ -1,6 +1,18 @@
 # Changelog
 
 All notable changes to Woodev Plugin Framework are documented here.
+## [2.1.64] — 2026-12-17
+### Bug Fixes
+- **marketplace**: Keep the AF3 feed address readable
+
+- **marketplace**: Framework 2.1.64 keeps the Autoload address readable
+
+
+### Documentation
+- **release**: Record published framework 2.1.63
+
+
+
 ## [2.1.63] — 2026-12-16
 ### Documentation
 - **release**: Record published framework 2.1.62
