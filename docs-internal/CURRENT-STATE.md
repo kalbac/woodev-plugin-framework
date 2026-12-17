@@ -9,16 +9,16 @@
 
 [2.1.60](../CHANGELOG.md#2160--2026-12-16) (#2350) opt-in XML GET tracking (#2346).
 
-[2.1.61](../CHANGELOG.md#2161--2026-12-16) (#2355)
-mass-removal holds (#2352) and
+[2.1.61](../CHANGELOG.md#2161--2026-12-16) (#2355) mass-removal holds (#2352) and
 [versioned single-order imports](wiki/marketplace-admin.md#versioned-single-order-imports-2348) (#2349).
-Nullable `postings.snapshot_version`. Live Avito order opt-in awaits M13 timestamp confirmation.
+`postings.snapshot_version` nullable. Avito order opt-in awaits M13 timestamp check.
 
-[2.1.62](../CHANGELOG.md#2162--2026-12-16) (#2358, item 220) AF3 (#2351) opt-in local Autoload page. Schema 13/5.
+[2.1.62](../CHANGELOG.md#2162--2026-12-16) (#2358, item 220) AF3 (#2351) opt-in Autoload page. Schema 13/5.
 
 **Latest release: [2.1.63](../CHANGELOG.md#2163--2026-12-16)** (#2362, item 223).
-AP7 (#2356) reconciles prices after verified feed reports. Schema 14/5 (common/optional feed).
-Listings Seller opt-in awaits M4/M11 correlation. Next planned: 2.1.64.
+AP7 (#2356) verified-report price reconciliation. Schema 14/5 (common/optional feed).
+Listings Seller opt-in awaits M4/M11 correlation.
+**2.1.64 pending** (#2360, item 224). Next 2.1.65.
 
 **bot mode runs beside the direct mode** — bot:Framework (this repo, docs-internal, process docs) and bot:Plugins (all plugins, EDD) on the Mac, room «Woodev Dev Team»; see [bot mode](wiki/bot-mode.md). Framework **2.1.55** shipped (09.12.2026: payment gateways no longer create dynamic properties when loading settings (#2309 ← #2310); the shipping-order editor keeps the amount of a delivery paid on receipt (#2311 ← #2312)). Delivery on receipt (#1475) shipped in 2.1.54. Earlier release details are in CHANGELOG.md (2.1.43 was skipped). The Wildberries framework work (WF1–WF12, WD1) is complete. **Adapter-contract rule:** change a marketplace adapter contract only through NEW OPTIONAL interfaces — a new argument on an existing method fatals a released plugin (Ozon Seller 2.0.0 fataled when another plugin loaded a newer framework). **Upgrade note for plugins** (2.1.54, delivery on receipt — opt-in): a carrier plugin declares `public static function declares_delivery_on_receipt(): bool` (return `true`) on its shipping-method class, optionally overrides `can_collect_delivery_on_receipt( array $package ): bool`, **loads the method classes BEFORE `new` on the plugin** (the static declaration is read in `add_hooks()`; a class `require`d later answers «no» silently), and reads the amount with `Delivery_On_Receipt::due( $order )` when exporting (refuse the export when it cannot be collected); a payment plugin adds `FEATURE_DELIVERY_ON_RECEIPT` to its supported features. Docs: `shipping/method-features/#delivery-paid-on-receipt`, `payments/payment-gateways/#delivery-paid-on-receipt`. A carrier that does not declare and a gateway that does not support the feature are unchanged. **Upgrade note for plugins** (2.1.53–2.1.50): none, the table/action fixes, label fixes and bulk label action are automatic. **Upgrade note for plugins** (2.1.49, Wildberries): declare `Capability::NO_MIN_PRICE` and `Capability::NO_VAT_RATE` in `Wildberries_Adapter::supports()` to hide the minimum-price and VAT fields; everything else in 2.1.49 is automatic, Ozon Seller is unchanged. **Upgrade note for plugins** (2.1.48–2.1.46): none, all changes are automatic with the framework. **Upgrade note for plugins** (2.1.44, foreign-currency checkout): none, automatic for a plugin that registers `Checkout_Handler`. **Upgrade note for plugins** (2.1.42, foreign-currency export): CDEK, Yandex and Russian Post each need a change to export prepaid foreign orders in the shop currency (list in PR #2236); a plugin unit test calling `export()` needs `get_option` stubbed. **Upgrade note for plugins** (Yandex, Russian Post, 2.1.20): a unit-test double of `WC_Shipping_Method` that reaches the parent `get_rate_cache_context()` needs `get_instance_option_key()`. T-Bank instalments **2.0.1** on EDD 1849 (vkredit#40, new T-Bank webhook range). range-shipping, order-tracking-number, vkredit live only on Homelab (`/home/maksim/Projects/wordpress/plugins/<repo>`). Ozon Seller 2.0.0 on EDD 9765 (s244). ⚠ GitHub Actions for PRIVATE repos blocked until 01.12: private-repo merge evidence = local-ci (one `-w` run per workflow) + critic. Rig: Ozon Seller `main` `4b346b6`, `woodev/` = 2.1.19; account 2 «Пилотный магазин» = the client's REAL shop on a read-only key — keep until the operator says, never write to Ozon for it. Detail: `sessions/s245.md`, `sessions/s244.md`.
 
