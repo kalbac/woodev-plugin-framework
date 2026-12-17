@@ -30,8 +30,12 @@ export default function App( { config } ) {
 	const [ purchases, setPurchases ] = useState( null );
 	const [ installState, setInstallState ] = useState( {} );
 	const [ installErrors, setInstallErrors ] = useState( {} );
+	// Set once woodev.ru rejects the connection: the server has already cleared it.
+	const [ revokedMessage, setRevokedMessage ] = useState( '' );
 
-	const connected = !! ( config.accountEnabled && config.account && config.account.connected );
+	const account =
+		revokedMessage && config.account ? { ...config.account, connected: false } : config.account;
+	const connected = !! ( config.accountEnabled && account && account.connected );
 
 	const installPlugin = ( downloadId ) => {
 		const id = Number( downloadId );
@@ -47,6 +51,9 @@ export default function App( { config } ) {
 		} )
 			.then( () => setInstallState( ( prev ) => ( { ...prev, [ id ]: 'done' } ) ) )
 			.catch( ( installError ) => {
+				if ( installError && 'woodev_account_revoked' === installError.code ) {
+					setRevokedMessage( installError.message );
+				}
 				setInstallState( ( prev ) => ( { ...prev, [ id ]: 'error' } ) );
 				const message = installError && 'string' === typeof installError.message ? installError.message : '';
 				const causeIndex = message.indexOf( 'Причина:' );
@@ -68,14 +75,19 @@ export default function App( { config } ) {
 			return;
 		}
 		apiFetch( { path: '/woodev/v1/account/purchases' } )
-			.then( ( res ) => setPurchases( res ) )
+			.then( ( res ) => {
+				setPurchases( res );
+				if ( res && res.revoked ) {
+					setRevokedMessage( res.message );
+				}
+			} )
 			.catch( () => setPurchases( { stale: true, purchases: [], purchased: [] } ) );
 	}, [ connected ] );
 
 	const products = data ? filterProducts( data.products, { category, search } ) : [];
 	const failed = error || ( data && data.stale );
 	const ready = data && ! data.stale;
-	const purchased = ( purchases && purchases.purchased ) || [];
+	const purchased = ( connected && purchases && purchases.purchased ) || [];
 
 	return (
 		<div className="woodev-extensions">
@@ -83,7 +95,11 @@ export default function App( { config } ) {
 				{ __( 'Расширьте возможности магазина плагинами Woodev.', 'woodev-plugin-framework' ) }
 			</p>
 
-			<AccountMenu enabled={ !! config.accountEnabled } account={ config.account } />
+			<AccountMenu
+				enabled={ !! config.accountEnabled }
+				account={ account }
+				notice={ revokedMessage }
+			/>
 
 			{ connected ? (
 				<div className="woodev-extensions__tabs" role="tablist">

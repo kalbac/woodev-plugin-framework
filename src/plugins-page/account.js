@@ -19,9 +19,10 @@ import apiFetch from '@wordpress/api-fetch';
  * @param {Object}  props         Props.
  * @param {boolean} props.enabled Feature flag (window.woodevExtensions.accountEnabled).
  * @param {Object}  props.account { connected, name, email, avatar, url, connectUrl, myAccountUrl }.
+ * @param {string}  [props.notice] Why the account is no longer connected; replaces the invitation.
  * @return {JSX.Element|null} The menu, or null when disabled.
  */
-export default function AccountMenu( { enabled, account } ) {
+export default function AccountMenu( { enabled, account, notice = '' } ) {
 	const [ open, setOpen ] = useState( false );
 	const [ busy, setBusy ] = useState( false );
 
@@ -44,11 +45,12 @@ export default function AccountMenu( { enabled, account } ) {
 	return (
 		<div className={ 'woodev-extensions__account' + ( connected ? ' is-connected' : '' ) }>
 			{ ! connected ? (
-				<span className="woodev-extensions__account-text">
-					{ __(
-						'Подключите аккаунт woodev.ru, чтобы видеть купленные плагины.',
-						'woodev-plugin-framework'
-					) }
+				<span className="woodev-extensions__account-text" role={ notice ? 'alert' : undefined }>
+					{ notice ||
+						__(
+							'Подключите аккаунт woodev.ru, чтобы видеть купленные плагины.',
+							'woodev-plugin-framework'
+						) }
 				</span>
 			) : null }
 

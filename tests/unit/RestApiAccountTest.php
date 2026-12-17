@@ -157,6 +157,51 @@ final class RestApiAccountTest extends TestCase {
 		$this->assertArrayNotHasKey( 'stale', $response );
 	}
 
+	public function test_purchases_rejected_connection_clears_state_and_reports_it(): void {
+		$this->stub_connected_transport( '{"code":"woodev_account_unauthorized","data":{"status":401}}', 401 );
+		Functions\when( 'is_wp_error' )->alias(
+			static function ( $thing ) { return $thing instanceof \WP_Error; }
+		);
+		Functions\expect( 'delete_option' )->once()->with( \Woodev_Account_Connection::OPTION_KEY );
+		Functions\expect( 'delete_transient' )->once()->with( \Woodev_REST_API_Account::PURCHASES_CACHE_KEY );
+		Functions\expect( 'set_transient' )->never();
+
+		$response = ( new \Woodev_REST_API_Account() )->handle_purchases();
+
+		$this->assertTrue( $response['revoked'] );
+		$this->assertNotSame( '', $response['message'] );
+		$this->assertSame( array(), $response['purchased'] );
+	}
+
+	/**
+	 * A 401 that is not the connector's own refusal (basic auth, firewall, proxy)
+	 * must not delete the connection.
+	 *
+	 * @dataProvider provide_failures_that_keep_the_connection
+	 */
+	public function test_other_failures_keep_the_connection( string $body, int $code ): void {
+		$this->stub_connected_transport( $body, $code );
+		Functions\when( 'is_wp_error' )->alias(
+			static function ( $thing ) { return $thing instanceof \WP_Error; }
+		);
+		Functions\expect( 'delete_option' )->never();
+
+		$response = ( new \Woodev_REST_API_Account() )->handle_purchases();
+
+		$this->assertTrue( $response['stale'] );
+		$this->assertArrayNotHasKey( 'revoked', $response );
+	}
+
+	/** @return array<string,array{0:string,1:int}> */
+	public function provide_failures_that_keep_the_connection(): array {
+		return array(
+			'foreign 401 page'         => array( '<html>401 Authorization Required</html>', 401 ),
+			'another plugin\'s 401'    => array( '{"code":"rest_not_logged_in"}', 401 ),
+			'403'                      => array( '{"code":"woodev_account_unauthorized"}', 403 ),
+			'server error'             => array( '', 500 ),
+		);
+	}
+
 	public function test_install_permissions_require_install_plugins(): void {
 		Functions\when( 'current_user_can' )->alias(
 			static function ( $cap ) { return 'install_plugins' === $cap; }
