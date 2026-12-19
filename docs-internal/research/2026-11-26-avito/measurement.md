@@ -391,7 +391,7 @@ downloader fetch time or an exact processing duration.
 | Row | Outcome on this run |
 |---|---|
 | M1 | **Proven** account, listing and private autoload reads, plus HTTP 200 empty stock responses for the sampled expired and active listings. **Still open** positive order access and a stock response with a usable quantity on an eligible listing, with and without access. |
-| M3 | **Proven** scheduled ingestion from one static HTTPS fixture, scheduler stop with the saved URL and schedule days and hours preserved, and a later profile read of `rate: -1`. **Documented** creation-only condition for `agreement`. **Still open** the sentinel's meaning, rate rollback equality, live profile rewrite and second link, manual-mode restoration, URL removal, live manual import and production downloader URL and transport behavior. |
+| M3 | **Proven** scheduled ingestion from one static HTTPS fixture, scheduler stop with the saved URL and schedule days and hours preserved, and a later profile read of `rate: -1`. The [standalone checker](public-checker-dynamic-url-evidence.md) retrieved dynamic PHP over extensionless, `.xml` and query-string URLs. **Documented** creation-only condition for `agreement`. **Still open** the sentinel's meaning, rate rollback equality, live profile rewrite and second link, manual-mode restoration, URL removal, live manual import and production downloader URL and transport behavior. |
 | M4 | **Proven** the earlier v4 error/404 combination and a newer two-row `Url` report with readable current items, per-row messages and active listings mapped in both directions during processing. The current report later returned `success` while the last-successful summary still returned 404. **Still open** the earlier error cause, exact settle and fetch-to-report timing, mapping batch limit and a large-catalogue report. |
 | M5 | **Observed** two included category slots consumed and no wallet entries in the measured window. **Still open** immediate versus scheduled upload, later charges and `ListingFee: Package` without a purchased package. |
 | M6 | **Observed** that individual cabinet closure left both exact test listings in `old` with their mappings intact. **Still open** omission-to-archive timing, same-ID reactivation and cost, and past `DateEnd` closure before and after manual reactivation. |
@@ -402,6 +402,58 @@ downloader fetch time or an exact processing duration.
 | M11 | **Proven** a direct 1800 → 1801 → 1800 RUB round trip for one active headphones listing with scheduling off. **Still open** broader category coverage and what an autoload of an older price does after an API edit. |
 | M12 | **Still open** category photo limits and whether Avito refetches an unchanged photo URL. |
 | M16 | **Proven** that the observed token responses did not advertise a numerical limit. **Still open** the token quota and autoload-write limits. No live API 429 was observed or sought. |
+
+### AP4 and AP7 handoff after Framework 2.1.64 (20.12.2026)
+
+The [sanitized fixture](m0b-read-shapes.json) preserves three separate observations. The same scheduled run
+started at **12:19:02 UTC** and its current report still showed `processing` at the **12:45 UTC** cleanup.
+The **19:37–19:39 UTC** passes saw `success` on current and 404 on last-successful. The current item rows
+and bidirectional mappings were sampled during processing and cleanup. No current item rows were captured
+alongside the late success. Separately, the KOSS listing's 1800 → 1801 → 1800 RUB price round trip finished
+with scheduling off at **12:40:47 UTC**. The served v2 fixture already priced that row at 1800 RUB.
+The report began before the API price change. Its later success supplies no evidence of a newer fetch,
+and no price was read after success. No requests to the owner profile were made in this offline follow-up.
+
+| Gate | Ready for offline acceptance | Evidence still needed for live acceptance |
+|---|---|---|
+| AP4 · M3 | Read-only access states, static HTTPS scheduled ingestion, dynamic PHP validator controls, observed `rate: -1` | Production fetch of the exact shipped route and confirmed profile round trip preserving other feeds, schedule, rate, email and billing flag. A supported rollback for null email and the undocumented billing field, effective link limit, and manual-mode restoration remain open. |
+| AP4 · M5 | Scheduled test used two included slots and showed no wallet operations during the sampled window | Immediate upload on run-specific owner approval, comparison with the scheduled path, and verified cost including the effect of `Package` without a package. A checker receipt is format-only. Do not attempt a case that may fall back to paid placement. |
+| AP7 · M4/M11 | Real processing-to-success observation on current, last-successful 404, intermediate item status and message shapes, two-way mapping for the sample, and direct price write/read/rollback | Verify successful report identity and ordering across distinct runs, match the exact feed version and success rows, and read the listing price after a distinct later run with an older price in its XML. M4 also retains the mapping batch limit and real large-report shape. M11 retains broader price-write category coverage. |
+| AP7 · M1/M10 | Empty stock reads support an unknown quantity state | One designated active listing with known finite unreserved stock and the several-units switch enabled on a stock-enabled business profile. A positive read is the first step. Stock round trip and reservation behavior have separate gates. |
+
+#### First live checks once explicitly authorized
+
+1. **M4 historical control, read-only.** On the named owner profile, allowlist account self and the v4
+   history, current summary/items and last-successful summary/items reads. Retrieve a bounded history page,
+   then current summary → current items filtered to the two exact test IDs → current summary. Keep raw IDs
+   in memory only. Accept item association only if both summary reads have the same report ID and start
+   time, and the item response matches that report wherever it carries a report ID. If the historical run is
+   still current, compare source, start time and expected row mappings with the saved control.
+   Record only status and identity comparisons, row count, enum values, codes and chronology. A missing
+   or replaced historical report ends this check. Compare history and last-successful independently, and
+   accept an ordering signal only if it can distinguish separate uploads, including a tie or missing value
+   in any proposed timestamp sort. Respect the measured v4 budget of 10/min including refusals. This can
+   recover settled rows if still exposed. The two closed rows cannot provide the M11 or stock control.
+2. **M4/M11 new control.** The prerequisites are a designated disposable active listing with verified
+   zero incremental cost, an instrumented HTTPS feed and complete profile and listing rollback. Obtain
+   express approval for this run's price writes and one later import, plus the separate instruction if
+   using `POST /autoload/v1/upload`. Keep unrelated links and schedules intact and journal each authorized
+   write before sending it. Record listing price A, serve a distinct approved XML generation with A, set
+   B via API and verify B via an independent owner listing read. Then observe a distinct later fetch of
+   the A generation. Capture full successful GET evidence for the exact generation, report ID and order,
+   and confirm the exact item row in that report at success using the summary/items/summary check.
+   Require report start after the tracked version's first complete response as specified by §10 and
+   [Framework's exposure and reconciliation contract](../../wiki/marketplace-admin.md#first-complete-xml-get-per-offer-version-2346).
+   A server-side complete GET alone cannot identify Avito or prove ingestion. If chronology or version
+   correlation is ambiguous, keep the reconciliation gate closed. Immediately read the owner listing
+   again and record whether A returned, B survived, or another result needs investigation. Restore and
+   read back the approved baseline; close only the designated test listing if the trial created it.
+3. **M1/M10 stock control, read-only.** Confirm the designated listing is active, finite, has the
+   several-units switch on and has a known unreserved baseline. Use the exact listing ID with
+   `POST /stock-management/1/info` and `strong_consistency: true`, then repeat independently as above.
+   A partner profile requires its own written consent and method allowlist. Keep stock writes gated
+   until the matched numeric baseline and independent rollback are verified. No order is needed for
+   this first check.
 
 ## Related
 
