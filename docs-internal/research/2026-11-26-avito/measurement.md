@@ -405,11 +405,12 @@ downloader fetch time or an exact processing duration.
 
 ### AP4 and AP7 handoff after Framework 2.1.64 (20.12.2026)
 
-The [sanitized fixture](m0b-read-shapes.json) preserves three separate observations. The same scheduled run
+The [sanitized fixture](m0b-read-shapes.json) preserves three separate observations. The scheduled run
 started at **12:19:02 UTC** and its current report still showed `processing` at the **12:45 UTC** cleanup.
-The **19:37–19:39 UTC** passes saw `success` on current and 404 on last-successful. The current item rows
-and bidirectional mappings were sampled during processing and cleanup. No current item rows were captured
-alongside the late success. Separately, the KOSS listing's 1800 → 1801 → 1800 RUB price round trip finished
+The **19:37–19:39 UTC** passes saw `success` on current with the same source and start time, and 404 on
+last-successful. The fixture records no exact report-ID equality across those passes. The current item
+rows and bidirectional mappings were sampled during processing and cleanup. No current item rows were
+captured alongside the late success. Separately, the KOSS listing's 1800 → 1801 → 1800 RUB price round trip finished
 with scheduling off at **12:40:47 UTC**. The served v2 fixture already priced that row at 1800 RUB.
 The report began before the API price change. Its later success supplies no evidence of a newer fetch,
 and no price was read after success. No requests to the owner profile were made in this offline follow-up.
