@@ -392,7 +392,7 @@ downloader fetch time or an exact processing duration.
 |---|---|
 | M1 | **Proven** account, listing and private autoload reads, plus HTTP 200 empty stock responses for the sampled expired and active listings. **Still open** positive order access and a stock response with a usable quantity on an eligible listing, with and without access. |
 | M3 | **Proven** scheduled ingestion from one static HTTPS fixture, scheduler stop with the saved URL and schedule days and hours preserved, and a later profile read of `rate: -1`. The [standalone checker](public-checker-dynamic-url-evidence.md) retrieved dynamic PHP over extensionless, `.xml` and query-string URLs. **Documented** creation-only condition for `agreement`. **Still open** the sentinel's meaning, rate rollback equality, live profile rewrite and second link, manual-mode restoration, URL removal, live manual import and production downloader URL and transport behavior. |
-| M4 | **Proven** the earlier v4 error/404 combination and a newer two-row `Url` report with readable current items, per-row messages and active listings mapped in both directions during processing. The current report later returned `success` while the last-successful summary still returned 404. **Still open** the earlier error cause, exact settle and fetch-to-report timing, mapping batch limit and a large-catalogue report. |
+| M4 | **Proven** the earlier v4 error/404 combination, two-way listing mappings during processing, and [settled rows in both v4 views](#m4-historical-report-readback-20122026). Five distinct reports in one history page had distinct, descending start times. **Still open** ordering with tied or missing timestamps, exact XML-generation correlation, the earlier error cause, exact settle and fetch-to-report timing, mapping batch limit and a large-catalogue report. |
 | M5 | **Observed** two included category slots consumed and no wallet entries in the measured window. **Still open** immediate versus scheduled upload, later charges and `ListingFee: Package` without a purchased package. |
 | M6 | **Observed** that individual cabinet closure left both exact test listings in `old` with their mappings intact. **Still open** omission-to-archive timing, same-ID reactivation and cost, and past `DateEnd` closure before and after manual reactivation. |
 | M7 | **Still open** 404, 500 and timeout handling on the only feed and beside a healthy feed. |
@@ -419,12 +419,33 @@ and no price was read after success. No requests to the owner profile were made 
 |---|---|---|
 | AP4 · M3 | Read-only access states, static HTTPS scheduled ingestion, dynamic PHP validator controls, observed `rate: -1` | Production fetch of the exact shipped route and confirmed profile round trip preserving other feeds, schedule, rate, email and billing flag. A supported rollback for null email and the undocumented billing field, effective link limit, and manual-mode restoration remain open. |
 | AP4 · M5 | Scheduled test used two included slots and showed no wallet operations during the sampled window | Immediate upload on run-specific owner approval, comparison with the scheduled path, and verified cost including the effect of `Package` without a package. A checker receipt is format-only. Do not attempt a case that may fall back to paid placement. |
-| AP7 · M4/M11 | Real processing-to-success observation on current, last-successful 404, intermediate item status and message shapes, two-way mapping for the sample, and direct price write/read/rollback | Verify successful report identity and ordering across distinct runs, match the exact feed version and success rows, and read the listing price after a distinct later run with an older price in its XML. M4 also retains the mapping batch limit and real large-report shape. M11 retains broader price-write category coverage. |
+| AP7 · M4/M11 | Direct price write/read/rollback, plus [settled rows in both v4 views and sample report ordering](#m4-historical-report-readback-20122026) | Match the exact XML generation to the settled report, handle tied or missing timestamps, and read the listing price after a distinct later import of an older price. M4 also retains the mapping batch limit and real large-report shape. M11 retains broader price-write category coverage. |
 | AP7 · M1/M10 | Empty stock reads support an unknown quantity state | One designated active listing with known finite unreserved stock and the several-units switch enabled on a stock-enabled business profile. A positive read is the first step. Stock round trip and reservation behavior have separate gates. |
+
+#### M4 historical report readback (20.12.2026)
+
+In the single authorized owner-profile pass at **23:04:43–44 UTC on 19.12.2026** (20.12 Moscow time),
+all nine requests returned HTTP 200. This includes authentication, owner account identification, and
+seven v4 reads. One bounded history page contained five distinct `Url` reports in strictly descending
+order by `started_at`. The latest started at **12:19:02 UTC on 15.12.2026** and showed `success`. The
+other four showed `error`. All five start times were distinct and present. The sample leaves tied
+or missing timestamps, ordering across pages, and numeric report-ID ordering unverified.
+
+Each view was read as summary → filtered items → summary. Both `current` summaries and both
+`last_successful` summaries showed `success` with the exact report ID and start time from the history
+entry. Each item response contained both historical test rows in `old` status. The two distinct listing
+mappings agreed across views, and both rows carried warning `2303` and informational codes `1504` and
+`3013` regardless of message order. Neither item response echoed the report ID. The matching summary
+brackets support the row association within this pass.
+
+The pass establishes settled rows for the historical report. Its correlation to the exact served XML
+generation and a fresh price read after a distinct later import of older XML pricing remain open. No
+price read, upload or account mutation was part of the pass.
 
 #### First live checks once explicitly authorized
 
-1. **M4 historical control, read-only.** On the named owner profile, allowlist account self and the v4
+1. **M4 historical control, read-only, [completed for this sample](#m4-historical-report-readback-20122026).**
+   On the named owner profile, allowlist account self and the v4
    history, current summary/items and last-successful summary/items reads. Retrieve a bounded history page,
    then current summary → current items filtered to the two exact test IDs → current summary. Keep raw IDs
    in memory only. Accept item association only if both summary reads have the same report ID and start
