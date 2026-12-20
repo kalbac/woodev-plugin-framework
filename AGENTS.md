@@ -9,18 +9,24 @@
 ## ⚡ Session Start (mandatory — this is the CANONICAL list; CLAUDE.md and AGENT-RULES.md point here)
 
 0. **Sync first — the project runs from TWO machines** (desktop + laptop, one at a time).
-   `git fetch --all --prune`, compare the local branches with `origin`, pull. If the pull moved
-   `package-lock.json` or `composer.lock` → `npm ci` / `composer install`.
+   Fetch and compare with `origin` before updating the assigned checkout. An Orca worker syncs its own
+   worktree and leaves the primary checkout alone. If the update moved `package-lock.json` or
+   `composer.lock` → `npm ci` / `composer install`.
 1. **Read `docs-internal/next-session-prompt.md`** — the per-session handoff: what the last session
    left for you, its **carry-over commitments**, and known traps (~1 min). Format and gate:
    `DOCS-SCHEMA.md` → Handoff Format
 2. **Read `docs-internal/CURRENT-STATE.md`** — phase status, known bugs, next actions (~1 min)
 3. **Read `docs-internal/GOTCHAS.md`** — the topic map (~30 s). Open the `gotcha-index/{topic}.md` files your task touches — `[tooling/*]`, `[testing/*]` and `[rig/*]` almost always — then `gotchas/{slug}.md` for the ones that apply.
-4. **Area-specific docs as needed** — relevant `docs-internal/adr/` and `docs-internal/wiki/` files (navigation hub: `docs-internal/DOCS-INDEX.md`)
+4. **Read [AGENT-RULES](docs-internal/AGENT-RULES.md#workflow-rules)** for workflow and the rules that
+   apply to the task. Use the [docs index](docs-internal/DOCS-INDEX.md) for architecture, ADRs and
+   skills. For a task that needs private context, follow the approved pointer in the brief or ask
+   the owning bot for the relevant decision. See [shared guidance](docs-internal/wiki/bot-mode.md#shared-truth-and-owner-rules).
 
 ---
 
 ## ✅ Session End (mandatory — CANONICAL list)
+
+The owner starts this protocol with «Сохрани сессию».
 
 1. Update `docs-internal/CURRENT-STATE.md` — phase table, bugs, next actions
 2. Write `docs-internal/sessions/sNN.md` — the session's own file: what was done, key decisions, test counts, commit hash. Then add ONE line for it to `docs-internal/SESSION-LOG.md`, which is only an index
