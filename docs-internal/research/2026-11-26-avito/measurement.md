@@ -399,7 +399,7 @@ downloader fetch time or an exact processing duration.
 | M8 | **Still open** the same file ID in two feeds of one profile. |
 | M9 | **Still open** adoption by `AvitoId`, overwritten fields, and the fate of pre-existing paid options. |
 | M10 | **Still open** an eligible listing's stock round trip, reservation behavior, the multiple-quantity switch, manually published listings and restoration after an order. Order-dependent cases require the separate order gate. |
-| M11 | **Proven** a direct 1800 → 1801 → 1800 RUB round trip for one active headphones listing with scheduling off. **Still open** broader category coverage and what an autoload of an older price does after an API edit. |
+| M11 | **Proven** a direct price round trip with scheduling off. **Observed** the newer API price after two settled URL reports in the [single-listing December 20 trial](#m11-scheduled-price-control-20122026). Exact fetch-to-report attribution and broader category behavior remain open. |
 | M12 | **Still open** category photo limits and whether Avito refetches an unchanged photo URL. |
 | M16 | **Proven** that the observed token responses did not advertise a numerical limit. **Still open** the token quota and autoload-write limits. No live API 429 was observed or sought. |
 
@@ -419,7 +419,7 @@ and no price was read after success. No requests to the owner profile were made 
 |---|---|---|
 | AP4 · M3 | Read-only access states, static HTTPS scheduled ingestion, dynamic PHP validator controls, observed `rate: -1` | Production fetch of the exact shipped route and confirmed profile round trip preserving other feeds, schedule, rate, email and billing flag. A supported rollback for null email and the undocumented billing field, effective link limit, and manual-mode restoration remain open. |
 | AP4 · M5 | Scheduled test used two included slots and showed no wallet operations during the sampled window | Immediate upload on run-specific owner approval, comparison with the scheduled path, and verified cost including the effect of `Package` without a package. A checker receipt is format-only. Do not attempt a case that may fall back to paid placement. |
-| AP7 · M4/M11 | Direct price write/read/rollback, plus [settled rows in both v4 views and sample report ordering](#m4-historical-report-readback-20122026) | Match the exact XML generation to the settled report, handle tied or missing timestamps, and read the listing price after a distinct later import of an older price. M4 also retains the mapping batch limit and real large-report shape. M11 retains broader price-write category coverage. |
+| AP7 · M4/M11 | Direct price write/read/rollback, plus [settled rows in both v4 views and sample report ordering](#m4-historical-report-readback-20122026) | See the [December 20 trial](#m11-scheduled-price-control-20122026) for post-settlement price reads. Exact XML-to-report attribution and tied or missing timestamps remain open. M4 also retains the mapping batch limit and real large-report shape. M11 retains broader price-write category coverage. |
 | AP7 · M1/M10 | Empty stock reads support an unknown quantity state | One designated active listing with known finite unreserved stock and the several-units switch enabled on a stock-enabled business profile. A positive read is the first step. Stock round trip and reservation behavior have separate gates. |
 
 #### M4 historical report readback (20.12.2026)
@@ -441,6 +441,57 @@ brackets support the row association within this pass.
 The pass establishes settled rows for the historical report. Its correlation to the exact served XML
 generation and a fresh price read after a distinct later import of older XML pricing remain open. No
 price read, upload or account mutation was part of the pass.
+
+#### M11 scheduled price control (20.12.2026)
+
+This owner-approved trial followed the evidence checklist from
+[#2366](https://github.com/kalbac/woodev-plugin-framework/pull/2366) and
+[#2367](https://github.com/kalbac/woodev-plugin-framework/pull/2367). The owner activated one
+previously mapped test listing. The same saved HTTPS link served one offer at A (1800 RUB). With
+scheduling still off, the direct price write set B (1801 RUB) at **17:18:53 UTC** and an independent
+owner listing read confirmed B. The owner then enabled the saved schedule for the intended single window.
+
+| UTC report start | Full A response completed | Scoped read after settlement |
+|---|---|---|
+| 17:53:03 | 17:53:07 | At 18:00:12, the first report row was active and the listing price was B. A distinct second run was already processing. |
+| 18:00:09 | 18:00:10 | At 18:05:01, both reports showed success, the second report row was active, and the sole active listing still showed B. |
+
+The hosting evidence shows two distinct complete successful GET responses of the exact staged A bytes.
+Each completion was close to, and **after**, the start of the corresponding `Url` report. This is a timing
+correlation. The requesting client and the exact bytes ingested by either report remain unverified. An
+earlier external GET at 17:52:12 UTC was separate and is weaker correlation evidence.
+
+The second run was outside the intended one-window plan. The API still showed scheduling on at
+18:00:12 UTC and off at 18:05 UTC after the owner stopped it. Each exact active row was matched to the
+same listing mapping and bracketed by matching before/after `current` summaries when its report was
+exposed. History identified the two reports independently, and both reached `success`. At 18:05 UTC,
+`last_successful` still referred to the December 15 run while `current` referred to the second December 20
+run. The older pointer gives no settlement or row evidence for either new report.
+
+This sample observed B after the first settled report while the second was processing, and again
+after both settled. It establishes the price read at those checkpoints for this listing and profile.
+Whether a later import can overwrite a newer API price in another run or category remains open.
+
+**Rollback.** At 18:07:07 UTC, the API confirmed scheduling off and the saved feed, schedule
+(including rate), report email and billing flag matched the pre-trial baseline. Both reports were
+settled and there was no third report in bounded history. A single approved direct write restored
+1800 RUB and an independent listing read at 18:07:08 UTC verified it. The owner then archived the
+test listing. The final API pass at 18:39:42 UTC found both historical rows in `old` with mappings
+intact, zero active listings, scheduling off, the same saved profile fields and no later import in
+bounded history. Own-item detail omitted prices. A filtered inventory read at 18:40:45 UTC independently
+matched the archived test listing at 1800 RUB. Hosting independently verified restoration of the
+checksum-identical empty fixture and prior route configuration, with no further GET after 18:00:10
+through 18:06:50 UTC. The saved URL and schedule remained configured and disabled.
+
+**Cost and acceptance.** The owner approved the run under the account's 100 RUB daily view cap.
+Actual spend, separate charges and delayed accounting were unmeasured. The trial leaves AP4 open
+for the shipped route and downloader behavior. For AP7, use distinct report identity, a matching
+settled row, version exposure and the required chronology together before allowing automatic
+reconciliation. Require a report start after the tracked version's first complete response under
+the [Framework contract](../../wiki/marketplace-admin.md#first-complete-xml-get-per-offer-version-2346).
+When attribution, order or identity is unresolved, keep the reconciliation gate closed and retain the
+independent listing price as sampled evidence. M0b remains incomplete. The independent M0p partner
+measurement still lacks access.
 
 #### First live checks once explicitly authorized
 
