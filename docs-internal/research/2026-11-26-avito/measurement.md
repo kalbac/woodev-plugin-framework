@@ -484,7 +484,8 @@ checksum-identical empty fixture and prior route configuration, with no further 
 through 18:06:50 UTC. The saved URL and schedule remained configured and disabled.
 
 **Cost and acceptance.** The owner approved the run under the account's 100 RUB daily view cap.
-Actual spend, separate charges and delayed accounting were unmeasured. The trial leaves AP4 open
+The live trial did not measure spend. See the [billing-screen follow-up](#billing-screen-follow-up-21122026)
+for the later snapshot. The trial leaves AP4 open
 for the shipped route and downloader behavior. For AP7, use distinct report identity, a matching
 settled row, version exposure and the required chronology together before allowing automatic
 reconciliation. Require a report start after the tracked version's first complete response under
@@ -492,6 +493,18 @@ the [Framework contract](../../wiki/marketplace-admin.md#first-complete-xml-get-
 When attribution, order or identity is unresolved, keep the reconciliation gate closed and retain the
 independent listing price as sampled evidence. M0b remains incomplete. The independent M0p partner
 measurement still lacks access.
+
+#### Billing-screen follow-up (21.12.2026)
+
+At about **01:35 Moscow time on December 21** (**22:35 UTC on December 20**), the owner supplied two
+Avito Pro screenshots. **Operations → All** showed December 15 as the latest visible date, with prior
+included placements. **Target actions → Views**, sorted newest first, showed a single visible
+December row dated December 15, with two views totaling **3 RUB**. The December dashboard showed
+zero additional views expected at capture.
+
+Neither screen showed a new operation or view charge for the December 20 trial by that capture.
+The 3 RUB was displayed on the December 15 row. Final invoiced cost, separate charges and any later
+adjustments remain unverified.
 
 #### First live checks once explicitly authorized
 
