@@ -43,7 +43,8 @@ first, and pass `--json` on every agent-driven call.
 ## Worker context and tool availability
 
 A fresh worker starts in its assigned checkout. Verify its path and revision, then follow
-Session Start in [AGENTS.md](../../AGENTS.md).
+Session Start in [AGENTS.md](../../AGENTS.md). Fetch and compare refs while keeping the assigned
+revision, including when the base branch advances.
 Give the worker the full card and owner decisions using the
 [briefing rules](../AGENT-RULES.md#carry-the-full-scope-into-briefs). The parent bot’s memory and
 another agent’s project history are separate contexts. Include an approved private pointer in the
@@ -246,7 +247,8 @@ Two checked-in files make a new worktree runnable the moment it exists, with **n
 
 - **`orca.yaml`** → `worktree.sharedDirectories: [node_modules]` — symlinked, so the 658 MB tree is
   never copied. Entries must exist in the primary checkout **and** be gitignored, or Orca skips them
-  silently.
+  silently. Keep installs such as `npm ci` away from the symlink and its target. If the shared
+  dependencies do not match the assigned lockfile, use an isolated dependency tree for the task.
 - **`.worktreeinclude`** → `vendor`, `.mcp.json`, `.wp-env.override.json`,
   `.claude/settings.local.json`, `plugins-reference` — **copied**, so each worktree owns them.
   `plugins-reference` is the donor plugin copies a few tests still read (`DadataProviderTest`, `PickupPointTest`,

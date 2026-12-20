@@ -9,9 +9,12 @@
 ## ⚡ Session Start (mandatory — this is the CANONICAL list; CLAUDE.md and AGENT-RULES.md point here)
 
 0. **Sync first — the project runs from TWO machines** (desktop + laptop, one at a time).
-   Fetch and compare with `origin` before updating the assigned checkout. An Orca worker syncs its own
-   worktree and leaves the primary checkout alone. If the update moved `package-lock.json` or
-   `composer.lock` → `npm ci` / `composer install`.
+   In a direct session, fetch and compare with `origin`, then update the checkout when safe.
+   If a lockfile changes, refresh its local dependencies with `npm ci` or `composer install`.
+   An Orca worker fetches and compares refs while keeping its assigned checkout and commit.
+   Use the [worktree dependency setup](docs-internal/wiki/orchestrating-agents-with-orca.md#a-fresh-worktree-is-gate-capable-immediately).
+   A symlinked `node_modules` belongs to the primary checkout. If the task needs a different install,
+   use an isolated dependency tree.
 1. **Read `docs-internal/next-session-prompt.md`** — the per-session handoff: what the last session
    left for you, its **carry-over commitments**, and known traps (~1 min). Format and gate:
    `DOCS-SCHEMA.md` → Handoff Format
@@ -19,8 +22,12 @@
 3. **Read `docs-internal/GOTCHAS.md`** — the topic map (~30 s). Open the `gotcha-index/{topic}.md` files your task touches — `[tooling/*]`, `[testing/*]` and `[rig/*]` almost always — then `gotchas/{slug}.md` for the ones that apply.
 4. **Read [AGENT-RULES](docs-internal/AGENT-RULES.md#workflow-rules)** for workflow and the rules that
    apply to the task. Use the [docs index](docs-internal/DOCS-INDEX.md) for architecture, ADRs and
-   skills. For a task that needs private context, follow the approved pointer in the brief or ask
-   the owning bot for the relevant decision. See [shared guidance](docs-internal/wiki/bot-mode.md#shared-truth-and-owner-rules).
+   skills. Open the relevant reference when the task touches it:
+   - Merchant admin changes → [Admin browser acceptance](docs-internal/wiki/marketplace-admin.md#admin-browser-acceptance).
+   - Plugin licensing, updates or automatic store calls → [License gate and request budget](.ai/skills/woodev-plugin-core/services.md#license-gate-and-request-budget).
+   - Private owner context → [Shared truth and owner rules](docs-internal/wiki/bot-mode.md#shared-truth-and-owner-rules)
+     and [Worker context and tool availability](docs-internal/wiki/orchestrating-agents-with-orca.md#worker-context-and-tool-availability).
+     Follow the approved pointer in the brief or ask the owning bot for the relevant decision.
 
 ---
 

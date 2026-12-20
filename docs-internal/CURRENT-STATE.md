@@ -48,8 +48,8 @@ selector matches nothing. One line each under the `[rig/*]` and `[build/*]` topi
 ✅ **Base minimum is complete; SP-11 (#1078) is closed.** Queue: `next-session-prompt.md`. Priorities: board.
 The «new» orders scope and badge mean unexported ∩ `EXPORTABLE_STATUSES` (#1024).
 
-**Agent dispatch.** See `CLAUDE.md` → Orca, [quota checks](wiki/sizing-agent-waves.md) and
-[launch recipes](wiki/orchestrating-agents-with-orca.md).
+**Agent dispatch.** Follow the shared machine agent rules (`~/.agents/AGENTS.md` on the Mac),
+[quota checks](wiki/sizing-agent-waves.md) and [launch recipes](wiki/orchestrating-agents-with-orca.md).
 
 ✅ **CI first-try reliability is ENFORCED** (#871): `.githooks/pre-push` rebuilds the bundles and
 runs the catalogue gates by exit code in ~22 s — a worker may not build bundles while

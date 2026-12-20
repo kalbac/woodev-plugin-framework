@@ -72,8 +72,7 @@ measured effect is fewer mistakes and fewer tokens. Three hard requirements:
 
 1. **Verify at session start** that Serena is actually connected (`find_symbol` /
    `get_symbols_overview` present in the tool list, including deferred tools). If it is NOT
-   connected, **report it to the operator before doing any PHP work** — a missing Serena is an
-   tooling fact to report. If the agent has no Serena integration, follow the shell/git fallback in
+   connected, **report the missing tool to the operator before doing any PHP work**. If the agent has no Serena integration, follow the shell/git fallback in
    [AGENTS.md](../AGENTS.md) unless the task specifically requires Serena. For a task requiring a
    tool, report the blocker when the tool is unavailable.
 2. **Propagate into subagent briefs:** every brief for a task that touches PHP source MUST repeat
