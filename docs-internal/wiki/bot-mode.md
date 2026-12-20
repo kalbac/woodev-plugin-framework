@@ -23,7 +23,7 @@ The direct-mode checklists stay where they were: `AGENTS.md` → Session Start /
 
 ## «Сохрани сессию» sent to a bot
 
-The bot forwards it to the agent or agents working in that repo; if none is alive there, it starts a worker in the
+The protocol starts on the owner’s explicit «Сохрани сессию». The bot forwards it to the agent or agents working in that repo; if none is alive there, it starts a worker in the
 repo. They run **the same direct-mode protocol** (`AGENTS.md` → Session End plus the global rules in
 `~/.agents/AGENTS.md`). A bot never runs its own variant: there is one protocol.
 
@@ -52,8 +52,13 @@ work, so the bot opens items for it:
 
 - **`docs-internal/CURRENT-STATE.md` is the shared truth of both modes.** Bots update it on events: a release, a phase
   change, new debt.
-- **A new owner rule goes to both memories:** the bot's `~/.orca/bots/<bot>/MEMORY.md` and the coordinator's
-  `~/.claude/projects/-Users-maksimmartirosov-Projects-woodev-plugin-framework/memory/` (one file plus one index line).
+- **Shared project rules start at [AGENTS.md](../../AGENTS.md)** in the assigned checkout. Record
+  durable, publishable decisions in their canonical project section so direct agents and workers
+  can find them.
+- **Private owner context stays with the owning bot.** For a task that needs it, the coordinator
+  provides an approved private reference in the brief. Direct agents can request the relevant
+  decision from the owner or owning bot. Keep provenance with the approved private record and disclose
+  only the detail needed for the task.
 - A bot's home is `~/.orca/bots/<bot>/`: `SOUL.md` says who it is (changed only when the owner asks), `MEMORY.md` holds
   one line per fact. Orca writes the other files there. None of it is in git. Work state lives on items and boards,
   never in a memory file.
@@ -69,7 +74,7 @@ work, so the bot opens items for it:
 | Homelab | Homelab | servers |
 | none | — | `woodev-base-theme` is frozen and has no bot |
 
-Three plugin repos live **only on Homelab**, at `/home/maksim/Projects/wordpress/plugins/<repo>`:
+Three plugin repos are maintained through the Plugins bot’s Homelab workspace:
 `woocommerce-range-shipping`, `woocommerce-order-tracking-number` and `woodev-vkredit` (`range-shipping`,
 `order-tracking-number`, `vkredit`). The other plugins are on the Mac.
 
@@ -77,8 +82,7 @@ Both modes follow the fleet and dispatch rules in `~/.agents/AGENTS.md`. See [ag
 
 ## Going back
 
-The git tag `docs-before-bots` marks the repo before bot mode; the files outside the repo were backed up to
-`~/Documents/woodev-backup-before-bots-20261125/` on the Mac.
+The git tag `docs-before-bots` marks the repo before bot mode. The owner holds the backup of local files.
 
 ## Related
 

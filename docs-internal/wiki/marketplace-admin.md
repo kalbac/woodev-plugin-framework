@@ -8,6 +8,18 @@
 > change **because Ozon Seller v2 is unreleased**, that no longer holds: table, column and option names and stored enum
 > values are installed-site data contracts ([ADR-005](../adr/005-platform-v2-clean-break-policy.md)).
 
+## Admin browser acceptance
+
+For merchant admin changes, inspect every affected screen in the browser with representative rows at
+1280 and 1024 px. Reuse the shipping orders table patterns for row busy states, status badges, grouped
+actions and pagination. Check a single-page result as well as a multi-page result: keep the item count
+and show the pager when it has a second page.
+
+Keep action groups on one row. When labels do not fit, use accessible icon buttons with the component’s
+tooltip. Check glyphs and label/value alignment, place long help in a disclosure, and link to docs with
+readable link text. Check the visible result of an action as well as the initial render. The product
+panel and records-screen examples below describe the shipped component behavior.
+
 ## Scope and reference baseline
 
 Every stand-alone marketplace page is React and PHP-driven ([Rule 9](../AGENT-RULES.md)):

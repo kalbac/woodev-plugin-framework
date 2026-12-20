@@ -25,6 +25,18 @@ Any request not phrased in assertive/imperative form is open for discussion.
 - Ask "why this approach?" when the motivation is unclear
 - Only proceed after alignment is reached
 
+### Carry the full scope into briefs
+
+Read the card, its owner comments and any cited spec before preparing a brief. Carry every approved
+acceptance case and constraint into the implementation brief, including named fields and boundaries.
+Give the critic those same acceptance criteria. Identify provisional implementation choices as such
+and resolve conflicts with the owner decision or spec before dispatch.
+
+Prove functional acceptance with applicable tests and, for browser or provider seams, rig or approved
+test-contour evidence. Name the branch and the checks that ran. For a port with an agreed pre-release
+visual pass, merge intermediate UI changes on the normal review and CI gate, and collect visual polish
+for that pass. See [admin browser acceptance](wiki/marketplace-admin.md#admin-browser-acceptance).
+
 ### Plan Before Coding
 Before writing any new code block:
 1. **What** — what component/feature is being built
@@ -32,7 +44,7 @@ Before writing any new code block:
 3. **Why** — reasoning behind the approach
 
 ### Use Serena MCP for PHP Source Navigation (REQUIRED)
-**Never use raw `Read` on `.php` files.** Serena MCP provides semantic code navigation:
+For agents with Serena, use it for PHP source navigation. Serena provides these operations:
 
 | Need | Use (Serena) | NOT |
 |------|-------------|-----|
@@ -60,9 +72,9 @@ measured effect is fewer mistakes and fewer tokens. Three hard requirements:
 
 1. **Verify at session start** that Serena is actually connected (`find_symbol` /
    `get_symbols_overview` present in the tool list, including deferred tools). If it is NOT
-   connected, **report it to the operator before doing any PHP work** — a missing Serena is an
-   environment defect to fix, not a license to fall back to `Read`/grep. (s45–s59 drifted exactly
-   this way: Serena silently disappeared from sessions and agents fell back without telling anyone.)
+   connected, **report the missing tool to the operator before doing any PHP work**. If the agent has no Serena integration, follow the shell/git fallback in
+   [AGENTS.md](../AGENTS.md) unless the task specifically requires Serena. For a task requiring a
+   tool, report the blocker when the tool is unavailable.
 2. **Propagate into subagent briefs:** every brief for a task that touches PHP source MUST repeat
    this rule. A brief without it is a defective brief — the orchestrator is responsible.
    **Substitute the worker's OWN worktree path when you do.** Copying `D:/Projects/woodev_framework`
@@ -85,7 +97,7 @@ When a task has **3+ independent workstreams each taking > 2 minutes**, use suba
 execution. Do NOT parallelize simple single-file edits or inherently sequential tasks.
 
 **Use a worker and a critic of a different model lineage. Nobody reviews their own work.**
-Select an eligible provider and model from the [current fleet roster](../CLAUDE.md#orca--the-runtime-this-session-lives-in).
+Select an eligible provider and model under the machine’s shared agent rules.
 Before dispatch, check the selected provider's [quota windows and resets](wiki/sizing-agent-waves.md).
 Run it through Orca orchestration, not in-process subagents — the worker keeps its own
 context in its own terminal and the orchestrator reads only the `worker_done` report. Full recipe,
@@ -97,7 +109,7 @@ starting a wave; any two that overlap get separate worktrees or a `--deps` chain
 know what another worker is editing — dispatching two into one tree and hoping is how s82 lost
 finished work (gotcha `two-agents-one-file-is-the-orchestrator-s-bug`).
 
-Jest caveat: run `npm run test:js`, never `npx jest` (gotchas `jest-scans-agent-worktrees-inside-the-repo`, `npx-jest-bypasses-wp-scripts-jsdom`). Orca worktrees under `.orca/worktrees/` live inside the repo and are a full checkout, `tests/js/` included; `jest-unit.config.js` scopes `roots` to `<rootDir>/tests/js` so a bare run no longer counts them, but `npx jest` still loses the wp-scripts jsdom environment either way. A fresh Orca worktree needs **no install step**: `orca.yaml` shares `node_modules` and `.worktreeinclude` copies `vendor` (`CLAUDE.md` → Orca, fact 1).
+Jest caveat: run `npm run test:js`, never `npx jest` (gotchas `jest-scans-agent-worktrees-inside-the-repo`, `npx-jest-bypasses-wp-scripts-jsdom`). Orca worktrees under `.orca/worktrees/` live inside the repo and are a full checkout, `tests/js/` included; `jest-unit.config.js` scopes `roots` to `<rootDir>/tests/js` so a bare run no longer counts them, but `npx jest` still loses the wp-scripts jsdom environment either way. A fresh Orca worktree needs **no install step**: `orca.yaml` shares `node_modules` and `.worktreeinclude` copies `vendor` (see [worktree dependency setup](wiki/orchestrating-agents-with-orca.md#a-fresh-worktree-is-gate-capable-immediately)).
 
 ### Rate findings by the real shop
 
@@ -444,6 +456,14 @@ that file is what forced the split, and it is working as intended.
 #### Rule 10c — Merchant-facing vocabulary
 
 **No jargon in anything a merchant reads** — labels, tooltips, `description`s, admin notices (operator rule, 31.08.2026). Two words specifically, because both were in shipped copy: **«чекаут» → «форма оформления заказа»** (and «на классическом/блочном чекауте» → «в классической/блочной форме оформления заказа»), and **«фреймворк» must not appear at all** — *«Люди вообще не знают что такое фреймворк»*; name the actor «плагин», or drop it. This is about the READER, so it does not touch code comments, docblocks, log lines or exception texts, where the words are precise and the audience is us. Swept clean once in s109 (15 strings across 5 files); a new one is a review defect, not a nit.
+
+#### Rule 10d — Settings and diagnostics
+
+Give merchants the controls they decide and practical setup instructions. Keep technical defaults
+in the adapter or framework and expose an extension point where needed. Report actionable setup
+problems through the existing notice path. Put optional diagnostic hints, such as the reason a
+shipping method was hidden, behind the existing logging switch. Keep recording the relevant log
+entry when the hint is hidden.
 
 ---
 

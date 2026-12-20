@@ -726,6 +726,10 @@ Moved here from `CURRENT-STATE.md` in s139: they are reference, true regardless 
   one of the order's shipping lines (the checkout handlers run for EVERY order, once per active
   plugin), saves the order's meta, and verifies the marker the way the page reads it; a broken writer
   is logged and never breaks the order.
+- **Admin wizard validation (#990, s145).** Buyer checkout guards against missing delivery information.
+  The wizard may share field labels and visibility with checkout, while requiring only data needed to
+  create the order or perform the requested operation. A checkout-only postcode rule does not make
+  postcode mandatory when a merchant creates an order.
 - **The admin order wizard's server side is `Order_Editor` + three routes (#968, #710 I3).**
   `POST woodev/v1/shipping/orders` (create), `PUT …/orders/{id}` (update) and `GET …/orders/{id}/edit`
   (the prefill) are a thin transport (`Order_Editor_Controller`, gated `edit_shop_orders`) over one

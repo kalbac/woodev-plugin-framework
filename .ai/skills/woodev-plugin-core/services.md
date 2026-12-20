@@ -26,19 +26,29 @@ Store: woodev.ru (EDD Software Licensing).
   by design (`single-plugin-site-cannot-render-its-own-deactivation-banner`).
 - The license page is the framework's React page; the weekly check runs from `Cron_Handler`
   (`woodev_weekly_scheduled_events`, rescheduled on activation). A plugin writes no license UI.
-- **A paid plugin is GATED on the server-signed claim (#1270, framework `8b56ae0a`).**
-  `Woodev_Plugins_License::is_license_in_force()` answers from the verified, site-bound, unexpired claim
-  alone — no claim, a tampered one, or a status other than `valid` is `false`; a plugin with no store product
-  is never gated, and no option or flag switches it off. A shipping plugin gets the behaviour for free
-  (checkout rates, export, cancel, documents, the carrier's own order actions — see
-  [../woodev-shipping-plugin/references/traps.md](../woodev-shipping-plugin/references/traps.md)); nothing
-  else is gated automatically, so a plugin of another type decides what to gate and reads the predicate. Consequences for an author: your
-  integration fixtures need a TEST-SIGNED in-force claim (the framework's integration fixtures carry one),
-  the weekly check is not the only refresh (a key without a claim triggers one throttled cron check; automatic
-  calls to woodev.ru back off 15 m → 1 h → 6 h → 24 h in an atomic budget — never add your own polling),
-  and a v1 plugin that still ships on a shop (CDEK 2.1.x) floods the server, which is why the budget exists.
 - A subclass must build the license object: if you override `init_license_handler()`, assign
   `$this->license`; the base enforces it (`enforce_license_handler_contract()`).
+
+### License gate and request budget
+
+- For a licensed product, an out-of-force license hides its checkout offer and prevents new remote
+  operations. Keep existing-order callbacks and status updates, read paths, and settings available.
+  Use `Woodev_Plugins_License::is_license_in_force()` for the decision. It requires a verified,
+  site-bound, unexpired claim with status `valid`. Shipping supplies the default
+  gate, including the strict `read_only` declaration for a carrier's own pure-read action. Marketplace
+  jobs use the [module gate](../../../docs-internal/wiki/marketplace-admin.md).
+  For another entry point, identify and test the gate explicitly.
+- Products without a store product have no gate. Keyless store products still use the server claim and
+  updater described above. Document any product-specific exception with its exact scope in the plugin
+  design. A local option cannot waive the gate. See the [shipping examples](../woodev-shipping-plugin/references/traps.md#licence-gate-1270).
+- Reuse the shared updater and license checks. The automatic claim retry ladder is 15 min, 1 h, 6 h,
+  then 24 h. A key without a claim can schedule a throttled check outside the weekly check. For any
+  proposed automatic store call, give the worst-case requests per day per site and
+  plugin for a missing key, invalid key and an unavailable server. Bound retries with a hard cap and
+  persist the budget atomically so concurrent requests and a cleared object cache cannot multiply it.
+  Keep explicit merchant actions, such as saving a key or checking it manually, available.
+- Use test fixtures with a valid test claim to exercise the in-force paths, and cover the expired or
+  absent claim paths where the plugin provides its own gate.
 
 ## Error reporting
 

@@ -61,21 +61,9 @@ coordination. **Substantial work goes through Orca orchestration, and nobody acc
 work.** The same fleet serves [bot mode](docs-internal/wiki/bot-mode.md), which runs beside direct
 sessions.
 
-**Fleet for 1–2 months from 15.12.2026**
-
-| Role | Provider and model |
-|---|---|
-| Default agent and implementation | **Codex Pro ($100/month), `gpt-6.2-sol`** at medium effort for routine work and high for hard work or coordination. `gpt-6-luna` at low effort is an option for lightweight work. Any Astra model requires explicit operator approval. |
-| Alternate implementation | **Gemini 4 via Antigravity** (`antigravity`). Hydrogen medium for lightweight work, Neon medium for routine work, and Neon high or Carbon high for hard work. |
-| Independent review | **Gemini 4 via Antigravity** is the standard critic for Codex. **Codex** can review Gemini. Claude-written work requires review by Codex or Gemini 4. Every critic must be from a different model lineage than the author. Nobody reviews their own work. |
-| Claude ($20/month) | Active for orchestration and occasional independent review of work from another lineage. See `~/.agents/AGENTS.md` for implementation exceptions across providers and dispatch rules. |
-| Optional local capacity | **qwen3.8** 27b / 180b via `kilo`/`omp`, worker only. Run one local model at a time on the Mac. |
-
-The canonical Mac fleet policy is in `~/.agents/AGENTS.md`. Verify IDs with `orca agent models --agent codex` and `agy models`. Pass the base model ID and effort
-separately in Orca. The active Mac Codex Pro account has a weekly quota only.
-[Check applicable quotas and resets before dispatch](docs-internal/wiki/sizing-agent-waves.md).
-
-Qwen Code expired on 13.12.2026. Pay-per-token gateways are excluded for routine cards.
+The shared machine agent rules (`~/.agents/AGENTS.md` on the Mac) define the current fleet,
+dispatch hold, and eligible review roles. Verify model IDs with the installed provider tools and
+[check quotas and resets before dispatch](docs-internal/wiki/sizing-agent-waves.md).
 
 **History.** On 05.12.2026 Claude was primary and Codex ceased to be critic-only. Earlier defaults
 were Luna and GPT-6.1 Sol for hard work (01.10.2026), Sol for images (18.10.2026) and one Fable 5.2

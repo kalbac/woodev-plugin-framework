@@ -4,9 +4,8 @@
 > A failed start can leave residual resources: inspect the receipt before retrying. Timeouts and quiet
 > terminals are not proof of failure. Settle the dispatch before release or reuse, and follow the
 > receipt’s recovery path for uncertain cleanup; historical sections below do not override it.
-> Use the [current roster](../../CLAUDE.md#orca--the-runtime-this-session-lives-in) and
-> [provider quota checks](sizing-agent-waves.md) before dispatch. The canonical Mac fleet and
-> dispatch rules are in `~/.agents/AGENTS.md`.
+> Apply the current fleet and dispatch rules in the machine’s shared agent instructions and
+> check [provider quota windows](sizing-agent-waves.md) before dispatch.
 > Dated recipes and the merchant-site launch example preserve earlier runs. Every live review
 > requires a critic from a different lineage, even when both models use the same provider.
 > **This article covers direct sessions and the workers of both modes.** Bot mode itself — who owns what, how a save is
@@ -40,6 +39,27 @@ orca skills get orchestration   # runs, tasks, dispatch, worker_done, ask/reply,
 Flags change between Orca releases. A cached copy in this repo would drift and be wrong in
 exactly the way that is hardest to notice. Confirm the app is up with `orca status --json`
 first, and pass `--json` on every agent-driven call.
+
+## Worker context and tool availability
+
+A fresh worker starts in its assigned checkout. Verify its path and revision, then follow
+Session Start in [AGENTS.md](../../AGENTS.md). Fetch and compare refs while keeping the assigned
+revision, including when the base branch advances.
+Give the worker the full card and owner decisions using the
+[briefing rules](../AGENT-RULES.md#carry-the-full-scope-into-briefs). The parent bot’s memory and
+another agent’s project history are separate contexts. Include an approved private pointer in the
+brief only when its information is needed for the task.
+
+Check the worker’s actual tool list before relying on an MCP tool. Tool availability can differ
+between native terminals and structured workers. For external references, use official documentation
+or vendored sources when a documentation connector is unavailable. Follow the
+[PHP tooling rule](../AGENT-RULES.md#use-serena-mcp-for-php-source-navigation-required) and any stricter
+task requirement. Project guidance and the task brief are sufficient to start without optional memory
+search.
+
+Check the launch receipt and session activity through the installed Orca guide. Confirm the
+coordinator’s handle before closing worker terminals. Treat a truncated message or an unconfirmed
+choice as pending when the action depends on owner approval.
 
 ## The adopted worker loop — worker, then a critic of another lineage
 
@@ -227,7 +247,8 @@ Two checked-in files make a new worktree runnable the moment it exists, with **n
 
 - **`orca.yaml`** → `worktree.sharedDirectories: [node_modules]` — symlinked, so the 658 MB tree is
   never copied. Entries must exist in the primary checkout **and** be gitignored, or Orca skips them
-  silently.
+  silently. Keep installs such as `npm ci` away from the symlink and its target. If the shared
+  dependencies do not match the assigned lockfile, use an isolated dependency tree for the task.
 - **`.worktreeinclude`** → `vendor`, `.mcp.json`, `.wp-env.override.json`,
   `.claude/settings.local.json`, `plugins-reference` — **copied**, so each worktree owns them.
   `plugins-reference` is the donor plugin copies a few tests still read (`DadataProviderTest`, `PickupPointTest`,
