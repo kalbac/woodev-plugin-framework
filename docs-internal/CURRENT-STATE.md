@@ -19,7 +19,8 @@ AP7 (#2356) verified-report price reconciliation. Schema 14/5 (common/optional f
 Listings Seller opt-in awaits M4/M11 correlation.
 
 **Latest release: [2.1.64](../CHANGELOG.md#2164--2026-12-17)** (#2364, item 224).
-AF3 file address layout (#2361, #2360). Next 2.1.65.
+AF3 file address layout (#2361, #2360).
+**2.1.65 pending** (empty settings tabs, #2372, item 232). Next 2.1.66.
 
 **Direct and bot mode** share this file. See [ownership and handoff](wiki/bot-mode.md).
 The [release changelog](../CHANGELOG.md) covers shipped changes. Follow the current project boards
