@@ -1,6 +1,28 @@
 # Changelog
 
 All notable changes to Woodev Plugin Framework are documented here.
+## [2.1.65] — 2026-12-21
+### Bug Fixes
+- **settings**: Handle tabs without sections
+
+- **settings**: Framework 2.1.65 handles empty settings tabs
+
+
+### Documentation
+- **release**: Record published framework 2.1.64
+
+- **avito**: Qualify report and price acceptance evidence (#2366)
+
+- **avito**: Record settled historical report rows (#2367)
+
+- **avito**: Record scheduled M11 price trial (#2368)
+
+- Surface durable Framework guidance for all agents (#2369)
+
+- **avito**: Record post-trial billing screens (#2370)
+
+
+
 ## [2.1.64] — 2026-12-17
 ### Bug Fixes
 - **marketplace**: Keep the AF3 feed address readable
