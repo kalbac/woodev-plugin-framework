@@ -513,6 +513,10 @@ export default function App( { bootstrap = null } ) {
 	// `heading` ({ title, subtitle }) comes only from a stacked tab: the title opens the card, as its first child.
 	const renderSection = ( tab, sectionId, heading ) => {
 		const section = tab.sections.find( ( s ) => s.id === sectionId ) || tab.sections[ 0 ];
+		if ( ! section ) {
+			return null;
+		}
+
 		const values = edits[ tab.id ] || {};
 		// #515: Save must reflect edits of the OPEN SECTION only — a sibling
 		// section's staged edits must not enable (or count towards) this button.
