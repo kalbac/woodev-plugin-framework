@@ -155,7 +155,7 @@ final class Site_Products_Module {
 		$table   = static function ( string $name ) use ( $schema, $db ): string {
 			return $schema->table_name( $name, $db->prefix );
 		};
-		$links   = new Wpdb_Link_Store( $db, $table( 'links' ), $table( 'link_ids' ), null, null, $adapter instanceof Local_Feed_Publication );
+		$links   = self::action_links( $adapter, $db, $table );
 		$ledger  = new Wpdb_Task_Ledger( $db, $table( 'tasks' ), $table( 'task_items' ) );
 		$names   = new Job_Names( $plugin->get_id() );
 		$runs    = new Bulk_Run_Store( $db, $table( 'bulk_runs' ) );
@@ -286,7 +286,7 @@ final class Site_Products_Module {
 		$table    = static function ( string $name ) use ( $schema, $db ): string {
 			return $schema->table_name( $name, $db->prefix );
 		};
-		$links    = new Wpdb_Link_Store( $db, $table( 'links' ), $table( 'link_ids' ), null, null, $adapter instanceof Local_Feed_Publication );
+		$links    = self::action_links( $adapter, $db, $table );
 		$feed     = $adapter instanceof Feed_Document ? new Feed_Item_Store( $db, $table( 'feed_items' ) ) : null;
 		$reader   = new Site_Products_Reader( $db, $table( 'links' ), $table( 'sync_state' ), null, $feed );
 		$ledger   = new Wpdb_Task_Ledger( $db, $table( 'tasks' ), $table( 'task_items' ) );
@@ -400,10 +400,25 @@ final class Site_Products_Module {
 			$adapter,
 			$accounts,
 			$db,
-			new Wpdb_Link_Store( $db, $table( 'links' ), $table( 'link_ids' ) ),
+			self::action_links( $adapter, $db, $table ),
 			new Wpdb_Task_Ledger( $db, $table( 'tasks' ), $table( 'task_items' ) ),
 			$table
 		);
+	}
+
+	/**
+	 * Gives every product action the same local publication admission and withdrawal rules.
+	 *
+	 * @param Marketplace_Adapter $adapter Adapter.
+	 * @param \wpdb               $db      Database.
+	 * @param callable            $table   Resolves framework table names.
+	 * @return Wpdb_Link_Store
+	 */
+	private static function action_links( Marketplace_Adapter $adapter, \wpdb $db, callable $table ): Wpdb_Link_Store {
+		$local = $adapter instanceof Local_Feed_Publication;
+		$feed  = $local ? new Feed_Item_Store( $db, $table( 'feed_items' ) ) : null;
+
+		return new Wpdb_Link_Store( $db, $table( 'links' ), $table( 'link_ids' ), null, $feed, $local );
 	}
 
 	/**

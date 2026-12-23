@@ -272,7 +272,7 @@ final class Panel_Reader {
 			'catalog_values' => $this->catalog_values( $shown ),
 			'sync_facts'  => $overview,
 			'reasons'     => $this->reasons( $account, $record, $overview ),
-			'can_detach'  => null !== $record && Link_Record::STATE_UNLINKED !== $state,
+			'can_detach'  => null !== $record && $this->links->can_detach( $record ),
 			'can_archive' => Link_Record::STATE_CREATED === $state,
 		];
 	}
@@ -328,9 +328,7 @@ final class Panel_Reader {
 			),
 			'any_linked'  => $this->any_in_state(
 				$records,
-				static function ( Link_Record $record ): bool {
-					return Link_Record::STATE_UNLINKED !== $record->card_state();
-				}
+				[ $this->links, 'can_detach' ]
 			),
 			'any_unsent'  => $this->any_variation_without_card( $records ),
 		];
@@ -832,7 +830,7 @@ final class Panel_Reader {
 				'image'    => $this->image_url( $child ),
 				'is_new'   => Card_State_Badge::is_unsent( $state ),
 				'can_archive' => Link_Record::STATE_CREATED === $state,
-				'can_detach'  => null !== $record && Link_Record::STATE_UNLINKED !== $state,
+				'can_detach'  => null !== $record && $this->links->can_detach( $record ),
 				'site_stock'  => $child->managing_stock() && null !== $child->get_stock_quantity() ? (string) $child->get_stock_quantity() : '',
 				'site_price'  => (string) $child->get_price(),
 				'name'     => function_exists( 'wc_get_formatted_variation' ) && $child instanceof \WC_Product_Variation ? wp_strip_all_tags( (string) wc_get_formatted_variation( $child, true, false ) ) : '',

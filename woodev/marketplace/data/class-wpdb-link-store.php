@@ -126,6 +126,28 @@ final class Wpdb_Link_Store implements Link_Store {
 	}
 
 	/**
+	 * Whether there is a card or feed position for an admin detach to withdraw.
+	 *
+	 * @internal
+	 * @since 2.1.66
+	 *
+	 * @param Link_Record $row Current offer row.
+	 * @return bool
+	 */
+	public function can_detach( Link_Record $row ): bool {
+		$state = $row->card_state();
+		if ( ! $this->local_feed ) {
+			return Link_Record::STATE_UNLINKED !== $state;
+		}
+		if ( Link_Record::STATE_SUBMITTED === $state ) {
+			return false;
+		}
+
+		return $row->is_created() || [] !== $row->remote_ids()
+			|| ( null !== $this->feed && $this->feed->is_managed( (int) $row->link_id() ) );
+	}
+
+	/**
 	 * Deletes a batch of an account's links: the remote ids of its links first, then the links.
 	 *
 	 * @since 2.1.5
@@ -723,15 +745,16 @@ final class Wpdb_Link_Store implements Link_Store {
 	 * @param int    $link_id  Link id.
 	 * @param string $offer_id Article the card will be sent with.
 	 * @param bool   $freeze   Freeze the first admitted article (since 2.1.59).
+	 * @param bool   $keep_task Retain a legacy retry task while admitting its article.
 	 * @return bool True when the row is now queued.
 	 */
-	public function queue( int $link_id, string $offer_id, bool $freeze = false ): bool {
+	public function queue( int $link_id, string $offer_id, bool $freeze = false, bool $keep_task = false ): bool {
 		$account_id = $this->account_of( $link_id );
 
 		return $this->article_lock->run(
 			$account_id,
-			function () use ( $account_id, $link_id, $offer_id, $freeze ): bool {
-				return $this->queue_under_lock( $account_id, $link_id, $offer_id, $freeze );
+			function () use ( $account_id, $link_id, $offer_id, $freeze, $keep_task ): bool {
+				return $this->queue_under_lock( $account_id, $link_id, $offer_id, $freeze, $keep_task );
 			}
 		);
 	}
@@ -741,9 +764,10 @@ final class Wpdb_Link_Store implements Link_Store {
 	 * @param int    $link_id    Link to queue.
 	 * @param string $offer_id   Candidate article.
 	 * @param bool   $freeze     Freeze the first admitted article.
+	 * @param bool   $keep_task Retain a legacy retry task while admitting its article.
 	 * @return bool
 	 */
-	private function queue_under_lock( int $account_id, int $link_id, string $offer_id, bool $freeze ): bool {
+	private function queue_under_lock( int $account_id, int $link_id, string $offer_id, bool $freeze, bool $keep_task = false ): bool {
 		$row = $this->get( $link_id );
 		if ( null === $row || $account_id !== $row->account_id() ) {
 			return false;
@@ -764,7 +788,7 @@ final class Wpdb_Link_Store implements Link_Store {
 			return false;
 		}
 
-		return $this->write_queued( $link_id, $offer_id, $freeze, $tracks_admission );
+		return $this->write_queued( $link_id, $offer_id, $freeze, $tracks_admission, $keep_task );
 	}
 
 	/**
@@ -774,15 +798,17 @@ final class Wpdb_Link_Store implements Link_Store {
 	 * @param string $offer_id Article the card will be sent with.
 	 * @param bool   $freeze           Freeze the first admitted article.
 	 * @param bool   $tracks_admission The table supports the admission flag.
+	 * @param bool   $keep_task Retain a legacy retry task while admitting its article.
 	 * @return bool True when the row is now queued.
 	 */
-	private function write_queued( int $link_id, string $offer_id, bool $freeze, bool $tracks_admission ): bool {
+	private function write_queued( int $link_id, string $offer_id, bool $freeze, bool $tracks_admission, bool $keep_task ): bool {
 		$now          = $this->format_time( $this->now() );
 		$may_change   = $tracks_admission ? 'offer_id_frozen = 0 AND ' : '';
 		$mark_frozen  = $freeze ? 'offer_id_frozen = 1, ' : '';
 		$remember = $this->local_feed ? "feed_previous_state = IF(card_state = 'queued', feed_previous_state, card_state), " : '';
+		$clear_task = $keep_task ? '' : 'last_task_id = NULL, ';
 		$sql = $this->db->prepare(
-			'UPDATE %i SET ' . $remember . 'card_state = %s, offer_id = CASE WHEN ' . $may_change . 'NOT EXISTS (SELECT 1 FROM %i AS known WHERE known.link_id = %i.link_id) AND card_state IN (%s, %s, %s) THEN %s ELSE offer_id END, ' . $mark_frozen . 'last_task_id = NULL, last_error_code = NULL, last_error_text = NULL, updated_at = %s WHERE link_id = %d AND kind = %s AND card_state NOT IN (%s, %s)',
+			'UPDATE %i SET ' . $remember . 'card_state = %s, offer_id = CASE WHEN ' . $may_change . 'NOT EXISTS (SELECT 1 FROM %i AS known WHERE known.link_id = %i.link_id) AND card_state IN (%s, %s, %s) THEN %s ELSE offer_id END, ' . $mark_frozen . $clear_task . 'last_error_code = NULL, last_error_text = NULL, updated_at = %s WHERE link_id = %d AND kind = %s AND card_state NOT IN (%s, %s)',
 			$this->table,
 			Link_Record::STATE_QUEUED,
 			$this->ids_table,
@@ -843,7 +869,10 @@ final class Wpdb_Link_Store implements Link_Store {
 	 * @return void
 	 */
 	public function restore_unscheduled_article( Link_Record $before, ?string $error ): void {
-		$local = $this->local_feed ? [ 'feed_previous_state' => $before->feed_previous_state() ] : [];
+		$local = $this->local_feed ? [
+			'feed_previous_state' => $before->feed_previous_state(),
+			'last_task_id'        => $before->last_task_id(),
+		] : [];
 		$changed = $this->db->update(
 			$this->table,
 			$local + [
@@ -881,7 +910,7 @@ final class Wpdb_Link_Store implements Link_Store {
 		$release = $this->local_feed ? "card_state = COALESCE(feed_previous_state, IF(is_created = 1, 'created', %s)), feed_previous_state = NULL, last_task_id = NULL, " : 'card_state = %s, ';
 		$sql = $this->db->prepare(
 			'UPDATE %i SET ' . $release . 'last_error_code = %s, last_error_text = %s, updated_at = %s WHERE link_id = %d AND kind = %s AND card_state = %s AND offer_id_frozen = 0' . $fence_sql, // phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- The fence contains only placeholders.
-			array_merge( [ $this->table, Link_Record::STATE_FAILED, $code, $text, $this->format_time( $this->now() ), $link_id, Link_Record::KIND_OFFER, Link_Record::STATE_QUEUED ], $fence_args )
+			array_merge( [ $this->table, $this->local_feed ? Link_Record::STATE_UNLINKED : Link_Record::STATE_FAILED, $code, $text, $this->format_time( $this->now() ), $link_id, Link_Record::KIND_OFFER, Link_Record::STATE_QUEUED ], $fence_args )
 		);
 		if ( false === $this->db->query( $sql ) ) { // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.DirectDatabaseQuery -- Own table, prepared above.
 			throw Persistence_Exception::database( 'the first article refusal', (string) $this->db->last_error );
@@ -1615,6 +1644,9 @@ final class Wpdb_Link_Store implements Link_Store {
 	 */
 	public function detach( int $account_id, int $link_id, ?callable $retire = null ): bool {
 		$row = $this->get( $link_id );
+		if ( $this->local_feed && ( null === $row || $account_id !== $row->account_id() || ! $this->can_detach( $row ) ) ) {
+			return false;
+		}
 		$clear_admission = null !== $row && null !== $row->initial_offer_id_frozen() ? 'offer_id_frozen = 0, ' : '';
 		$clear_feed = $this->local_feed ? 'feed_previous_state = NULL, ' : '';
 		$sql = $this->db->prepare(

@@ -17,6 +17,7 @@ use Woodev\Framework\Marketplace\Admin\Shared\Detach_Warning;
 use Woodev\Framework\Marketplace\Admin\Shared\Detach_Warning_Text;
 use Woodev\Framework\Marketplace\Admin\Guard\Admin_Guard;
 use Woodev\Framework\Marketplace\Admin\Pages\Products\Site_Products_Filter;
+use Woodev\Framework\Marketplace\Admin\Pages\Products\Site_Products_Ids;
 use Woodev\Framework\Marketplace\Admin\Pages\Products\Site_Products_Module;
 use Woodev\Framework\Marketplace\Admin\Pages\Products\Site_Products_Reader;
 use Woodev\Framework\Marketplace\Admin\Product\Embedded_Screens;
@@ -112,6 +113,7 @@ class FeedPublicationTest extends TestCase {
 	private \WP_REST_Server $server;
 	private bool $licensed = true;
 	private bool $writes_allowed = true;
+	private ?Marketplace_Plugin $local_plugin = null;
 	private array $fixture_links = [];
 	private array $flow_errors = [];
 
@@ -176,7 +178,7 @@ class FeedPublicationTest extends TestCase {
 				]
 			);
 		}
-		if ( 'test_local_feed_uses_normal_registration_admission_and_recovery' === $this->getName( false ) ) {
+		if ( 0 === strpos( $this->getName( false ), 'test_local_feed_' ) ) {
 			$this->adapter = new Fake_Local_Feed_Adapter();
 		}
 		$this->schema    = new Schema( $this->adapter->id(), true );
@@ -201,6 +203,7 @@ class FeedPublicationTest extends TestCase {
 
 		Flow_Wiring::forget();
 		if ( $this->adapter instanceof Local_Feed_Publication ) {
+			Embedded_Screens::forget();
 			$this->register_local_plugin();
 		} else {
 			( new Flow_Wiring(
@@ -807,20 +810,20 @@ class FeedPublicationTest extends TestCase {
 		$this->assertNotFalse( has_action( 'woodev_feed_test_feed_export_sweep' ) );
 
 		wp_set_current_user( self::factory()->user->create( [ 'role' => 'subscriber' ] ) );
-		$this->assertFalse( $this->local_feed_export( $account, $product )['success'] );
+		$this->assertFalse( $this->local_feed_ajax( $account, $product )['success'] );
 		wp_set_current_user( $admin );
 		$this->licensed = false;
-		$this->assertFalse( $this->local_feed_export( $account, $product )['success'] );
+		$this->assertFalse( $this->local_feed_ajax( $account, $product )['success'] );
 		$this->licensed = true;
 		$this->writes_allowed = false;
-		$this->assertFalse( $this->local_feed_export( $account, $product )['success'] );
+		$this->assertFalse( $this->local_feed_ajax( $account, $product )['success'] );
 		$this->writes_allowed = true;
 		$this->accounts->set_enabled( $account->id(), false );
-		$this->assertFalse( $this->local_feed_export( $account, $product )['success'] );
+		$this->assertFalse( $this->local_feed_ajax( $account, $product )['success'] );
 		$this->assertNull( $links->find( $account->id(), $product->get_id() ) );
 		$this->accounts->set_enabled( $account->id(), true );
 
-		$this->assertTrue( $this->local_feed_export( $account, $product )['success'] );
+		$this->assertTrue( $this->local_feed_ajax( $account, $product )['success'] );
 		$link_id = $links->find( $account->id(), $product->get_id() )->link_id();
 		$this->licensed = false;
 		do_action( 'woodev_feed_test_export_batch', $account->id(), [ $link_id ], 0 );
@@ -845,8 +848,8 @@ class FeedPublicationTest extends TestCase {
 		$product->set_name( 'Updated local item' );
 		$product->save();
 		$invalid = $this->save_catalogue_product( 'invalid snapshot', [ $term ] );
-		$this->assertTrue( $this->local_feed_export( $account, $product )['success'] );
-		$this->assertTrue( $this->local_feed_export( $account, $invalid )['success'] );
+		$this->assertTrue( $this->local_feed_ajax( $account, $product )['success'] );
+		$this->assertTrue( $this->local_feed_ajax( $account, $invalid )['success'] );
 		$invalid_id = $links->find( $account->id(), $invalid->get_id() )->link_id();
 
 		$interrupt = static function ( string $sql ): string {
@@ -882,7 +885,7 @@ class FeedPublicationTest extends TestCase {
 		$retry = reset( $pending );
 		$this->assertNotFalse( $retry );
 		$retry_args = array_values( \ActionScheduler::store()->fetch_action( $retry )->get_args() );
-		$this->assertSame( [ $account->id(), [ $link_id ], 1 ], $retry_args );
+		$this->assertSame( [ $account->id(), [ $link_id ], 1, $interrupted ], $retry_args );
 		\ActionScheduler_QueueRunner::instance()->process_action( $retry, 'Local feed test' );
 		$this->assertSame( Link_Record::STATE_UNLINKED, $links->get( $link_id )->card_state() );
 		$this->assertSame( $stored, $this->stored_item( $account, $link_id ) );
@@ -906,7 +909,7 @@ class FeedPublicationTest extends TestCase {
 		// An existing card keeps its actual identity and intermediate remote state through local admission.
 		$wpdb->update( $table( 'links' ), [ 'card_state' => Link_Record::STATE_PRICE_SENT ], [ 'link_id' => $link_id ] );
 		$wpdb->insert( $table( 'link_ids' ), [ 'link_id' => $link_id, 'id_name' => 'product_id', 'id_value' => 'confirmed-listing' ] );
-		$this->assertTrue( $this->local_feed_export( $account, $product )['success'] );
+		$this->assertTrue( $this->local_feed_ajax( $account, $product )['success'] );
 		do_action( 'woodev_feed_test_export_batch', $account->id(), [ $link_id ], 0 );
 		$this->assertSame( Link_Record::STATE_PRICE_SENT, $links->get( $link_id )->card_state() );
 		$this->assertSame( 'confirmed-listing', $links->get( $link_id )->remote_id( 'product_id' ) );
@@ -917,6 +920,212 @@ class FeedPublicationTest extends TestCase {
 		$this->refresh( $account );
 		$this->assertSame( 'complete', $this->build( $account ) );
 		$this->assertSame( '<catalogue><item price="17.25">Refreshed local item</item></catalogue>', $this->fetch( $account )[1] );
+	}
+
+	public function test_local_feed_variation_bulk_admission_and_admin_withdrawal(): void {
+		global $wpdb;
+
+		wp_set_current_user( self::factory()->user->create( [ 'role' => 'administrator' ] ) );
+		$account = $this->account( 'local-bulk' );
+		$term = self::factory()->term->create( [ 'taxonomy' => 'product_cat' ] );
+		$this->map_feed_category( $term );
+		$parent = new \WC_Product_Variable();
+		$parent->set_name( 'Variable fixture' );
+		$parent->set_category_ids( [ $term ] );
+		$parent->save();
+
+		$variations = [];
+		foreach ( [ 'Confirmed variation', 'Local variation' ] as $sku ) {
+			$variation = new \WC_Product_Variation();
+			$variation->set_parent_id( $parent->get_id() );
+			$variation->set_sku( $sku );
+			$variation->set_regular_price( '17.25' );
+			$variation->save();
+			$variations[] = $variation->get_id();
+		}
+
+		$links = $this->links();
+		$confirmed = Link_Record::offer( $account->id(), $variations[0], $parent->get_id(), 'Confirmed variation', [ 'card_state' => Link_Record::STATE_PRICE_SENT ] );
+		$this->assertTrue( $links->insert_if_absent( $confirmed ) );
+		$link_id = $links->find( $account->id(), $variations[0] )->link_id();
+		$refuse = static fn( $pre, string $hook ) => 'woodev_feed_test_export_batch' === $hook ? 0 : $pre;
+		add_filter( 'pre_as_enqueue_async_action', $refuse, 10, 2 );
+		try {
+			$this->assertSame( 'error', $this->local_feed_ajax( $account, $parent, 'export', [ $variations[0] ] )['data']['tone'] );
+		} finally {
+			remove_filter( 'pre_as_enqueue_async_action', $refuse, 10 );
+		}
+
+		$this->assertSame( Link_Record::STATE_PRICE_SENT, $links->get( $link_id )->card_state() );
+		$this->assertFalse( $links->get( $link_id )->initial_offer_id_frozen() );
+		$this->assertNull( $links->get( $link_id )->feed_previous_state() );
+		$this->assertSame( [], $this->export_actions() );
+		$this->assertTrue( $this->local_feed_ajax( $account, $parent, 'export', $variations )['success'] );
+		$local_id = $links->find( $account->id(), $variations[1] )->link_id();
+		$this->assertTrue( $links->get( $link_id )->initial_offer_id_frozen() );
+		$this->assertSame( Link_Record::STATE_PRICE_SENT, $links->get( $link_id )->feed_previous_state() );
+		$this->assertTrue( $links->get( $local_id )->initial_offer_id_frozen() );
+		do_action( 'woodev_feed_test_export_batch', $account->id(), [ $link_id, $local_id ], 0 );
+		$this->assertSame( Link_Record::STATE_PRICE_SENT, $links->get( $link_id )->card_state() );
+		$this->assertSame( Link_Record::STATE_UNLINKED, $links->get( $local_id )->card_state() );
+
+		$product = $this->save_catalogue_product( 'Simple staged product', [ $term ] );
+		$never = $this->save_catalogue_product( 'Never staged product', [ $term ] );
+		$site = $this->save_catalogue_product( 'Site table product', [ $term ] );
+		foreach ( [ $product, $site ] as $staged ) {
+			$this->assertTrue( $this->local_feed_ajax( $account, $staged )['success'] );
+			$id = $links->find( $account->id(), $staged->get_id() )->link_id();
+			do_action( 'woodev_feed_test_export_batch', $account->id(), [ $id ], 0 );
+		}
+		$product_link = $links->find( $account->id(), $product->get_id() )->link_id();
+		$site_link = $links->find( $account->id(), $site->get_id() )->link_id();
+		$this->assertSame( 'complete', $this->build( $account ) );
+		$published = $this->fetch( $account )[1];
+
+		$this->assertTrue( $links->insert_if_absent( Link_Record::offer( $account->id(), $never->get_id(), 0, 'never-staged' ) ) );
+		$never_link = $links->find( $account->id(), $never->get_id() )->link_id();
+		$wpdb->update( $this->schema->table_name( 'links', $wpdb->prefix ), [ 'offer_id_frozen' => 1 ], [ 'link_id' => $never_link ] );
+		$this->assertFalse( $this->local_feed_ajax( $account, $never, 'detach' )['success'] );
+		$links->set_state( $product_link, Link_Record::STATE_SUBMITTED );
+		$this->assertFalse( $this->local_feed_ajax( $account, $product, 'detach' )['success'] );
+		$this->assertSame( $published, $this->fetch( $account )[1] );
+
+		$links->set_state( $product_link, Link_Record::STATE_UNLINKED );
+		$this->assertTrue( $this->local_feed_ajax( $account, $product, 'detach' )['success'] );
+		$this->assertSame( 'success', $this->local_feed_ajax( $account, $parent, 'detach', [ $variations[1] ] )['data']['tone'] );
+		$provider = Site_Products_Module::provider( $this->local_plugin, $this->accounts, $wpdb );
+		$result = $provider->apply( [ 'account_id' => (string) $account->id() ], Site_Products_Bulk::DETACH, [ Site_Products_Ids::row_id( $account->id(), $site->get_id() ) ], [] );
+		$this->assertSame( 1, $result['accepted'] );
+
+		foreach ( [ $product_link, $site_link, $local_id ] as $id ) {
+			$this->assertNull( $this->stored_item( $account, $id ) );
+			$this->assertFalse( $links->get( $id )->initial_offer_id_frozen() );
+		}
+		$this->assertSame( $published, $this->fetch( $account )[1] );
+		$this->assertSame( 'complete', $this->build( $account ) );
+		$final = $this->fetch( $account )[1];
+		$this->assertSame( 1, substr_count( $final, '<item ' ) );
+		foreach ( [ 'Simple staged product', 'Site table product', 'Local variation' ] as $withdrawn ) {
+			$this->assertStringContainsString( '<closed><Id>' . $withdrawn . '</Id>', $final );
+		}
+	}
+
+	/** @dataProvider local_recovery_tasks */
+	public function test_local_feed_sweep_keeps_one_delayed_retry_and_exhausts_stale_work( bool $legacy ): void {
+		global $wpdb;
+
+		$account = $this->account( 'local-recovery' );
+		$product = $this->save_catalogue_product( $legacy ? 'Legacy queued offer' : 'Stale local offer', [] );
+		$links = $this->links();
+		$table = fn( string $name ): string => $this->schema->table_name( $name, $wpdb->prefix );
+		$this->assertTrue( $links->insert_if_absent( Link_Record::offer( $account->id(), $product->get_id(), 0, 'legacy-sent' ) ) );
+		$link_id = $links->find( $account->id(), $product->get_id() )->link_id();
+		$ledger = new Wpdb_Task_Ledger( $wpdb, $table( 'tasks' ), $table( 'task_items' ) );
+		$kind = $legacy ? Async_Task::KIND_IMPORT : Async_Task::KIND_FEED_STAGE;
+		$task_id = $ledger->open( new Async_Task( $account->id(), $kind ), [ $link_id => 'legacy-sent' ] );
+		if ( $legacy ) {
+			$ledger->mark_sending( $task_id, 'legacy-hash', [ $link_id ] );
+			$ledger->accept_by_articles( $task_id, 'legacy-hash' );
+		}
+		$first_attempt = $legacy ? 0 : 1;
+		$wpdb->update( $table( 'links' ), [
+			'last_task_id' => $task_id,
+			'card_state' => Link_Record::STATE_SUBMITTED,
+		], [ 'link_id' => $link_id ] );
+		$age = static function () use ( $wpdb, $table, $task_id ): void {
+			$wpdb->update( $table( 'tasks' ), [
+				'submitted_at' => gmdate( 'Y-m-d H:i:s', time() - HOUR_IN_SECONDS ),
+				'last_polled_at' => null,
+			], [ 'task_id' => $task_id ] );
+		};
+		$age();
+		do_action( 'woodev_feed_test_feed_export_sweep' );
+		$pending = $this->export_actions();
+		$this->assertCount( 1, $pending );
+		$retry = reset( $pending );
+		$this->assertSame( [ $account->id(), [ $link_id ], $first_attempt, $task_id ], \ActionScheduler::store()->fetch_action( $retry )->get_args() );
+
+		$this->writes_allowed = false;
+		\ActionScheduler_QueueRunner::instance()->process_action( $retry, 'Local feed write hold' );
+		$this->writes_allowed = true;
+		$delayed = $this->export_actions();
+		$this->assertCount( 1, $delayed );
+		$this->assertGreaterThan( time() + 1800, \ActionScheduler::store()->fetch_action( reset( $delayed ) )->get_schedule()->get_date()->getTimestamp() );
+		$age();
+		do_action( 'woodev_feed_test_feed_export_sweep' );
+		$this->assertSame( $delayed, $this->export_actions() );
+
+		// Interrupt the delayed retry before it can claim a link for a new task.
+		$break_open = static function ( string $sql ) use ( $table ): string {
+			if ( 0 === strpos( $sql, 'INSERT INTO `' . $table( 'tasks' ) . '`' ) ) {
+				throw new \RuntimeException( 'Fixture refuses to open the retry task.' );
+			}
+			return $sql;
+		};
+		add_filter( 'query', $break_open );
+		try {
+			\ActionScheduler_QueueRunner::instance()->process_action( reset( $delayed ), 'Local feed task-open failure' );
+		} finally {
+			remove_filter( 'query', $break_open );
+		}
+		$this->assertSame( $first_attempt + 1, $ledger->get( $task_id )->result()['local_retry']['attempt'] );
+		$this->assertCount( 1, $this->export_actions() );
+		$age();
+		do_action( 'woodev_feed_test_feed_export_sweep' );
+		$this->assertSame( $first_attempt + 1, $ledger->get( $task_id )->result()['local_retry']['attempt'] );
+		foreach ( $this->export_actions() as $id ) {
+			\ActionScheduler::store()->cancel_action( $id );
+		}
+
+		$refuse = static fn( $pre, int $at, string $hook ) => 'woodev_feed_test_export_batch' === $hook ? 0 : $pre;
+		add_filter( 'pre_as_schedule_single_action', $refuse, 10, 3 );
+		try {
+			foreach ( range( $first_attempt + 2, 4 ) as $attempt ) {
+				$age();
+				do_action( 'woodev_feed_test_feed_export_sweep' );
+				$this->assertSame( $attempt, $ledger->get( $task_id )->result()['local_retry']['attempt'] );
+				$this->assertSame( Link_Record::STATE_QUEUED, $links->get( $link_id )->card_state() );
+				$this->assertSame( [], $this->export_actions() );
+			}
+			$age();
+			do_action( 'woodev_feed_test_feed_export_sweep' );
+		} finally {
+			remove_filter( 'pre_as_schedule_single_action', $refuse, 10 );
+		}
+		$this->assertSame( Link_Record::STATE_UNLINKED, $links->get( $link_id )->card_state() );
+		$this->assertSame( 'export_failed', $links->last_error( $link_id )['code'] );
+		$this->assertSame( $legacy, $ledger->get( $task_id )->is_accepted_by_articles() );
+		$this->assertSame( $legacy ? 'legacy-sent' : null, $ledger->sent_offer_id( $link_id ) );
+	}
+
+	public static function local_recovery_tasks(): array {
+		return [
+			'legacy import' => [ true ],
+			'local staging' => [ false ],
+		];
+	}
+
+	public function test_local_feed_refused_legacy_article_recovers_without_a_remote_card_error(): void {
+		global $wpdb;
+
+		wp_set_current_user( self::factory()->user->create( [ 'role' => 'administrator' ] ) );
+		$account = $this->account( 'local-legacy-refusal' );
+		$links = $this->links();
+		$this->assertTrue( $links->insert_if_absent( Link_Record::offer( $account->id(), 1000000000, 0, 'legacy-article', [ 'card_state' => Link_Record::STATE_QUEUED ] ) ) );
+		$link_id = (int) $wpdb->insert_id;
+		do_action( 'woodev_feed_test_export_batch', $account->id(), [ $link_id ], 0 );
+		$this->assertSame( Link_Record::STATE_UNLINKED, $links->get( $link_id )->card_state() );
+		$this->assertSame( 'product_missing', $links->last_error( $link_id )['code'] );
+
+		$term = self::factory()->term->create( [ 'taxonomy' => 'product_cat' ] );
+		$this->map_feed_category( $term );
+		$product = $this->save_catalogue_product( 'Corrected legacy offer', [ $term ] );
+		$wpdb->update( $this->schema->table_name( 'links', $wpdb->prefix ), [ 'wc_product_id' => $product->get_id() ], [ 'link_id' => $link_id ] );
+		$this->assertTrue( $this->local_feed_ajax( $account, $product )['success'] );
+		do_action( 'woodev_feed_test_export_batch', $account->id(), [ $link_id ], 0 );
+		$this->assertSame( Link_Record::STATE_UNLINKED, $links->get( $link_id )->card_state() );
+		$this->assertSame( '', $links->last_error( $link_id )['code'] );
+		$this->assertNotNull( $this->stored_item( $account, $link_id ) );
 	}
 
 	private function register_local_plugin(): void {
@@ -940,6 +1149,7 @@ class FeedPublicationTest extends TestCase {
 		$plugin->method( 'get_account_store' )->willReturn( $this->accounts );
 		$plugin->method( 'account_write_gate' )->willReturn( fn(): bool => $this->writes_allowed );
 
+		$this->local_plugin = $plugin;
 		$screen = $GLOBALS['current_screen'] ?? null;
 		set_current_screen( 'product' );
 		try {
@@ -949,15 +1159,20 @@ class FeedPublicationTest extends TestCase {
 		}
 	}
 
-	private function local_feed_export( Account $account, \WC_Product $product ): array {
+	private function local_feed_ajax( Account $account, \WC_Product $product, string $action = 'export', array $variations = [] ): array {
 		$posted = $_POST;
 		$request = $_REQUEST;
 		$names = new Screen_Names( $this->adapter->id(), 'Local feed test' );
+		$variation_action = [] !== $variations;
+		$hook = $variation_action ? $names->variations_action() : $names->product_action();
+		$nonce = $variation_action ? $names->variations_action() : $names->save_nonce() . '_' . $action;
 		$_POST = $_REQUEST = [
-			'op' => 'export',
+			'op' => $action,
+			'bulk_action' => $action,
+			'variations' => $variations,
 			'product_id' => (string) $product->get_id(),
 			'account_id' => (string) $account->id(),
-			'_wpnonce' => wp_create_nonce( $names->save_nonce() . '_export' ),
+			'_wpnonce' => wp_create_nonce( $nonce ),
 		];
 		$ajax_die = static fn() => static function (): void {
 			throw new \RuntimeException( 'Product AJAX fixture finished' );
@@ -969,7 +1184,7 @@ class FeedPublicationTest extends TestCase {
 		add_filter( 'wp_die_ajax_handler', $ajax_die );
 		ob_start();
 		try {
-			do_action( 'wp_ajax_' . $names->product_action() );
+			do_action( 'wp_ajax_' . $hook );
 			$this->fail( 'The registered product AJAX action did not answer.' );
 		} catch ( \RuntimeException $error ) {
 			$this->assertSame( 'Product AJAX fixture finished', $error->getMessage() );
@@ -1430,7 +1645,7 @@ class FeedPublicationTest extends TestCase {
 	}
 
 	private function legacy_queued_offer( Account $account, string $sku, array $remote_ids = [] ): Link_Record {
-		$product = $this->save_catalogue_product( 'Legacy queued offer', [] );
+		$product = $this->save_catalogue_product( $legacy ? 'Legacy queued offer' : 'Stale local offer', [] );
 		$product->set_sku( $sku );
 		$product->save();
 		$links = $this->links();

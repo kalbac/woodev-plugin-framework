@@ -212,11 +212,33 @@ final class Export_Scheduler {
 	 * @param int[] $link_ids   Link ids.
 	 * @param int   $attempt    Failed attempts so far.
 	 * @param int   $delay      Seconds to wait.
+	 * @param int   $task_id    Recoverable local task, or 0.
 	 * @return void
 	 * @throws \RuntimeException When Action Scheduler refuses the action.
 	 */
-	public function retry_export( int $account_id, array $link_ids, int $attempt, int $delay ): void {
-		$this->single( $this->export_hook(), [ $account_id, array_values( array_map( 'intval', $link_ids ) ), $attempt ], $delay );
+	public function retry_export( int $account_id, array $link_ids, int $attempt, int $delay, int $task_id = 0 ): void {
+		$args = [ $account_id, array_values( array_map( 'intval', $link_ids ) ), $attempt ];
+		if ( $task_id > 0 ) {
+			$args[] = $task_id;
+		}
+
+		$this->single( $this->export_hook(), $args, $delay );
+	}
+
+	/**
+	 * Whether Action Scheduler already owns this exact local retry, including delayed actions.
+	 *
+	 * @internal
+	 * @since 2.1.66
+	 *
+	 * @param int   $account_id Account.
+	 * @param int[] $link_ids   Retry batch.
+	 * @param int   $attempt    Attempt number.
+	 * @param int   $task_id    Recoverable local task.
+	 * @return bool
+	 */
+	public function has_local_retry( int $account_id, array $link_ids, int $attempt, int $task_id ): bool {
+		return as_has_scheduled_action( $this->export_hook(), [ $account_id, $link_ids, $attempt, $task_id ], $this->names->group() );
 	}
 
 	/**

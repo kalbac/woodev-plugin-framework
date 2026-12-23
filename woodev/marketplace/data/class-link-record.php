@@ -171,6 +171,7 @@ final class Link_Record {
 				'rename_error'        => self::nullable_text( $row['rename_error'] ?? null ),
 				'rename_confirmed'    => (int) ( $row['rename_confirmed'] ?? 0 ),
 				'remote_ids'          => self::clean_ids( (array) ( $row['remote_ids'] ?? [] ) ),
+				'last_task_id'        => self::nullable_int( $row['last_task_id'] ?? null ),
 				'feed_previous_state' => self::nullable_text( $row['feed_previous_state'] ?? null ),
 				'card_state'          => (string) ( $row['card_state'] ?? self::STATE_UNLINKED ),
 				'is_created'          => (int) ( $row['is_created'] ?? 0 ),
@@ -198,6 +199,18 @@ final class Link_Record {
 	}
 
 	/**
+	 * Task that owns the link's queued work.
+	 *
+	 * @internal
+	 * @since 2.1.66
+	 *
+	 * @return int|null
+	 */
+	public function last_task_id(): ?int {
+		return $this->fields['last_task_id'] ?? null;
+	}
+
+	/**
 	 * Returns a copy with some columns replaced.
 	 *
 	 * @param array<string,mixed> $columns Column => value.
@@ -216,7 +229,7 @@ final class Link_Record {
 	public function to_columns(): array {
 		$columns = $this->fields;
 		// Admission and rename write their own columns. Inserts must also work before those schema revisions are installed.
-		unset( $columns['link_id'], $columns['remote_ids'], $columns['offer_id_frozen'], $columns['pending_offer_id'], $columns['rename_error'], $columns['rename_confirmed'], $columns['feed_previous_state'] );
+		unset( $columns['link_id'], $columns['remote_ids'], $columns['offer_id_frozen'], $columns['pending_offer_id'], $columns['rename_error'], $columns['rename_confirmed'], $columns['feed_previous_state'], $columns['last_task_id'] );
 
 		foreach ( [ 'price_rule_override', 'attribute_overrides' ] as $json ) {
 			$columns[ $json ] = null === $columns[ $json ] ? null : (string) wp_json_encode( $columns[ $json ] );

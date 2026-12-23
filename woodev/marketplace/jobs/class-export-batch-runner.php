@@ -193,7 +193,7 @@ final class Export_Batch_Runner {
 	 * @return void
 	 */
 	public function register(): void {
-		add_action( $this->scheduler->export_hook(), [ $this, 'run' ], 10, 3 );
+		add_action( $this->scheduler->export_hook(), [ $this, 'run' ], 10, $this->links->stages_local_feed() ? 4 : 3 );
 
 		if ( $this->links->stages_local_feed() ) {
 			add_action( $this->scheduler->feed_sweep_hook(), [ $this, 'sweep_local_feed' ] );
@@ -214,18 +214,20 @@ final class Export_Batch_Runner {
 	 * @param mixed $account_id Account id.
 	 * @param mixed $link_ids   Link ids.
 	 * @param mixed $attempt    Failed attempts so far.
+	 * @param mixed $recovery_task Task still owning a local retry.
 	 * @return void
 	 */
-	public function run( $account_id = 0, $link_ids = [], $attempt = 0 ): void {
+	public function run( $account_id = 0, $link_ids = [], $attempt = 0, $recovery_task = 0 ): void {
 		$account_id = (int) $account_id;
 		$attempt    = (int) $attempt;
+		$recovery_task = $this->links->stages_local_feed() ? max( 0, (int) $recovery_task ) : 0;
 		$link_ids   = array_values( array_unique( array_filter( array_map( 'intval', (array) $link_ids ) ) ) );
 
 		try {
-			$this->start( $account_id, $link_ids, $attempt );
+			$this->start( $account_id, $link_ids, $attempt, $recovery_task );
 		} catch ( \Throwable $e ) {
 			$this->report( $account_id, 'export_batch failed before it claimed anything: ' . get_class( $e ) . ': ' . $e->getMessage() );
-			$this->retry_or_give_up( $account_id, $link_ids, $attempt, 0, null, sprintf( /* translators: %s: reason. */ __( 'Не удалось подготовить выгрузку: %s', 'woodev-plugin-framework' ), Persistence_Exception::reason_for_merchant( $e ) ) );
+			$this->retry_or_give_up( $account_id, $link_ids, $attempt, 0, null, sprintf( /* translators: %s: reason. */ __( 'Не удалось подготовить выгрузку: %s', 'woodev-plugin-framework' ), Persistence_Exception::reason_for_merchant( $e ) ), null, $recovery_task );
 		}
 	}
 
@@ -235,9 +237,10 @@ final class Export_Batch_Runner {
 	 * @param int   $account_id Account id.
 	 * @param int[] $link_ids   Link ids.
 	 * @param int   $attempt    Failed attempts so far.
+	 * @param int   $recovery_task Task still owning a local retry.
 	 * @return void
 	 */
-	private function start( int $account_id, array $link_ids, int $attempt ): void {
+	private function start( int $account_id, array $link_ids, int $attempt, int $recovery_task ): void {
 		list( $account, $wait ) = $this->gate->check( $account_id, Account_Part::PUBLICATION );
 
 		if ( null === $account || [] === $link_ids ) {
@@ -245,28 +248,36 @@ final class Export_Batch_Runner {
 		}
 
 		if ( $wait > 0 ) {
-			$this->retry_later( $account_id, $link_ids, $attempt, $wait );
+			$this->retry_later( $account_id, $link_ids, $attempt, $wait, $recovery_task );
 			return;
 		}
 
 		if ( ! $this->gate->allows_writes( $account ) ) {
-			$this->retry_later( $account_id, $link_ids, $attempt, Job_Gate::WRITE_DELAY );
+			$this->retry_later( $account_id, $link_ids, $attempt, Job_Gate::WRITE_DELAY, $recovery_task );
 			return;
 		}
 
 		$fence = $this->gate->claim( $account_id );
 
 		if ( null === $fence ) {
-			$this->retry_later( $account_id, $link_ids, $attempt, Job_Gate::BUSY_DELAY );
+			$this->retry_later( $account_id, $link_ids, $attempt, Job_Gate::BUSY_DELAY, $recovery_task );
 			return;
 		}
 
 		$run = new Export_Run();
 
 		try {
+			if ( $recovery_task > 0 ) {
+				$owned = $this->links->by_task( $recovery_task, [ Link_Record::STATE_QUEUED ] );
+				$ids = array_map( static fn( Link_Record $link ): int => (int) $link->link_id(), $owned );
+				$link_ids = array_values( array_intersect( $link_ids, $ids ) );
+				if ( [] === $link_ids ) {
+					return;
+				}
+			}
 			$this->execute( $account, $link_ids, $attempt, $fence, $run );
 		} catch ( \Throwable $e ) {
-			$this->recover( $account, $link_ids, $attempt, $fence, $run, $e );
+			$this->recover( $account, $link_ids, $attempt, $fence, $run, $e, $recovery_task );
 		} finally {
 			$this->gate->release( $account_id, $fence );
 		}
@@ -412,7 +423,7 @@ final class Export_Batch_Runner {
 		}
 
 		try {
-			if ( $this->links->queue( $link_id, $this->contexts->offer_id( $account, $product, $link ), true ) ) {
+			if ( $this->links->queue( $link_id, $this->contexts->offer_id( $account, $product, $link ), true, $this->links->stages_local_feed() ) ) {
 				return;
 			}
 
@@ -776,7 +787,10 @@ final class Export_Batch_Runner {
 		}
 
 		try {
-			$this->recover_local_links( $task, $this->links->by_task( $id, $states ), $fence );
+			$current = $this->ledger->get( $id );
+			if ( null !== $current ) {
+				$this->recover_local_links( $current, $this->links->by_task( $id, $states ), $fence );
+			}
 		} finally {
 			$this->gate->release( $account_id, $fence );
 		}
@@ -800,7 +814,13 @@ final class Export_Batch_Runner {
 			return;
 		}
 
-		$next = $local ? 1 + (int) ( $task->result()['attempt'] ?? 0 ) : 0;
+		$retry = (array) ( $task->result()['local_retry'] ?? [] );
+		$last = (int) ( $retry['attempt'] ?? $task->result()['attempt'] ?? ( $local ? 0 : -1 ) );
+		if ( isset( $retry['links'] ) && $this->scheduler->has_local_retry( $task->account_id(), (array) $retry['links'], $last, $id ) ) {
+			return; // The action may be waiting beyond the sweep interval.
+		}
+
+		$next = $last + 1;
 		$task_items = $local ? $this->ledger->items( $id ) : [];
 		$ids = [];
 		foreach ( $links as $link ) {
@@ -819,7 +839,7 @@ final class Export_Batch_Runner {
 			}
 		}
 		if ( [] !== $ids ) {
-			$this->retry_later( $task->account_id(), $ids, $next, 1 );
+			$this->retry_later( $task->account_id(), $ids, $next, 1, $id, true );
 			if ( $local ) {
 				$this->ledger->mark_polled( $id );
 			}
@@ -973,9 +993,10 @@ final class Export_Batch_Runner {
 	 * @param Claim_Fence $fence    The run's claim.
 	 * @param Export_Run  $run      What the run had done.
 	 * @param \Throwable  $e        The exception.
+	 * @param int         $recovery_task Task still owning a local retry.
 	 * @return void
 	 */
-	private function recover( Account $account, array $link_ids, int $attempt, Claim_Fence $fence, Export_Run $run, \Throwable $e ): void {
+	private function recover( Account $account, array $link_ids, int $attempt, Claim_Fence $fence, Export_Run $run, \Throwable $e, int $recovery_task ): void {
 		$this->report( $account->id(), 'export_batch failed unexpectedly: ' . get_class( $e ) . ': ' . $e->getMessage() );
 
 		if ( $run->settled || $e instanceof Claim_Lost ) {
@@ -988,7 +1009,8 @@ final class Export_Batch_Runner {
 			$this->ledger->record_poll( $run->task_id, Async_Task::STATUS_FAILED, [ 'error' => 'unexpected: ' . $e->getMessage() ] + ( $this->links->stages_local_feed() ? [ 'attempt' => $attempt ] : [] ) );
 		}
 
-		$this->retry_or_give_up( $account->id(), $claimed, $attempt, $run->task_id, $fence, sprintf( /* translators: %s: reason. */ __( 'Не удалось подготовить выгрузку: %s', 'woodev-plugin-framework' ), Persistence_Exception::reason_for_merchant( $e ) ) );
+		$owner = $recovery_task > 0 && [] === $run->claimed ? 0 : $run->task_id;
+		$this->retry_or_give_up( $account->id(), $claimed, $attempt, $owner, $fence, sprintf( /* translators: %s: reason. */ __( 'Не удалось подготовить выгрузку: %s', 'woodev-plugin-framework' ), Persistence_Exception::reason_for_merchant( $e ) ), null, $recovery_task );
 	}
 
 	/**
@@ -1001,9 +1023,11 @@ final class Export_Batch_Runner {
 	 * @param Claim_Fence|null  $fence      The run's claim, or null.
 	 * @param string            $final_text Reason stored at the limit.
 	 * @param Remote_Error|null $error      The refusal, for its retry delay.
+	 * @param int               $recovery_task Task still owning a local retry.
 	 * @return void
 	 */
-	private function retry_or_give_up( int $account_id, array $link_ids, int $attempt, int $task_id, ?Claim_Fence $fence, string $final_text, ?Remote_Error $error = null ): void {
+	private function retry_or_give_up( int $account_id, array $link_ids, int $attempt, int $task_id, ?Claim_Fence $fence, string $final_text, ?Remote_Error $error = null, int $recovery_task = 0 ): void {
+		$local_task = $this->links->stages_local_feed() ? ( $task_id ?: $recovery_task ) : 0;
 		if ( $attempt + 1 >= self::MAX_ATTEMPTS ) {
 			if ( $task_id > 0 ) {
 				$this->fail_links( $task_id, $link_ids, 'export_failed', $final_text, $fence );
@@ -1014,7 +1038,7 @@ final class Export_Batch_Runner {
 		}
 
 		$delay     = null === $error ? null : $error->retry_after();
-		$scheduled = $this->retry_later( $account_id, $link_ids, $attempt + 1, $delay ?? Backoff::seconds_after( $attempt + 1 ) );
+		$scheduled = $this->retry_later( $account_id, $link_ids, $attempt + 1, $delay ?? Backoff::seconds_after( $attempt + 1 ), $local_task, true );
 
 		if ( $task_id > 0 ) {
 			$this->requeue( $task_id, $link_ids, $fence, $scheduled );
@@ -1122,11 +1146,24 @@ final class Export_Batch_Runner {
 	 * @param int[] $link_ids   Link ids.
 	 * @param int   $attempt    Failed attempts so far.
 	 * @param int   $delay      Seconds to wait.
+	 * @param int   $task_id Recoverable local task, or 0.
+	 * @param bool  $remember Whether this schedules a new local attempt.
 	 * @return bool False when Action Scheduler refused it.
 	 */
-	private function retry_later( int $account_id, array $link_ids, int $attempt, int $delay ): bool {
+	private function retry_later( int $account_id, array $link_ids, int $attempt, int $delay, int $task_id = 0, bool $remember = false ): bool {
 		try {
-			$this->scheduler->retry_export( $account_id, $link_ids, $attempt, $delay );
+			if ( $task_id > 0 && $remember ) {
+				$this->ledger->merge_result(
+					$task_id,
+					[
+						'local_retry' => [
+							'attempt' => $attempt,
+							'links'   => $link_ids,
+						],
+					]
+				);
+			}
+			$this->scheduler->retry_export( $account_id, $link_ids, $attempt, $delay, $task_id );
 
 			return true;
 		} catch ( \Throwable $e ) {
