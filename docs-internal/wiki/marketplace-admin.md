@@ -1592,6 +1592,22 @@ web root. Job and HTTP workers need a shared writable filesystem with locks and 
 rename. Account deletion removes that account's data, and data-deleting uninstall
 removes the plugin's storage directory.
 
+### Local publication without marketplace jobs (#2377)
+
+Implement `Feed\Local_Feed_Publication` and return a `Feed_Export_Gateway` from
+`export_gateway()`. Standard plugin registration wires export admission, local refresh,
+assembly and the account's download address. `feed_listing_id_name()` is the optional
+identifier name used to read an existing listing ID from the local link store. Return
+an empty string when the adapter has no local listing ID. The autoload admin page is
+still separately available through `Admin\Pages\Feed\Local_Feed_Page`.
+
+The export freezes the article and upserts the snapshot keyed by account and article.
+A `feed_stage` task records `staged` items after storage succeeds. The task releases
+the link back to its prior card state so it can be queued again. Legacy in-flight rows
+without a saved prior state retain their known IDs and confirmed-created bit. Staging
+is separate from XML promotion and supplies no marketplace import result. The local
+recovery sweep can replay the same upsert without an import poll.
+
 ### Holding a mass removal (#2098)
 
 A completed build is held if it removes more than half of the active listings in

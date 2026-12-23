@@ -88,6 +88,9 @@ final class Site_Products_Run_Worker implements Bulk_Run_Worker {
 	 */
 	private $groups_exports;
 
+	/** @var string[] Actions the adapter cannot run. */
+	private array $withheld;
+
 	/**
 	 * Creates the worker.
 	 *
@@ -100,13 +103,15 @@ final class Site_Products_Run_Worker implements Bulk_Run_Worker {
 	 * @param License_Gate         $license        Licence gate.
 	 * @param Account_Pause|null   $pause          Account pause; none when null.
 	 * @param bool                 $groups_exports Whether the adapter groups its exports, so an export part must not cut a product.
+	 * @param string[]             $withheld       Actions the adapter cannot run.
 	 */
-	public function __construct( Site_Products_Reader $reader, Site_Products_Bulk $bulk, License_Gate $license, ?Account_Pause $pause = null, bool $groups_exports = false ) {
+	public function __construct( Site_Products_Reader $reader, Site_Products_Bulk $bulk, License_Gate $license, ?Account_Pause $pause = null, bool $groups_exports = false, array $withheld = [] ) {
 		$this->reader         = $reader;
 		$this->bulk           = $bulk;
 		$this->license        = $license;
 		$this->pause          = $pause;
 		$this->groups_exports = $groups_exports;
+		$this->withheld       = $withheld;
 	}
 
 	/**
@@ -131,6 +136,10 @@ final class Site_Products_Run_Worker implements Bulk_Run_Worker {
 	public function refusal( Account $account, Bulk_Run $run ): ?string {
 		if ( ! user_can( $run->user_id(), Site_Products_Definition::EDIT ) ) {
 			return __( 'У пользователя, запустившего действие, больше нет прав.', 'woodev-plugin-framework' );
+		}
+
+		if ( in_array( $run->action(), $this->withheld, true ) ) {
+			return __( 'Запрос не удалось разобрать. Обновите страницу и повторите.', 'woodev-plugin-framework' );
 		}
 
 		if ( ! in_array( $run->action(), self::REMOTE, true ) ) {

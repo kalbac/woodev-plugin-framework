@@ -85,6 +85,9 @@ final class Wpdb_Link_Store implements Link_Store {
 
 	private ?Feed_Item_Store $feed;
 
+	/** @var bool Whether exports stage a local feed. */
+	private bool $local_feed;
+
 	/**
 	 * Creates the store.
 	 *
@@ -93,19 +96,33 @@ final class Wpdb_Link_Store implements Link_Store {
 	 * @param string               $ids_table Full name of the remote identifiers table (`link_ids`).
 	 * @param callable|null        $clock     Returns the Unix time; the system clock when null.
 	 * @param Feed_Item_Store|null $feed Catalogue item errors on product screens.
+	 * @param bool                 $local_feed Whether exports stage a local feed.
 	 */
-	public function __construct( \wpdb $db, string $table, string $ids_table, ?callable $clock = null, ?Feed_Item_Store $feed = null ) {
+	public function __construct( \wpdb $db, string $table, string $ids_table, ?callable $clock = null, ?Feed_Item_Store $feed = null, bool $local_feed = false ) {
 		$this->db        = $db;
 		$this->table     = $table;
 		$this->ids_table = $ids_table;
 		$this->clock     = $clock ?? 'time';
 		$this->feed      = $feed;
+		$this->local_feed = $local_feed;
 
 		$this->article_lock = new Article_Lock( $db, $table );
 
 		// The barcodes table is the identifiers' sibling in every table set, so a caller need not name it.
 		$this->barcodes_table = (string) preg_replace( '/link_ids$/', 'link_barcodes', $ids_table, 1, $found );
 		$this->barcodes_table = 1 === $found ? $this->barcodes_table : '';
+	}
+
+	/**
+	 * Whether this store's export admission preserves the state of the marketplace card.
+	 *
+	 * @internal
+	 * @since 2.1.66
+	 *
+	 * @return bool
+	 */
+	public function stages_local_feed(): bool {
+		return $this->local_feed;
 	}
 
 	/**
@@ -763,8 +780,9 @@ final class Wpdb_Link_Store implements Link_Store {
 		$now          = $this->format_time( $this->now() );
 		$may_change   = $tracks_admission ? 'offer_id_frozen = 0 AND ' : '';
 		$mark_frozen  = $freeze ? 'offer_id_frozen = 1, ' : '';
+		$remember = $this->local_feed ? "feed_previous_state = IF(card_state = 'queued', feed_previous_state, card_state), " : '';
 		$sql = $this->db->prepare(
-			'UPDATE %i SET card_state = %s, offer_id = CASE WHEN ' . $may_change . 'NOT EXISTS (SELECT 1 FROM %i AS known WHERE known.link_id = %i.link_id) AND card_state IN (%s, %s, %s) THEN %s ELSE offer_id END, ' . $mark_frozen . 'last_task_id = NULL, last_error_code = NULL, last_error_text = NULL, updated_at = %s WHERE link_id = %d AND kind = %s AND card_state NOT IN (%s, %s)',
+			'UPDATE %i SET ' . $remember . 'card_state = %s, offer_id = CASE WHEN ' . $may_change . 'NOT EXISTS (SELECT 1 FROM %i AS known WHERE known.link_id = %i.link_id) AND card_state IN (%s, %s, %s) THEN %s ELSE offer_id END, ' . $mark_frozen . 'last_task_id = NULL, last_error_code = NULL, last_error_text = NULL, updated_at = %s WHERE link_id = %d AND kind = %s AND card_state NOT IN (%s, %s)',
 			$this->table,
 			Link_Record::STATE_QUEUED,
 			$this->ids_table,
@@ -825,9 +843,10 @@ final class Wpdb_Link_Store implements Link_Store {
 	 * @return void
 	 */
 	public function restore_unscheduled_article( Link_Record $before, ?string $error ): void {
+		$local = $this->local_feed ? [ 'feed_previous_state' => $before->feed_previous_state() ] : [];
 		$changed = $this->db->update(
 			$this->table,
-			[
+			$local + [
 				'card_state'      => $before->card_state(),
 				'offer_id'        => $before->offer_id(),
 				'offer_id_frozen' => (int) $before->initial_offer_id_frozen(),
@@ -859,8 +878,9 @@ final class Wpdb_Link_Store implements Link_Store {
 	 */
 	public function refuse_queued_article( int $link_id, string $code, string $text, Claim_Fence $fence ): void {
 		list( $fence_sql, $fence_args ) = $this->fence_clause( $fence );
+		$release = $this->local_feed ? "card_state = COALESCE(feed_previous_state, IF(is_created = 1, 'created', %s)), feed_previous_state = NULL, last_task_id = NULL, " : 'card_state = %s, ';
 		$sql = $this->db->prepare(
-			'UPDATE %i SET card_state = %s, last_error_code = %s, last_error_text = %s, updated_at = %s WHERE link_id = %d AND kind = %s AND card_state = %s AND offer_id_frozen = 0' . $fence_sql, // phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- The fence contains only placeholders.
+			'UPDATE %i SET ' . $release . 'last_error_code = %s, last_error_text = %s, updated_at = %s WHERE link_id = %d AND kind = %s AND card_state = %s AND offer_id_frozen = 0' . $fence_sql, // phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- The fence contains only placeholders.
 			array_merge( [ $this->table, Link_Record::STATE_FAILED, $code, $text, $this->format_time( $this->now() ), $link_id, Link_Record::KIND_OFFER, Link_Record::STATE_QUEUED ], $fence_args )
 		);
 		if ( false === $this->db->query( $sql ) ) { // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.DirectDatabaseQuery -- Own table, prepared above.
@@ -1218,7 +1238,11 @@ final class Wpdb_Link_Store implements Link_Store {
 
 		return $this->atomically(
 			function () use ( $sql, $link_id, $remote_ids, $barcodes ): bool {
-				if ( 1 !== $this->affected( $sql ) ) { // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Prepared above.
+				$changed = $this->affected( $sql ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Prepared above.
+				if ( $this->local_feed && '' !== $this->db->last_error ) {
+					throw Persistence_Exception::database( 'the local feed link', (string) $this->db->last_error );
+				}
+				if ( 1 !== $changed ) {
 					return false;
 				}
 
@@ -1592,8 +1616,9 @@ final class Wpdb_Link_Store implements Link_Store {
 	public function detach( int $account_id, int $link_id, ?callable $retire = null ): bool {
 		$row = $this->get( $link_id );
 		$clear_admission = null !== $row && null !== $row->initial_offer_id_frozen() ? 'offer_id_frozen = 0, ' : '';
+		$clear_feed = $this->local_feed ? 'feed_previous_state = NULL, ' : '';
 		$sql = $this->db->prepare(
-			'UPDATE %i SET card_state = %s, offer_id = NULL, ' . $clear_admission . 'pending_offer_id = NULL, rename_error = NULL, rename_confirmed = 0, is_created = 0, last_task_id = NULL, last_error_code = NULL, last_error_text = NULL, updated_at = %s WHERE link_id = %d AND account_id = %d AND kind = %s AND card_state <> %s',
+			'UPDATE %i SET card_state = %s, offer_id = NULL, ' . $clear_admission . $clear_feed . 'pending_offer_id = NULL, rename_error = NULL, rename_confirmed = 0, is_created = 0, last_task_id = NULL, last_error_code = NULL, last_error_text = NULL, updated_at = %s WHERE link_id = %d AND account_id = %d AND kind = %s AND card_state <> %s',
 			$this->table,
 			Link_Record::STATE_UNLINKED,
 			$this->format_time( $this->now() ),

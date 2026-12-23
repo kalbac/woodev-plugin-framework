@@ -334,6 +334,9 @@ parts» (#2058). Both interfaces exist from framework 2.1.28 — require it befo
 - **Local file page (2.1.62):** when opting in via `Admin\Pages\Feed\Local_Feed_Page`, keep `get_job_write_gate()` and its returned
   callback local and read-only. The page uses the policy on GET to disable write actions, so the callback must read existing
   state without refreshing credentials, scheduling work, or provisioning storage.
+- **Local-only catalogue (2.1.66):** an adapter that stages XML locally implements `Feed\Local_Feed_Publication` and uses
+  standard plugin registration with a `Feed_Export_Gateway`. The file row and the ready XML track local publication. The
+  link's remote card state still requires marketplace evidence. See [the publication contract](../../../docs-internal/wiki/marketplace-admin.md#local-publication-without-marketplace-jobs-2377).
 
 ## Subclassing traps that fatal at declaration time
 

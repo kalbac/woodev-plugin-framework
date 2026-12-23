@@ -17,6 +17,8 @@ use Woodev\Framework\Marketplace\Data\Persistence_Exception;
 use Woodev\Framework\Marketplace\Data\Wpdb_Link_Store;
 use Woodev\Framework\Marketplace\Jobs\Export_Not_Scheduled;
 use Woodev\Framework\Marketplace\Jobs\Export_Scheduler;
+use Woodev\Framework\Marketplace\Jobs\Job_Gate;
+use Woodev\Framework\Marketplace\Account\Account_Part;
 use Woodev\Framework\Marketplace\Ledger\Wpdb_Task_Ledger;
 
 defined( 'ABSPATH' ) || exit;
@@ -85,6 +87,9 @@ final class Export_Service {
 	 */
 	private $released;
 
+	/** @var Job_Gate|null Gate for local feed admissions. */
+	private ?Job_Gate $local_gate;
+
 	/**
 	 * Creates the service.
 	 *
@@ -100,8 +105,10 @@ final class Export_Service {
 	 * @param Wpdb_Task_Ledger|null  $released  The task ledger, when a reset also closes the card's open import items
 	 *                                          ({@see Releases_Reset_Imports}); null when they stay open.
 	 * @param Link_Detacher|null     $detacher  With `$released`, retires the reset links' `sync_state` rows too; null leaves them.
+	 * @param Job_Gate|null          $local_gate Gate for local feed admission.
 	 */
-	public function __construct( Wpdb_Link_Store $links, Export_Context_Builder $contexts, Export_Scheduler $scheduler, Export_Facts $facts, Export_Validator $validator, ?Wpdb_Task_Ledger $released = null, ?Link_Detacher $detacher = null ) {
+	public function __construct( Wpdb_Link_Store $links, Export_Context_Builder $contexts, Export_Scheduler $scheduler, Export_Facts $facts, Export_Validator $validator, ?Wpdb_Task_Ledger $released = null, ?Link_Detacher $detacher = null, ?Job_Gate $local_gate = null ) {
+		$this->local_gate = $local_gate;
 		$this->links     = $links;
 		$this->contexts  = $contexts;
 		$this->scheduler = $scheduler;
@@ -150,8 +157,16 @@ final class Export_Service {
 	 *                           links are put back to the state they had).
 	 */
 	public function enqueue( Account $account, array $product_ids, ?callable $guard = null, ?callable $select = null ): array {
+		if ( null !== $this->local_gate ) {
+			[ $current, $wait ] = $this->local_gate->check( $account->id(), Account_Part::PUBLICATION );
+			if ( null === $current || $current->adapter_id() !== $account->adapter_id() || $wait > 0 || ! $this->local_gate->allows_writes( $current ) ) {
+				throw new \RuntimeException( 'The account cannot change its local catalogue now.' );
+			}
+			$account = $current;
+		}
+
 		$candidates = $this->candidates( $account, $product_ids, $select );
-		if ( ! $this->contexts->uses_initial_offer_id() ) {
+		if ( ! $this->contexts->uses_initial_offer_id() && ! $this->links->stages_local_feed() ) {
 			return $this->admit( $account, $candidates, $guard, null );
 		}
 

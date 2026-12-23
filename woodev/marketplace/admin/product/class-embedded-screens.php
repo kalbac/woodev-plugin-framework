@@ -16,6 +16,7 @@ use Woodev\Framework\Marketplace\Admin\Pages\Products\Site_Products_Bulk;
 use Woodev\Framework\Marketplace\Admin\Pages\Products\Site_Products_Module;
 use Woodev\Framework\Marketplace\Admin\Shared\Detach_Warning_Text;
 use Woodev\Framework\Marketplace\Feed\Feed_Document;
+use Woodev\Framework\Marketplace\Feed\Local_Feed_Publication;
 use Woodev\Framework\Marketplace\Admin\Shared\Link_Notes;
 use Woodev\Framework\Marketplace\Admin\Shared\Posting_Action_Gate;
 use Woodev\Framework\Marketplace\Capabilities\Capability;
@@ -221,7 +222,8 @@ final class Embedded_Screens {
 		};
 		$job_names  = new Job_Names( $plugin->get_id() );
 		$feed       = $adapter instanceof Feed_Document ? new Feed_Item_Store( $db, $table( 'feed_items' ) ) : null;
-		$links      = new Wpdb_Link_Store( $db, $table( 'links' ), $table( 'link_ids' ), null, $feed );
+		$local      = $adapter instanceof Local_Feed_Publication;
+		$links      = new Wpdb_Link_Store( $db, $table( 'links' ), $table( 'link_ids' ), null, $feed, $local );
 		$store      = new Sync_State_Store( $db, $table( 'sync_state' ) );
 		$queue      = new Sync_State_Queue( $db, $table( 'sync_state' ), $table( 'accounts' ), $adapter->stock_cadence() );
 		$ledger     = new Wpdb_Task_Ledger( $db, $table( 'tasks' ), $table( 'task_items' ) );
@@ -264,7 +266,7 @@ final class Embedded_Screens {
 		$facts = $adapter;
 
 		// A card that was sent keeps its article unless the adapter can change it on the marketplace (the same test as the job's wiring).
-		$renames = $adapter instanceof Offer_Id_Renamer && $adapter->supports( Capability::RENAME_SKU )
+		$renames = ! $local && $adapter instanceof Offer_Id_Renamer && $adapter->supports( Capability::RENAME_SKU )
 			? Offer_Id_Renames::for_plugin(
 				$links,
 				$job_names,
@@ -285,10 +287,10 @@ final class Embedded_Screens {
 			$accounts,
 			$links,
 			new Panel_Reader( $links, $contexts, $adapter->export_facts(), $validator, $mappings, $warehouses, $store, $accounts, $license, Logging::for_plugin( $plugin ), $pinned, $adapter->article_policy(), $facts, null, null !== $renames, new Article_Display( $adapter instanceof Sellable_Units ? $adapter : null, new Wpdb_Card_Store( $db, $table( 'cards' ), $table( 'links' ), Uninstaller::option_prefix( $plugin->get_id() ) ) ), $adapter instanceof Link_Notes ? $adapter : null, $model, $catalog_values ),
-			new Panel_View( $names, $facts->supports_oversize(), null !== $adapter->price_pusher(), null !== $renames, $read_only_article, $model->has_warehouses(), Detach_Warning_Text::own( $adapter ), ! $adapter->supports( Capability::NO_MIN_PRICE ), $adapter instanceof Feed_Document ),
+			new Panel_View( $names, ! $local && $facts->supports_oversize(), $local || null !== $adapter->price_pusher(), null !== $renames, $read_only_article, ! $local && $model->has_warehouses(), Detach_Warning_Text::own( $adapter ), ! $adapter->supports( Capability::NO_MIN_PRICE ), $adapter instanceof Feed_Document, $local ),
 			new Link_Settings_Writer( $links, $intents, $mappings, $warehouses, $stock, $pinned, $renames, '' !== $read_only_article, $catalog_values ),
 			new Link_Form_Input( $pinned, ! $adapter->supports( Capability::NO_MIN_PRICE ), $catalog_values ),
-			new Export_Service( $links, $contexts, new Export_Scheduler( $job_names ), $adapter->export_facts(), $validator ),
+			new Export_Service( $links, $contexts, new Export_Scheduler( $job_names ), $adapter->export_facts(), $validator, null, null, $local ? $plugin->local_feed_gate( $accounts ) : null ),
 			new Link_Scheduler( $job_names ),
 			$license,
 			( new Link_Detacher( $links, $queue, $ledger, $accounts ) )->with_feed( $adapter, $db, $job_names ),
@@ -315,6 +317,9 @@ final class Embedded_Screens {
 	 */
 	private static function withheld_ops( Marketplace_Adapter $adapter ): array {
 		$withheld = Capability::has_catalog( $adapter ) ? [] : [ 'export', 'link' ];
+		if ( $adapter instanceof Local_Feed_Publication ) {
+			$withheld = [ 'link' ];
+		}
 		$archives = ! in_array( Site_Products_Bulk::ARCHIVE, Site_Products_Module::withheld_actions( $adapter ), true );
 
 		return $archives ? $withheld : array_merge( $withheld, [ 'archive' ] );

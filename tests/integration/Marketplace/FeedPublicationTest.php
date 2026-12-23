@@ -52,6 +52,9 @@ use Woodev\Framework\Marketplace\Feed\Feed_Address;
 use Woodev\Framework\Marketplace\Feed\Feed_Builder;
 use Woodev\Framework\Marketplace\Feed\Feed_Document;
 use Woodev\Framework\Marketplace\Feed\Feed_Item_Assets;
+use Woodev\Framework\Marketplace\Feed\Local_Feed_Publication;
+use Woodev\Framework\Marketplace\Jobs\Claim_Lost;
+use Woodev\Framework\Marketplace\Ledger\Task_Ledger;
 use Woodev\Framework\Marketplace\Feed\Feed_References;
 use Woodev\Framework\Marketplace\Feed\Tracks_Feed_Exposure;
 use Woodev\Framework\Marketplace\Feed\Feed_Export_Gateway;
@@ -173,6 +176,9 @@ class FeedPublicationTest extends TestCase {
 				]
 			);
 		}
+		if ( 'test_local_feed_uses_normal_registration_admission_and_recovery' === $this->getName( false ) ) {
+			$this->adapter = new Fake_Local_Feed_Adapter();
+		}
 		$this->schema    = new Schema( $this->adapter->id(), true );
 
 		// Make real tables before WP_UnitTestCase starts its transaction.
@@ -194,19 +200,23 @@ class FeedPublicationTest extends TestCase {
 		$this->accounts = Wpdb_Account_Store::for_adapter( $wpdb, $this->schema->table_name( 'accounts', $wpdb->prefix ), new Secret_Cipher( 'feed-test-salt' ), $this->adapter );
 
 		Flow_Wiring::forget();
-		( new Flow_Wiring(
-			'feed-test',
-			$this->adapter,
-			$this->accounts,
-			$wpdb,
-			$wpdb->prefix,
-			new License_Gate( fn(): bool => $this->licensed ),
-			function ( string $message ): void {
-				$this->flow_errors[] = $message;
-			},
-			static function (): void {},
-			fn(): bool => $this->writes_allowed
-		) )->register();
+		if ( $this->adapter instanceof Local_Feed_Publication ) {
+			$this->register_local_plugin();
+		} else {
+			( new Flow_Wiring(
+				'feed-test',
+				$this->adapter,
+				$this->accounts,
+				$wpdb,
+				$wpdb->prefix,
+				new License_Gate( fn(): bool => $this->licensed ),
+				function ( string $message ): void {
+					$this->flow_errors[] = $message;
+				},
+				static function (): void {},
+				fn(): bool => $this->writes_allowed
+			) )->register();
+		}
 
 		$wp_rest_server = null;
 		$this->server   = rest_get_server();
@@ -219,7 +229,11 @@ class FeedPublicationTest extends TestCase {
 		Flow_Wiring::forget();
 		parent::tearDown();
 
-		foreach ( $this->export_actions() as $action ) {
+		// Local completion commits the link transaction, so the test rollback may leave feed jobs behind.
+		$pending = $this->adapter instanceof Local_Feed_Publication
+			? as_get_scheduled_actions( [ 'group' => 'woodev-feed-test', 'status' => 'pending' ], 'ids' )
+			: $this->export_actions();
+		foreach ( $pending as $action ) {
 			\ActionScheduler::store()->cancel_action( $action );
 		}
 
@@ -773,6 +787,201 @@ class FeedPublicationTest extends TestCase {
 			$response->get_headers(),
 			fn() => apply_filters( 'rest_pre_serve_request', $served, $response, $request, $this->server )
 		);
+	}
+
+	public function test_local_feed_uses_normal_registration_admission_and_recovery(): void {
+		global $wpdb;
+
+		$account = $this->account( 'local-shop' );
+		$term = self::factory()->term->create( [ 'taxonomy' => 'product_cat' ] );
+		$this->map_feed_category( $term );
+		$product = $this->save_catalogue_product( 'local-article', [ $term ] );
+		$links = $this->links();
+		$table = fn( string $name ): string => $this->schema->table_name( $name, $wpdb->prefix );
+		$ledger = new Wpdb_Task_Ledger( $wpdb, $table( 'tasks' ), $table( 'task_items' ) );
+		$admin = self::factory()->user->create( [ 'role' => 'administrator' ] );
+
+		foreach ( [ 'poll_task', 'import_results_arrived', 'flush_stock', 'link_by_article', 'refresh_catalog', 'import_products' ] as $job ) {
+			$this->assertFalse( has_action( 'woodev_feed_test_' . $job ), $job );
+		}
+		$this->assertNotFalse( has_action( 'woodev_feed_test_feed_export_sweep' ) );
+
+		wp_set_current_user( self::factory()->user->create( [ 'role' => 'subscriber' ] ) );
+		$this->assertFalse( $this->local_feed_export( $account, $product )['success'] );
+		wp_set_current_user( $admin );
+		$this->licensed = false;
+		$this->assertFalse( $this->local_feed_export( $account, $product )['success'] );
+		$this->licensed = true;
+		$this->writes_allowed = false;
+		$this->assertFalse( $this->local_feed_export( $account, $product )['success'] );
+		$this->writes_allowed = true;
+		$this->accounts->set_enabled( $account->id(), false );
+		$this->assertFalse( $this->local_feed_export( $account, $product )['success'] );
+		$this->assertNull( $links->find( $account->id(), $product->get_id() ) );
+		$this->accounts->set_enabled( $account->id(), true );
+
+		$this->assertTrue( $this->local_feed_export( $account, $product )['success'] );
+		$link_id = $links->find( $account->id(), $product->get_id() )->link_id();
+		$this->licensed = false;
+		do_action( 'woodev_feed_test_export_batch', $account->id(), [ $link_id ], 0 );
+		$this->assertSame( Link_Record::STATE_QUEUED, $links->get( $link_id )->card_state() );
+		$this->assertSame( 404, $this->fetch( $account )[0]->get_status() );
+		$this->licensed = true;
+		do_action( 'woodev_feed_test_export_batch', $account->id(), [ $link_id ], 0 );
+
+		$this->assertSame( Link_Record::STATE_UNLINKED, $links->get( $link_id )->card_state() );
+		$this->assertSame( [], $links->get( $link_id )->remote_ids() );
+		$this->assertFalse( $links->get( $link_id )->is_created() );
+		$this->assertSame( 'complete', $this->build( $account ) );
+		$previous_xml = $this->fetch( $account )[1];
+		$this->assertStringContainsString( 'local-article', $previous_xml );
+		$first = $this->stored_item( $account, $link_id );
+
+		$historical = $ledger->open( new Async_Task( $account->id(), Async_Task::KIND_IMPORT ), [ $link_id => 'local-article' ] );
+		$ledger->mark_sending( $historical, 'historical-hash', [ $link_id ] );
+		$ledger->accept_by_articles( $historical, 'historical-hash' );
+		$wpdb->update( $table( 'links' ), [ 'offer_id_frozen' => 0 ], [ 'link_id' => $link_id ] );
+		$product->set_sku( 'changed-shop-sku' );
+		$product->set_name( 'Updated local item' );
+		$product->save();
+		$invalid = $this->save_catalogue_product( 'invalid snapshot', [ $term ] );
+		$this->assertTrue( $this->local_feed_export( $account, $product )['success'] );
+		$this->assertTrue( $this->local_feed_export( $account, $invalid )['success'] );
+		$invalid_id = $links->find( $account->id(), $invalid->get_id() )->link_id();
+
+		$interrupt = static function ( string $sql ): string {
+			if ( false !== strpos( $sql, "SET `status` = 'staged'" ) ) {
+				throw new Claim_Lost( 'Fixture stops after the snapshots commit.' );
+			}
+			return $sql;
+		};
+		add_filter( 'query', $interrupt );
+		try {
+			do_action( 'woodev_feed_test_export_batch', $account->id(), [ $link_id, $invalid_id ], 0 );
+		} finally {
+			remove_filter( 'query', $interrupt );
+		}
+
+		$this->assertSame( Link_Record::STATE_SUBMITTED, $links->get( $link_id )->card_state() );
+		$this->assertSame( 'build_failed', $links->last_error( $invalid_id )['code'] );
+		$this->assertNull( $this->stored_item( $account, $invalid_id ) );
+		$stored = $this->stored_item( $account, $link_id );
+		$this->assertSame( $first['id'], $stored['id'] );
+		$this->assertSame( 'local-article', $stored['article'] );
+		$this->assertStringContainsString( 'Updated local item', $stored['item'] );
+		$this->assertSame( $previous_xml, $this->fetch( $account )[1] );
+
+		$interrupted = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT last_task_id FROM %i WHERE link_id = %d', $table( 'links' ), $link_id ) );
+		$wpdb->update( $table( 'tasks' ), [ 'submitted_at' => gmdate( 'Y-m-d H:i:s', time() - HOUR_IN_SECONDS ) ], [ 'task_id' => $interrupted ] );
+		foreach ( $this->export_actions() as $old_action ) {
+			\ActionScheduler::store()->cancel_action( $old_action );
+		}
+		do_action( 'woodev_feed_test_feed_export_sweep' );
+		$this->assertSame( Link_Record::STATE_QUEUED, $links->get( $link_id )->card_state() );
+		$pending = $this->export_actions();
+		$retry = reset( $pending );
+		$this->assertNotFalse( $retry );
+		$retry_args = array_values( \ActionScheduler::store()->fetch_action( $retry )->get_args() );
+		$this->assertSame( [ $account->id(), [ $link_id ], 1 ], $retry_args );
+		\ActionScheduler_QueueRunner::instance()->process_action( $retry, 'Local feed test' );
+		$this->assertSame( Link_Record::STATE_UNLINKED, $links->get( $link_id )->card_state() );
+		$this->assertSame( $stored, $this->stored_item( $account, $link_id ) );
+
+		$task = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT MAX(task_id) FROM %i', $table( 'tasks' ) ) );
+		$this->assertSame( Async_Task::KIND_FEED_STAGE, $ledger->get( $task )->kind() );
+		$this->assertSame( Async_Task::STATUS_DONE, $ledger->get( $task )->status() );
+		$this->assertSame( Task_Ledger::ITEM_STAGED, $ledger->items( $task )[ $link_id ]['status'] );
+		$this->assertFalse( $ledger->get( $task )->is_accepted() );
+		$this->assertTrue( $ledger->get( $historical )->is_accepted_by_articles() );
+		$this->assertSame( 'local-article', $ledger->sent_offer_id( $link_id ) );
+
+		$this->adapter->temporary_tail_failure = true;
+		$this->build( $account );
+		$this->assertSame( $previous_xml, $this->fetch( $account )[1] );
+		$this->adapter->temporary_tail_failure = false;
+		$this->advance_backoff( $account );
+		$this->assertSame( 'complete', $this->build( $account ) );
+		$this->assertSame( '<catalogue><item price="17.25">Updated local item</item></catalogue>', $this->fetch( $account )[1] );
+
+		// An existing card keeps its actual identity and intermediate remote state through local admission.
+		$wpdb->update( $table( 'links' ), [ 'card_state' => Link_Record::STATE_PRICE_SENT ], [ 'link_id' => $link_id ] );
+		$wpdb->insert( $table( 'link_ids' ), [ 'link_id' => $link_id, 'id_name' => 'product_id', 'id_value' => 'confirmed-listing' ] );
+		$this->assertTrue( $this->local_feed_export( $account, $product )['success'] );
+		do_action( 'woodev_feed_test_export_batch', $account->id(), [ $link_id ], 0 );
+		$this->assertSame( Link_Record::STATE_PRICE_SENT, $links->get( $link_id )->card_state() );
+		$this->assertSame( 'confirmed-listing', $links->get( $link_id )->remote_id( 'product_id' ) );
+
+		$product->set_name( 'Refreshed local item' );
+		$product->save();
+		do_action( 'woodev_feed_test_feed_daily' );
+		$this->refresh( $account );
+		$this->assertSame( 'complete', $this->build( $account ) );
+		$this->assertSame( '<catalogue><item price="17.25">Refreshed local item</item></catalogue>', $this->fetch( $account )[1] );
+	}
+
+	private function register_local_plugin(): void {
+		$plugin = $this->getMockBuilder( Marketplace_Plugin::class )
+			->disableOriginalConstructor()
+			->onlyMethods( [
+				'get_marketplace_adapter', 'get_account_store', 'get_id', 'get_version', 'get_plugin_name',
+				'get_download_id', 'get_license_instance', 'get_framework_assets_url', 'get_settings_url',
+				'get_marketplace_admin_menu', 'get_marketplace_menu', 'get_file', 'account_write_gate', 'log_error', 'log_debug',
+			] )->getMock();
+		$license = $this->createMock( \Woodev_Plugins_License::class );
+		$license->method( 'is_license_in_force' )->willReturnCallback( fn(): bool => $this->licensed );
+		$plugin->method( 'get_license_instance' )->willReturn( $license );
+		$plugin->method( 'get_download_id' )->willReturn( 9001 );
+		$plugin->method( 'get_id' )->willReturn( 'feed-test' );
+		$plugin->method( 'get_version' )->willReturn( '1.0' );
+		$plugin->method( 'get_plugin_name' )->willReturn( 'Local feed test' );
+		$plugin->method( 'get_framework_assets_url' )->willReturn( '' );
+		$plugin->method( 'get_settings_url' )->willReturn( '' );
+		$plugin->method( 'get_marketplace_adapter' )->willReturn( $this->adapter );
+		$plugin->method( 'get_account_store' )->willReturn( $this->accounts );
+		$plugin->method( 'account_write_gate' )->willReturn( fn(): bool => $this->writes_allowed );
+
+		$screen = $GLOBALS['current_screen'] ?? null;
+		set_current_screen( 'product' );
+		try {
+			$plugin->register_marketplace_flows();
+		} finally {
+			$GLOBALS['current_screen'] = $screen;
+		}
+	}
+
+	private function local_feed_export( Account $account, \WC_Product $product ): array {
+		$posted = $_POST;
+		$request = $_REQUEST;
+		$names = new Screen_Names( $this->adapter->id(), 'Local feed test' );
+		$_POST = $_REQUEST = [
+			'op' => 'export',
+			'product_id' => (string) $product->get_id(),
+			'account_id' => (string) $account->id(),
+			'_wpnonce' => wp_create_nonce( $names->save_nonce() . '_export' ),
+		];
+		$ajax_die = static fn() => static function (): void {
+			throw new \RuntimeException( 'Product AJAX fixture finished' );
+		};
+		// Avoid leaving the CLI SAPI with an HTTP status line when the REST download is captured later.
+		$status_header = static fn(): string => 'X-Fixture-Status: captured';
+		add_filter( 'status_header', $status_header );
+		add_filter( 'wp_doing_ajax', '__return_true' );
+		add_filter( 'wp_die_ajax_handler', $ajax_die );
+		ob_start();
+		try {
+			do_action( 'wp_ajax_' . $names->product_action() );
+			$this->fail( 'The registered product AJAX action did not answer.' );
+		} catch ( \RuntimeException $error ) {
+			$this->assertSame( 'Product AJAX fixture finished', $error->getMessage() );
+			return json_decode( ob_get_contents(), true, 512, JSON_THROW_ON_ERROR );
+		} finally {
+			ob_end_clean();
+			remove_filter( 'wp_die_ajax_handler', $ajax_die );
+			remove_filter( 'wp_doing_ajax', '__return_true' );
+			remove_filter( 'status_header', $status_header );
+			$_POST = $posted;
+			$_REQUEST = $request;
+		}
 	}
 
 	public function test_opted_in_export_publishes_to_anonymous_account_address(): void {
@@ -2812,7 +3021,7 @@ class FeedPublicationTest extends TestCase {
 		$this->assertStringContainsString( 'Recovered description', $this->stored_item( $account, $link_id )['item'] );
 	}
 
-	private function stored_item( Account $account, int $link_id ): array {
+	private function stored_item( Account $account, int $link_id ): ?array {
 		global $wpdb;
 
 		return $wpdb->get_row( $wpdb->prepare( 'SELECT id, article, item, price FROM %i WHERE account_id = %d AND link_id = %d', $this->schema->table_name( 'feed_items', $wpdb->prefix ), $account->id(), $link_id ), ARRAY_A );
@@ -3754,6 +3963,33 @@ class Fake_File_Adapter extends Fake_Marketplace_Adapter implements Feed_Documen
 
 	public function feed_limits(): array {
 		return [ 'items' => $this->limit, 'bytes' => $this->byte_limit ];
+	}
+}
+
+final class Fake_Local_Feed_Adapter extends Fake_File_Adapter implements Local_Feed_Publication {
+
+	public function id(): string {
+		return 'af1local';
+	}
+
+	public function feed_listing_id_name(): string {
+		return 'product_id';
+	}
+
+	public function stock_pusher(): \Woodev\Framework\Marketplace\Stock\Stock_Pusher {
+		throw new \LogicException( 'Local publication must never read the stock pusher.' );
+	}
+
+	public function card_lifecycle(): \Woodev\Framework\Marketplace\Flows\Card_Lifecycle {
+		throw new \LogicException( 'Local publication must never read the remote card lifecycle.' );
+	}
+
+	public function link_resolver(): \Woodev\Framework\Marketplace\Flows\Link_Resolver {
+		throw new \LogicException( 'Local publication must never look up remote links.' );
+	}
+
+	public function catalog_refresher(): \Woodev\Framework\Marketplace\Flows\Catalog_Refresher {
+		throw new \LogicException( 'Local publication must never refresh remote catalogue data.' );
 	}
 }
 

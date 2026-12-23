@@ -14,6 +14,7 @@ use Woodev\Framework\Marketplace\Capabilities\Capability;
 use Woodev\Framework\Marketplace\Admin\Diagnostics\Logging;
 use Woodev\Framework\Marketplace\Admin\Shared\Detach_Warning_Text;
 use Woodev\Framework\Marketplace\Feed\Feed_Document;
+use Woodev\Framework\Marketplace\Feed\Local_Feed_Publication;
 use Woodev\Framework\Marketplace\Admin\Shared\Link_Notes;
 use Woodev\Framework\Marketplace\Capabilities\Marketplace_Adapter;
 use Woodev\Framework\Marketplace\Catalog\Export_Validator;
@@ -154,7 +155,7 @@ final class Site_Products_Module {
 		$table   = static function ( string $name ) use ( $schema, $db ): string {
 			return $schema->table_name( $name, $db->prefix );
 		};
-		$links   = new Wpdb_Link_Store( $db, $table( 'links' ), $table( 'link_ids' ) );
+		$links   = new Wpdb_Link_Store( $db, $table( 'links' ), $table( 'link_ids' ), null, null, $adapter instanceof Local_Feed_Publication );
 		$ledger  = new Wpdb_Task_Ledger( $db, $table( 'tasks' ), $table( 'task_items' ) );
 		$names   = new Job_Names( $plugin->get_id() );
 		$runs    = new Bulk_Run_Store( $db, $table( 'bulk_runs' ) );
@@ -163,7 +164,8 @@ final class Site_Products_Module {
 			self::bulk( $plugin, $adapter, $accounts, $db, $links, $ledger, $table ),
 			License_Gate::for_plugin( $plugin ),
 			Account_Pause::over( $accounts, $adapter->error_classifier() ),
-			$adapter->export_facts() instanceof Export_Grouping
+			$adapter->export_facts() instanceof Export_Grouping,
+			$adapter instanceof Local_Feed_Publication ? self::withheld_actions( $adapter ) : []
 		);
 
 		return new Bulk_Run_Runner(
@@ -191,7 +193,7 @@ final class Site_Products_Module {
 	 * @return \Woodev\Framework\Marketplace\Jobs\Bulk_Run_Worker
 	 */
 	private static function run_workers( Marketplace_Plugin $plugin, Marketplace_Adapter $adapter, \wpdb $db, Bulk_Run_Store $runs, Site_Products_Run_Worker $products ) {
-		if ( ! $adapter instanceof Card_Importer || ! $adapter->supports( Capability::IMPORT_PRODUCTS ) ) {
+		if ( $adapter instanceof Local_Feed_Publication || ! $adapter instanceof Card_Importer || ! $adapter->supports( Capability::IMPORT_PRODUCTS ) ) {
 			return $products;
 		}
 
@@ -237,6 +239,10 @@ final class Site_Products_Module {
 	 * @return bool Whether a provider was registered.
 	 */
 	public static function register_remote_cards( Marketplace_Plugin $plugin, Wpdb_Account_Store $accounts, \wpdb $db ): bool {
+		if ( $plugin->get_marketplace_adapter() instanceof Local_Feed_Publication ) {
+			return false;
+		}
+
 		$capability = self::capability_for( $plugin, Remote_Cards_Provider::TABLE );
 
 		return null !== $capability && Records_Registry::instance()->register( $plugin->get_id(), self::remote_cards_provider( $plugin, $accounts, $db ), $capability );
@@ -280,7 +286,7 @@ final class Site_Products_Module {
 		$table    = static function ( string $name ) use ( $schema, $db ): string {
 			return $schema->table_name( $name, $db->prefix );
 		};
-		$links    = new Wpdb_Link_Store( $db, $table( 'links' ), $table( 'link_ids' ) );
+		$links    = new Wpdb_Link_Store( $db, $table( 'links' ), $table( 'link_ids' ), null, null, $adapter instanceof Local_Feed_Publication );
 		$feed     = $adapter instanceof Feed_Document ? new Feed_Item_Store( $db, $table( 'feed_items' ) ) : null;
 		$reader   = new Site_Products_Reader( $db, $table( 'links' ), $table( 'sync_state' ), null, $feed );
 		$ledger   = new Wpdb_Task_Ledger( $db, $table( 'tasks' ), $table( 'task_items' ) );
@@ -344,6 +350,24 @@ final class Site_Products_Module {
 	 * @return string[] Action ids.
 	 */
 	public static function withheld_actions( Marketplace_Adapter $adapter ): array {
+		if ( $adapter instanceof Local_Feed_Publication ) {
+			return [
+				Site_Products_Bulk::LINK_BY_ARTICLE,
+				Site_Products_Bulk::SEND_STOCK,
+				Site_Products_Bulk::SEND_PRICE,
+				Site_Products_Bulk::PULL_PRICES,
+				Site_Products_Bulk::SYNC_STOCK_ON,
+				Site_Products_Bulk::SYNC_STOCK_OFF,
+				Site_Products_Bulk::SYNC_PRICE_ON,
+				Site_Products_Bulk::SYNC_PRICE_OFF,
+				Site_Products_Bulk::SET_WAREHOUSE,
+				Site_Products_Bulk::ARCHIVE,
+				Site_Products_Bulk::RESET,
+				Site_Products_Bulk::RESET_ROW,
+				Site_Products_Bulk::RESET_PRICE,
+			];
+		}
+
 		$withheld = Capability::has_catalog( $adapter ) ? [] : [ Site_Products_Bulk::EXPORT, Site_Products_Bulk::LINK_BY_ARTICLE ];
 		$withheld = null === $adapter->price_reader() ? array_merge( $withheld, [ Site_Products_Bulk::PULL_PRICES ] ) : $withheld;
 		$withheld = null === $adapter->price_pusher() ? array_merge( $withheld, [ Site_Products_Bulk::RESET_PRICE ] ) : $withheld;
@@ -498,14 +522,15 @@ final class Site_Products_Module {
 			$plugin->log_error( $line );
 		};
 		$shop      = $adapter instanceof Sellable_Units ? self::unit_product_source( $adapter, $db, $table ) : new Shop_Sku_Source( $db );
-		$linker    = self::linker( $plugin, $adapter, $accounts, $db, $links, $ledger, $table );
+		$local     = $adapter instanceof Local_Feed_Publication;
+		$linker    = $local ? null : self::linker( $plugin, $adapter, $accounts, $db, $links, $ledger, $table );
 		$mappings_url = $plugin->get_marketplace_page_url( 'mappings' );
 
 		$released = Capability::has_catalog( $adapter ) && $adapter->card_lifecycle() instanceof Releases_Reset_Imports ? $ledger : null;
 		$detacher = ( new Link_Detacher( $links, $queue, $ledger, $accounts ) )->with_feed( $adapter, $db, $job_names );
 
 		return new Site_Products_Bulk(
-			new Export_Service( $links, $contexts, new Export_Scheduler( $job_names ), $adapter->export_facts(), new Export_Validator( $adapter->export_rules() ), $released, $detacher ),
+			new Export_Service( $links, $contexts, new Export_Scheduler( $job_names ), $adapter->export_facts(), new Export_Validator( $adapter->export_rules() ), $released, $detacher, $local ? $plugin->local_feed_gate( $accounts ) : null ),
 			$links,
 			new Stock_Intents( [ $accounts, 'get' ], $links, $store, $queue, $adapter->stock_policy(), Stock_Model::of( $adapter ) ),
 			new Price_Intents( $accounts, $adapter->id(), $links, $contexts, $store, $log ),
@@ -517,8 +542,8 @@ final class Site_Products_Module {
 				'link_candidates' => static function ( int $account_id, ?int $category = null ) use ( $shop, $links ): int {
 					return self::count_candidates( $shop->products( $category, $account_id ), $links->identity_map( $account_id ) );
 				},
-				'link_effect'     => [ $linker, 'remote_effect' ],
-				'pull_prices'     => null === $adapter->price_reader() ? null : static function ( Account $account, array $offer_ids ) use ( $job_names ): int {
+				'link_effect'     => null === $linker ? null : [ $linker, 'remote_effect' ],
+				'pull_prices'     => $local || null === $adapter->price_reader() ? null : static function ( Account $account, array $offer_ids ) use ( $job_names ): int {
 					return ( new Price_Scheduler( $job_names ) )->queue_pull( $account->id(), $offer_ids );
 				},
 				'can_edit'        => static function ( int $product_id ): bool {

@@ -194,6 +194,16 @@ final class Export_Batch_Runner {
 	 */
 	public function register(): void {
 		add_action( $this->scheduler->export_hook(), [ $this, 'run' ], 10, 3 );
+
+		if ( $this->links->stages_local_feed() ) {
+			add_action( $this->scheduler->feed_sweep_hook(), [ $this, 'sweep_local_feed' ] );
+			add_action(
+				'action_scheduler_init',
+				function (): void {
+					$this->scheduler->ensure_sweep( true );
+				}
+			);
+		}
 	}
 
 	/**
@@ -276,8 +286,13 @@ final class Export_Batch_Runner {
 		$this->hand_over_claim( $account, $fence );
 		$this->refresh_articles( $account, $link_ids, $attempt, $fence );
 
-		$run->task_id = $this->ledger->open( new Async_Task( $account->id(), Async_Task::KIND_IMPORT ), [] );
-		$claimed      = $this->links->claim_for_task( $run->task_id, $link_ids, $fence, $this->contexts->uses_initial_offer_id() );
+		$local = $this->links->stages_local_feed();
+		$task  = $local
+			? new Async_Task( $account->id(), Async_Task::KIND_FEED_STAGE, null, Async_Task::STATUS_SUBMITTED, 0, null, null, [ 'attempt' => $attempt ] )
+			: new Async_Task( $account->id(), Async_Task::KIND_IMPORT );
+
+		$run->task_id = $this->ledger->open( $task, [] );
+		$claimed      = $this->links->claim_for_task( $run->task_id, $link_ids, $fence, $local || $this->contexts->uses_initial_offer_id() );
 
 		if ( [] === $claimed ) {
 			$this->ledger->record_poll( $run->task_id, Async_Task::STATUS_FAILED, [ 'reason' => 'nothing_queued' ] );
@@ -294,13 +309,20 @@ final class Export_Batch_Runner {
 		$this->ledger->add_items( $run->task_id, $this->offer_ids( $claimed ) );
 
 		$items = $this->build_items( $account, $run->task_id, $claimed, $fence );
-		$items = $this->without_existing_cards( $account, $run, $claimed, $items, $attempt, $fence );
+		if ( ! $local ) {
+			$items = $this->without_existing_cards( $account, $run, $claimed, $items, $attempt, $fence );
+		}
 
 		if ( null === $items ) {
 			return;
 		}
 
 		$items = $this->owned_items( $account->id(), $run->task_id, $fence, $items );
+
+		if ( $local ) {
+			$this->stage_local_feed( $account, $run->task_id, $items, $fence );
+			return;
+		}
 
 		if ( [] === $items ) {
 			$this->close_unsent( $account, $run );
@@ -346,7 +368,7 @@ final class Export_Batch_Runner {
 	 * @return void
 	 */
 	private function refresh_articles( Account $account, array $link_ids, int $attempt, Claim_Fence $fence ): void {
-		$freeze = $this->contexts->uses_initial_offer_id();
+		$freeze = $this->contexts->uses_initial_offer_id() || $this->links->stages_local_feed();
 		foreach ( $link_ids as $link_id ) {
 			$link = $this->links->get( (int) $link_id );
 			if ( null === $link || $account->id() !== $link->account_id() || Link_Record::STATE_QUEUED !== $link->card_state() ) {
@@ -627,6 +649,186 @@ final class Export_Batch_Runner {
 	}
 
 	/**
+	 * Stages the owned snapshots and settles their local task.
+	 *
+	 * @param Account                        $account Account.
+	 * @param int                            $task_id Local task.
+	 * @param array<int,array<string,mixed>> $items   Built snapshots.
+	 * @param Claim_Fence                    $fence   Account claim.
+	 * @return void
+	 */
+	private function stage_local_feed( Account $account, int $task_id, array $items, Claim_Fence $fence ): void {
+		if ( [] !== $items ) {
+			if ( ! $this->gateway instanceof Feed_Export_Gateway ) {
+				throw new \LogicException( 'Local feed export requires a connected feed gateway.' );
+			}
+			$this->gateway->stage( $account, $items );
+			foreach ( array_keys( $items ) as $link_id ) {
+				$this->ledger->settle_item( $task_id, $link_id, Task_Ledger::ITEM_STAGED );
+				$this->release_local_link(
+					$link_id,
+					$task_id,
+					[
+						'last_error_code' => null,
+						'last_error_text' => null,
+					],
+					$fence
+				);
+			}
+		}
+
+		$this->close_local_task( $task_id );
+	}
+
+	/**
+	 * Clears an export's ownership and restores the card state it found.
+	 *
+	 * @param int                 $link_id Link ID.
+	 * @param int                 $task_id Local task.
+	 * @param array<string,mixed> $columns Local export errors.
+	 * @param Claim_Fence         $fence   Account claim.
+	 * @param string              $from    Expected queue state.
+	 * @return bool
+	 */
+	private function release_local_link( int $link_id, int $task_id, array $columns, Claim_Fence $fence, string $from = Link_Record::STATE_SUBMITTED ): bool {
+		$link = $this->links->get( $link_id );
+		if ( null === $link ) {
+			return false;
+		}
+
+		// The old import queue did not save its previous state. Its confirmed-created bit is still authoritative.
+		$state = $link->feed_previous_state() ?? ( $link->is_created() ? Link_Record::STATE_CREATED : Link_Record::STATE_UNLINKED );
+
+		return $this->links->advance(
+			$link_id,
+			$task_id,
+			$state,
+			$columns + [
+				'last_task_id' => null,
+				'feed_previous_state' => null,
+			],
+			$fence,
+			$from
+		);
+	}
+
+	/**
+	 * Summarizes local staging results. The snapshot is the durable publication fact.
+	 *
+	 * @param int $task_id Local task.
+	 * @return void
+	 */
+	private function close_local_task( int $task_id ): void {
+		$statuses = array_column( $this->ledger->items( $task_id ), 'status' );
+		$staged = count( array_keys( $statuses, Task_Ledger::ITEM_STAGED, true ) );
+		$status = 0 < $staged && $staged === count( $statuses ) ? Async_Task::STATUS_DONE : Async_Task::STATUS_DONE_WITH_ERRORS;
+		$this->ledger->record_poll( $task_id, $status, [ 'staged' => $staged ] );
+	}
+
+	/**
+	 * Recovers stranded snapshot admissions without scheduling an import poll.
+	 *
+	 * @internal
+	 * @since 2.1.66
+	 *
+	 * @return void
+	 */
+	public function sweep_local_feed(): void {
+		$states = [ Link_Record::STATE_QUEUED, Link_Record::STATE_SUBMITTED ];
+		$owners = $this->links->owning_task_ids( $states, 1000 );
+		$stale  = time() - Poll_Task_Runner::STALE_AFTER;
+		$limit  = Poll_Task_Runner::SWEEP_LIMIT;
+		$local  = $this->ledger->untouched_among( Async_Task::KIND_FEED_STAGE, $owners, $stale, $limit );
+		$legacy = $this->ledger->untouched_among( Async_Task::KIND_IMPORT, $owners, $stale, $limit );
+		$open   = $this->ledger->untouched_since( Async_Task::KIND_FEED_STAGE, [ Async_Task::STATUS_SUBMITTED ], $stale, 0, $limit );
+
+		$tasks = [];
+		foreach ( array_merge( $open, $legacy, $local ) as $task ) {
+			$tasks[ (int) $task->task_id() ] = $task;
+		}
+		foreach ( $tasks as $task ) {
+			try {
+				$this->recover_local_task( $task, $states );
+			} catch ( \Throwable $e ) {
+				$this->report( $task->account_id(), 'feed_export_sweep: task ' . $task->task_id() . ': ' . $e->getMessage() );
+			}
+		}
+	}
+
+	/**
+	 * Gives a stale task's links back to the local exporter under the account claim.
+	 *
+	 * @param Async_Task $task   Stale task.
+	 * @param string[]   $states Export queue states.
+	 * @return void
+	 */
+	private function recover_local_task( Async_Task $task, array $states ): void {
+		$id = (int) $task->task_id();
+		$account_id = $task->account_id();
+		[ $account, $wait ] = $this->gate->check( $account_id, Account_Part::PUBLICATION );
+		if ( null === $account || $wait > 0 || ! $this->gate->allows_writes( $account ) ) {
+			return;
+		}
+
+		$fence = $this->gate->claim( $account_id );
+		if ( null === $fence ) {
+			return;
+		}
+
+		try {
+			$this->recover_local_links( $task, $this->links->by_task( $id, $states ), $fence );
+		} finally {
+			$this->gate->release( $account_id, $fence );
+		}
+	}
+
+	/**
+	 * Replays still-owned upserts after an interrupted export or a refused enqueue.
+	 *
+	 * @param Async_Task    $task  Stale task.
+	 * @param Link_Record[] $links Links still owned by the task.
+	 * @param Claim_Fence   $fence Account claim.
+	 * @return void
+	 */
+	private function recover_local_links( Async_Task $task, array $links, Claim_Fence $fence ): void {
+		$id = (int) $task->task_id();
+		$local = Async_Task::KIND_FEED_STAGE === $task->kind();
+		if ( [] === $links ) {
+			if ( $local && ! $task->is_final() ) {
+				$this->close_local_task( $id );
+			}
+			return;
+		}
+
+		$next = $local ? 1 + (int) ( $task->result()['attempt'] ?? 0 ) : 0;
+		$task_items = $local ? $this->ledger->items( $id ) : [];
+		$ids = [];
+		foreach ( $links as $link ) {
+			$link_id = (int) $link->link_id();
+			if ( Task_Ledger::ITEM_STAGED === ( $task_items[ $link_id ]['status'] ?? '' ) ) {
+				$this->release_local_link( $link_id, $id, [], $fence, $link->card_state() );
+				continue;
+			}
+			if ( $next >= self::MAX_ATTEMPTS ) {
+				$error = __( 'Не удалось поставить товар в очередь выгрузки: планировщик задач не принял задание. Попробуйте ещё раз.', 'woodev-plugin-framework' );
+				$this->fail_link( $id, $link_id, 'export_failed', $error, $fence, $link->card_state() );
+				continue;
+			}
+			if ( Link_Record::STATE_QUEUED === $link->card_state() || $this->links->advance( $link_id, $id, Link_Record::STATE_QUEUED, [], $fence, Link_Record::STATE_SUBMITTED ) ) {
+				$ids[] = $link_id;
+			}
+		}
+		if ( [] !== $ids ) {
+			$this->retry_later( $task->account_id(), $ids, $next, 1 );
+			if ( $local ) {
+				$this->ledger->mark_polled( $id );
+			}
+		} elseif ( $local ) {
+			$this->close_local_task( $id );
+		}
+	}
+
+	/**
 	 * Sends the import request and records its task id, or that it was accepted without one.
 	 *
 	 * @param Account                        $account Account.
@@ -783,7 +985,7 @@ final class Export_Batch_Runner {
 		$claimed = [] === $run->claimed ? $link_ids : $run->claimed;
 
 		if ( $run->task_id > 0 ) {
-			$this->ledger->record_poll( $run->task_id, Async_Task::STATUS_FAILED, [ 'error' => 'unexpected: ' . $e->getMessage() ] );
+			$this->ledger->record_poll( $run->task_id, Async_Task::STATUS_FAILED, [ 'error' => 'unexpected: ' . $e->getMessage() ] + ( $this->links->stages_local_feed() ? [ 'attempt' => $attempt ] : [] ) );
 		}
 
 		$this->retry_or_give_up( $account->id(), $claimed, $attempt, $run->task_id, $fence, sprintf( /* translators: %s: reason. */ __( 'Не удалось подготовить выгрузку: %s', 'woodev-plugin-framework' ), Persistence_Exception::reason_for_merchant( $e ) ) );
@@ -830,7 +1032,7 @@ final class Export_Batch_Runner {
 	 * @return void
 	 */
 	private function requeue( int $task_id, array $link_ids, ?Claim_Fence $fence, bool $scheduled ): void {
-		$columns = $scheduled ? [ 'last_task_id' => null ] : [];
+		$columns = $scheduled && ! $this->links->stages_local_feed() ? [ 'last_task_id' => null ] : [];
 
 		foreach ( $link_ids as $link_id ) {
 			if ( $this->links->advance( (int) $link_id, $task_id, Link_Record::STATE_QUEUED, $columns, $fence, Link_Record::STATE_SUBMITTED ) ) {
@@ -863,20 +1065,22 @@ final class Export_Batch_Runner {
 	 * @param string           $code    Error code.
 	 * @param string           $text    Reason: a sentence for the merchant or the marketplace's text verbatim.
 	 * @param Claim_Fence|null $fence   The run's claim.
+	 * @param string           $from_state State that the task still owns.
 	 * @return void
 	 */
-	private function fail_link( int $task_id, int $link_id, string $code, string $text, ?Claim_Fence $fence ): void {
-		$moved = $this->links->advance(
-			$link_id,
-			$task_id,
-			Link_Record::STATE_FAILED,
-			[
-				'last_error_code' => $code,
-				'last_error_text' => $text,
-			],
-			$fence,
-			Link_Record::STATE_SUBMITTED
-		);
+	private function fail_link( int $task_id, int $link_id, string $code, string $text, ?Claim_Fence $fence, string $from_state = Link_Record::STATE_SUBMITTED ): void {
+		$columns = [
+			'last_error_code' => $code,
+			'last_error_text' => $text,
+		];
+		if ( $this->links->stages_local_feed() ) {
+			if ( null === $fence ) {
+				return;
+			}
+			$moved = $this->release_local_link( $link_id, $task_id, $columns, $fence, $from_state );
+		} else {
+			$moved = $this->links->advance( $link_id, $task_id, Link_Record::STATE_FAILED, $columns, $fence, $from_state );
+		}
 
 		if ( ! $moved ) {
 			return;

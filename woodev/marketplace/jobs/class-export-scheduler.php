@@ -92,19 +92,33 @@ final class Export_Scheduler {
 	 *
 	 * @since 2.1.0
 	 *
+	 * @param bool $local_feed Whether to schedule local export recovery.
 	 * @return void
 	 * @throws \RuntimeException When Action Scheduler did not create it.
 	 */
-	public function ensure_sweep(): void {
-		$args = [ 0, 0 ];
+	public function ensure_sweep( bool $local_feed = false ): void {
+		$hook = $local_feed ? $this->feed_sweep_hook() : $this->poll_hook();
+		$args = $local_feed ? [] : [ 0, 0 ];
 
-		if ( as_has_scheduled_action( $this->poll_hook(), $args, $this->names->group() ) ) {
+		if ( as_has_scheduled_action( $hook, $args, $this->names->group() ) ) {
 			return;
 		}
 
-		if ( ! as_schedule_recurring_action( time() + self::SWEEP_INTERVAL, self::SWEEP_INTERVAL, $this->poll_hook(), $args, $this->names->group() ) ) {
+		if ( ! as_schedule_recurring_action( time() + self::SWEEP_INTERVAL, self::SWEEP_INTERVAL, $hook, $args, $this->names->group() ) ) {
 			throw new \RuntimeException( 'Action Scheduler did not create the export recovery sweep.' );
 		}
+	}
+
+	/**
+	 * Local feed recovery action.
+	 *
+	 * @internal
+	 * @since 2.1.66
+	 *
+	 * @return string
+	 */
+	public function feed_sweep_hook(): string {
+		return $this->names->hook( 'feed_export_sweep' );
 	}
 
 	/**
