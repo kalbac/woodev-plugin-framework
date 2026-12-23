@@ -1015,7 +1015,7 @@ class FeedPublicationTest extends TestCase {
 		global $wpdb;
 
 		$account = $this->account( 'local-recovery' );
-		$product = $this->save_catalogue_product( $legacy ? 'Legacy queued offer' : 'Stale local offer', [] );
+		$product = $this->save_catalogue_product( $legacy ? 'Legacy sweep fixture offer' : 'Stale local offer', [] );
 		$links = $this->links();
 		$table = fn( string $name ): string => $this->schema->table_name( $name, $wpdb->prefix );
 		$this->assertTrue( $links->insert_if_absent( Link_Record::offer( $account->id(), $product->get_id(), 0, 'legacy-sent' ) ) );
@@ -1645,7 +1645,7 @@ class FeedPublicationTest extends TestCase {
 	}
 
 	private function legacy_queued_offer( Account $account, string $sku, array $remote_ids = [] ): Link_Record {
-		$product = $this->save_catalogue_product( $legacy ? 'Legacy queued offer' : 'Stale local offer', [] );
+		$product = $this->save_catalogue_product( 'Legacy queued offer', [] );
 		$product->set_sku( $sku );
 		$product->save();
 		$links = $this->links();
