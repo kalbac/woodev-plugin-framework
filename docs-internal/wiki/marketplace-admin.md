@@ -1608,6 +1608,18 @@ without a saved prior state retain their known IDs and confirmed-created bit. St
 is separate from XML promotion and supplies no marketplace import result. The local
 recovery sweep can replay the same upsert without an import poll.
 
+Permanent deletion of a product or variation retires its feed link in the existing
+link transaction and retains the file ID, any known listing ID and removal reason.
+Optional feed schema revision 6 adds a draft-only fact for newly staged local
+articles without a known external relationship. Publishing a generation clears
+that fact for its exact membership before the download address can serve the XML.
+A price or content change cannot restore the fact, and an upgraded row starts
+with unknown history. The build can compact a positively identified local-only
+withdrawal without calling the closure renderer or starting its cleanup clock.
+Other withdrawals still use the adapter's closure renderer. A failed build keeps
+the previous ready file available. The mass-removal hold still applies to completed
+candidates.
+
 ### First admission to a local feed (#2380)
 
 A local feed adapter can implement `Feed\Feed_Admission` and return a merchant-facing

@@ -43,10 +43,11 @@ final class Feed_Item_Store {
 	 *
 	 * @param int                            $account_id Account id.
 	 * @param array<int,array<string,mixed>> $items      Items by link id.
-	 * @param callable                       $hold       Renews the export claim immediately before writing.
+	 * @param callable                       $hold         Renews the export claim immediately before writing.
+	 * @param array<int,true>                $local_drafts Link IDs eligible for positive draft-only evidence on first insert.
 	 * @return void
 	 */
-	public function put( int $account_id, array $items, callable $hold ): void {
+	public function put( int $account_id, array $items, callable $hold, array $local_drafts = [] ): void {
 		if ( [] === $items ) {
 			return;
 		}
@@ -58,8 +59,8 @@ final class Feed_Item_Store {
 			$item    = self::encode_item( $row );
 			$article = $row['article'];
 
-			$values[] = '(%d, %d, %s, %s, %s, %s, %s)';
-			array_push( $args, $account_id, $link_id, hash( 'sha256', $article ), $article, $item, $row['price'], $row['asset_revision'] ?? '' );
+			$values[] = '(%d, %d, %s, %s, %s, %s, %s, %d)';
+			array_push( $args, $account_id, $link_id, hash( 'sha256', $article ), $article, $item, $row['price'], $row['asset_revision'] ?? '', (int) isset( $local_drafts[ $link_id ] ) );
 		}
 
 		$tuples = implode( ', ', $values );
@@ -68,8 +69,9 @@ final class Feed_Item_Store {
 		// phpcs:disable WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL -- The table and placeholder tuples are generated here. Every value is prepared.
 		$result = $this->db->query(
 			$this->db->prepare(
-				"INSERT INTO {$this->table} (account_id, link_id, article_hash, article, item, price, asset_revision) VALUES {$tuples}
+				"INSERT INTO {$this->table} (account_id, link_id, article_hash, article, item, price, asset_revision, draft_only) VALUES {$tuples}
 			ON DUPLICATE KEY UPDATE
+				draft_only = LEAST(draft_only, VALUES(draft_only)),
 				first_served_at = IF(link_id <> VALUES(link_id) OR BINARY item <> BINARY VALUES(item) OR BINARY price <> BINARY VALUES(price) OR removed_at <> 0, 0, first_served_at),
 				offer_version = offer_version + IF(link_id <> VALUES(link_id) OR BINARY item <> BINARY VALUES(item) OR BINARY price <> BINARY VALUES(price) OR removed_at <> 0, 1, 0),
 				listing_id = IF(link_id = VALUES(link_id), listing_id, ''),
@@ -518,6 +520,10 @@ final class Feed_Item_Store {
 	 * @return bool Whether the row still has the observed link.
 	 */
 	public function change( array $row, array $changes ): bool {
+		if ( ! empty( $changes['listing_id'] ) || isset( $changes['link_id'] ) ) {
+			// A lifecycle observation without the original link is weaker than a transactional detach.
+			$changes['draft_only'] = 0;
+		}
 		if ( isset( $changes['item'] ) || isset( $changes['price'] ) || isset( $changes['removed_at'] )
 			|| ( isset( $changes['link_id'] ) && (int) $row['link_id'] !== (int) $changes['link_id'] ) ) {
 			$changes['offer_version'] = (int) $row['offer_version'] + 1;
@@ -553,11 +559,67 @@ final class Feed_Item_Store {
 	 * @return void
 	 */
 	public function disconnect( int $link_id, string $ids_table, string $id_name, string $reason ): void {
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.NotPrepared -- All values and identifiers are prepared here.
-		$result = $this->db->query( $this->db->prepare( 'UPDATE %i AS f LEFT JOIN %i AS r ON r.link_id = f.link_id AND r.id_name = %s SET f.offer_version = f.offer_version + 1, f.first_served_at = 0, f.link_id = 0, f.listing_id = COALESCE(r.id_value, f.listing_id), f.removed_at = IF(f.removed_at = 0, %d, f.removed_at), f.removed_reason = %s WHERE f.link_id = %d', $this->table, $ids_table, $id_name, time(), $reason, $link_id ) );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Own tables.
+		$result = $this->db->query(
+			$this->db->prepare(
+				"UPDATE %i AS f LEFT JOIN %i AS r ON r.link_id = f.link_id AND r.id_name = %s
+				SET f.offer_version = f.offer_version + 1, f.first_served_at = 0, f.link_id = 0, f.listing_id = COALESCE(r.id_value, f.listing_id),
+					f.draft_only = IF(f.draft_only = 1 AND EXISTS (SELECT 1 FROM %i AS known WHERE known.link_id = %d AND known.id_value <> ''), 0, f.draft_only),
+					f.removed_at = IF(f.removed_at = 0, %d, f.removed_at), f.removed_reason = %s
+				WHERE f.link_id = %d",
+				$this->table,
+				$ids_table,
+				$id_name,
+				$ids_table,
+				$link_id,
+				time(),
+				$reason,
+				$link_id
+			)
+		);
 		if ( false === $result ) {
 			throw new Persistence_Exception( 'Could not retain the catalogue listing identity.' );
 		}
+	}
+
+	/**
+	 * Discards withdrawn local drafts under the account build lock.
+	 *
+	 * An existing/unknown row defaults to draft_only = 0. Published membership
+	 * clears that fact before the bearer address can serve the generation.
+	 *
+	 * @internal
+	 * @since 2.1.67
+	 * @param int      $account_id Account id.
+	 * @param string[] $link_source Link and remote identifier tables.
+	 * @return void
+	 */
+	public function discard_withdrawn_drafts( int $account_id, array $link_source ): void {
+		do {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- One bounded batch. Identifiers and values are prepared here.
+			$result = $this->db->query(
+				$this->db->prepare(
+					"UPDATE %i SET item = '', price = '', asset_revision = '', closed_at = 0, offer_version = offer_version + 1, first_served_at = 0
+					WHERE account_id = %d AND draft_only = 1 AND removed_at > 0 AND item <> '' AND listing_id = '' AND closed_at <= 0
+					AND (link_id = 0 OR EXISTS (
+						SELECT 1 FROM %i AS l WHERE l.link_id = %i.link_id AND l.account_id = %i.account_id AND BINARY l.offer_id = BINARY %i.article
+						AND l.is_created = 0 AND COALESCE(l.feed_previous_state, l.card_state) = %s
+						AND NOT EXISTS (SELECT 1 FROM %i AS remote WHERE remote.link_id = l.link_id AND remote.id_value <> '')
+					)) ORDER BY id LIMIT 1000",
+					$this->table,
+					$account_id,
+					$link_source[0],
+					$this->table,
+					$this->table,
+					$this->table,
+					Link_Record::STATE_UNLINKED,
+					$link_source[1]
+				)
+			);
+			if ( false === $result ) {
+				throw new Persistence_Exception( 'Could not discard the withdrawn local catalogue drafts.' );
+			}
+		} while ( 1000 === $result );
 	}
 
 	/**
