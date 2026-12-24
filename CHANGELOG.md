@@ -1,6 +1,12 @@
 # Changelog
 
 All notable changes to Woodev Plugin Framework are documented here.
+## [2.1.68] — 2026-12-24
+### Bug Fixes
+- **shipping**: Scope admin pickup lookups to order locality (#2386)
+
+
+
 ## [2.1.67] — 2026-12-24
 ### Bug Fixes
 - **marketplace**: Retire withdrawn local feed offers safely (#2382)
