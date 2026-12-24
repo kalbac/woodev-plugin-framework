@@ -40,6 +40,8 @@ final class Feed_Builder {
 
 	private ?Feed_References $exposure;
 
+	private ?Feed_References $offer_membership;
+
 	private bool $generational;
 
 	/**
@@ -56,7 +58,8 @@ final class Feed_Builder {
 		$this->document = $document;
 		$this->refs     = $refs;
 		$this->exposure = $document instanceof Tracks_Feed_Exposure ? $refs : null;
-		$this->generational = null !== $refs && ( $document instanceof Feed_Item_Assets || $document instanceof Tracks_Feed_Exposure );
+		$this->offer_membership = $document instanceof Local_Feed_Publication ? $refs : $this->exposure;
+		$this->generational = null !== $refs && ( $document instanceof Feed_Item_Assets || null !== $this->offer_membership );
 	}
 
 	/**
@@ -82,7 +85,7 @@ final class Feed_Builder {
 		if ( ! $this->generational && '' !== $generation ) {
 			// A legacy build cannot resume a checkpoint belonging to the former generation.
 			$generation = '';
-			unset( $state['generation'], $state['exposure'], $state['cursor'], $state['count'], $state['active_count'], $state['bytes'] );
+			unset( $state['generation'], $state['exposure'], $state['offer_membership'], $state['cursor'], $state['count'], $state['active_count'], $state['bytes'] );
 			$files->write( 'build.json', $state );
 		}
 		if ( $this->generational && null !== $this->refs ) {
@@ -93,11 +96,13 @@ final class Feed_Builder {
 				return true;
 			}
 			if ( '' === $generation || ( null !== $this->exposure ) !== (bool) ( $state['exposure'] ?? false )
-				|| ( null !== $this->exposure && ! is_file( $draft ) && ! empty( $state['cursor'] ) ) ) {
+				|| ( null !== $this->offer_membership ) !== (bool) ( $state['offer_membership'] ?? $state['exposure'] ?? false )
+				|| ( null !== $this->offer_membership && ! is_file( $draft ) && ! empty( $state['cursor'] ) ) ) {
 				$generation = bin2hex( random_bytes( 16 ) );
 				$this->refs->reserve( $account_id, 'generation', $generation, 0 );
 				$state['generation'] = $generation;
 				$state['exposure']   = null !== $this->exposure;
+				$state['offer_membership'] = null !== $this->offer_membership;
 				unset( $state['cursor'], $state['bytes'], $state['count'], $state['active_count'] );
 				$files->write( 'build.json', $state );
 			}
@@ -115,9 +120,9 @@ final class Feed_Builder {
 			return true;
 		}
 
-		if ( null !== $this->exposure ) {
+		if ( null !== $this->offer_membership ) {
 			// A process can die after inserting membership but before checkpointing its XML bytes.
-			$this->exposure->rewind_offers( $account_id, $generation, $cursor );
+			$this->offer_membership->rewind_offers( $account_id, $generation, $cursor );
 		}
 
 		$limits = $this->document->feed_limits();
@@ -163,7 +168,7 @@ final class Feed_Builder {
 						}
 						self::append( $stream, $fragment, $limits['bytes'] );
 						$active_count += (int) $active;
-						if ( null !== $this->exposure ) {
+						if ( null !== $this->offer_membership ) {
 							$versions[ $cursor ] = $row['offer_version'];
 						}
 						if ( ! empty( $row['asset_revision'] ) ) {
@@ -179,8 +184,8 @@ final class Feed_Builder {
 				if ( null !== $this->refs ) {
 					$this->refs->include_snapshots( $account_id, $generation, array_unique( $revisions ) );
 				}
-				if ( null !== $this->exposure ) {
-					$this->exposure->include_offers( $account_id, $generation, $versions );
+				if ( null !== $this->offer_membership ) {
+					$this->offer_membership->include_offers( $account_id, $generation, $versions );
 				}
 				if ( microtime( true ) >= $deadline ) {
 					break;
@@ -438,6 +443,9 @@ final class Feed_Builder {
 				$previous = $files->publication()['generation'] ?? null;
 				if ( null !== $previous && null !== $this->refs ) {
 					$this->refs->reserve( $account_id, 'generation', $previous, time() + self::RETIREMENT_GRACE );
+				}
+				if ( ! $retired && $this->document instanceof Local_Feed_Publication && null !== $this->offer_membership ) {
+					$this->offer_membership->mark_offers_available( $account_id, $generation );
 				}
 				$pointer = [
 					'generation' => $generation,
