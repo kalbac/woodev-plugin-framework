@@ -14,6 +14,7 @@ use Woodev\Framework\Marketplace\Data\Wpdb_Account_Store;
 use Woodev\Framework\Marketplace\Data\Wpdb_Link_Store;
 use Woodev\Framework\Marketplace\Ledger\Task_Ledger;
 use Woodev\Framework\Marketplace\Feed\Feed_Document;
+use Woodev\Framework\Marketplace\Feed\Local_Feed_Publication;
 use Woodev\Framework\Marketplace\Jobs\Job_Names;
 use Woodev\Framework\Marketplace\Capabilities\Marketplace_Adapter;
 use Woodev\Framework\Marketplace\Stock\Sync_State_Queue;
@@ -111,7 +112,7 @@ final class Link_Detacher {
 		if ( $adapter instanceof Feed_Document ) {
 			$schema = new Schema( $adapter->id(), true );
 			$store  = new Feed_Item_Store( $db, $schema->table_name( 'feed_items', $db->prefix ) );
-			$name   = $adapter->card_lifecycle()->card_id_name();
+			$name   = $adapter instanceof Local_Feed_Publication ? $adapter->feed_listing_id_name() : $adapter->card_lifecycle()->card_id_name();
 			$hook   = $names->hook( 'feed_changed' );
 
 			$this->feed_retire  = static function ( int $link_id, string $table, string $reason ) use ( $store, $name ): void {

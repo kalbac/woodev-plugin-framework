@@ -7,6 +7,8 @@
 
 namespace Woodev\Framework\Marketplace\Capabilities;
 
+use Woodev\Framework\Marketplace\Feed\Local_Feed_Publication;
+
 defined( 'ABSPATH' ) || exit;
 
 /**
@@ -116,7 +118,20 @@ final class Capability {
 	 * @return bool
 	 */
 	public static function has_catalog( Marketplace_Adapter $adapter ): bool {
-		return $adapter->supports( self::CATALOG ) || $adapter->supports( self::IMPORT_PRODUCTS );
+		return ! $adapter instanceof Local_Feed_Publication
+			&& ( $adapter->supports( self::CATALOG ) || $adapter->supports( self::IMPORT_PRODUCTS ) );
+	}
+
+	/**
+	 * Whether the adapter accepts product exports.
+	 *
+	 * @since 2.1.66
+	 *
+	 * @param Marketplace_Adapter $adapter The marketplace's adapter.
+	 * @return bool
+	 */
+	public static function can_export( Marketplace_Adapter $adapter ): bool {
+		return $adapter instanceof Local_Feed_Publication || self::has_catalog( $adapter );
 	}
 
 	/**

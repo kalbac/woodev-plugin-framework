@@ -307,6 +307,9 @@ against 2.0.x and critic-checked; the framework version is read from `Woodev_Plu
 
 **Issue lists and priorities live on the board.** `FUTURE-BACKLOG.md` is frozen.
 
+The adapter contract for independent local catalogue publishing is documented under
+[local publication](wiki/marketplace-admin.md#local-publication-without-marketplace-jobs-2377).
+
 ## 🔔 Cross-Project Reminder — Ecosystem Orchestration (dormant)
 
 - **Trigger:** v2.0.0 shipped AND stable in production for several weeks. When it fires, surface it in the session-opening summary; do **NOT** auto-start; point the operator to the spec and read its "Prompt for the Future Agent" section first.

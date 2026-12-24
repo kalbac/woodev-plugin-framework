@@ -87,6 +87,9 @@ final class Panel_View {
 
 	private bool $has_feed;
 
+	/** @var bool Whether the adapter only stages a local feed. */
+	private bool $local_feed;
+
 	/**
 	 * Whether the marketplace uses a minimum price floor.
 	 *
@@ -106,12 +109,14 @@ final class Panel_View {
 	 * @param bool         $renames  Whether the adapter changes the article of a sent card ({@see \Woodev\Framework\Marketplace\Flows\Offer_Id_Renamer}).
 	 * @param string       $read_only_article The adapter's sentence for an article that is not typed at the product ({@see Read_Only_Article}), '' for an editable one.
 	 * @param bool         $warehouses Whether the marketplace has warehouses; false speaks of none. Added in 2.1.36.
+	 * @param bool         $local_feed     Whether the adapter only stages a local feed.
 	 * @param bool         $has_feed       Whether unlinking withdraws the listing from a feed.
 	 * @param string       $detach_warning The adapter's warning of taking a link off ({@see Detach_Warning_Text}), '' for the framework's. Added in 2.1.44.
 	 * @param bool         $min_price Whether the marketplace offers a minimum price field.
 	 */
-	public function __construct( Screen_Names $names, bool $oversize = false, bool $prices = true, bool $renames = false, string $read_only_article = '', bool $warehouses = true, string $detach_warning = '', bool $min_price = true, bool $has_feed = false ) {
+	public function __construct( Screen_Names $names, bool $oversize = false, bool $prices = true, bool $renames = false, string $read_only_article = '', bool $warehouses = true, string $detach_warning = '', bool $min_price = true, bool $has_feed = false, bool $local_feed = false ) {
 		$this->has_feed = $has_feed;
+		$this->local_feed = $local_feed;
 		$this->detach_warning    = $detach_warning;
 		$this->min_price         = $min_price;
 		$this->names             = $names;
@@ -914,14 +919,16 @@ final class Panel_View {
 	 * @return void
 	 */
 	private function settings_fields( array $block, string $base, string $id, bool $with_mapping, array $screen = [] ): void {
-		$this->row(
-			'',
-			__( 'Синхронизация', 'woodev-plugin-framework' ),
-			$this->checkbox( $base . '[sync_stock]', $id . 'sync_stock', (bool) $block['sync_stock'], __( 'Остатки', 'woodev-plugin-framework' ) ) . ' ' . $this->checkbox( $base . '[sync_price]', $id . 'sync_price', (bool) $block['sync_price'], __( 'Цены', 'woodev-plugin-framework' ) ),
-			__( 'Что сайт отправляет на маркетплейс для этого товара. Выключите, если остатки или цены этого товара вы ведёте на маркетплейсе сами.', 'woodev-plugin-framework' )
-		);
+		if ( ! $this->local_feed ) {
+			$this->row(
+				'',
+				__( 'Синхронизация', 'woodev-plugin-framework' ),
+				$this->checkbox( $base . '[sync_stock]', $id . 'sync_stock', (bool) $block['sync_stock'], __( 'Остатки', 'woodev-plugin-framework' ) ) . ' ' . $this->checkbox( $base . '[sync_price]', $id . 'sync_price', (bool) $block['sync_price'], __( 'Цены', 'woodev-plugin-framework' ) ),
+				__( 'Что сайт отправляет на маркетплейс для этого товара. Выключите, если остатки или цены этого товара вы ведёте на маркетплейсе сами.', 'woodev-plugin-framework' )
+			);
+		}
 
-		if ( null !== $block['warehouse'] ) {
+		if ( ! $this->local_feed && null !== $block['warehouse'] ) {
 			$this->warehouse_field( $block['warehouse'], $base, $id );
 		}
 		if ( $this->prices ) {

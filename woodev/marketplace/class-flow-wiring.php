@@ -36,6 +36,7 @@ use Woodev\Framework\Marketplace\Data\Wpdb_Seller_Action_Store;
 use Woodev\Framework\Marketplace\Data\Wpdb_Shipment_Store;
 use Woodev\Framework\Marketplace\Diagnostics\Api_Error_Ring;
 use Woodev\Framework\Marketplace\Feed\Feed_Document;
+use Woodev\Framework\Marketplace\Feed\Local_Feed_Publication;
 use Woodev\Framework\Marketplace\Feed\Feed_Export_Gateway;
 use Woodev\Framework\Marketplace\Feed\Feed_Lifecycle;
 use Woodev\Framework\Marketplace\Feed\Feed_Price_Reconciliation;
@@ -362,17 +363,20 @@ if ( ! class_exists( '\\Woodev\\Framework\\Marketplace\\Flow_Wiring' ) ) :
 			$this->names      = $names;
 			$classifier       = $this->adapter->error_classifier();
 			$this->gate       = new Job_Gate( $this->accounts, $this->license, Account_Pause::over( $this->accounts, $classifier ), $this->write_gate );
-			$this->links      = new Wpdb_Link_Store( $this->db, $this->table( 'links' ), $this->table( 'link_ids' ) );
+			$this->links      = new Wpdb_Link_Store( $this->db, $this->table( 'links' ), $this->table( 'link_ids' ), null, null, $this->adapter instanceof Local_Feed_Publication );
 			$this->ring       = new Api_Error_Ring( $this->db, $this->table( 'api_errors' ) );
 			$this->contexts   = $this->export_context_builder();
 			$sync_state_store = new Sync_State_Store( $this->db, $this->table( 'sync_state' ) );
-			$this->linker     = $this->card_linker( $sync_state_store );
-
-			$this->stock_and_price( $sync_state_store );
+			if ( ! $this->adapter instanceof Local_Feed_Publication ) {
+				$this->linker = $this->card_linker( $sync_state_store );
+				$this->stock_and_price( $sync_state_store );
+			}
 			$this->export( $sync_state_store );
-			$this->links_and_catalog();
-			$this->import();
-			$this->offer_id_renames();
+			if ( ! $this->adapter instanceof Local_Feed_Publication ) {
+				$this->links_and_catalog();
+				$this->import();
+				$this->offer_id_renames();
+			}
 			$this->postings();
 			$this->shipments();
 			$this->labels();
@@ -581,7 +585,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Marketplace\\Flow_Wiring' ) ) :
 		 * @return void
 		 */
 		private function export( Sync_State_Store $store ): void {
-			if ( ! Capability::has_catalog( $this->adapter ) ) {
+			if ( ! Capability::can_export( $this->adapter ) ) {
 				return;
 			}
 
@@ -589,37 +593,43 @@ if ( ! class_exists( '\\Woodev\\Framework\\Marketplace\\Flow_Wiring' ) ) :
 			$classifier = $adapter->error_classifier();
 			$ledger     = new Wpdb_Task_Ledger( $this->db, $this->table( 'tasks' ), $this->table( 'task_items' ) );
 			$scheduler  = new Export_Scheduler( $this->names, new Poll_Queue_Lock( $this->db, $this->table( 'tasks' ) ) );
-			$seeder     = new Card_Created_Seeder( $store, $this->contexts, $adapter->stock_policy(), Stock_Model::of( $adapter ) );
 			$names      = $this->names;
-			$lifecycle  = $adapter->card_lifecycle();
+			$local      = $adapter instanceof Local_Feed_Publication;
+			$lifecycle  = $local ? null : $adapter->card_lifecycle();
 			$by_article = $lifecycle instanceof Article_Keyed_Lifecycle ? $lifecycle : null;
 			$schedule   = $lifecycle instanceof Import_Poll_Schedule ? $lifecycle : null;
 			$gateway    = $adapter->export_gateway();
 			$validator  = new Export_Validator( $adapter->export_rules() );
 
 			if ( $adapter instanceof Feed_Document ) {
-				if ( ! $gateway instanceof Feed_Export_Gateway || null === $by_article ) {
+				if ( ! $gateway instanceof Feed_Export_Gateway || ( ! $local && null === $by_article ) ) {
 					throw new \LogicException( 'A catalogue file adapter requires Feed_Export_Gateway and Article_Keyed_Lifecycle.' );
 				}
 
-				$store       = new Feed_Item_Store( $this->db, $this->table( 'feed_items' ) );
+				$id_name     = $local ? $adapter->feed_listing_id_name() : $by_article->card_id_name();
+				$items       = new Feed_Item_Store( $this->db, $this->table( 'feed_items' ) );
 				$storage     = new Feed_Storage( $this->db, Uninstaller::option_prefix( $this->plugin_id ) );
-				$eligibility = new Feed_Lifecycle( $store, $this->links, [ $this->table( 'links' ), $this->table( 'link_ids' ), $by_article->card_id_name() ], $this->contexts, $validator, $gateway );
+				$eligibility = new Feed_Lifecycle( $items, $this->links, [ $this->table( 'links' ), $this->table( 'link_ids' ), $id_name ], $this->contexts, $validator, $gateway );
 				$refs        = new Feed_References( $this->db, $this->table( 'feed_refs' ), $this->table( 'feed_items' ) );
-				$publication = new Feed_Publication( $adapter->id(), $names, $this->accounts, $this->gate, $store, $storage, $adapter, $this->links, $eligibility, $this->log_error, $refs, $this->table( 'links' ) );
-				$reports = new Import_Report_Observations( $this->db, $this->table( 'accounts' ), $scheduler );
-				$prices  = $adapter instanceof Tracks_Feed_Exposure && null !== $adapter->price_pusher()
-					? new Feed_Price_Reconciliation( $this->db, $this->schema, $this->accounts, $this->links, $this->contexts, $publication, $by_article->card_id_name() )
+				$publication = new Feed_Publication( $adapter->id(), $names, $this->accounts, $this->gate, $items, $storage, $adapter, $this->links, $eligibility, $this->log_error, $refs, $this->table( 'links' ) );
+				$reports = $local ? null : new Import_Report_Observations( $this->db, $this->table( 'accounts' ), $scheduler );
+				$prices  = ! $local && $adapter instanceof Tracks_Feed_Exposure && null !== $adapter->price_pusher()
+					? new Feed_Price_Reconciliation( $this->db, $this->schema, $this->accounts, $this->links, $this->contexts, $publication, $id_name )
 					: null;
 				$gateway->connect( $publication, $reports, $prices );
 				$this->connected_feed_gateway = $gateway;
 				$publication->register();
-				$export = new Export_Service( $this->links, $this->contexts, $scheduler, $adapter->export_facts(), $validator );
-				( new Feed_Refresh( $adapter->id(), $names, $this->accounts, $this->gate, $storage, $store, $this->links, $publication, $this->contexts, $validator, $export, $gateway, $this->table( 'links' ), $this->log_error, $adapter instanceof Feed_Item_Assets ? $refs : null ) )
+				$export = new Export_Service( $this->links, $this->contexts, $scheduler, $adapter->export_facts(), $validator, null, null, $local ? $this->gate : null );
+				( new Feed_Refresh( $adapter->id(), $names, $this->accounts, $this->gate, $storage, $items, $this->links, $publication, $this->contexts, $validator, $export, $gateway, $this->table( 'links' ), $this->log_error, $adapter instanceof Feed_Item_Assets ? $refs : null ) )
 					->register( $names, $this->table( 'mappings' ), $this->table( 'profiles' ) );
 			}
 
 			( new Export_Batch_Runner( $this->gate, $this->links, $ledger, $this->contexts, $validator, $gateway, $scheduler, $classifier, $this->ring, $this->log_error, $by_article, $schedule ) )->register();
+			if ( null === $lifecycle ) {
+				return;
+			}
+
+			$seeder = new Card_Created_Seeder( $store, $this->contexts, $adapter->stock_policy(), Stock_Model::of( $adapter ) );
 			( new Poll_Task_Runner(
 				$this->gate,
 				$this->links,
@@ -962,8 +972,10 @@ if ( ! class_exists( '\\Woodev\\Framework\\Marketplace\\Flow_Wiring' ) ) :
 			$scheduler = new Drain_Scheduler( $this->names );
 			$handlers  = new Event_Handler_Registry();
 
-			$this->register_card_handler( $handlers );
-			$this->register_card_list_handler( $handlers );
+			if ( ! $this->adapter instanceof Local_Feed_Publication ) {
+				$this->register_card_handler( $handlers );
+				$this->register_card_list_handler( $handlers );
+			}
 
 			do_action( $this->names->hook( 'event_handlers' ), $handlers ); // phpcs:ignore WordPress.NamingConventions.ValidHookName.UseUnderscores,WordPress.NamingConventions.PrefixAllGlobals.DynamicHooknameFound -- Job_Names builds `woodev_{plugin id}_…` in snake case.
 

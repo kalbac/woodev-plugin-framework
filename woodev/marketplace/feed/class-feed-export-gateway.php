@@ -289,12 +289,26 @@ abstract class Feed_Export_Gateway implements Export_Gateway, Receives_Export_Cl
 	 * @return string Empty remote task id for an accepted submission.
 	 */
 	final public function submit( Account $account, array $items, string $context ): string {
+		$this->stage( $account, $items );
+
+		return '';
+	}
+
+	/**
+	 * Saves snapshots under the export claim.
+	 *
+	 * @internal
+	 * @since 2.1.66
+	 *
+	 * @param Account                        $account Account.
+	 * @param array<int,array<string,mixed>> $items   Built items by link ID.
+	 * @return void
+	 */
+	final public function stage( Account $account, array $items ): void {
 		if ( null === $this->publication || $this->account_id !== $account->id() || null === $this->hold ) {
 			throw new \LogicException( 'Catalogue file publication requires a connected gateway and an export claim.' );
 		}
 
 		$this->publication->submit( $account, $items, $this->hold );
-
-		return '';
 	}
 }

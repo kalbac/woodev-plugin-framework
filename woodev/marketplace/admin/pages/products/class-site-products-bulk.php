@@ -560,6 +560,11 @@ final class Site_Products_Bulk {
 	 * @return array{0:int[],1:int[]} Free, busy.
 	 */
 	private function without_open_tasks( Account $account, array $offers ): array {
+		if ( $this->links->stages_local_feed() ) {
+			// A historical import item cannot own local staging or withdrawal. The link still fences any submitted row.
+			return [ $offers, [] ];
+		}
+
 		$by_link = [];
 
 		foreach ( $this->links->offers_of( $account->id(), $offers ) as $record ) {
@@ -928,11 +933,14 @@ final class Site_Products_Bulk {
 	 * @return string|null
 	 */
 	private function reason_not_to_detach( Link_Record $record ): ?string {
-		if ( Link_Record::STATE_UNLINKED === $record->card_state() ) {
+		if ( Link_Record::STATE_SUBMITTED === $record->card_state() ) {
+			return __( 'карточка сейчас отправляется на маркетплейс — дождитесь результата', 'woodev-plugin-framework' );
+		}
+		if ( ! $this->links->can_detach( $record ) ) {
 			return __( 'связи нет — снимать нечего', 'woodev-plugin-framework' );
 		}
 
-		return Link_Record::STATE_SUBMITTED === $record->card_state() ? __( 'карточка сейчас отправляется на маркетплейс — дождитесь результата', 'woodev-plugin-framework' ) : null;
+		return null;
 	}
 
 	/**

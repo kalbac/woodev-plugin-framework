@@ -34,6 +34,9 @@ use Woodev\Framework\Marketplace\Data\Schema;
 use Woodev\Framework\Marketplace\Data\Wpdb_Account_Store;
 use Woodev\Framework\Marketplace\Deletion\Deletion_Module;
 use Woodev\Framework\Marketplace\Flows\Order_Privacy;
+use Woodev\Framework\Marketplace\Feed\Local_Feed_Publication;
+use Woodev\Framework\Marketplace\Jobs\Account_Pause;
+use Woodev\Framework\Marketplace\Jobs\Job_Gate;
 use Woodev\Framework\Marketplace\Jobs\License_Gate;
 use Woodev\Framework\Marketplace\Settings\Settings_Handler;
 use Woodev\Framework\Marketplace\Settings\Settings_Module;
@@ -176,6 +179,24 @@ if ( ! class_exists( '\\Woodev\\Framework\\Marketplace\\Marketplace_Plugin' ) ) 
 		 */
 		protected function account_write_gate(): ?callable {
 			return null;
+		}
+
+		/**
+		 * Shares the job gate with the local feed's merchant entry points.
+		 *
+		 * @internal
+		 * @since 2.1.66
+		 *
+		 * @param Wpdb_Account_Store $accounts Framework accounts.
+		 * @return Job_Gate|null
+		 */
+		final public function local_feed_gate( Wpdb_Account_Store $accounts ): ?Job_Gate {
+			$adapter = $this->get_marketplace_adapter();
+			if ( ! $adapter instanceof Local_Feed_Publication ) {
+				return null;
+			}
+
+			return new Job_Gate( $accounts, License_Gate::for_plugin( $this ), Account_Pause::over( $accounts, $adapter->error_classifier() ), $this->account_write_gate() );
 		}
 
 		/**

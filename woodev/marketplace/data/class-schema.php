@@ -64,12 +64,13 @@ final class Schema {
 	 * 12: `links.offer_id_frozen`, set on first export admission for adapters with a configured article source (#2341).
 	 * 13: `postings.snapshot_version`, the last accepted version of an opt-in single-order import (#2348).
 	 * 14: the current account import report and the latest report consumed by each corrective price row (#2354).
+	 * 15: the card state retained while a local feed export is queued (#2377).
 	 *
 	 * @since 2.1.10
 	 *
 	 * @var int
 	 */
-	public const REVISION = 14;
+	public const REVISION = 15;
 
 	/**
 	 * Optional feed schema: 1 installed the table, 2 adds the listing lifecycle 3 adds refresh errors, 4 adds asset references and 5 adds offer exposure.
@@ -95,6 +96,7 @@ final class Schema {
 	 * 12: `links.offer_id_frozen`.
 	 * 13: `postings.snapshot_version`.
 	 * 14: `accounts.import_report_id`, `accounts.import_report_order`, `accounts.import_report_state` and `sync_state.price_report_order`.
+	 * 15: `links.feed_previous_state`.
 	 *
 	 * @since 2.1.10
 	 *
@@ -103,7 +105,7 @@ final class Schema {
 	private const REQUIRED_COLUMNS = [
 		'accounts'   => [ 'parts', 'seller_confirmed', 'import_report_id', 'import_report_order', 'import_report_state' ],
 		'sync_state' => [ 'pending_source', 'task_id', 'refused_payload', 'error_code', 'price_report_order' ],
-		'links'      => [ 'pending_offer_id', 'rename_error', 'rename_confirmed', 'offer_id_frozen' ],
+		'links'      => [ 'pending_offer_id', 'rename_error', 'rename_confirmed', 'offer_id_frozen', 'feed_previous_state' ],
 		'postings'   => [ 'processing_since', 'scheme', 'snapshot_version' ],
 		'cards'      => [ 'unit_card', 'unit_article', 'unit_data' ],
 	];
@@ -446,6 +448,7 @@ final class Schema {
 			kind varchar(8) NOT NULL DEFAULT 'offer',
 			offer_id varchar(191) NULL DEFAULT NULL,
 			offer_id_frozen tinyint(1) NOT NULL DEFAULT 0,
+			feed_previous_state varchar(24) NULL DEFAULT NULL,
 			card_state varchar(24) NOT NULL DEFAULT 'unlinked',
 			is_created tinyint(1) NOT NULL DEFAULT 0,
 			sync_stock tinyint(1) NOT NULL DEFAULT 0,

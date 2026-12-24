@@ -21,6 +21,7 @@ final class Async_Task {
 	public const KIND_IMPORT = 'import';
 	public const KIND_LABEL  = 'label';
 	public const KIND_PRICE  = 'price';
+	public const KIND_FEED_STAGE = 'feed_stage';
 
 	public const STATUS_SUBMITTED        = 'submitted';
 	public const STATUS_POLLING          = 'polling';
@@ -132,7 +133,7 @@ final class Async_Task {
 		?int $task_id = null,
 		array $result = []
 	) {
-		if ( ! in_array( $kind, [ self::KIND_IMPORT, self::KIND_LABEL, self::KIND_PRICE ], true ) ) {
+		if ( ! in_array( $kind, [ self::KIND_IMPORT, self::KIND_LABEL, self::KIND_PRICE, self::KIND_FEED_STAGE ], true ) ) {
 			throw new \InvalidArgumentException( 'Unknown task kind.' );
 		}
 

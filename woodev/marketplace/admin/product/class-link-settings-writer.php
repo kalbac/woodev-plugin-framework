@@ -189,13 +189,19 @@ final class Link_Settings_Writer {
 			return array_merge( [ __( 'Не удалось сохранить настройки товара. Повторите чуть позже.', 'woodev-plugin-framework' ) ], $notes );
 		}
 
-		$this->links->update_settings( (int) $row->link_id(), array_intersect_key( $values, array_flip( $row->is_offer() ? self::ROW_KEYS : self::PARENT_KEYS ) ) );
+		$local = $this->links->stages_local_feed();
+		$keys = $row->is_offer() && ! $local ? self::ROW_KEYS : self::PARENT_KEYS;
+		$this->links->update_settings( (int) $row->link_id(), array_intersect_key( $values, array_flip( $keys ) ) );
 
 		if ( [] !== $changes ) {
 			$this->links->update_attribute_overrides( (int) $row->link_id(), $changes );
 		}
 
-		if ( $row->is_offer() ) {
+		if ( $local ) {
+			if ( $row->is_offer() && array_key_exists( 'price_override', $values ) && $values['price_override'] !== $row->price_rule_override() ) {
+				$this->links->set_price_override( (int) $row->link_id(), $values['price_override'] );
+			}
+		} elseif ( $row->is_offer() ) {
 			$this->save_offer_extras( $account, $row, $values );
 		} elseif ( self::mapping_changed( $row, $values ) ) {
 			$this->recompute_prices_of_variations( $account, $product );

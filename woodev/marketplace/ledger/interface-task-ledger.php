@@ -20,6 +20,7 @@ interface Task_Ledger {
 	public const ITEM_IMPORTED = 'imported';
 	public const ITEM_SKIPPED  = 'skipped';
 	public const ITEM_FAILED   = 'failed';
+	public const ITEM_STAGED   = 'staged';
 
 	/**
 	 * Stores a new task and one pending item per link, before anything is sent.

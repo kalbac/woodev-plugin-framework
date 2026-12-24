@@ -345,6 +345,7 @@ return [
 	'Woodev\\Framework\\Marketplace\\Feed\\Feed_References' => 'woodev/marketplace/feed/class-feed-references.php',
 	'Woodev\\Framework\\Marketplace\\Feed\\Feed_Refresh' => 'woodev/marketplace/feed/class-feed-refresh.php',
 	'Woodev\\Framework\\Marketplace\\Feed\\Feed_Storage' => 'woodev/marketplace/feed/class-feed-storage.php',
+	'Woodev\\Framework\\Marketplace\\Feed\\Local_Feed_Publication' => 'woodev/marketplace/feed/interface-local-feed-publication.php',
 	'Woodev\\Framework\\Marketplace\\Feed\\Tracks_Feed_Exposure' => 'woodev/marketplace/feed/interface-tracks-feed-exposure.php',
 	'Woodev\\Framework\\Marketplace\\Flow_Wiring' => 'woodev/marketplace/class-flow-wiring.php',
 	'Woodev\\Framework\\Marketplace\\Flows\\Article_Display' => 'woodev/marketplace/flows/class-article-display.php',

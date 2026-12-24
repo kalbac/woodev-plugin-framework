@@ -766,7 +766,7 @@ final class Product_Tab {
 		foreach ( $this->offer_ids_of( $product ) as $id ) {
 			$row = $this->links->find( $account->id(), $id );
 
-			if ( null !== $row && $row->is_offer() && Link_Record::STATE_UNLINKED !== $row->card_state() ) {
+			if ( null !== $row && $row->is_offer() && $this->links->can_detach( $row ) ) {
 				$rows[] = $row;
 			}
 		}
