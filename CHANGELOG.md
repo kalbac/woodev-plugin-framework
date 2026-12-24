@@ -1,6 +1,14 @@
 # Changelog
 
 All notable changes to Woodev Plugin Framework are documented here.
+## [2.1.67] — 2026-12-24
+### Bug Fixes
+- **marketplace**: Retire withdrawn local feed offers safely (#2382)
+
+- **marketplace**: Gate first local feed admission (#2383)
+
+
+
 ## [2.1.66] — 2026-12-24
 ### Documentation
 - **release**: Record published framework 2.1.65
