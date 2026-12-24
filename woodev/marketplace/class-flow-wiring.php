@@ -370,6 +370,8 @@ if ( ! class_exists( '\\Woodev\\Framework\\Marketplace\\Flow_Wiring' ) ) :
 			if ( ! $this->adapter instanceof Local_Feed_Publication ) {
 				$this->linker = $this->card_linker( $sync_state_store );
 				$this->stock_and_price( $sync_state_store );
+			} else {
+				$this->deleted_product_releaser( new Sync_State_Queue( $this->db, $this->table( 'sync_state' ), $this->table( 'accounts' ), $this->adapter->stock_cadence() ) );
 			}
 			$this->export( $sync_state_store );
 			if ( ! $this->adapter instanceof Local_Feed_Publication ) {

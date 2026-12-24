@@ -140,6 +140,18 @@ final class Feed_Lifecycle {
 	}
 
 	/**
+	 * Compacts withdrawals with positive local-only evidence before assembling a candidate.
+	 *
+	 * @internal
+	 * @since 2.1.67
+	 * @param int $account_id Account id.
+	 * @return void
+	 */
+	public function discard_withdrawn_drafts( int $account_id ): void {
+		$this->items->discard_withdrawn_drafts( $account_id, $this->link_source );
+	}
+
+	/**
 	 * Updates affected positions when WordPress changes a product, parent or category.
 	 *
 	 * @since 2.1.57

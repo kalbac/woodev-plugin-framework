@@ -10,6 +10,7 @@ namespace Woodev\Framework\Marketplace\Feed;
 use Woodev\Framework\Marketplace\Account\Account;
 use Woodev\Framework\Marketplace\Account\Account_Part;
 use Woodev\Framework\Marketplace\Data\Feed_Item_Store;
+use Woodev\Framework\Marketplace\Data\Link_Record;
 use Woodev\Framework\Marketplace\Data\Wpdb_Account_Store;
 use Woodev\Framework\Marketplace\Data\Wpdb_Link_Store;
 use Woodev\Framework\Marketplace\Jobs\Feed_Jobs;
@@ -65,6 +66,8 @@ final class Feed_Publication {
 
 	private Feed_Document $document;
 
+	private bool $tracks_drafts;
+
 	/**
 	 * Creates the publication service for an opted-in adapter.
 	 *
@@ -93,6 +96,7 @@ final class Feed_Publication {
 		$this->exposure   = $document instanceof Tracks_Feed_Exposure ? $refs : null;
 		$this->asset_document = $document instanceof Feed_Item_Assets ? $document : null;
 		$this->document = $document;
+		$this->tracks_drafts = $document instanceof Local_Feed_Publication && null !== $refs;
 		$this->builder    = new Feed_Builder( $items, $document, $refs );
 		$this->lifecycle  = $lifecycle;
 		$this->jobs       = new Feed_Jobs( $names );
@@ -205,9 +209,9 @@ final class Feed_Publication {
 				$account = $this->accounts->get( $account_id );
 				if ( null !== $account && $account->is_enabled() && $account->allows_part( Account_Part::PUBLICATION ) && $this->lifecycle->has_new_exclusions( $account ) ) {
 					if ( is_admin() ) {
-						set_transient( $this->notice_key(), 1, MINUTE_IN_SECONDS );
+						set_transient( $this->notice_key(), $this->withdrawal_notice_kind(), MINUTE_IN_SECONDS );
 					}
-					set_transient( self::settings_notice_key( $this->account_saved_hook, $account_id ), 1, MINUTE_IN_SECONDS );
+					set_transient( self::settings_notice_key( $this->account_saved_hook, $account_id ), $this->withdrawal_notice_kind(), MINUTE_IN_SECONDS );
 				}
 			}
 		} catch ( \Throwable $error ) {
@@ -231,7 +235,7 @@ final class Feed_Publication {
 			foreach ( $this->links->offers_of_product_or_fail( $product_id ) as $link ) {
 				$accounts[ $link->account_id() ] = true;
 				if ( $withdrawn && $can_warn && $this->items->is_managed( (int) $link->link_id() ) ) {
-					set_transient( $this->notice_key(), 1, MINUTE_IN_SECONDS );
+					set_transient( $this->notice_key(), $this->withdrawal_notice_kind(), MINUTE_IN_SECONDS );
 					$withdrawn = false;
 				}
 			}
@@ -241,7 +245,7 @@ final class Feed_Publication {
 					function () use ( $account_id, $product_id, $can_warn ): void {
 						$account = $this->accounts->get( $account_id );
 						if ( null !== $account && $this->lifecycle->product_changed( $account, $product_id ) && $can_warn ) {
-							set_transient( $this->notice_key(), 1, MINUTE_IN_SECONDS );
+							set_transient( $this->notice_key(), $this->withdrawal_notice_kind(), MINUTE_IN_SECONDS );
 						}
 					},
 					false
@@ -260,9 +264,10 @@ final class Feed_Publication {
 	 * @return void
 	 */
 	public function withdrawal_notice(): void {
-		if ( get_transient( $this->notice_key() ) ) {
+		$notice = (int) get_transient( $this->notice_key() );
+		if ( $notice > 0 ) {
 			delete_transient( $this->notice_key() );
-			echo '<div class="notice notice-warning"><p>' . esc_html( self::withdrawal_message() ) . '</p></div>';
+			echo '<div class="notice notice-warning"><p>' . esc_html( self::withdrawal_message( $notice ) ) . '</p></div>';
 		}
 	}
 
@@ -276,19 +281,28 @@ final class Feed_Publication {
 	 */
 	public static function settings_warning( string $account_saved_hook, int $account_id ): string {
 		$key = self::settings_notice_key( $account_saved_hook, $account_id );
-		if ( ! get_transient( $key ) ) {
+		$notice = (int) get_transient( $key );
+		if ( 0 === $notice ) {
 			return '';
 		}
 
 		delete_transient( $key );
-		return self::withdrawal_message();
+		return self::withdrawal_message( $notice );
 	}
 
 	private static function settings_notice_key( string $account_saved_hook, int $account_id ): string {
 		return $account_saved_hook . '_feed_notice_' . $account_id . '_' . get_current_user_id();
 	}
 
-	private static function withdrawal_message(): string {
+	private function withdrawal_notice_kind(): int {
+		return $this->document instanceof Local_Feed_Publication ? 2 : 1;
+	}
+
+	private static function withdrawal_message( int $notice ): string {
+		if ( 2 === $notice ) {
+			return __( 'Проверьте обновление файла и статус снимаемых с публикации объявлений.', 'woodev-plugin-framework' );
+		}
+
 		return __( 'При следующей загрузке объявления снятых с публикации товаров уйдут в архив.', 'woodev-plugin-framework' );
 	}
 
@@ -584,7 +598,18 @@ final class Feed_Publication {
 					// Queue before commit. The refresh worker takes this same lock before reading its durable work.
 					$this->jobs->queue_refresh( $id, time() );
 				}
-				$this->items->put( $id, $items, $hold );
+				$local_drafts = [];
+				if ( $this->tracks_drafts ) {
+					foreach ( $items as $link_id => $row ) {
+						$link = $this->links->get( $link_id );
+						if ( null !== $link && $id === $link->account_id() && $row['article'] === $link->offer_id()
+							&& ! $link->is_created() && [] === $link->remote_ids()
+							&& Link_Record::STATE_UNLINKED === ( $link->feed_previous_state() ?? $link->card_state() ) ) {
+							$local_drafts[ $link_id ] = true;
+						}
+					}
+				}
+				$this->items->put( $id, $items, $hold, $local_drafts );
 			},
 			true
 		);
@@ -718,6 +743,9 @@ final class Feed_Publication {
 				return false;
 			}
 
+			if ( $this->tracks_drafts ) {
+				$this->lifecycle->discard_withdrawn_drafts( $account->id() );
+			}
 			$marker = -random_int( 1, PHP_INT_MAX );
 			$this->items->prepare_closures( $account->id(), $marker );
 			$state['closure_marker'] = $marker;

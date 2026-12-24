@@ -141,7 +141,7 @@ class SchemaRevisionUpgradeTest extends TestCase {
 		( new Lifecycle( $this->plugin(), $this->schema ) )->bring_schema_up_to_date();
 
 		$this->assertSame( Schema::REVISION, (int) get_option( $options . 'schema_revision' ) );
-		$this->assertSame( 5, (int) get_option( $options . 'feed_schema_installed' ) );
+		$this->assertSame( 6, (int) get_option( $options . 'feed_schema_installed' ) );
 		$this->assertTrue( Schema::has_confirmed_seller_index( $this->conn, $accounts ) );
 		$this->assertSame( $feed_items, $this->conn->get_var( $this->conn->prepare( 'SHOW TABLES LIKE %s', $this->conn->esc_like( $feed_items ) ) ) );
 	}
@@ -241,7 +241,7 @@ class SchemaRevisionUpgradeTest extends TestCase {
 		( new Lifecycle( $this->plugin(), $this->schema ) )->bring_schema_up_to_date();
 
 		$this->assertSame( Schema::REVISION, (int) get_option( $options . 'schema_revision' ) );
-		$this->assertSame( 5, (int) get_option( $options . 'feed_schema_installed' ) );
+		$this->assertSame( 6, (int) get_option( $options . 'feed_schema_installed' ) );
 		$this->assertTrue( Schema::has_feed_indexes( $this->conn, $table ) );
 		$row = $this->conn->get_row( "SELECT * FROM {$table}", ARRAY_A );
 		$this->assertSame( 'existing', $row['article'] );
@@ -330,7 +330,7 @@ class SchemaRevisionUpgradeTest extends TestCase {
 		( new Lifecycle( $this->plugin(), $this->schema ) )->bring_schema_up_to_date();
 
 		$this->assertSame( Schema::REVISION, (int) get_option( $options . 'schema_revision' ) );
-		$this->assertSame( 5, (int) get_option( $options . 'feed_schema_installed' ) );
+		$this->assertSame( 6, (int) get_option( $options . 'feed_schema_installed' ) );
 		$this->assertTrue( Schema::has_feed_indexes( $this->conn, $table ) );
 		$this->assertEquals( $predecessor + [ 'refresh_error' => null, 'asset_revision' => '' ], $this->conn->get_row( "SELECT * FROM {$table}", ARRAY_A ) );
 	}
@@ -380,7 +380,7 @@ class SchemaRevisionUpgradeTest extends TestCase {
 		}
 
 		$lifecycle->bring_schema_up_to_date();
-		$this->assertSame( 5, (int) get_option( $options . 'feed_schema_installed' ) );
+		$this->assertSame( 6, (int) get_option( $options . 'feed_schema_installed' ) );
 		$this->assertTrue( Schema::has_feed_indexes( $this->conn, $table ) );
 		$this->assertSame( $legacy + [ 'asset_revision' => '' ], $this->conn->get_row( "SELECT * FROM {$table}", ARRAY_A ) );
 		$this->assertSame( $refs_table, $this->conn->get_var( $this->conn->prepare( 'SHOW TABLES LIKE %s', $this->conn->esc_like( $refs_table ) ) ) );
@@ -400,7 +400,7 @@ class SchemaRevisionUpgradeTest extends TestCase {
 		$table = $this->table( 'feed_items' );
 		$ddl = $this->schema->statements( $this->conn->prefix, $this->conn->get_charset_collate() );
 		$this->assertNotFalse( $this->conn->query( $ddl[ $table ] ) );
-		$this->assertNotFalse( $this->conn->query( "ALTER TABLE {$table} DROP COLUMN offer_version, DROP COLUMN first_served_at" ) );
+		$this->assertNotFalse( $this->conn->query( "ALTER TABLE {$table} DROP COLUMN offer_version, DROP COLUMN first_served_at, DROP COLUMN draft_only" ) );
 		$this->assertSame( 1, $this->conn->insert( $table, [
 			'account_id' => 1,
 			'link_id' => 10,
@@ -428,8 +428,8 @@ class SchemaRevisionUpgradeTest extends TestCase {
 
 		$lifecycle->bring_schema_up_to_date();
 		$this->assertSame( self::VERSION, get_option( $options . 'version' ) );
-		$this->assertSame( 5, (int) get_option( $options . 'feed_schema_installed' ) );
-		$this->assertEquals( $legacy + [ 'offer_version' => '1', 'first_served_at' => '0' ], $this->conn->get_row( "SELECT * FROM {$table}", ARRAY_A ) );
+		$this->assertSame( 6, (int) get_option( $options . 'feed_schema_installed' ) );
+		$this->assertEquals( $legacy + [ 'offer_version' => '1', 'first_served_at' => '0', 'draft_only' => '0' ], $this->conn->get_row( "SELECT * FROM {$table}", ARRAY_A ) );
 		$refs = new Feed_References( $this->conn, $this->table( 'feed_refs' ), $table );
 		$this->assertNull( $refs->first_served_at( 1, 'existing' ) );
 	}

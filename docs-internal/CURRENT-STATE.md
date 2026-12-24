@@ -24,7 +24,10 @@ AF3 file address layout (#2361, #2360).
 **Latest release: [2.1.65](../CHANGELOG.md#2165--2026-12-21)** (#2373, item 232).
 Settings tabs with zero sections open safely (#2372, #2371).
 Schema 14/5 (common/optional feed).
-**2.1.66 pending** (opt-in local XML publication and common schema 15, #2377, #2378, item 233).
+**[2.1.66](../CHANGELOG.md#2166--2026-12-24)** ships opt-in local XML publication and common schema 15 (#2377, #2378, item 233).
+**Local withdrawal (#2381, item 234)** adds optional feed schema 6 and transactional permanent-deletion cleanup.
+Draft-only withdrawals can be compacted before assembly. Previously available and unknown rows still
+require verified closure. Live Avito closure evidence remains M6 work.
 Next planned release is set in `composer.json`.
 
 **Direct and bot mode** share this file. See [ownership and handoff](wiki/bot-mode.md).

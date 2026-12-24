@@ -14928,6 +14928,10 @@ msgstr ""
 msgid "При следующей загрузке объявления снятых с публикации товаров уйдут в архив."
 msgstr ""
 
+#: marketplace/feed/class-feed-publication.php
+msgid "Проверьте обновление файла и статус снимаемых с публикации объявлений."
+msgstr ""
+
 #: marketplace/jobs/class-export-batch-runner.php
 msgid "Категория товара исключена из файла."
 msgstr ""

@@ -211,6 +211,33 @@ final class Feed_References {
 	}
 
 	/**
+	 * Permanently invalidates local-only evidence before making this generation available.
+	 *
+	 * Membership of an earlier version still counts. The update must succeed
+	 * before the file pointer moves, even if a later pointer write needs a retry.
+	 *
+	 * @internal
+	 * @since 2.1.67
+	 * @param int    $account_id Account id.
+	 * @param string $generation Completed generation.
+	 * @return void
+	 */
+	public function mark_offers_available( int $account_id, string $generation ): void {
+		$this->query(
+			$this->db->prepare(
+				"UPDATE %i AS membership
+				STRAIGHT_JOIN %i AS item ON item.id = CAST(membership.ref AS UNSIGNED) AND item.account_id = membership.account_id
+				SET item.draft_only = 0
+				WHERE membership.account_id = %d AND membership.kind = 'offer' AND membership.owner = %s AND item.draft_only = 1",
+				$this->table,
+				$this->items,
+				$account_id,
+				$generation
+			)
+		);
+	}
+
+	/**
 	 * Records the first completed GET on an existing generation.
 	 *
 	 * @internal

@@ -1128,6 +1128,192 @@ class FeedPublicationTest extends TestCase {
 		$this->assertNotNull( $this->stored_item( $account, $link_id ) );
 	}
 
+	public function test_local_feed_permanent_delete_retires_product_and_variation_links(): void {
+		global $wpdb;
+
+		[ $account, $term ] = $this->local_withdrawal_fixture();
+		$product = $this->save_catalogue_product( 'known-product', [ $term ] );
+		$links = $this->links();
+		$this->assertTrue( $links->insert_if_absent( Link_Record::offer(
+			$account->id(), $product->get_id(), 0, 'known-product',
+			[ 'card_state' => Link_Record::STATE_CREATED, 'remote_ids' => [ 'product_id' => '983211' ] ]
+		) ) );
+		$product_link = $this->stage_local_offer( $account, $product );
+
+		$parent = new \WC_Product_Variable();
+		$parent->set_name( 'Variable fixture' );
+		$parent->set_category_ids( [ $term ] );
+		$parent->save();
+		$variation = new \WC_Product_Variation();
+		$variation->set_parent_id( $parent->get_id() );
+		$variation->set_sku( 'draft-variation' );
+		$variation->set_regular_price( '17.25' );
+		$variation->save();
+		$variation_link = $this->stage_local_offer( $account, $variation, $parent );
+
+		$this->assertInstanceOf( \WP_Post::class, wp_delete_post( $variation->get_id(), true ) );
+		$this->assertInstanceOf( \WP_Post::class, wp_delete_post( $product->get_id(), true ) );
+		$this->assertNotNull( get_post( $parent->get_id() ) );
+		$this->assertNull( $links->get( $product_link ) );
+		$this->assertNull( $links->get( $variation_link ) );
+		$this->assertSame( '0', $wpdb->get_var( $wpdb->prepare(
+			'SELECT COUNT(*) FROM %i WHERE link_id = %d',
+			$this->schema->table_name( 'link_ids', $wpdb->prefix ), $product_link
+		) ) );
+
+		$gateway = $this->adapter->export_gateway();
+		$product_removal = $gateway->feed_removed_listing( $account->id(), '983211' );
+		$this->assertSame( [ 'known-product', '983211', 'deleted', false ], [
+			$product_removal['article'], $product_removal['listing_id'], $product_removal['reason'], $product_removal['tombstone'],
+		] );
+		$this->assertSame( 'complete', $this->build( $account ) );
+		$this->assertStringContainsString( '<closed><Id>known-product</Id>', $this->fetch( $account )[1] );
+		$variation_removal = $gateway->feed_removed_listing( $account->id(), '', 'draft-variation' );
+		$this->assertSame( '', $variation_removal['listing_id'] );
+		$this->assertSame( 'deleted', $variation_removal['reason'] );
+		$this->assertTrue( $variation_removal['tombstone'] );
+		$this->assertStringNotContainsString( 'draft-variation', $this->fetch( $account )[1] );
+	}
+
+	public function test_local_feed_draft_withdrawal_keeps_last_ready_file_during_failed_rebuild(): void {
+		[ $account, $term ] = $this->local_withdrawal_fixture();
+		$sibling = $this->save_catalogue_product( 'Ready sibling', [ $term ] );
+		$this->stage_local_offer( $account, $sibling );
+		$this->assertSame( 'complete', $this->build( $account ) );
+		$previous = $this->fetch( $account )[1];
+
+		$draft = $this->save_catalogue_product( 'Never available', [ $term ] );
+		$this->stage_local_offer( $account, $draft );
+		$this->adapter->refuse_closure = true;
+		$refuse = static fn( string $sql ): string => false !== strpos( $sql, 'SET item.draft_only = 0' ) ? '' : $sql;
+		add_filter( 'query', $refuse );
+		try {
+			$this->assertSame( 'failed', $this->build( $account ) );
+		} finally {
+			remove_filter( 'query', $refuse );
+		}
+		$this->assertSame( 'Could not write the catalogue references.', $this->status( $account )['error'] );
+		$this->assertSame( $previous, $this->fetch( $account )[1] );
+
+		$this->adapter->temporary_tail_failure = true;
+		$this->assertTrue( $this->local_feed_ajax( $account, $draft, 'detach' )['success'] );
+		$sibling->set_name( 'Updated sibling' );
+		$sibling->save();
+		$this->stage_local_offer( $account, $sibling );
+		$this->assertSame( 'failed', $this->build( $account ) );
+		$this->assertStringContainsString( 'Temporary storage failure', $this->status( $account )['error'] );
+		$this->assertSame( $previous, $this->fetch( $account )[1] );
+
+		$this->adapter->temporary_tail_failure = false;
+		$this->advance_backoff( $account );
+		$this->assertSame( 'complete', $this->build( $account ) );
+		$this->assertSame( '<catalogue><item price="17.25">Updated sibling</item></catalogue>', $this->fetch( $account )[1] );
+		$removed = $this->adapter->export_gateway()->feed_removed_listing( $account->id(), '', 'Never available' );
+		$this->assertSame( 'unlinked', $removed['reason'] );
+		$this->assertTrue( $removed['tombstone'] );
+		$this->assertSame( 0, $this->closed_at( $account, 'Never available' ) );
+		$this->assertSame( [], $this->status( $account )['pending_closures'] );
+	}
+
+	/** @dataProvider local_withdrawal_history */
+	public function test_local_feed_withdrawal_requires_closure_when_history_is_not_draft_only( bool $published ): void {
+		global $wpdb;
+
+		[ $account, $term ] = $this->local_withdrawal_fixture();
+		$suffix = $published ? 'ready' : 'legacy';
+		$sibling_title = 'Sibling for ' . $suffix;
+		$article = 'History fixture ' . $suffix;
+		$sibling = $this->save_catalogue_product( $sibling_title, [ $term ] );
+		$this->stage_local_offer( $account, $sibling );
+		$this->assertSame( 'complete', $this->build( $account ) );
+		$product = $this->save_catalogue_product( $article, [ $term ] );
+		$link_id = $this->stage_local_offer( $account, $product );
+		$table = $this->schema->table_name( 'feed_items', $wpdb->prefix );
+
+		if ( $published ) {
+			// Publish a generation and change the price before any GET of that generation.
+			$this->assertSame( 'complete', $this->build( $account ) );
+		} else {
+			// Upgraded snapshots carry no positive evidence, even when re-staged locally.
+			$this->assertSame( 1, $wpdb->update( $table, [ 'draft_only' => 0 ], [ 'link_id' => $link_id ] ) );
+		}
+		$version = $wpdb->get_var( $wpdb->prepare( 'SELECT offer_version FROM %i WHERE link_id = %d', $table, $link_id ) );
+		$product->set_regular_price( '21.50' );
+		$product->set_price( '21.50' );
+		$product->save();
+		$this->stage_local_offer( $account, $product );
+		$this->assertSame( '21.50', $this->stored_item( $account, $link_id )['price'] );
+		$this->assertGreaterThan( (int) $version, (int) $wpdb->get_var( $wpdb->prepare( 'SELECT offer_version FROM %i WHERE link_id = %d', $table, $link_id ) ) );
+
+		$this->assertTrue( $this->local_feed_ajax( $account, $product, 'detach' )['success'] );
+		$this->adapter->refuse_closure = true;
+		$this->assertSame( 'failed', $this->build( $account ) );
+		$expected = '<catalogue><item price="17.25">' . $sibling_title . '</item>'
+			. ( $published ? '<item price="17.25">' . $article . '</item>' : '' ) . '</catalogue>';
+		$this->assertSame( $expected, $this->fetch( $account )[1] );
+		$this->assertSame( [ [ 'article' => $article, 'removed_reason' => 'unlinked' ] ], $this->status( $account )['pending_closures'] );
+		$removed = $this->adapter->export_gateway()->feed_removed_listing( $account->id(), '', $article );
+		$this->assertFalse( $removed['tombstone'] );
+		$this->assertLessThan( 0, $this->closed_at( $account, $article ) );
+	}
+
+	public static function local_withdrawal_history(): array {
+		return [
+			'ready without a GET' => [ true ],
+			'upgraded snapshot' => [ false ],
+		];
+	}
+
+	public function test_local_feed_draft_in_held_generation_can_be_removed_before_release(): void {
+		[ $account, $term ] = $this->local_withdrawal_fixture();
+		$active = [];
+		foreach ( [ 'First ready', 'Second ready', 'Remaining ready' ] as $sku ) {
+			$product = $this->save_catalogue_product( $sku, [ $term ] );
+			$active[] = $product;
+			$this->stage_local_offer( $account, $product );
+		}
+		$this->assertSame( 'complete', $this->build( $account ) );
+		$old = $this->fetch( $account )[1];
+		$draft = $this->save_catalogue_product( 'Held draft', [ $term ] );
+		$this->stage_local_offer( $account, $draft );
+		add_filter( 'woodev_marketplace_feed_hold_min_removed', '__return_true' );
+		add_filter( 'woodev_marketplace_feed_hold_removed_fraction', '__return_zero' );
+		$this->assertTrue( $this->local_feed_ajax( $account, $active[0], 'detach' )['success'] );
+		$this->assertTrue( $this->local_feed_ajax( $account, $active[1], 'detach' )['success'] );
+		$this->assertSame( 'complete', $this->build( $account ) );
+		$held = $this->status( $account )['hold']['candidate_id'];
+		$this->assertSame( $old, $this->fetch( $account )[1] );
+
+		$this->assertTrue( $this->local_feed_ajax( $account, $draft, 'detach' )['success'] );
+		$gateway = $this->adapter->export_gateway();
+		$this->assertFalse( $gateway->confirm_held_feed( $account->id(), $held ) );
+		$this->assertSame( 'complete', $this->build( $account ) );
+		$this->assertSame( $old, $this->fetch( $account )[1] );
+		$this->assertTrue( $gateway->confirm_held_feed( $account->id(), $this->status( $account )['hold']['candidate_id'] ) );
+		$xml = $this->fetch( $account )[1];
+		$this->assertStringContainsString( '<closed><Id>First ready</Id>', $xml );
+		$this->assertStringContainsString( '>Remaining ready</item>', $xml );
+		$this->assertStringNotContainsString( 'Held draft', $xml );
+		$this->assertSame( 0, $this->closed_at( $account, 'Held draft' ) );
+	}
+
+	private function local_withdrawal_fixture(): array {
+		wp_set_current_user( self::factory()->user->create( [ 'role' => 'administrator' ] ) );
+		$account = $this->account( 'local-withdrawal' );
+		$term = self::factory()->term->create( [ 'taxonomy' => 'product_cat' ] );
+		$this->map_feed_category( $term );
+		return [ $account, $term ];
+	}
+
+	private function stage_local_offer( Account $account, \WC_Product $product, ?\WC_Product_Variable $parent = null ): int {
+		$result = $this->local_feed_ajax( $account, $parent ?? $product, 'export', null === $parent ? [] : [ $product->get_id() ] );
+		$this->assertTrue( $result['success'] );
+		$link_id = $this->links()->find( $account->id(), $product->get_id() )->link_id();
+		do_action( 'woodev_feed_test_export_batch', $account->id(), [ $link_id ], 0 );
+		$this->assertNotNull( $this->stored_item( $account, $link_id ) );
+		return $link_id;
+	}
+
 	private function register_local_plugin(): void {
 		$plugin = $this->getMockBuilder( Marketplace_Plugin::class )
 			->disableOriginalConstructor()
@@ -4182,6 +4368,15 @@ class Fake_File_Adapter extends Fake_Marketplace_Adapter implements Feed_Documen
 }
 
 final class Fake_Local_Feed_Adapter extends Fake_File_Adapter implements Local_Feed_Publication {
+	public bool $refuse_closure = false;
+
+	public function feed_closed_item( array $item, string $price ): string {
+		if ( $this->refuse_closure ) {
+			throw new \LogicException( 'No verified closure for this local feed.' );
+		}
+		return parent::feed_closed_item( $item, $price );
+	}
+
 
 	public function id(): string {
 		return 'af1local';
