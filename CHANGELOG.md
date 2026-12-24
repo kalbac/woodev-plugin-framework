@@ -1,6 +1,22 @@
 # Changelog
 
 All notable changes to Woodev Plugin Framework are documented here.
+## [2.1.66] — 2026-12-24
+### Documentation
+- **release**: Record published framework 2.1.65
+
+
+### Features
+- **marketplace**: Support independent local XML publication (#2378)
+
+
+### Build
+- **deps**: Bump taiki-e/install-action from 2.91.0 to 2.91.4 (#2376)
+
+- **deps-dev**: Update woocommerce/php-stubs requirement from 2026.12.11.11 to 2026.12.18.1 in the woocommerce-stubs group (#2375)
+
+
+
 ## [2.1.65] — 2026-12-21
 ### Bug Fixes
 - **settings**: Handle tabs without sections
