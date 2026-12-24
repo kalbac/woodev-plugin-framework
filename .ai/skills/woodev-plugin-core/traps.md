@@ -43,9 +43,9 @@ internals (class-map wiring, build/CI, rig) are left out on purpose. Shipping-sp
 
 ## Marketplace file publication
 
-- Pass the exact published closure version as the fifth argument to `confirm_feed_closure()`.
-  Keep it with the original marketplace evidence through delayed report processing. Four-argument
-  calls leave the closure pending. [Framework contract](../../../docs-internal/wiki/marketplace-admin.md#confirming-a-published-closure-2388)
+- Capture the exact version through `feed_published_closure()` when establishing the publication
+  correlation. Keep it with the evidence and pass it as the fifth argument to `confirm_feed_closure()`.
+  Four-argument calls leave the closure pending. [Framework contract](../../../docs-internal/wiki/marketplace-admin.md#confirming-a-published-closure-2388)
 
 ## WooCommerce product saves
 

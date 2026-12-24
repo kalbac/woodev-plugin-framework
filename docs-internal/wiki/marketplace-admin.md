@@ -1622,21 +1622,39 @@ candidates.
 
 ### Confirming a published closure (#2388)
 
-Correlate the marketplace's inactive observation with the exact account, row and
-offer version from the published closure that produced the evidence. Keep that
-version with the correlation record through delayed report processing. Use the
-observation time in Unix seconds and submit the retained version as the fifth argument.
+Read `feed_published_closure()` by account and exact file Id when establishing
+the correlation with a completed XML publication.
 
 ```php
-$gateway->confirm_feed_closure( $account_id, $article, $listing_id, $observed_at, $published_closure_version );
+$closure = $gateway->feed_published_closure( $account_id, $article );
 ```
 
-Supply both identifiers when both are known for the row. Supply an empty string
-for the unused identifier when relying on an exact file Id or an unambiguous
-listing number alone. An existing four-argument call still loads and has no
-effect. If the reader lacks versioned evidence, keep the closure pending and
-wait for evidence correlated to a completed publication. Reading the latest row
-version when a delayed observation arrives cannot establish that correlation.
+The result contains `account_id`, `article`, `listing_id`, `offer_version`, and
+`published_at`. The timestamp records completion of the local XML publication
+for that version in UTC Unix seconds. A missing, active, unpublished, or
+already compacted row returns `null`. The reader must establish marketplace
+receipt and correlate the inactive observation separately.
+
+Keep the returned values with the correlation record. When its authoritative
+inactive observation arrives, confirm using that saved record and the
+observation time in Unix seconds.
+
+```php
+$gateway->confirm_feed_closure(
+    $closure['account_id'],
+    $closure['article'],
+    $closure['listing_id'],
+    $observed_at,
+    $closure['offer_version']
+);
+```
+
+An article selects its exact account-local row. If a listing number is also
+supplied, it must match that row. A caller relying on an unambiguous listing
+number alone can pass an empty article. An existing four-argument call still
+loads and leaves the closure pending. If the reader lacks versioned evidence,
+wait for evidence correlated to a completed publication. A fresh lookup when a
+delayed observation arrives cannot establish that correlation.
 
 The mutation requires an intact withdrawn snapshot and an observation strictly
 later than removal and publication for that version. Acceptance preserves the

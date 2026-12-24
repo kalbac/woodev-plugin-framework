@@ -624,6 +624,49 @@ final class Feed_Item_Store {
 	}
 
 	/**
+	 * Reads proof for the current withdrawn snapshot by its exact account and article.
+	 *
+	 * @internal
+	 * @since 2.1.69
+	 * @param int    $account_id Account id.
+	 * @param string $article    Exact file Id.
+	 * @return array{account_id:int,article:string,listing_id:string,offer_version:int,published_at:int}|null
+	 */
+	public function published_closure( int $account_id, string $article ): ?array {
+		if ( '' === $article ) {
+			return null;
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.NotPrepared -- The publication stamp belongs to the selected version.
+		$row = $this->db->get_row(
+			$this->db->prepare(
+				"SELECT article, listing_id, offer_version, closure_published_at FROM %i
+				WHERE account_id = %d AND article_hash = %s AND BINARY article = %s
+				AND removed_at > 0 AND closed_at > 0 AND closure_published_at > 0 AND item <> ''",
+				$this->table,
+				$account_id,
+				hash( 'sha256', $article ),
+				$article
+			),
+			ARRAY_A
+		);
+		if ( '' !== $this->db->last_error ) {
+			throw new Persistence_Exception( 'Could not read the published catalogue closure.' );
+		}
+		if ( ! is_array( $row ) ) {
+			return null;
+		}
+
+		return [
+			'account_id'    => $account_id,
+			'article'       => (string) $row['article'],
+			'listing_id'    => (string) $row['listing_id'],
+			'offer_version' => (int) $row['offer_version'],
+			'published_at'  => (int) $row['closure_published_at'],
+		];
+	}
+
+	/**
 	 * Discards the snapshot after an authoritative inactive observation of this removal.
 	 *
 	 * @since 2.1.57
@@ -639,7 +682,7 @@ final class Feed_Item_Store {
 		if ( null === $offer_version || $offer_version < 1 ) {
 			return false;
 		}
-		$row = $this->lookup( $account_id, $listing_id, $article );
+		$row = $this->lookup( $account_id, '' === $article ? $listing_id : '', $article );
 		if ( null === $row ) {
 			return false;
 		}

@@ -328,6 +328,19 @@ final class Feed_Publication {
 	}
 
 	/**
+	 * Reads publication proof for the exact withdrawn position on an existing feed.
+	 *
+	 * @internal
+	 * @since 2.1.69
+	 * @param int    $account_id Account id.
+	 * @param string $article    Exact file Id.
+	 * @return array{account_id:int,article:string,listing_id:string,offer_version:int,published_at:int}|null
+	 */
+	public function published_closure( int $account_id, string $article ): ?array {
+		return null === $this->storage->token( $account_id ) ? null : $this->items->published_closure( $account_id, $article );
+	}
+
+	/**
 	 * Accepts an authoritative inactive observation from the adapter's report reader.
 	 *
 	 * @since 2.1.57

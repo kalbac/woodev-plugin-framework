@@ -2631,10 +2631,13 @@ class FeedPublicationTest extends TestCase {
 			[ $first ] = $this->managed_item( $account, 'first', '11001' );
 			[ $other ] = $this->managed_item( $account, 'other', '11002' );
 			$this->build( $account );
+			$this->assertNull( $gateway->feed_published_closure( $account->id(), 'first' ) );
 			wp_update_post( [ 'ID' => $first->get_id(), 'post_status' => 'draft' ] );
 			wp_update_post( [ 'ID' => $other->get_id(), 'post_status' => 'draft' ] );
+			$this->assertNull( $gateway->feed_published_closure( $account->id(), 'first' ) );
 			$this->build( $account );
-			$earlier_version = (int) $this->closure_row( $account, 'first' )['offer_version'];
+			$earlier = $gateway->feed_published_closure( $account->id(), 'first' );
+			$this->assertIsArray( $earlier );
 
 			wp_update_post( [ 'ID' => $first->get_id(), 'post_status' => 'publish' ] );
 			$this->build( $account );
@@ -2642,6 +2645,7 @@ class FeedPublicationTest extends TestCase {
 			wp_update_post( [ 'ID' => $first->get_id(), 'post_status' => 'draft' ] );
 			$this->adapter->refuse_closure = true;
 			$this->assertSame( 'failed', $this->build( $account ) );
+			$this->assertNull( $gateway->feed_published_closure( $account->id(), 'first' ) );
 			$unpublished = $this->closure_row( $account, 'first' );
 			$gateway->confirm_feed_closure( $account->id(), 'first', '11001', time() + 1, (int) $unpublished['offer_version'] );
 			$this->assertSame( $unpublished, $this->closure_row( $account, 'first' ) );
@@ -2655,24 +2659,42 @@ class FeedPublicationTest extends TestCase {
 			$xml = $this->fetch( $account )[1];
 			$first_row = $this->closure_row( $account, 'first' );
 			$other_row = $this->closure_row( $account, 'other' );
-			$version = (int) $first_row['offer_version'];
-			$observed_at = max( (int) $first_row['closure_published_at'], (int) $other_row['closure_published_at'] ) + 1;
-			$this->assertGreaterThan( $earlier_version, $version );
+			$first_closure = $gateway->feed_published_closure( $account->id(), 'first' );
+			$other_closure = $gateway->feed_published_closure( $account->id(), 'other' );
+			$this->assertSame( [
+				'account_id'    => $account->id(),
+				'article'       => 'first',
+				'listing_id'    => '11001',
+				'offer_version' => (int) $first_row['offer_version'],
+				'published_at'  => (int) $first_row['closure_published_at'],
+			], $first_closure );
+			$this->assertIsArray( $other_closure );
+			$this->assertNull( $gateway->feed_published_closure( $this->account( 'different' )->id(), 'first' ) );
+			$this->assertNull( $gateway->feed_published_closure( $account->id(), 'First' ) );
+			$observed_at = max( $first_closure['published_at'], $other_closure['published_at'] ) + 1;
+			$this->assertGreaterThan( $earlier['offer_version'], $first_closure['offer_version'] );
 			$this->assertStringContainsString( '<closed><Id>first</Id>', $xml );
 			$this->assertStringContainsString( '<closed><Id>other</Id>', $xml );
 
 			$gateway->confirm_feed_closure( $account->id(), 'first', '11001', $observed_at );
-			$gateway->confirm_feed_closure( $account->id(), 'first', '11001', $observed_at, $earlier_version );
-			$gateway->confirm_feed_closure( $account->id(), 'first', '11002', $observed_at, (int) $other_row['offer_version'] );
-			$gateway->confirm_feed_closure( $account->id(), ' ', '11002', $observed_at, (int) $other_row['offer_version'] );
+			$gateway->confirm_feed_closure( $earlier['account_id'], $earlier['article'], $earlier['listing_id'], $observed_at, $earlier['offer_version'] );
+			$gateway->confirm_feed_closure( $account->id(), 'first', '11002', $observed_at, $other_closure['offer_version'] );
+			$gateway->confirm_feed_closure( $account->id(), ' ', '11002', $observed_at, $other_closure['offer_version'] );
 			$this->assertSame( $first_row, $this->closure_row( $account, 'first' ) );
 			$this->assertSame( $other_row, $this->closure_row( $account, 'other' ) );
 			$this->assertSame( [], $files->read( 'build.json' ) );
 			$this->assertSame( $ready, $files->publication() );
 			$this->assertSame( $xml, $this->fetch( $account )[1] );
 
-			$gateway->confirm_feed_closure( $account->id(), 'first', '11001', $observed_at, $version );
-			$this->assertTrue( $gateway->feed_removed_listing( $account->id(), '11001' )['tombstone'] );
+			$this->managed_item( $account, 'active-reuse', '11001' );
+			$this->build( $account );
+			$this->assertSame( $first_closure['listing_id'], $this->closure_row( $account, 'active-reuse' )['listing_id'] );
+			$this->assertSame( $first_closure, $gateway->feed_published_closure( $account->id(), 'first' ) );
+			$this->assertNull( $gateway->feed_published_closure( $account->id(), 'active-reuse' ) );
+			$xml = $this->fetch( $account )[1];
+			$gateway->confirm_feed_closure( $first_closure['account_id'], $first_closure['article'], $first_closure['listing_id'], $observed_at, $first_closure['offer_version'] );
+			$this->assertTrue( $gateway->feed_removed_listing( $account->id(), '', 'first' )['tombstone'] );
+			$this->assertNull( $gateway->feed_published_closure( $account->id(), 'first' ) );
 			$this->assertSame( $other_row, $this->closure_row( $account, 'other' ) );
 			$this->assertSame( $xml, $this->fetch( $account )[1] );
 			$this->build( $account );
@@ -2684,10 +2706,25 @@ class FeedPublicationTest extends TestCase {
 			wp_update_post( [ 'ID' => $reused->get_id(), 'post_status' => 'draft' ] );
 			$this->build( $account );
 			$reused_row = $this->closure_row( $account, 'reused' );
-			$this->assertSame( $other_row['offer_version'], $reused_row['offer_version'] );
-			$gateway->confirm_feed_closure( $account->id(), '', '11002', (int) $reused_row['closure_published_at'] + 1, (int) $reused_row['offer_version'] );
+			$reused_closure = $gateway->feed_published_closure( $account->id(), 'reused' );
+			$this->assertIsArray( $reused_closure );
+			$this->assertSame( $other_closure['offer_version'], $reused_closure['offer_version'] );
+			$this->assertSame( $other_closure['listing_id'], $reused_closure['listing_id'] );
+			$xml = $this->fetch( $account )[1];
+			$observed_at = $reused_closure['published_at'] + 1;
+			$gateway->confirm_feed_closure( $account->id(), '', '11002', $observed_at, $reused_closure['offer_version'] );
 			$this->assertSame( $other_row, $this->closure_row( $account, 'other' ) );
 			$this->assertSame( $reused_row, $this->closure_row( $account, 'reused' ) );
+			$this->assertSame( [], $files->read( 'build.json' ) );
+			$this->assertSame( $xml, $this->fetch( $account )[1] );
+
+			$gateway->confirm_feed_closure( $other_closure['account_id'], $other_closure['article'], $other_closure['listing_id'], $observed_at, $other_closure['offer_version'] );
+			$this->assertTrue( $gateway->feed_removed_listing( $account->id(), '', 'other' )['tombstone'] );
+			$this->assertSame( $reused_row, $this->closure_row( $account, 'reused' ) );
+			$this->assertSame( $xml, $this->fetch( $account )[1] );
+			$this->build( $account );
+			$this->assertStringNotContainsString( '<Id>other</Id>', $this->fetch( $account )[1] );
+			$this->assertStringContainsString( '<Id>reused</Id>', $this->fetch( $account )[1] );
 		} finally {
 			remove_filter( 'pre_option_woocommerce_custom_orders_table_enabled', $order_storage );
 		}
@@ -2721,6 +2758,7 @@ class FeedPublicationTest extends TestCase {
 			remove_filter( 'query', $detach );
 		}
 		$detached = $this->closure_row( $account, 'retire-me' );
+		$this->assertNull( $gateway->feed_published_closure( $account->id(), 'retire-me' ) );
 		$this->assertSame( 'unlinked', $detached['removed_reason'] );
 		$this->assertSame( $before['item'], $detached['item'] );
 		$this->assertSame( $before['closed_at'], $detached['closed_at'] );
@@ -2735,7 +2773,10 @@ class FeedPublicationTest extends TestCase {
 		$this->build( $account );
 		$republished = $this->closure_row( $account, 'retire-me' );
 		$this->assertSame( $before['closed_at'], $republished['closed_at'] );
-		$gateway->confirm_feed_closure( $account->id(), 'retire-me', '', (int) $republished['closure_published_at'] + 1, $version );
+		$closure = $gateway->feed_published_closure( $account->id(), 'retire-me' );
+		$this->assertIsArray( $closure );
+		$this->assertSame( $version, $closure['offer_version'] );
+		$gateway->confirm_feed_closure( $closure['account_id'], $closure['article'], '', $closure['published_at'] + 1, $closure['offer_version'] );
 		$this->assertTrue( $gateway->feed_removed_listing( $account->id(), '11003' )['tombstone'] );
 	}
 

@@ -85,6 +85,20 @@ abstract class Feed_Export_Gateway implements Export_Gateway, Receives_Export_Cl
 	}
 
 	/**
+	 * Reads the current published closure for an exact account and file Id.
+	 * Keep the returned values with the report correlation record. The publication
+	 * time is UTC Unix seconds and records completion of the local XML build.
+	 *
+	 * @since 2.1.69
+	 * @param int    $account_id Account id.
+	 * @param string $article    Exact file Id.
+	 * @return array{account_id:int,article:string,listing_id:string,offer_version:int,published_at:int}|null
+	 */
+	final public function feed_published_closure( int $account_id, string $article ): ?array {
+		return null === $this->publication ? null : $this->publication->published_closure( $account_id, $article );
+	}
+
+	/**
 	 * Passes an inactive listing observation correlated to an exact published closure.
 	 * Both identifiers must match the same position when supplied together.
 	 *

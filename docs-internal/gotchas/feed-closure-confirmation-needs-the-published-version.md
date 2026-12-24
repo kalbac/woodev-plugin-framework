@@ -23,9 +23,10 @@ processing time would falsely bind old evidence to the latest row.
 $gateway->confirm_feed_closure( $account_id, $article, $listing_id, $observed_at, $published_closure_version );
 ```
 
-Carry the version from the publication correlated with the evidence. The store
-checks both supplied identifiers, the expected version and the publication
-proof in the same update. A rejected observation leaves the closure available.
+Capture the version through `feed_published_closure()` when establishing the
+publication correlation. The store checks both supplied identifiers, the
+expected version and the publication proof in the same update. A rejected
+observation leaves the closure available.
 
 ## Related
 
