@@ -47,6 +47,12 @@ Framework ZIP before the Plugins handoff.
 
 Next planned release is set in `composer.json`.
 
+- **Avito AP5/M6 (#2388):** The Framework correction requires exact identifiers
+  and a published closure version. Optional feed schema revision 7 records that
+  proof without resetting retention. See [the adapter contract](wiki/marketplace-admin.md#confirming-a-published-closure-2388).
+  `feed_published_closure()` exposes proof for the exact account and article. The Listings Seller
+  report reader still needs downstream correlation and live M6 acceptance.
+
 **Direct and bot mode** share this file. See [ownership and handoff](wiki/bot-mode.md).
 The [release changelog](../CHANGELOG.md) covers shipped changes. Follow the current project boards
 for open Framework and plugin work. The first-click checkout guard (#2164) remains until

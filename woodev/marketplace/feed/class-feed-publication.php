@@ -328,20 +328,37 @@ final class Feed_Publication {
 	}
 
 	/**
+	 * Reads publication proof for the exact withdrawn position on an existing feed.
+	 *
+	 * @internal
+	 * @since 2.1.69
+	 * @param int    $account_id Account id.
+	 * @param string $article    Exact file Id.
+	 * @return array{account_id:int,article:string,listing_id:string,offer_version:int,published_at:int}|null
+	 */
+	public function published_closure( int $account_id, string $article ): ?array {
+		return null === $this->storage->token( $account_id ) ? null : $this->items->published_closure( $account_id, $article );
+	}
+
+	/**
 	 * Accepts an authoritative inactive observation from the adapter's report reader.
 	 *
 	 * @since 2.1.57
 	 *
-	 * @param int    $account_id  Account id.
-	 * @param string $article     Exact file Id.
-	 * @param string $listing_id  Listing number, if known.
-	 * @param int    $observed_at Marketplace report time in Unix seconds.
+	 * @param int      $account_id    Account id.
+	 * @param string   $article       Exact file Id, or empty when using the listing number alone.
+	 * @param string   $listing_id    Exact listing number, or empty when using the file Id alone.
+	 * @param int      $observed_at   Inactive observation time in Unix seconds.
+	 * @param int|null $offer_version Exact published closure version from the evidence. Omission leaves the row unchanged.
 	 * @return void
 	 */
-	public function confirm_closed( int $account_id, string $article, string $listing_id, int $observed_at ): void {
+	public function confirm_closed( int $account_id, string $article, string $listing_id, int $observed_at, ?int $offer_version = null ): void {
+		if ( null === $offer_version || $offer_version < 1 ) {
+			return;
+		}
 		$this->mutate(
 			$account_id,
-			fn(): bool => $this->items->confirm_closed( $account_id, $article, $listing_id, $observed_at ),
+			fn(): bool => $this->items->confirm_closed( $account_id, $article, $listing_id, $observed_at, $offer_version ),
 			false,
 			true
 		);

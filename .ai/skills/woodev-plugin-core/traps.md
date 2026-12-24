@@ -41,6 +41,12 @@ internals (class-map wiring, build/CI, rig) are left out on purpose. Shipping-sp
   each declared it finished. →
   `docs-internal/gotchas/grep-the-sink-not-one-spelling-of-it.md`
 
+## Marketplace file publication
+
+- Capture the exact version through `feed_published_closure()` when establishing the publication
+  correlation. Keep it with the evidence and pass it as the fifth argument to `confirm_feed_closure()`.
+  Four-argument calls leave the closure pending. [Framework contract](../../../docs-internal/wiki/marketplace-admin.md#confirming-a-published-closure-2388)
+
 ## WooCommerce product saves
 
 - For account-specific initial marketplace articles, implement `Flows\Initial_Offer_Id_Source` on
