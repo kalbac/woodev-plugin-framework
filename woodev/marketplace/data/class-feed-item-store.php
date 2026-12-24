@@ -75,7 +75,7 @@ final class Feed_Item_Store {
 				first_served_at = IF(link_id <> VALUES(link_id) OR BINARY item <> BINARY VALUES(item) OR BINARY price <> BINARY VALUES(price) OR removed_at <> 0, 0, first_served_at),
 				offer_version = offer_version + IF(link_id <> VALUES(link_id) OR BINARY item <> BINARY VALUES(item) OR BINARY price <> BINARY VALUES(price) OR removed_at <> 0, 1, 0),
 				listing_id = IF(link_id = VALUES(link_id), listing_id, ''),
-				link_id = VALUES(link_id), item = VALUES(item), price = VALUES(price), asset_revision = VALUES(asset_revision), removed_at = 0, removed_reason = '', closed_at = 0, return_error = NULL, refresh_error = NULL",
+				link_id = VALUES(link_id), item = VALUES(item), price = VALUES(price), asset_revision = VALUES(asset_revision), removed_at = 0, removed_reason = '', closed_at = 0, closure_published_at = 0, return_error = NULL, refresh_error = NULL",
 				$args
 			)
 		);
@@ -528,6 +528,7 @@ final class Feed_Item_Store {
 			|| ( isset( $changes['link_id'] ) && (int) $row['link_id'] !== (int) $changes['link_id'] ) ) {
 			$changes['offer_version'] = (int) $row['offer_version'] + 1;
 			$changes['first_served_at'] = 0;
+			$changes['closure_published_at'] = 0;
 		}
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- This state cannot come from cache.
@@ -563,7 +564,7 @@ final class Feed_Item_Store {
 		$result = $this->db->query(
 			$this->db->prepare(
 				"UPDATE %i AS f LEFT JOIN %i AS r ON r.link_id = f.link_id AND r.id_name = %s
-				SET f.offer_version = f.offer_version + 1, f.first_served_at = 0, f.link_id = 0, f.listing_id = COALESCE(r.id_value, f.listing_id),
+				SET f.offer_version = f.offer_version + 1, f.first_served_at = 0, f.closure_published_at = 0, f.link_id = 0, f.listing_id = COALESCE(r.id_value, f.listing_id),
 					f.draft_only = IF(f.draft_only = 1 AND EXISTS (SELECT 1 FROM %i AS known WHERE known.link_id = %d AND known.id_value <> ''), 0, f.draft_only),
 					f.removed_at = IF(f.removed_at = 0, %d, f.removed_at), f.removed_reason = %s
 				WHERE f.link_id = %d",
@@ -599,7 +600,7 @@ final class Feed_Item_Store {
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- One bounded batch. Identifiers and values are prepared here.
 			$result = $this->db->query(
 				$this->db->prepare(
-					"UPDATE %i SET item = '', price = '', asset_revision = '', closed_at = 0, offer_version = offer_version + 1, first_served_at = 0
+					"UPDATE %i SET item = '', price = '', asset_revision = '', closed_at = 0, closure_published_at = 0, offer_version = offer_version + 1, first_served_at = 0
 					WHERE account_id = %d AND draft_only = 1 AND removed_at > 0 AND item <> '' AND listing_id = '' AND closed_at <= 0
 					AND (link_id = 0 OR EXISTS (
 						SELECT 1 FROM %i AS l WHERE l.link_id = %i.link_id AND l.account_id = %i.account_id AND BINARY l.offer_id = BINARY %i.article
@@ -627,30 +628,45 @@ final class Feed_Item_Store {
 	 *
 	 * @since 2.1.57
 	 *
-	 * @param int    $account_id  Account id.
-	 * @param string $article     Exact file Id.
-	 * @param string $listing_id  Known listing number, otherwise empty.
-	 * @param int    $observed_at Time of the marketplace observation.
+	 * @param int      $account_id    Account id.
+	 * @param string   $article       Exact file Id, or empty when using the listing number alone.
+	 * @param string   $listing_id    Exact listing number, or empty when using the file Id alone.
+	 * @param int      $observed_at   Time of the marketplace observation.
+	 * @param int|null $offer_version Exact published closure version from the evidence. Omission leaves the row unchanged.
 	 * @return bool Whether a published closure was settled.
 	 */
-	public function confirm_closed( int $account_id, string $article, string $listing_id, int $observed_at ): bool {
+	public function confirm_closed( int $account_id, string $article, string $listing_id, int $observed_at, ?int $offer_version = null ): bool {
+		if ( null === $offer_version || $offer_version < 1 ) {
+			return false;
+		}
 		$row = $this->lookup( $account_id, $listing_id, $article );
 		if ( null === $row ) {
 			return false;
 		}
 
+		// Offer versions are per row. A shared listing number needs the article to disambiguate it.
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.NotPrepared -- All values and identifiers are prepared here.
 		$result = $this->db->query(
 			$this->db->prepare(
-				"UPDATE %i SET item = '', price = '', offer_version = offer_version + 1, first_served_at = 0, listing_id = IF(%s = '', listing_id, %s)
-			WHERE id = %d AND removed_at > 0 AND removed_at < %d AND closed_at > 0 AND closed_at < %d AND item <> ''
-			AND (listing_id = '' OR %s = '' OR listing_id = %s)",
+				"UPDATE %i AS candidate
+				LEFT JOIN %i AS other ON BINARY %s = '' AND other.account_id = candidate.account_id AND other.listing_id = candidate.listing_id
+					AND BINARY other.listing_id = BINARY candidate.listing_id AND other.id <> candidate.id
+				SET candidate.item = '', candidate.price = '', candidate.offer_version = candidate.offer_version + 1,
+					candidate.first_served_at = 0, candidate.closure_published_at = 0
+				WHERE candidate.id = %d AND candidate.offer_version = %d AND other.id IS NULL
+				AND candidate.removed_at > 0 AND candidate.removed_at < %d AND candidate.closed_at > 0 AND candidate.closed_at < %d
+				AND candidate.closure_published_at > 0 AND candidate.closure_published_at < %d AND candidate.item <> ''
+				AND (BINARY %s = '' OR BINARY candidate.article = %s) AND (BINARY %s = '' OR BINARY candidate.listing_id = %s)",
 				$this->table,
-				$listing_id,
-				$listing_id,
+				$this->table,
+				$article,
 				(int) $row['id'],
+				$offer_version,
 				$observed_at,
 				$observed_at,
+				$observed_at,
+				$article,
+				$article,
 				$listing_id,
 				$listing_id
 			)
@@ -677,12 +693,20 @@ final class Feed_Item_Store {
 			$changed = $this->db->query(
 				$this->db->prepare(
 					"UPDATE %i
-				SET offer_version = offer_version + IF(closed_at > 0, 1, 0), first_served_at = IF(closed_at > 0, 0, first_served_at),
-					item = IF(closed_at > 0, '', item), price = IF(closed_at > 0, '', price), closed_at = IF(closed_at > 0, closed_at, %d)
+				SET offer_version = offer_version + IF(closed_at BETWEEN 1 AND %d, 1, 0),
+					first_served_at = IF(closed_at BETWEEN 1 AND %d, 0, first_served_at),
+					item = IF(closed_at BETWEEN 1 AND %d, '', item), price = IF(closed_at BETWEEN 1 AND %d, '', price),
+					closure_published_at = IF(closed_at BETWEEN 1 AND %d, 0, %d), closed_at = IF(closed_at > 0, closed_at, %d)
 				WHERE account_id = %d AND removed_at > 0 AND item <> ''
-				AND ((closed_at <= 0 AND closed_at <> %d) OR (closed_at > 0 AND closed_at <= %d))
+				AND ((closure_published_at <= 0 AND closure_published_at <> %d) OR closed_at BETWEEN 1 AND %d)
 				ORDER BY id LIMIT 1000",
 					$this->table,
+					$cutoff,
+					$cutoff,
+					$cutoff,
+					$cutoff,
+					$cutoff,
+					$marker,
 					$marker,
 					$account_id,
 					$marker,
@@ -696,7 +720,8 @@ final class Feed_Item_Store {
 	}
 
 	/**
-	 * Starts the cleanup clock for dated closures in a successfully published file.
+	 * Records publication of the marked closure versions and starts their cleanup clock.
+	 * Version changes clear the marker, including transactional detach outside the build lock.
 	 *
 	 * @since 2.1.57
 	 *
@@ -705,8 +730,22 @@ final class Feed_Item_Store {
 	 * @return void
 	 */
 	public function closures_published( int $account_id, int $marker ): void {
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.NotPrepared -- Only the closures rendered by this build are stamped.
-		$result = $this->db->query( $this->db->prepare( 'UPDATE %i SET closed_at = %d WHERE account_id = %d AND closed_at = %d', $this->table, time(), $account_id, $marker ) );
+		$published_at = time();
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.NotPrepared -- Only closures marked by this build are stamped.
+		$result = $this->db->query(
+			$this->db->prepare(
+				'UPDATE %i SET closed_at = IF(closed_at = %d, %d, closed_at), closure_published_at = IF(closure_published_at = %d, %d, closure_published_at)
+				WHERE account_id = %d AND (closed_at = %d OR closure_published_at = %d)',
+				$this->table,
+				$marker,
+				$published_at,
+				$marker,
+				$published_at,
+				$account_id,
+				$marker,
+				$marker
+			)
+		);
 		if ( false === $result ) {
 			throw new Persistence_Exception( 'Could not record when the catalogue closures were published.' );
 		}

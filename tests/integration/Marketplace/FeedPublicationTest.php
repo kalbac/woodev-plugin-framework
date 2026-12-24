@@ -2578,20 +2578,21 @@ class FeedPublicationTest extends TestCase {
 		$this->build( $account );
 		wp_update_post( [ 'ID' => $first->get_id(), 'post_status' => 'draft' ] );
 		$removed = $gateway->feed_removed_listing( $account->id(), '10001' );
+		$version = (int) $this->closure_row( $account, 'unlink-me' )['offer_version'];
 		$this->assertFalse( $removed['tombstone'] );
-		$gateway->confirm_feed_closure( $account->id(), 'unlink-me', '10001', $removed['removed_at'] + 1 );
+		$gateway->confirm_feed_closure( $account->id(), 'unlink-me', '10001', $removed['removed_at'] + 1, $version );
 		$this->assertFalse( $gateway->feed_removed_listing( $account->id(), '10001' )['tombstone'], 'An unpublished closure cannot be settled.' );
 		$this->build( $account );
 		$published = $this->closed_at( $account, 'unlink-me' );
 		$this->assertGreaterThan( 0, $published );
-		$gateway->confirm_feed_closure( $account->id(), 'unlink-me', '10001', $published );
+		$gateway->confirm_feed_closure( $account->id(), 'unlink-me', '10001', $published, $version );
 		$this->assertFalse( $gateway->feed_removed_listing( $account->id(), '10001' )['tombstone'], 'A report from the publication second is ambiguous.' );
-		$gateway->confirm_feed_closure( $account->id(), 'unlink-me', 'different-listing', $published + 1 );
+		$gateway->confirm_feed_closure( $account->id(), 'unlink-me', 'different-listing', $published + 1, $version );
 		$this->assertFalse( $gateway->feed_removed_listing( $account->id(), '10001' )['tombstone'], 'An article fallback cannot settle a different known listing.' );
-		$gateway->confirm_feed_closure( $account->id(), 'wrong-article', '10001', $published + 1 );
+		$gateway->confirm_feed_closure( $account->id(), 'unlink-me', '10001', $published + 1, $version );
 		$this->build( $account );
 		$this->assertSame( 404, $this->fetch( $account )[0]->get_status(), 'Once settled, the old dated closure cannot keep being served.' );
-		$this->assertTrue( $gateway->feed_removed_listing( $account->id(), '10001', 'wrong-article' )['tombstone'] );
+		$this->assertTrue( $gateway->feed_removed_listing( $account->id(), '10001', 'unlink-me' )['tombstone'] );
 
 		$ledger   = new Wpdb_Task_Ledger( $wpdb, $this->schema->table_name( 'tasks', $wpdb->prefix ), $this->schema->table_name( 'task_items', $wpdb->prefix ) );
 		$queue    = new Sync_State_Queue( $wpdb, $this->schema->table_name( 'sync_state', $wpdb->prefix ), $this->schema->table_name( 'accounts', $wpdb->prefix ), $this->adapter->stock_cadence() );
@@ -2617,6 +2618,127 @@ class FeedPublicationTest extends TestCase {
 		$this->assertSame( 'unlink-me', $gateway->feed_removed_listing( $account->id(), '10001' )['article'] );
 	}
 
+	/**
+	 * @dataProvider order_stores
+	 */
+	public function test_local_feed_closure_confirmation_matches_both_ids_and_the_published_version( bool $hpos ): void {
+		$order_storage = static fn(): string => $hpos ? 'yes' : 'no';
+		add_filter( 'pre_option_woocommerce_custom_orders_table_enabled', $order_storage );
+		try {
+			$this->assertSame( $hpos, \Woodev_Plugin_Compatibility::is_hpos_enabled() );
+			$account = $this->account( 'one' );
+			$gateway = $this->adapter->export_gateway();
+			[ $first ] = $this->managed_item( $account, 'first', '11001' );
+			[ $other ] = $this->managed_item( $account, 'other', '11002' );
+			$this->build( $account );
+			wp_update_post( [ 'ID' => $first->get_id(), 'post_status' => 'draft' ] );
+			wp_update_post( [ 'ID' => $other->get_id(), 'post_status' => 'draft' ] );
+			$this->build( $account );
+			$earlier_version = (int) $this->closure_row( $account, 'first' )['offer_version'];
+
+			wp_update_post( [ 'ID' => $first->get_id(), 'post_status' => 'publish' ] );
+			$this->build( $account );
+			$before_failure = $this->fetch( $account )[1];
+			wp_update_post( [ 'ID' => $first->get_id(), 'post_status' => 'draft' ] );
+			$this->adapter->refuse_closure = true;
+			$this->assertSame( 'failed', $this->build( $account ) );
+			$unpublished = $this->closure_row( $account, 'first' );
+			$gateway->confirm_feed_closure( $account->id(), 'first', '11001', time() + 1, (int) $unpublished['offer_version'] );
+			$this->assertSame( $unpublished, $this->closure_row( $account, 'first' ) );
+			$this->assertSame( $before_failure, $this->fetch( $account )[1] );
+			$this->adapter->refuse_closure = false;
+			do_action( 'woodev_feed_test_feed_daily' );
+			$this->assertSame( 'complete', $this->build( $account ) );
+			$files = $this->files( $account );
+			$ready = $files->publication();
+			$this->assertArrayHasKey( 'generation', $ready );
+			$xml = $this->fetch( $account )[1];
+			$first_row = $this->closure_row( $account, 'first' );
+			$other_row = $this->closure_row( $account, 'other' );
+			$version = (int) $first_row['offer_version'];
+			$observed_at = max( (int) $first_row['closure_published_at'], (int) $other_row['closure_published_at'] ) + 1;
+			$this->assertGreaterThan( $earlier_version, $version );
+			$this->assertStringContainsString( '<closed><Id>first</Id>', $xml );
+			$this->assertStringContainsString( '<closed><Id>other</Id>', $xml );
+
+			$gateway->confirm_feed_closure( $account->id(), 'first', '11001', $observed_at );
+			$gateway->confirm_feed_closure( $account->id(), 'first', '11001', $observed_at, $earlier_version );
+			$gateway->confirm_feed_closure( $account->id(), 'first', '11002', $observed_at, (int) $other_row['offer_version'] );
+			$gateway->confirm_feed_closure( $account->id(), ' ', '11002', $observed_at, (int) $other_row['offer_version'] );
+			$this->assertSame( $first_row, $this->closure_row( $account, 'first' ) );
+			$this->assertSame( $other_row, $this->closure_row( $account, 'other' ) );
+			$this->assertSame( [], $files->read( 'build.json' ) );
+			$this->assertSame( $ready, $files->publication() );
+			$this->assertSame( $xml, $this->fetch( $account )[1] );
+
+			$gateway->confirm_feed_closure( $account->id(), 'first', '11001', $observed_at, $version );
+			$this->assertTrue( $gateway->feed_removed_listing( $account->id(), '11001' )['tombstone'] );
+			$this->assertSame( $other_row, $this->closure_row( $account, 'other' ) );
+			$this->assertSame( $xml, $this->fetch( $account )[1] );
+			$this->build( $account );
+			$this->assertStringNotContainsString( '<Id>first</Id>', $this->fetch( $account )[1] );
+			$this->assertStringContainsString( '<Id>other</Id>', $this->fetch( $account )[1] );
+
+			[ $reused ] = $this->managed_item( $account, 'reused', '11002' );
+			$this->build( $account );
+			wp_update_post( [ 'ID' => $reused->get_id(), 'post_status' => 'draft' ] );
+			$this->build( $account );
+			$reused_row = $this->closure_row( $account, 'reused' );
+			$this->assertSame( $other_row['offer_version'], $reused_row['offer_version'] );
+			$gateway->confirm_feed_closure( $account->id(), '', '11002', (int) $reused_row['closure_published_at'] + 1, (int) $reused_row['offer_version'] );
+			$this->assertSame( $other_row, $this->closure_row( $account, 'other' ) );
+			$this->assertSame( $reused_row, $this->closure_row( $account, 'reused' ) );
+		} finally {
+			remove_filter( 'pre_option_woocommerce_custom_orders_table_enabled', $order_storage );
+		}
+	}
+
+	public function test_closure_confirmation_does_not_cross_a_transactional_detach(): void {
+		global $wpdb;
+
+		$account = $this->account( 'one' );
+		$gateway = $this->adapter->export_gateway();
+		[ $product, $link_id ] = $this->managed_item( $account, 'retire-me', '11003' );
+		$this->build( $account );
+		wp_update_post( [ 'ID' => $product->get_id(), 'post_status' => 'draft' ] );
+		$this->build( $account );
+		$xml = $this->fetch( $account )[1];
+		$before = $this->closure_row( $account, 'retire-me' );
+		$observed_at = (int) $before['closure_published_at'] + 1;
+		$table = $this->schema->table_name( 'feed_items', $wpdb->prefix );
+		$ids_table = $this->schema->table_name( 'link_ids', $wpdb->prefix );
+		$store = new Feed_Item_Store( $wpdb, $table );
+		$detach = static function ( string $sql ) use ( $store, $table, $link_id, $ids_table ): string {
+			if ( 0 === strpos( $sql, "UPDATE `{$table}` AS candidate" ) ) {
+				$store->disconnect( $link_id, $ids_table, 'card_ref', 'unlinked' );
+			}
+			return $sql;
+		};
+		add_filter( 'query', $detach );
+		try {
+			$gateway->confirm_feed_closure( $account->id(), 'retire-me', '11003', $observed_at, (int) $before['offer_version'] );
+		} finally {
+			remove_filter( 'query', $detach );
+		}
+		$detached = $this->closure_row( $account, 'retire-me' );
+		$this->assertSame( 'unlinked', $detached['removed_reason'] );
+		$this->assertSame( $before['item'], $detached['item'] );
+		$this->assertSame( $before['closed_at'], $detached['closed_at'] );
+		$version = (int) $detached['offer_version'];
+		$this->assertGreaterThan( (int) $before['offer_version'], $version );
+
+		$gateway->confirm_feed_closure( $account->id(), 'retire-me', '11003', $observed_at, $version );
+		$this->assertSame( $detached, $this->closure_row( $account, 'retire-me' ) );
+		$this->assertSame( $xml, $this->fetch( $account )[1] );
+
+		do_action( 'woodev_feed_test_feed_daily' );
+		$this->build( $account );
+		$republished = $this->closure_row( $account, 'retire-me' );
+		$this->assertSame( $before['closed_at'], $republished['closed_at'] );
+		$gateway->confirm_feed_closure( $account->id(), 'retire-me', '', (int) $republished['closure_published_at'] + 1, $version );
+		$this->assertTrue( $gateway->feed_removed_listing( $account->id(), '11003' )['tombstone'] );
+	}
+
 	public function test_returns_under_the_same_article_after_snapshot_cleanup(): void {
 		global $wpdb;
 
@@ -2626,7 +2748,8 @@ class FeedPublicationTest extends TestCase {
 		wp_update_post( [ 'ID' => $product->get_id(), 'post_status' => 'draft' ] );
 		$this->build( $account );
 		$gateway = $this->adapter->export_gateway();
-		$gateway->confirm_feed_closure( $account->id(), 'kept-id', '', $this->closed_at( $account, 'kept-id' ) + 1 );
+		$row = $this->closure_row( $account, 'kept-id' );
+		$gateway->confirm_feed_closure( $account->id(), 'kept-id', '', (int) $row['closed_at'] + 1, (int) $row['offer_version'] );
 		$this->build( $account );
 		$this->assertTrue( $gateway->feed_removed_listing( $account->id(), '11000' )['tombstone'] );
 
@@ -2647,6 +2770,12 @@ class FeedPublicationTest extends TestCase {
 		global $wpdb;
 		$table = $this->schema->table_name( 'feed_items', $wpdb->prefix );
 		return (int) $wpdb->get_var( $wpdb->prepare( "SELECT closed_at FROM {$table} WHERE account_id = %d AND article = %s", $account->id(), $article ) );
+	}
+
+	private function closure_row( Account $account, string $article ): array {
+		global $wpdb;
+		$table = $this->schema->table_name( 'feed_items', $wpdb->prefix );
+		return $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM %i WHERE account_id = %d AND article = %s', $table, $account->id(), $article ), ARRAY_A );
 	}
 
 	public function test_removed_snapshots_and_tombstones_ignore_refresh_writes_and_errors(): void {
@@ -2676,7 +2805,8 @@ class FeedPublicationTest extends TestCase {
 
 		foreach ( [ false, true ] as $tombstone ) {
 			if ( $tombstone ) {
-				$gateway->confirm_feed_closure( $account->id(), 'withdrawn', '', $this->closed_at( $account, 'withdrawn' ) + 1 );
+				$row = $this->closure_row( $account, 'withdrawn' );
+				$gateway->confirm_feed_closure( $account->id(), 'withdrawn', '', (int) $row['closed_at'] + 1, (int) $row['offer_version'] );
 				$this->build( $account );
 			}
 			$this->assertSame( $tombstone, $gateway->feed_removed_listing( $account->id(), '11000' )['tombstone'] );
@@ -2700,7 +2830,8 @@ class FeedPublicationTest extends TestCase {
 		$this->build( $account );
 		wp_trash_post( $product->get_id() );
 		$this->build( $account );
-		$this->adapter->export_gateway()->confirm_feed_closure( $account->id(), '', '11241', $this->closed_at( $account, 'headerless' ) + 1 );
+		$row = $this->closure_row( $account, 'headerless' );
+		$this->adapter->export_gateway()->confirm_feed_closure( $account->id(), '', '11241', (int) $row['closed_at'] + 1, (int) $row['offer_version'] );
 		$this->assertSame( 'complete', $this->build( $account ) );
 		$this->assertSame( 404, $this->fetch( $account )[0]->get_status() );
 		$this->assertFileDoesNotExist( $this->files( $account )->path( 'building' ) );
@@ -2842,7 +2973,8 @@ class FeedPublicationTest extends TestCase {
 
 	private function submit_position( Account $account, \WC_Product $product, string $article, string $listing, string $price = '17.25' ): int {
 		$links = $this->links();
-		$this->assertTrue( $links->insert_if_absent( Link_Record::offer( $account->id(), $product->get_id(), $product->get_parent_id(), $article, [ 'card_state' => Link_Record::STATE_CREATED, 'remote_ids' => [ 'card_ref' => $listing ] ] ) ) );
+		$listing_key = $this->adapter instanceof Local_Feed_Publication ? $this->adapter->feed_listing_id_name() : 'card_ref';
+		$this->assertTrue( $links->insert_if_absent( Link_Record::offer( $account->id(), $product->get_id(), $product->get_parent_id(), $article, [ 'card_state' => Link_Record::STATE_CREATED, 'remote_ids' => [ $listing_key => $listing ] ] ) ) );
 		$link_id = (int) $links->find( $account->id(), $product->get_id() )->link_id();
 		$gateway = $this->adapter->export_gateway();
 		$gateway->receive_export_claim( $account, static function (): void {} );
@@ -2873,7 +3005,7 @@ class FeedPublicationTest extends TestCase {
 		$this->assertSame( [], $this->pending( $account, true ) );
 		$checkpoint = $this->files( $account )->read( 'build.json' );
 		$this->assertGreaterThan( 0, $checkpoint['cursor'] );
-		$this->adapter->export_gateway()->confirm_feed_closure( $account->id(), 'unknown', '', time() );
+		$this->adapter->export_gateway()->confirm_feed_closure( $account->id(), 'unknown', '', time(), 1 );
 		$this->assertSame( $checkpoint, $this->files( $account )->read( 'build.json' ) );
 
 		// Simulate a process killed after a partial append and before writing its checkpoint.
@@ -3220,7 +3352,8 @@ class FeedPublicationTest extends TestCase {
 		wp_update_post( [ 'ID' => $product->get_id(), 'post_status' => 'draft' ] );
 		$this->build( $account );
 		$gateway = $this->adapter->export_gateway();
-		$gateway->confirm_feed_closure( $account->id(), 'whole-price', '', $this->closed_at( $account, 'whole-price' ) + 1 );
+		$row = $this->closure_row( $account, 'whole-price' );
+		$gateway->confirm_feed_closure( $account->id(), 'whole-price', '', (int) $row['closed_at'] + 1, (int) $row['offer_version'] );
 		$this->build( $account );
 		$product = wc_get_product( $product->get_id() );
 		$product->set_status( 'publish' );

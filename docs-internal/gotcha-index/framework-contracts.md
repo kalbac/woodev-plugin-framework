@@ -9,6 +9,7 @@
 - [framework/contracts] **A field that is a VIEW of another must be derived at the boundary, never at the display sites.** → [derive-a-view-field-at-the-boundary-not-at-display-sites](../gotchas/derive-a-view-field-at-the-boundary-not-at-display-sites.md) (s64)
 - [framework/contracts] **A cross-provider `within` is handed over as COMPONENTS, never as a key — no key translation layer is needed or wanted.** → [a-cross-provider-within-is-handed-over-as-components](../gotchas/a-cross-provider-within-is-handed-over-as-components.md) (s76)
 - [framework/contracts] **Only the authenticated seller claim is unique. A nullable confirmation flag keeps the composite key compatible with ambiguous legacy seller IDs.** → [only-confirmed-marketplace-seller-ids-are-unique](../gotchas/only-confirmed-marketplace-seller-ids-are-unique.md) (#2321)
+- [framework/contracts] **A late inactive observation can belong to an earlier XML closure. Carry the exact published offer version with the marketplace evidence.** → [feed-closure-confirmation-needs-the-published-version](../gotchas/feed-closure-confirmation-needs-the-published-version.md) (#2388)
 
 ## Related
 

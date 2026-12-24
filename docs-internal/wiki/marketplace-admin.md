@@ -1620,6 +1620,31 @@ Other withdrawals still use the adapter's closure renderer. A failed build keeps
 the previous ready file available. The mass-removal hold still applies to completed
 candidates.
 
+### Confirming a published closure (#2388)
+
+Correlate the marketplace's inactive observation with the exact account, row and
+offer version from the published closure that produced the evidence. Keep that
+version with the correlation record through delayed report processing. Use the
+observation time in Unix seconds and submit the retained version as the fifth argument.
+
+```php
+$gateway->confirm_feed_closure( $account_id, $article, $listing_id, $observed_at, $published_closure_version );
+```
+
+Supply both identifiers when both are known for the row. Supply an empty string
+for the unused identifier when relying on an exact file Id or an unambiguous
+listing number alone. An existing four-argument call still loads and has no
+effect. If the reader lacks versioned evidence, keep the closure pending and
+wait for evidence correlated to a completed publication. Reading the latest row
+version when a delayed observation arrives cannot establish that correlation.
+
+The mutation requires an intact withdrawn snapshot and an observation strictly
+later than removal and publication for that version. Acceptance preserves the
+published XML until the next successful build omits the closure. Optional feed
+schema revision 7 records exact closure publication from a completed build.
+Already-stored closures gain that proof on a subsequent successful publication.
+Their original cleanup clock still governs the retention window.
+
 ### First admission to a local feed (#2380)
 
 A local feed adapter can implement `Feed\Feed_Admission` and return a merchant-facing

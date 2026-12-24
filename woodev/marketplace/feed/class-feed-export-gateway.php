@@ -85,19 +85,21 @@ abstract class Feed_Export_Gateway implements Export_Gateway, Receives_Export_Cl
 	}
 
 	/**
-	 * Passes an inactive listing observation to the framework after parsing a closure report.
+	 * Passes an inactive listing observation correlated to an exact published closure.
+	 * Both identifiers must match the same position when supplied together.
 	 *
 	 * @since 2.1.57
 	 *
-	 * @param int    $account_id  Account id.
-	 * @param string $article     Exact file Id.
-	 * @param string $listing_id  Remote listing number, if known.
-	 * @param int    $observed_at Marketplace report time in Unix seconds.
+	 * @param int      $account_id    Account id.
+	 * @param string   $article       Exact file Id, or empty when using the listing number alone.
+	 * @param string   $listing_id    Exact listing number, or empty when using the file Id alone.
+	 * @param int      $observed_at   Inactive observation time in Unix seconds.
+	 * @param int|null $offer_version Exact published closure version from the evidence. Omission leaves the row unchanged.
 	 * @return void
 	 */
-	final public function confirm_feed_closure( int $account_id, string $article, string $listing_id, int $observed_at ): void {
+	final public function confirm_feed_closure( int $account_id, string $article, string $listing_id, int $observed_at, ?int $offer_version = null ): void {
 		if ( null !== $this->publication ) {
-			$this->publication->confirm_closed( $account_id, $article, $listing_id, $observed_at );
+			$this->publication->confirm_closed( $account_id, $article, $listing_id, $observed_at, $offer_version );
 		}
 	}
 
