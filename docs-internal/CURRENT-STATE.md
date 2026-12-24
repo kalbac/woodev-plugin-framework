@@ -24,11 +24,10 @@ AF3 file address layout (#2361, #2360).
 [2.1.65](../CHANGELOG.md#2165--2026-12-21) (#2373, item 232) fixes opening settings tabs with zero sections
 (#2372, #2371). Schema 14/5 (common/optional feed).
 
-**Latest public release: [2.1.66](../CHANGELOG.md#2166--2026-12-24)** (#2379, item 233) ships opt-in
-local XML publication (#2377, #2378). Schema 15/5 (common/optional feed).
+[2.1.66](../CHANGELOG.md#2166--2026-12-24) (#2379, item 233) ships opt-in local XML publication
+(#2377, #2378). Schema 15/5 (common/optional feed).
 
-**2.1.67 pending automated publication (item 234).** Schema 15/6. Verify the public tag and Framework ZIP
-before the Plugins handoff.
+**Latest public release: [2.1.67](../CHANGELOG.md#2167--2026-12-24)** (#2384, item 234). Schema 15/6.
 
 - [Local feed withdrawal](wiki/marketplace-admin.md#local-publication-without-marketplace-jobs-2377)
   (#2381, #2382) retires permanently deleted products and variations in the existing link transaction.
@@ -40,6 +39,12 @@ before the Plugins handoff.
   maintenance, refresh and withdrawal paths.
 - Avito closure and reactivation evidence remain [M6 work](specs/2026-11-30-avito-plugin-design.md).
   Licensed-rig acceptance remains pending for the downstream adapter integration.
+
+**2.1.68 pending automated publication (item 237).** Admin order rates and pickup-point persistence
+use the submitted order locality (#2385, #2386). An omitted locality is explicitly absent, and the
+order locality is saved or cleared before the pickup snapshot is fetched. Verify the public tag and
+Framework ZIP before the Plugins handoff.
+
 Next planned release is set in `composer.json`.
 
 **Direct and bot mode** share this file. See [ownership and handoff](wiki/bot-mode.md).
