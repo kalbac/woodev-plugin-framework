@@ -31,11 +31,17 @@ namespace Woodev\Tests\Unit\Shipping\Rest_Api {
 	use Brain\Monkey\Functions;
 	use Mockery;
 	use Woodev\Framework\Shipping\Admin\Orders\Admin_Rate_Calculator;
+	use Woodev\Framework\Shipping\Admin\Orders\Orders_Provider;
 	use Woodev\Framework\Shipping\Admin\Orders\Orders_Registry;
 	use Woodev\Framework\Shipping\Fee_Payments;
 	use Woodev\Framework\Shipping\Location\Location_Record;
+	use Woodev\Framework\Shipping\Pickup\Pickup_Handler;
 	use Woodev\Framework\Shipping\Rest_Api\Rates_Controller;
+	use Woodev\Framework\Shipping\Shipping_Plugin;
 	use Woodev\Tests\Unit\TestCase;
+	use function Woodev\Tests\Unit\Shipping\Order\pickup_location_service;
+
+	require_once dirname( __DIR__ ) . '/Order/order-persistence-fixtures.php';
 
 	if ( ! class_exists( '\\WP_REST_Controller' ) ) {
 		require_once __DIR__ . '/wp-rest-controller-stub.php';
@@ -555,10 +561,88 @@ namespace Woodev\Tests\Unit\Shipping\Rest_Api {
 			];
 
 			$this->calculator->shouldReceive( 'normalize_destination' )->andReturn( [ 'country' => 'RU' ] );
-			$this->calculator->shouldReceive( 'refuse_pickup' )->once()->with( Mockery::type( 'array' ), [ 'country' => 'RU' ], 0, 'cod', $pickup )->andReturn( null );
+			$this->calculator->shouldReceive( 'refuse_pickup' )->once()->with( Mockery::type( 'array' ), [ 'country' => 'RU' ], 0, 'cod', $pickup, null )->andReturn( null );
 			$this->calculator->shouldReceive( 'calculate' )->once()->with( Mockery::type( 'array' ), [ 'country' => 'RU' ], null, 0, 'cod', $pickup, null )->andReturn( [] );
 
 			$this->controller()->get_rates( $this->request( [ 'payment_method' => 'cod', 'method_id' => 'yandex_pickup', 'pickup_point' => ' market-second ' ] ) );
+		}
+
+		/**
+		 * @covers ::get_rates
+		 * @covers ::resolve_pickup
+		 * @dataProvider pickup_localities
+		 */
+		public function test_pickup_is_checked_in_the_order_locality( array $params, bool $allowed, ?array $storefront_data ): void {
+			$product = $this->product( 12 );
+			$product->shouldReceive( 'needs_shipping' )->andReturn( false );
+			Functions\when( 'wc_get_product' )->justReturn( $product );
+			Functions\when( 'wc_clean' )->returnArg();
+			Functions\when( 'wp_unslash' )->returnArg();
+
+			$storefront = null !== $storefront_data ? Location_Record::from_array( $storefront_data ) : null;
+			$service    = pickup_location_service( $storefront );
+			$handler = Mockery::mock( Pickup_Handler::class );
+			$handler->shouldReceive( 'refuse_request_point' )->once()->with( 'test_pickup', 'P1', '', 0 )->andReturnUsing(
+				static function () use ( $service ): ?string {
+					$record = $service->get_customer_record()['record'] ?? null;
+
+					return null !== $record && 'test:moscow' === (string) $record->key() ? null : 'Point does not belong to this locality.';
+				}
+			);
+
+			$provider = Orders_Provider::create( 'test', 'Test', '_test_marker', [ 'test_pickup' ] );
+			$plugin = Mockery::mock( Shipping_Plugin::class );
+			$plugin->shouldReceive( 'get_location_service' )->andReturn( $service );
+			$plugin->shouldReceive( 'get_pickup_handler' )->andReturn( $handler );
+			$registry = Mockery::mock( Orders_Registry::class );
+			$registry->shouldReceive( 'get_providers' )->andReturn( [ $provider ] );
+			$registry->shouldReceive( 'get_provider_plugin' )->with( 'test' )->andReturn( $plugin );
+
+			$calculator = Mockery::mock( Admin_Rate_Calculator::class, [ $registry ] )->makePartial();
+			$calculator->shouldReceive( 'normalize_destination' )->andReturn( [ 'country' => 'RU' ] );
+			$calculator->shouldReceive( 'calculate' )->times( (int) $allowed )->andReturn( [ 'needs_shipping' => true ] );
+			$controller = new Rates_Controller( $registry, $calculator );
+			$result = $controller->get_rates( $this->request( [ 'method_id' => 'test_pickup', 'pickup_point' => 'P1' ] + $params ) );
+
+			if ( null !== $storefront ) {
+				$this->assertSame( $storefront, $service->get_customer_record()['record'] );
+			}
+
+			if ( $allowed ) {
+				$this->assertSame( [ 'needs_shipping' => true ], $result );
+				return;
+			}
+
+			$this->assertInstanceOf( \WP_Error::class, $result );
+			$this->assertSame( 'woodev_rates_pickup_point_refused', $result->code );
+			$this->assertSame( 422, $result->data['status'] );
+		}
+
+		/** @return array<string,array{array,bool,array|null}> */
+		public static function pickup_localities(): array {
+			$record = [
+				'key'         => 'test:moscow',
+				'provider_id' => 'test',
+				'level'       => Location_Record::LEVEL_SETTLEMENT,
+				'country'     => 'RU',
+				'settlement'  => [ 'name' => 'Москва', 'type' => 'г' ],
+			];
+
+			$foreign = array_replace(
+				$record,
+				[
+					'key'        => 'test:tver',
+					'settlement' => [ 'name' => 'Тверь', 'type' => 'г' ],
+				]
+			);
+
+			return [
+				'valid point without a session'                => [ [ 'location' => $record ], true, null ],
+				'valid point with another storefront locality' => [ [ 'location' => $record ], true, $foreign ],
+				'point matches only the storefront'            => [ [ 'location' => $foreign ], false, $record ],
+				'explicit null with a matching storefront'     => [ [ 'location' => null ], false, $record ],
+				'omitted locality with a matching storefront'  => [ [], false, $record ],
+			];
 		}
 
 		/**

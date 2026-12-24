@@ -237,7 +237,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Rest_Api\\Rates_Controller'
 				);
 			}
 
-			$pickup = $this->resolve_pickup( $request, $lines, $destination, $customer_id, $payment_method );
+			$pickup = $this->resolve_pickup( $request, $lines, $destination, $customer_id, $payment_method, $record );
 
 			if ( $pickup instanceof \WP_Error ) {
 				return $pickup;
@@ -261,9 +261,10 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Rest_Api\\Rates_Controller'
 		 * @param array<string, string>                                                     $destination    normalized destination.
 		 * @param int                                                                       $customer_id    customer id.
 		 * @param string                                                                    $payment_method validated payment method.
+		 * @param Location_Record|null                                                      $record         submitted order locality, including explicit absence.
 		 * @return array{method_id: string, point_id: string}|null|\WP_Error `null` when no point was sent.
 		 */
-		private function resolve_pickup( $request, array $lines, array $destination, int $customer_id, string $payment_method ) {
+		private function resolve_pickup( $request, array $lines, array $destination, int $customer_id, string $payment_method, ?Location_Record $record ) {
 
 			$point_id  = $this->clean_param( $request->get_param( 'pickup_point' ), self::MAX_POINT_ID_LENGTH );
 			$method_id = $this->clean_param( $request->get_param( 'method_id' ), self::MAX_POINT_ID_LENGTH );
@@ -278,7 +279,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Rest_Api\\Rates_Controller'
 			];
 			$refusal = '' === $method_id
 				? __( 'Укажите способ доставки, к которому относится пункт выдачи.', 'woodev-plugin-framework' )
-				: $this->calculator->refuse_pickup( $lines, $destination, $customer_id, $payment_method, $pickup );
+				: $this->calculator->refuse_pickup( $lines, $destination, $customer_id, $payment_method, $pickup, $record );
 
 			if ( null !== $refusal ) {
 				return new \WP_Error(

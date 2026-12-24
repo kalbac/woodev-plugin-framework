@@ -126,6 +126,7 @@ namespace Woodev\Tests\Unit\Shipping\Admin {
 	use Woodev\Framework\Shipping\Admin\Orders\Orders_Registry;
 	use Woodev\Framework\Shipping\Fee_Payments;
 	use Woodev\Framework\Shipping\Location\Location_Record;
+	use Woodev\Framework\Shipping\Location\Location_Service;
 	use Woodev\Framework\Shipping\Pickup\Pickup_Handler;
 	use Woodev\Framework\Shipping\Order_Amount;
 	use Woodev\Framework\Shipping\Shipping_Method;
@@ -838,6 +839,7 @@ namespace Woodev\Tests\Unit\Shipping\Admin {
 		private function calculator_with_pickup_handler( Orders_Provider $provider, ?Pickup_Handler $handler ): Admin_Rate_Calculator_With_Fixed_Zone {
 			$plugin = Mockery::mock( Shipping_Plugin::class );
 			$plugin->shouldReceive( 'get_pickup_handler' )->andReturn( $handler );
+			$plugin->shouldReceive( 'get_location_service' )->andReturn( new Location_Service() );
 
 			$registry = Mockery::mock( Orders_Registry::class );
 			$registry->shouldReceive( 'get_providers' )->andReturn( [ $provider ] );
@@ -983,7 +985,7 @@ namespace Woodev\Tests\Unit\Shipping\Admin {
 		 * and the payment method; a carrier with no picker has nothing to refuse with.
 		 *
 		 * @covers ::refuse_pickup
-		 * @covers ::pickup_handler_for
+		 * @covers ::pickup_plugin_for
 		 *
 		 * @return void
 		 */

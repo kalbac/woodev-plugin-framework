@@ -16,6 +16,7 @@ use Woodev\Framework\Shipping\Order\Order_Currency;
 use Woodev\Framework\Shipping\Pickup\Constraint_Checker;
 use Woodev\Framework\Shipping\Pickup\Pickup_Handler;
 use Woodev\Framework\Shipping\Shipping_Method;
+use Woodev\Framework\Shipping\Shipping_Plugin;
 use Woodev\Framework\Shipping\Shipping_Rate;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -478,7 +479,8 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Admin\\Orders\\Admin_Rate_C
 		 */
 		private function method_rates( Shipping_Method $method, array $package, ?Location_Record $record, ?array $pickup, array &$carrier_costs ): array {
 
-			$handler = null !== $pickup && (string) $method->id === $pickup['method_id'] ? $this->pickup_handler_for( $pickup['method_id'] ) : null;
+			$plugin  = null !== $pickup && (string) $method->id === $pickup['method_id'] ? $this->pickup_plugin_for( $pickup['method_id'] ) : null;
+			$handler = null !== $plugin ? $plugin->get_pickup_handler() : null;
 			$note    = static function ( $rate ) use ( &$carrier_costs ): void {
 				if ( $rate instanceof Shipping_Rate ) {
 					$carrier_costs[ $rate->get_id() ] = $rate->get_carrier_cost();
@@ -507,41 +509,44 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Admin\\Orders\\Admin_Rate_C
 		 * point belongs to the chosen method and passes the acceptance check step ⑤ already runs (#1163).
 		 *
 		 * @since 2.0.7
+		 * @since 2.1.68 Checks the point under the submitted order locality.
 		 *
 		 * @param array<int, array{product: \WC_Product, quantity: int, price: float|null}> $lines          Wizard lines, see {@see self::build_package()}.
 		 * @param array<string, string>                                                     $destination    A {@see self::normalize_destination()} result.
 		 * @param int                                                                       $customer_id    Customer user id, 0 for a guest.
 		 * @param string                                                                    $payment_method Gateway id the order will be paid with, `''` while none is chosen.
 		 * @param array{method_id: string, point_id: string}                                $pickup         The pickup tariff's method and the chosen point.
+		 * @param Location_Record|null                                                      $record         Order locality. Null explicitly suppresses the customer store.
 		 *
 		 * @return string|null
 		 */
-		public function refuse_pickup( array $lines, array $destination, int $customer_id, string $payment_method, array $pickup ): ?string {
+		public function refuse_pickup( array $lines, array $destination, int $customer_id, string $payment_method, array $pickup, ?Location_Record $record = null ): ?string {
 
-			$handler = $this->pickup_handler_for( $pickup['method_id'] );
+			$plugin  = $this->pickup_plugin_for( $pickup['method_id'] );
+			$handler = null !== $plugin ? $plugin->get_pickup_handler() : null;
 
-			if ( null === $handler ) {
+			if ( null === $plugin || null === $handler ) {
 				return __( 'У этого способа доставки нет пунктов выдачи.', 'woodev-plugin-framework' );
 			}
 
-			return $handler->refuse_request_point(
-				$pickup['method_id'],
-				$pickup['point_id'],
-				$payment_method,
-				$this->package_weight_grams( $this->build_package( $lines, $destination, $customer_id, $payment_method ) )
+			$weight = $this->package_weight_grams( $this->build_package( $lines, $destination, $customer_id, $payment_method ) );
+
+			return $plugin->get_location_service()->with_explicit_record(
+				$record,
+				static fn() => $handler->refuse_request_point( $pickup['method_id'], $pickup['point_id'], $payment_method, $weight )
 			);
 		}
 
 		/**
-		 * The pickup handler of the carrier plugin whose provider owns a shipping method.
+		 * The carrier plugin whose provider owns a shipping method.
 		 *
 		 * @since 2.0.7
 		 *
 		 * @param string $method_id Bare shipping-method id.
 		 *
-		 * @return Pickup_Handler|null `null` for a method no registered carrier owns, or a carrier with no picker.
+		 * @return Shipping_Plugin|null `null` for a method with no registered carrier plugin.
 		 */
-		private function pickup_handler_for( string $method_id ): ?Pickup_Handler {
+		private function pickup_plugin_for( string $method_id ): ?Shipping_Plugin {
 
 			foreach ( $this->registry->get_providers() as $provider ) {
 
@@ -549,9 +554,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Admin\\Orders\\Admin_Rate_C
 					continue;
 				}
 
-				$plugin = $this->registry->get_provider_plugin( $provider->get_id() );
-
-				return null !== $plugin ? $plugin->get_pickup_handler() : null;
+				return $this->registry->get_provider_plugin( $provider->get_id() );
 			}
 
 			return null;
