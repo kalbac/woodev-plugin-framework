@@ -563,16 +563,19 @@ final class Feed_Item_Store {
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- One bounded batch. Identifiers and values are prepared here.
 			$result = $this->db->query(
 				$this->db->prepare(
-					"UPDATE %i AS f SET item = '', price = '', asset_revision = '', closed_at = 0, offer_version = offer_version + 1, first_served_at = 0
-					WHERE f.account_id = %d AND f.draft_only = 1 AND f.removed_at > 0 AND f.item <> '' AND f.listing_id = '' AND f.closed_at <= 0
-					AND (f.link_id = 0 OR EXISTS (
-						SELECT 1 FROM %i AS l WHERE l.link_id = f.link_id AND l.account_id = f.account_id AND BINARY l.offer_id = BINARY f.article
+					"UPDATE %i SET item = '', price = '', asset_revision = '', closed_at = 0, offer_version = offer_version + 1, first_served_at = 0
+					WHERE account_id = %d AND draft_only = 1 AND removed_at > 0 AND item <> '' AND listing_id = '' AND closed_at <= 0
+					AND (link_id = 0 OR EXISTS (
+						SELECT 1 FROM %i AS l WHERE l.link_id = %i.link_id AND l.account_id = %i.account_id AND BINARY l.offer_id = BINARY %i.article
 						AND l.is_created = 0 AND COALESCE(l.feed_previous_state, l.card_state) = %s
 						AND NOT EXISTS (SELECT 1 FROM %i AS remote WHERE remote.link_id = l.link_id AND remote.id_value <> '')
-					)) ORDER BY f.id LIMIT 1000",
+					)) ORDER BY id LIMIT 1000",
 					$this->table,
 					$account_id,
 					$link_source[0],
+					$this->table,
+					$this->table,
+					$this->table,
 					Link_Record::STATE_UNLINKED,
 					$link_source[1]
 				)

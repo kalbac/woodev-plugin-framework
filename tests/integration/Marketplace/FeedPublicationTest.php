@@ -1254,7 +1254,7 @@ class FeedPublicationTest extends TestCase {
 		$this->assertSame( [ [ 'article' => $article, 'removed_reason' => 'unlinked' ] ], $this->status( $account )['pending_closures'] );
 		$removed = $this->adapter->export_gateway()->feed_removed_listing( $account->id(), '', $article );
 		$this->assertFalse( $removed['tombstone'] );
-		$this->assertLessThanOrEqual( 0, $this->closed_at( $account, 'History fixture' ) );
+		$this->assertLessThan( 0, $this->closed_at( $account, $article ) );
 	}
 
 	public static function local_withdrawal_history(): array {
