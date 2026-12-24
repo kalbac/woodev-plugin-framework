@@ -1,8 +1,8 @@
 <?php
 /**
  * Shared fixtures for the order-persistence tests (#964): the global stand-ins and the
- * require chain `Pickup_Handler` / `Checkout_Handler` need, plus inert point-source and
- * map-provider doubles. Not a test file (no `Test.php` suffix) — required by the tests.
+ * require chain `Pickup_Handler` / `Checkout_Handler` need, plus storefront locality,
+ * point-source and map-provider doubles. Required by the persistence and admin rates tests.
  *
  * @package Woodev\Tests\Unit\Shipping\Order
  */
@@ -33,6 +33,10 @@ namespace {
 
 namespace Woodev\Tests\Unit\Shipping\Order {
 
+	use Mockery;
+	use Woodev\Framework\Shipping\Location\Customer_Location_Store;
+	use Woodev\Framework\Shipping\Location\Location_Record;
+	use Woodev\Framework\Shipping\Location\Location_Service;
 	use Woodev\Framework\Shipping\Map\Map_Provider;
 	use Woodev\Framework\Shipping\Pickup\Pickup_Point;
 	use Woodev\Framework\Shipping\Pickup\Point_Query;
@@ -83,6 +87,34 @@ namespace Woodev\Tests\Unit\Shipping\Order {
 	require_once dirname( __DIR__, 4 ) . '/woodev/http/trait-rest-rate-limit.php';
 	require_once dirname( __DIR__, 4 ) . '/woodev/shipping-method/rest-api/class-pickup-controller.php';
 	require_once dirname( __DIR__, 4 ) . '/woodev/shipping-method/pickup/class-pickup-handler.php';
+
+	/**
+	 * Real location scope with a stand-in for the storefront store.
+	 */
+	function pickup_location_service( ?Location_Record $storefront ): Location_Service {
+		$store = Mockery::mock( Customer_Location_Store::class );
+
+		if ( null === $storefront ) {
+			$store->shouldNotReceive( 'get_chain' );
+		} else {
+			$level = $storefront->level();
+			// Only the test's post-operation read should enter the storefront store.
+			$store->shouldReceive( 'get_chain' )->once()->andReturn(
+				[
+					'records'  => [ $level => $storefront ],
+					'current'  => $level,
+					'implicit' => false,
+					'saved_at' => 1,
+				]
+			);
+		}
+
+		return new class( null, $store ) extends Location_Service {
+			protected function is_customer_record_stale( Location_Record $record, ?string $for_country = null ): bool {
+				return false;
+			}
+		};
+	}
 
 	/**
 	 * Point source returning one fixed point for every id.

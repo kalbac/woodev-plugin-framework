@@ -17,9 +17,12 @@ use Mockery;
 use Woodev\Framework\Shipping\Admin\Orders\{Carrier_Field_Set, Order_Editor, Orders_Provider, Orders_Registry};
 use Woodev\Framework\Shipping\Checkout\Checkout_Handler;
 use Woodev\Framework\Shipping\Location\{Location_Provider, Location_Record, Location_Service};
-use Woodev\Framework\Shipping\Pickup\Pickup_Handler;
+use Woodev\Framework\Shipping\Order\Shipping_Order_Handler;
+use Woodev\Framework\Shipping\Pickup\{Pickup_Handler, Pickup_Point, Point_Source};
 use Woodev\Framework\Shipping\Shipping_Plugin;
+use Woodev\Tests\Unit\Shipping\Order\Order_Persistence_Test_Map_Provider;
 use Woodev\Tests\Unit\TestCase;
+use function Woodev\Tests\Unit\Shipping\Order\pickup_location_service;
 
 require_once dirname( __DIR__ ) . '/Order/order-persistence-fixtures.php';
 
@@ -133,9 +136,7 @@ final class OrderEditorPersistTest extends TestCase {
 		$plugin = Mockery::mock( Shipping_Plugin::class );
 		$plugin->shouldReceive( 'get_checkout_handler' )->andReturn( $checkout );
 		$plugin->shouldReceive( 'get_pickup_handler' )->andReturn( $pickup );
-		if ( null !== $location_service ) {
-			$plugin->shouldReceive( 'get_location_service' )->andReturn( $location_service );
-		}
+		$plugin->shouldReceive( 'get_location_service' )->andReturn( $location_service ?? new Location_Service() );
 
 		Orders_Registry::instance()->register_provider( $provider, $plugin );
 
@@ -397,6 +398,80 @@ final class OrderEditorPersistTest extends TestCase {
 		$provider = $this->register( $this->checkout_handler( $calls ), $pickup );
 
 		$this->persist( $this->data( $provider, [ 'id' => 'PVZ-1' ] ), false );
+	}
+
+	/** @dataProvider edited_localities */
+	public function test_the_pickup_snapshot_uses_the_submitted_locality( bool $is_update, string $input ): void {
+		$calls    = [];
+		$moscow   = $this->location_record();
+		$old_data = array_replace(
+			$moscow->to_array(),
+			[
+				'key'        => 'cdek:tver',
+				'settlement' => [ 'name' => 'Тверь', 'type' => 'г' ],
+			]
+		);
+		$key      = Checkout_Handler::ORDER_LOCATION_META_KEY;
+		if ( $is_update ) {
+			$this->meta[42][ $key ] = $old_data;
+		}
+
+		$record     = 'moscow' === $input ? $moscow : null;
+		$storefront = $is_update ? ( null !== $record ? Location_Record::from_array( $old_data ) : $moscow ) : null;
+		$service    = pickup_location_service( $storefront );
+		$point      = Pickup_Point::from_array(
+			[
+				'id'      => 'PVZ-1',
+				'name'    => 'Точка',
+				'lat'     => 55.75,
+				'lng'     => 37.61,
+				'address' => 'Москва',
+				'type'    => [ 'code' => 'PVZ', 'label' => 'ПВЗ' ],
+			]
+		);
+
+		$lookup = [];
+		$source = Mockery::mock( Point_Source::class );
+		$source->shouldReceive( 'fetch_details' )->once()->with( 'PVZ-1' )->andReturnUsing(
+			function () use ( $service, $point, $key, &$lookup ): ?Pickup_Point {
+				$lookup = [ $service->get_customer_record()['record'] ?? null, $this->meta[42][ $key ]['key'] ?? null ];
+
+				return null !== $lookup[0] && 'cdek:moscow' === (string) $lookup[0]->key() && 'cdek:moscow' === $lookup[1] ? $point : null;
+			}
+		);
+		$pickup = new Pickup_Handler(
+			'cdek',
+			'carrier_pickup_point',
+			$source,
+			new Order_Persistence_Test_Map_Provider(),
+			[ 'center' => [ 55.75, 37.61 ], 'zoom' => 10 ],
+			new Shipping_Order_Handler( [ 'pickup_full' => '_cdek_pickup_point' ] ),
+			'pickup_full'
+		);
+		$provider = $this->register( $this->checkout_handler( $calls ), $pickup, [ 'cdek_pickup' ], 'cdek', '_cdek_marker', [], $service );
+		$data     = $this->data( $provider, [ 'id' => 'PVZ-1' ] );
+		$data['location'] = $record;
+		if ( 'omitted' === $input ) {
+			unset( $data['location'] );
+		}
+
+		$this->persist( $data, $is_update );
+
+		$this->assertSame( [ $record, null !== $record ? 'cdek:moscow' : null ], $lookup );
+		$this->assertSame( null !== $record ? $point->to_array() : null, $this->meta[42]['_cdek_pickup_point'] ?? null );
+		if ( null !== $storefront ) {
+			$this->assertSame( $storefront, $service->get_customer_record()['record'] );
+		}
+	}
+
+	/** @return array<string,array{bool,string}> */
+	public static function edited_localities(): array {
+		return [
+			'new order without a session' => [ false, 'moscow' ],
+			'changed locality'            => [ true, 'moscow' ],
+			'explicit null'               => [ true, 'null' ],
+			'omitted locality'            => [ true, 'omitted' ],
+		];
 	}
 
 	public function test_no_point_means_no_pickup_slot_and_no_full_point_write(): void {

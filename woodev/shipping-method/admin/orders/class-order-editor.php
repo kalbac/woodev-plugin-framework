@@ -1281,18 +1281,22 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Admin\\Orders\\Order_Editor
 				\Woodev_Order_Compatibility::delete_order_meta( $order, $point_meta_key );
 			}
 
+			$record = $data['location'] ?? null;
+			$this->persist_checkout_location( $order, $record, $is_update );
+
 			$pickup_handler = null !== $plugin ? $plugin->get_pickup_handler() : null;
 
-			if ( null !== $point && null !== $pickup_handler ) {
-				$pickup_handler->persist_full_point( $order, $point['id'] );
+			if ( null !== $point && null !== $plugin && null !== $pickup_handler ) {
+				$plugin->get_location_service()->with_explicit_record(
+					$record,
+					static fn() => $pickup_handler->persist_full_point( $order, $point['id'] )
+				);
 			}
 
 			// The carrier's own export fields (D7): one meta key per declared field, after the marker
 			// (a writer may read them) and through the same order-meta compatibility layer.
 			$carrier_fields = Carrier_Field_Set::for_rate( $provider, $line['method_id'], $line['instance_id'] );
 			$carrier_fields->persist( $order, $data['carrier_fields'] );
-
-			$this->persist_checkout_location( $order, $data['location'] ?? null, $is_update );
 
 			if ( null !== $previous_fields ) {
 				$previous_fields->forget_except( $order, $carrier_fields->meta_keys() );
