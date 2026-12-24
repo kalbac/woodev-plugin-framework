@@ -23,7 +23,9 @@ AF3 file address layout (#2361, #2360).
 
 **Latest release: [2.1.65](../CHANGELOG.md#2165--2026-12-21)** (#2373, item 232).
 Settings tabs with zero sections open safely (#2372, #2371).
-Schema 14/5 (common/optional feed). Next 2.1.66.
+Schema 14/5 (common/optional feed).
+**2.1.66 pending** (opt-in local XML publication and common schema 15, #2377, #2378, item 233).
+Next planned release is set in `composer.json`.
 
 **Direct and bot mode** share this file. See [ownership and handoff](wiki/bot-mode.md).
 The [release changelog](../CHANGELOG.md) covers shipped changes. Follow the current project boards
