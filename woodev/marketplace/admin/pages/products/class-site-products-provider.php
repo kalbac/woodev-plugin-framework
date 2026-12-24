@@ -424,6 +424,10 @@ final class Site_Products_Provider implements Records_Provider, Provides_Field_O
 			'messages'       => [ 'summary' => Site_Products_Run_Line::unchecked() ],
 		];
 
+		if ( null !== $call['admission_refusal'] ) {
+			$out['warnings'] = [ mb_substr( $call['admission_refusal'], 0, Records_Definition::MAX_STRING_LENGTH ) ];
+		}
+
 		if ( Site_Products_Bulk::ARCHIVE === $action ) {
 			/* translators: %s: «120 товаров». */
 			$out['confirm_label'] = sprintf( __( 'Архивировать %s', 'woodev-plugin-framework' ), $words );
@@ -628,7 +632,7 @@ final class Site_Products_Provider implements Records_Provider, Provides_Field_O
 	 * @param string                                           $action  Action id.
 	 * @param array{search:string,filters:array<string,mixed>} $query   Validated filter and search.
 	 * @param array<string,mixed>                              $payload Validated fields.
-	 * @return array{account:Account,filter:Site_Products_Filter,payload:array<string,mixed>}
+	 * @return array{account:Account,filter:Site_Products_Filter,payload:array<string,mixed>,admission_refusal:?string}
 	 * @throws Action_State_Exception When the mode is not wired, the account is gone, the licence is not in force or a run is going.
 	 * @throws Action_Input_Exception When the warehouse is not one of the account's.
 	 */
@@ -655,10 +659,17 @@ final class Site_Products_Provider implements Records_Provider, Provides_Field_O
 			$payload = [ 'warehouse' => $this->warehouse( $account, $payload ) ];
 		}
 
+		$filter = Site_Products_Filter::from_query( $account->id(), $query );
+		$admission_refusal = Site_Products_Bulk::EXPORT === $action ? $this->bulk->export_admission_refusal( $account ) : null;
+		if ( null !== $admission_refusal && ! $this->reader->has_admitted_offers( $filter ) ) {
+			throw new Action_State_Exception( $admission_refusal );
+		}
+
 		return [
 			'account' => $account,
-			'filter'  => Site_Products_Filter::from_query( $account->id(), $query ),
+			'filter'  => $filter,
 			'payload' => $payload,
+			'admission_refusal' => $admission_refusal,
 		];
 	}
 

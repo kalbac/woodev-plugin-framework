@@ -7,6 +7,7 @@
 
 namespace Woodev\Tests\Integration\Marketplace;
 
+use Woodev\Framework\Admin\Records\Action_State_Exception;
 use Woodev\Framework\Marketplace\Account\Account;
 use Woodev\Framework\Marketplace\Account\Account_Part;
 use Woodev\Framework\Marketplace\Account\Part_State;
@@ -49,6 +50,7 @@ use Woodev\Framework\Marketplace\Data\Wpdb_Link_Store;
 use Woodev\Framework\Marketplace\Data\Wpdb_Mapping_Store;
 use Woodev\Framework\Marketplace\Data\Wpdb_Profile_Store;
 use Woodev\Framework\Marketplace\Deletion\Deletion_Module;
+use Woodev\Framework\Marketplace\Feed\Feed_Admission;
 use Woodev\Framework\Marketplace\Feed\Feed_Address;
 use Woodev\Framework\Marketplace\Feed\Feed_Builder;
 use Woodev\Framework\Marketplace\Feed\Feed_Document;
@@ -59,6 +61,7 @@ use Woodev\Framework\Marketplace\Ledger\Task_Ledger;
 use Woodev\Framework\Marketplace\Feed\Feed_References;
 use Woodev\Framework\Marketplace\Feed\Tracks_Feed_Exposure;
 use Woodev\Framework\Marketplace\Feed\Feed_Export_Gateway;
+use Woodev\Framework\Marketplace\Feed\Feed_Export_Admission;
 use Woodev\Framework\Marketplace\Feed\Feed_Files;
 use Woodev\Framework\Marketplace\Feed\Feed_Storage;
 use Woodev\Framework\Marketplace\Flow_Wiring;
@@ -180,6 +183,9 @@ class FeedPublicationTest extends TestCase {
 		}
 		if ( 0 === strpos( $this->getName( false ), 'test_local_feed_' ) ) {
 			$this->adapter = new Fake_Local_Feed_Adapter();
+		}
+		if ( 0 === strpos( $this->getName( false ), 'test_local_feed_admission_' ) ) {
+			$this->adapter = new Fake_Feed_Admission_Adapter();
 		}
 		$this->schema    = new Schema( $this->adapter->id(), true );
 
@@ -1126,6 +1132,182 @@ class FeedPublicationTest extends TestCase {
 		$this->assertSame( Link_Record::STATE_UNLINKED, $links->get( $link_id )->card_state() );
 		$this->assertSame( '', $links->last_error( $link_id )['code'] );
 		$this->assertNotNull( $this->stored_item( $account, $link_id ) );
+	}
+
+	public function test_local_feed_admission_refuses_manual_and_bulk_entry_points_for_only_the_selected_account(): void {
+		global $wpdb;
+
+		wp_set_current_user( self::factory()->user->create( [ 'role' => 'administrator' ] ) );
+		$allowed = $this->account( 'admission-allowed' );
+		$refused = $this->account( 'admission-refused' );
+		$this->set_admission_settings( $allowed, [ 'fixture_seller' => 100, 'fixture_ack' => 100 ] );
+		$this->set_admission_settings( $refused, [ 'fixture_seller' => 200, 'fixture_ack' => 100 ] );
+		$term = self::factory()->term->create( [ 'taxonomy' => 'product_cat' ] );
+		$this->map_feed_category( $term );
+		$product = $this->save_catalogue_product( 'Admission simple', [ $term ] );
+		$parent = new \WC_Product_Variable();
+		$parent->set_name( 'Admission variable' );
+		$parent->set_category_ids( [ $term ] );
+		$parent->save();
+		$variations = [];
+		foreach ( [ 'Admission red', 'Admission blue' ] as $sku ) {
+			$variation = new \WC_Product_Variation();
+			$variation->set_parent_id( $parent->get_id() );
+			$variation->set_sku( $sku );
+			$variation->set_regular_price( '17.25' );
+			$variation->save();
+			$variations[] = $variation->get_id();
+		}
+
+		$this->assertTrue( $this->local_feed_ajax( $allowed, $product )['success'] );
+		$reason = Fake_Feed_Admission_Adapter::REFUSAL;
+		$manual = $this->local_feed_ajax( $refused, $product );
+		$this->assertFalse( $manual['success'] );
+		$this->assertStringContainsString( $reason, $manual['data']['message'] );
+		$one = $this->local_feed_ajax( $refused, $parent, 'export', [ $variations[0] ] );
+		$this->assertStringContainsString( $reason, $one['data']['text'] );
+		$native_action = 'woodev_' . $this->adapter->id() . '_bulk_' . $refused->id() . '_export';
+		$native = get_echo( static function () use ( $native_action, $parent, $variations ): void {
+			do_action( 'woocommerce_bulk_edit_variations', $native_action, [], $parent->get_id(), $variations );
+		} );
+		$this->assertStringContainsString( $reason, $native );
+
+		$provider = Site_Products_Module::provider( $this->local_plugin, $this->accounts, $wpdb );
+		$context = [ 'account_id' => (string) $refused->id() ];
+		$selection = [ Site_Products_Ids::row_id( $refused->id(), $product->get_id() ), Site_Products_Ids::row_id( $refused->id(), $parent->get_id() ) ];
+		$preview = $provider->preview( $context, Site_Products_Bulk::EXPORT, $selection, [] );
+		$this->assertSame( 0, $preview['eligible'] );
+		$this->assertSame( [ $reason ], array_column( $preview['groups'], 'reason' ) );
+		$selected = $provider->apply( $context, Site_Products_Bulk::EXPORT, $selection, [] );
+		$this->assertSame( 0, $selected['accepted'] );
+		$this->assertSame( [ $reason ], array_column( $selected['groups'], 'reason' ) );
+
+		$query = [ 'search' => '', 'filters' => [] ];
+		foreach ( [ 'preview_matching', 'apply_matching' ] as $method ) {
+			try {
+				$provider->$method( $context, Site_Products_Bulk::EXPORT, $query, [] );
+				$this->fail( 'An unacknowledged account must refuse a first-admission-only matching run.' );
+			} catch ( Action_State_Exception $error ) {
+				$this->assertSame( $reason, $error->getMessage() );
+			}
+		}
+
+		foreach ( [ $product->get_id(), ...$variations ] as $id ) {
+			$this->assertNull( $this->links()->find( $refused->id(), $id ) );
+		}
+		$this->assertCount( 1, $this->export_actions(), 'Only the other account queued an export.' );
+		$this->assertFalse( as_has_scheduled_action( 'woodev_feed_test_bulk_run', null, 'woodev-feed-test' ) );
+		$this->assertSame( 100, $this->accounts->get( $refused->id() )->setting( 'fixture_ack' ) );
+		$this->assertSame( [], $this->flow_errors );
+	}
+
+	public function test_local_feed_admission_rechecks_queued_rows_and_preserves_a_ready_offer(): void {
+		global $wpdb;
+
+		wp_set_current_user( self::factory()->user->create( [ 'role' => 'administrator' ] ) );
+		$account = $this->account( 'admission-deferred' );
+		$this->set_admission_settings( $account, [ 'fixture_seller' => 100, 'fixture_ack' => 100 ] );
+		$term = self::factory()->term->create( [ 'taxonomy' => 'product_cat' ] );
+		$this->map_feed_category( $term );
+		$ready = $this->save_catalogue_product( 'Ready update', [ $term ] );
+		$frozen = $this->save_catalogue_product( 'Queued first export', [ $term ] );
+		$legacy = $this->save_catalogue_product( 'Provisional first export', [ $term ] );
+		$links = $this->links();
+		$this->assertTrue( $this->local_feed_ajax( $account, $ready )['success'] );
+		$ready_id = $links->find( $account->id(), $ready->get_id() )->link_id();
+		do_action( 'woodev_feed_test_export_batch', $account->id(), [ $ready_id ], 0 );
+		$this->assertSame( 'complete', $this->build( $account ) );
+		$original = $this->fetch( $account )[1];
+		$this->assertStringContainsString( 'Ready update', $original );
+
+		$this->assertTrue( $this->local_feed_ajax( $account, $frozen )['success'] );
+		$frozen_id = $links->find( $account->id(), $frozen->get_id() )->link_id();
+		$this->assertTrue( $links->get( $frozen_id )->initial_offer_id_frozen() );
+		$this->assertTrue( $links->insert_if_absent( Link_Record::offer( $account->id(), $legacy->get_id(), 0, 'old-provisional', [ 'card_state' => Link_Record::STATE_QUEUED ] ) ) );
+		$legacy_id = $links->find( $account->id(), $legacy->get_id() )->link_id();
+		$this->set_admission_settings( $account, [ 'fixture_seller' => 200 ] );
+		$task_table = $this->schema->table_name( 'tasks', $wpdb->prefix );
+		$before = $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM %i', $task_table ) );
+		do_action( 'woodev_feed_test_export_batch', $account->id(), [ $frozen_id, $legacy_id ], 0 );
+		$this->assertSame( $before, $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM %i', $task_table ) ) );
+		foreach ( [ $frozen_id, $legacy_id ] as $id ) {
+			$this->assertSame( Link_Record::STATE_UNLINKED, $links->get( $id )->card_state() );
+			$this->assertSame( Feed_Export_Admission::CODE, $links->last_error( $id )['code'] );
+			$this->assertNull( $this->stored_item( $account, $id ) );
+		}
+		$this->assertFalse( $links->get( $legacy_id )->initial_offer_id_frozen() );
+		$this->assertSame( 'old-provisional', $links->get( $legacy_id )->offer_id() );
+		$this->assertSame( $original, $this->fetch( $account )[1] );
+
+		// A snapshot predating article freezing still owns its original XML Id.
+		$link_table = $this->schema->table_name( 'links', $wpdb->prefix );
+		$wpdb->update( $link_table, [ 'offer_id_frozen' => 0 ], [ 'link_id' => $ready_id ] );
+		$ready->set_sku( 'New SKU since publication' );
+		$ready->set_name( 'Existing ready item edited' );
+		$ready->save();
+		$provider = Site_Products_Module::provider( $this->local_plugin, $this->accounts, $wpdb );
+		$context = [ 'account_id' => (string) $account->id() ];
+		$query = [ 'search' => '', 'filters' => [ 'category' => $term ] ];
+		$this->assertSame( [ Fake_Feed_Admission_Adapter::REFUSAL ], $provider->preview_matching( $context, Site_Products_Bulk::EXPORT, $query, [] )['warnings'] );
+		$run = $provider->apply_matching( $context, Site_Products_Bulk::EXPORT, $query, [] );
+		$this->assertTrue( $run['queued'] );
+		do_action( 'woodev_feed_test_bulk_run', $account->id(), $run['run']['id'] );
+		$this->assertSame( Link_Record::STATE_QUEUED, $links->get( $ready_id )->card_state() );
+		$this->assertSame( 'Ready update', $links->get( $ready_id )->offer_id() );
+		$this->assertSame( Link_Record::STATE_UNLINKED, $links->get( $frozen_id )->card_state() );
+		$wpdb->update( $link_table, [ 'offer_id_frozen' => 0 ], [ 'link_id' => $ready_id ] );
+		do_action( 'woodev_feed_test_export_batch', $account->id(), [ $ready_id ], 0 );
+		$this->assertSame( 'Ready update', $links->get( $ready_id )->offer_id() );
+		$this->assertSame( 'complete', $this->build( $account ) );
+		$this->assertStringContainsString( 'Existing ready item edited', $this->fetch( $account )[1] );
+		$this->assertTrue( $this->local_feed_ajax( $account, $ready, 'detach' )['success'] );
+		$this->assertSame( 'complete', $this->build( $account ) );
+		$this->assertStringContainsString( '<closed><Id>Ready update</Id>', $this->fetch( $account )[1] );
+
+		$this->set_admission_settings( $account, [ 'fixture_ack' => 200 ] );
+		$this->assertTrue( $this->local_feed_ajax( $account, $frozen )['success'] );
+		do_action( 'woodev_feed_test_export_batch', $account->id(), [ $frozen_id ], 0 );
+		$this->assertNotNull( $this->stored_item( $account, $frozen_id ) );
+	}
+
+	public function test_local_feed_admission_auto_add_requires_both_choices_and_allows_existing_refresh(): void {
+		wp_set_current_user( self::factory()->user->create( [ 'role' => 'administrator' ] ) );
+		$account = $this->account( 'admission-auto' );
+		$term = self::factory()->term->create( [ 'taxonomy' => 'product_cat' ] );
+		$this->map_feed_category( $term );
+		$this->set_admission_settings( $account, [ 'fixture_seller' => 100, 'fixture_ack' => 100 ] );
+		$before = $this->export_actions();
+		$ready = $this->save_catalogue_product( 'Refresh before', [ $term ] );
+		$this->assertSame( $before, $this->export_actions(), 'Acknowledgement alone does not turn on auto-add.' );
+		$this->assertTrue( $this->local_feed_ajax( $account, $ready )['success'] );
+		$links = $this->links();
+		$id = $links->find( $account->id(), $ready->get_id() )->link_id();
+		$queued = array_diff( $this->export_actions(), $before );
+		$this->assertCount( 1, $queued );
+		\ActionScheduler_QueueRunner::instance()->process_action( reset( $queued ), 'Feed admission test' );
+		$this->assertSame( 'complete', $this->build( $account ) );
+
+		$this->set_admission_settings( $account, [ 'feed_auto_add' => true ] );
+		$denied = $this->save_catalogue_product( 'Auto add denied', [ $term ] );
+		$this->set_admission_settings( $account, [ 'fixture_seller' => 200 ] );
+		$ready->set_name( 'Refresh after' );
+		$ready->save();
+		$this->refresh( $account );
+		$this->assertNull( $links->find( $account->id(), $denied->get_id() ) );
+		$this->assertSame( $before, $this->export_actions() );
+		$this->assertStringContainsString( 'Refresh after', $this->stored_item( $account, $id )['item'] );
+
+		$this->set_admission_settings( $account, [ 'fixture_ack' => 200 ] );
+		$allowed = $this->save_catalogue_product( 'Auto add allowed', [ $term ] );
+		$this->refresh( $account );
+		$new = $links->find( $account->id(), $allowed->get_id() );
+		$this->assertSame( Link_Record::STATE_QUEUED, $new->card_state() );
+		$this->assertCount( 1, array_diff( $this->export_actions(), $before ) );
+		$this->assertSame( [], $this->flow_errors );
+	}
+
+	private function set_admission_settings( Account $account, array $changes ): void {
+		$this->assertTrue( $this->accounts->update_settings( $account->id(), static fn( array $settings ): array => array_replace( $settings, $changes ) ) );
 	}
 
 	private function register_local_plugin(): void {
@@ -4181,7 +4363,7 @@ class Fake_File_Adapter extends Fake_Marketplace_Adapter implements Feed_Documen
 	}
 }
 
-final class Fake_Local_Feed_Adapter extends Fake_File_Adapter implements Local_Feed_Publication {
+class Fake_Local_Feed_Adapter extends Fake_File_Adapter implements Local_Feed_Publication {
 
 	public function id(): string {
 		return 'af1local';
@@ -4205,6 +4387,15 @@ final class Fake_Local_Feed_Adapter extends Fake_File_Adapter implements Local_F
 
 	public function catalog_refresher(): \Woodev\Framework\Marketplace\Flows\Catalog_Refresher {
 		throw new \LogicException( 'Local publication must never refresh remote catalogue data.' );
+	}
+}
+
+final class Fake_Feed_Admission_Adapter extends Fake_Local_Feed_Adapter implements Feed_Admission {
+	public const REFUSAL = 'Confirm the terms in Tools for this seller.';
+
+	public function feed_admission_refusal( Account $account ): ?string {
+		$seller = $account->setting( 'fixture_seller' );
+		return is_int( $seller ) && $seller > 0 && $seller === $account->setting( 'fixture_ack' ) ? null : self::REFUSAL;
 	}
 }
 

@@ -1608,6 +1608,23 @@ without a saved prior state retain their known IDs and confirmed-created bit. St
 is separate from XML promotion and supplies no marketplace import result. The local
 recovery sweep can replay the same upsert without an import poll.
 
+### First admission to a local feed (#2380)
+
+A local feed adapter can implement `Feed\Feed_Admission` and return a merchant-facing
+reason from `feed_admission_refusal(Account $account)` while new offers are ineligible.
+Return `null` to admit. The method reads the selected account's state and runs without
+writes or remote requests. The adapter presents and records any acknowledgement. The
+merchant enables auto-add separately.
+
+The standard export checks this decision before it creates a link, reserves the article
+or queues an export. Product and bulk actions report the reason, including in read-only
+bulk previews. An all-matching run can still maintain already admitted offers within
+its filter. Queued work evaluates the current account before reserving a provisional
+article or staging its first snapshot. An exact account, link and article in the feed
+store establishes prior admission for maintenance. That identity survives edits and
+local withdrawal state on the same link. Refresh, assembly and withdrawal continue
+using their existing account and licence gates.
+
 ### Holding a mass removal (#2098)
 
 A completed build is held if it removes more than half of the active listings in

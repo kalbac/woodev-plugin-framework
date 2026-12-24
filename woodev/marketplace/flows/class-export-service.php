@@ -15,6 +15,7 @@ use Woodev\Framework\Marketplace\Catalog\Validation_Report;
 use Woodev\Framework\Marketplace\Data\Link_Record;
 use Woodev\Framework\Marketplace\Data\Persistence_Exception;
 use Woodev\Framework\Marketplace\Data\Wpdb_Link_Store;
+use Woodev\Framework\Marketplace\Feed\Feed_Export_Admission;
 use Woodev\Framework\Marketplace\Jobs\Export_Not_Scheduled;
 use Woodev\Framework\Marketplace\Jobs\Export_Scheduler;
 use Woodev\Framework\Marketplace\Jobs\Job_Gate;
@@ -90,6 +91,8 @@ final class Export_Service {
 	/** @var Job_Gate|null Gate for local feed admissions. */
 	private ?Job_Gate $local_gate;
 
+	private ?Feed_Export_Admission $admission;
+
 	/**
 	 * Creates the service.
 	 *
@@ -97,18 +100,20 @@ final class Export_Service {
 	 * @since 2.1.26 Added `$released`.
 	 * @since 2.1.46 Added `$detacher`.
 	 *
-	 * @param Wpdb_Link_Store        $links     Links.
-	 * @param Export_Context_Builder $contexts  Export inputs.
-	 * @param Export_Scheduler       $scheduler Scheduler.
-	 * @param Export_Facts           $facts     The marketplace's facts.
-	 * @param Export_Validator       $validator Validator with the marketplace's rules.
-	 * @param Wpdb_Task_Ledger|null  $released  The task ledger, when a reset also closes the card's open import items
-	 *                                          ({@see Releases_Reset_Imports}); null when they stay open.
-	 * @param Link_Detacher|null     $detacher  With `$released`, retires the reset links' `sync_state` rows too; null leaves them.
-	 * @param Job_Gate|null          $local_gate Gate for local feed admission.
+	 * @param Wpdb_Link_Store            $links     Links.
+	 * @param Export_Context_Builder     $contexts  Export inputs.
+	 * @param Export_Scheduler           $scheduler Scheduler.
+	 * @param Export_Facts               $facts     The marketplace's facts.
+	 * @param Export_Validator           $validator Validator with the marketplace's rules.
+	 * @param Wpdb_Task_Ledger|null      $released  The task ledger, when a reset also closes the card's open import items
+	 *                                              ({@see Releases_Reset_Imports}); null when they stay open.
+	 * @param Link_Detacher|null         $detacher  With `$released`, retires the reset links' `sync_state` rows too; null leaves them.
+	 * @param Job_Gate|null              $local_gate Account gate for local feed writes.
+	 * @param Feed_Export_Admission|null $admission Optional first admission decision.
 	 */
-	public function __construct( Wpdb_Link_Store $links, Export_Context_Builder $contexts, Export_Scheduler $scheduler, Export_Facts $facts, Export_Validator $validator, ?Wpdb_Task_Ledger $released = null, ?Link_Detacher $detacher = null, ?Job_Gate $local_gate = null ) {
+	public function __construct( Wpdb_Link_Store $links, Export_Context_Builder $contexts, Export_Scheduler $scheduler, Export_Facts $facts, Export_Validator $validator, ?Wpdb_Task_Ledger $released = null, ?Link_Detacher $detacher = null, ?Job_Gate $local_gate = null, ?Feed_Export_Admission $admission = null ) {
 		$this->local_gate = $local_gate;
+		$this->admission  = $admission;
 		$this->links     = $links;
 		$this->contexts  = $contexts;
 		$this->scheduler = $scheduler;
@@ -198,8 +203,8 @@ final class Export_Service {
 				continue;
 			}
 
-			$context = $this->contexts->build( $account, $product, $link );
-			yield [ $product, $link, $context, $this->validator->validate( $product, $context->mapping(), $context->profile(), $context->raw_context() ) ];
+			[ $context, $report ] = $this->validate_offer( $account, $product, $link );
+			yield [ $product, $link, $context, $report ];
 		}
 	}
 
@@ -220,18 +225,34 @@ final class Export_Service {
 		$previous = [];
 		$groups   = [];
 		$staged   = null;
+		$refusal  = $this->admission_refusal( $account );
 
 		try {
 			foreach ( $candidates as [ $product, $link, $context, $report ] ) {
-				$bulk->add( (int) $product->get_id(), $report );
+				$product_id = (int) $product->get_id();
+				if ( $freeze ) {
+					$link = $this->links->find( $account->id(), $product_id );
+				}
+
+				$article = (string) $context->raw_context()['frozen_offer_id'];
+				if ( null !== $refusal && null !== $this->admission ) {
+					if ( null === $link || ! $this->admission->was_admitted( $account, $link ) ) {
+						$bulk->add( $product_id, self::admission_report( $refusal ) );
+						continue;
+					}
+
+					// Maintenance under a refusal is for the stored Id, including links predating article freezing.
+					if ( $article !== $link->offer_id() ) {
+						$article = (string) $link->offer_id();
+						[ $context, $report ] = $this->validate_offer( $account, $product, $link->with( [ 'offer_id_frozen' => 1 ] ) );
+					}
+				}
+
+				$bulk->add( $product_id, $report );
 				if ( ! empty( $context->raw_context()['feed_category_error'] ) ) {
 					continue;
 				}
 
-				$article = (string) $context->raw_context()['frozen_offer_id'];
-				if ( $freeze ) {
-					$link = $this->links->find( $account->id(), (int) $product->get_id() );
-				}
 				if ( null === $link ) {
 					$this->guard( $guard );
 				}
@@ -373,15 +394,54 @@ final class Export_Service {
 	 * @return Bulk_Validation_Report Keyed by the product or variation id.
 	 */
 	public function preview( Account $account, array $product_ids ): Bulk_Validation_Report {
-		$bulk = new Bulk_Validation_Report();
+		$bulk    = new Bulk_Validation_Report();
+		$refusal = $this->admission_refusal( $account );
 
 		foreach ( $this->offers( $product_ids ) as $product ) {
-			$context = $this->contexts->build( $account, $product, $this->links->find( $account->id(), (int) $product->get_id() ) );
+			$product_id = (int) $product->get_id();
+			$link       = $this->links->find( $account->id(), $product_id );
+			if ( null !== $refusal && null !== $this->admission ) {
+				if ( null === $link || ! $this->admission->was_admitted( $account, $link ) ) {
+					$bulk->add( $product_id, self::admission_report( $refusal ) );
+					continue;
+				}
 
-			$bulk->add( (int) $product->get_id(), $this->validator->validate( $product, $context->mapping(), $context->profile(), $context->raw_context() ) );
+				$link = $link->with( [ 'offer_id_frozen' => 1 ] );
+			}
+
+			[ , $report ] = $this->validate_offer( $account, $product, $link );
+			$bulk->add( $product_id, $report );
 		}
 
 		return $bulk;
+	}
+
+	/**
+	 * Reads the current decision for offers that would enter the feed for the first time.
+	 *
+	 * @internal
+	 * @since 2.1.67
+	 *
+	 * @param Account $account Selected account.
+	 * @return string|null
+	 */
+	public function admission_refusal( Account $account ): ?string {
+		return null === $this->admission ? null : $this->admission->refusal( $account );
+	}
+
+	private static function admission_report( string $refusal ): Validation_Report {
+		return ( new Validation_Report() )->with_issue( Validation_Report::ERROR, Feed_Export_Admission::CODE, $refusal );
+	}
+
+	/**
+	 * @param Account          $account Target account.
+	 * @param \WC_Product      $product Sellable product or variation.
+	 * @param Link_Record|null $link    The offer's existing link.
+	 * @return array{Export_Context,Validation_Report}
+	 */
+	private function validate_offer( Account $account, \WC_Product $product, ?Link_Record $link ): array {
+		$context = $this->contexts->build( $account, $product, $link );
+		return [ $context, $this->validator->validate( $product, $context->mapping(), $context->profile(), $context->raw_context() ) ];
 	}
 
 	/**

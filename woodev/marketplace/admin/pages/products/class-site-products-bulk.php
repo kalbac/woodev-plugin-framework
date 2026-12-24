@@ -9,9 +9,11 @@ namespace Woodev\Framework\Marketplace\Admin\Pages\Products;
 
 use Woodev\Framework\Admin\Records\Action_Input_Exception;
 use Woodev\Framework\Admin\Records\Action_State_Exception;
+use Woodev\Framework\Admin\Records\Records_Definition;
 use Woodev\Framework\Marketplace\Account\Account;
 use Woodev\Framework\Marketplace\Admin\Pages\Mappings\Shop_Categories;
 use Woodev\Framework\Marketplace\Catalog\Bulk_Validation_Report;
+use Woodev\Framework\Marketplace\Feed\Feed_Export_Admission;
 use Woodev\Framework\Marketplace\Catalog\Validation_Report;
 use Woodev\Framework\Marketplace\Data\Link_Record;
 use Woodev\Framework\Marketplace\Data\Persistence_Exception;
@@ -516,7 +518,7 @@ final class Site_Products_Bulk {
 		}
 
 		$plan           = self::EXPORT === $action ? $this->plan_export( $account, $allowed ) : $this->plan_links( $account, $action, $allowed, $warehouse );
-		$plan['offers'] = $allowed;
+		$plan['offers'] ??= $allowed;
 
 		if ( [] !== $denied ) {
 			$plan['groups'][] = $this->group( __( 'у вас нет прав менять этот товар', 'woodev-plugin-framework' ), $denied );
@@ -582,7 +584,7 @@ final class Site_Products_Bulk {
 	 *
 	 * @param Account $account Account.
 	 * @param int[]   $offers  Offers.
-	 * @return array{targets:Link_Record[],will:int,warnings:int,groups:array<int,array<string,mixed>>}
+	 * @return array{targets:Link_Record[],will:int,warnings:int,groups:array<int,array<string,mixed>>,offers?:int[]}
 	 */
 	private function plan_export( Account $account, array $offers ): array {
 		if ( [] === $offers ) {
@@ -605,11 +607,17 @@ final class Site_Products_Bulk {
 			++$will;
 		}
 
+		$unadmitted = [];
+		foreach ( self::admission_groups( $report ) as $group ) {
+			array_push( $unadmitted, ...$group['product_ids'] );
+		}
+
 		return [
 			'targets'  => [],
 			'will'     => $will,
 			'warnings' => count( $report->warned_ids() ),
 			'groups'   => array_merge( $this->report_groups( $report, $offers ), $this->refusal_groups( $refused ) ),
+			'offers'   => array_values( array_diff( $offers, $unadmitted ) ),
 		];
 	}
 
@@ -658,10 +666,36 @@ final class Site_Products_Bulk {
 			throw new Action_State_Exception( __( 'Не удалось поставить товары в очередь. Проверьте, что в WooCommerce работает планировщик задач (Action Scheduler), и повторите.', 'woodev-plugin-framework' ) );
 		}
 
+		$groups = $this->refusal_groups( $out['refused'] );
+		foreach ( self::admission_groups( $out['report'] ) as $group ) {
+			$groups[] = $this->group( $group['summary'], $group['product_ids'] );
+		}
+
 		return [
 			'done'   => count( $out['queued'] ),
-			'groups' => $this->refusal_groups( $out['refused'] ),
+			'groups' => $groups,
 		];
+	}
+
+	/**
+	 * Reads the refusal of first admission before an all-matching run starts.
+	 *
+	 * @internal
+	 * @since 2.1.67
+	 *
+	 * @param Account $account Selected account.
+	 * @return string|null
+	 */
+	public function export_admission_refusal( Account $account ): ?string {
+		return $this->export->admission_refusal( $account );
+	}
+
+	/**
+	 * @param Bulk_Validation_Report $report Preview or execution report.
+	 * @return array<int,array{code:string,summary:string,count:int,product_ids:int[],fix:?string}>
+	 */
+	private static function admission_groups( Bulk_Validation_Report $report ): array {
+		return array_filter( $report->groups(), static fn( array $group ): bool => Feed_Export_Admission::CODE === $group['code'] );
 	}
 
 	/**
@@ -1568,7 +1602,7 @@ final class Site_Products_Bulk {
 
 			$out[] = [
 				'kind'      => $kind,
-				'reason'    => $group['reason'],
+				'reason'    => mb_substr( $group['reason'], 0, Records_Definition::MAX_STRING_LENGTH ),
 				'count'     => $group['count'],
 				'fix_label' => '' === $url ? '' : $label,
 				'fix_url'   => $url,

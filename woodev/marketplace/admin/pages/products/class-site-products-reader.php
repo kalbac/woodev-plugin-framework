@@ -316,6 +316,24 @@ final class Site_Products_Reader {
 	}
 
 	/**
+	 * Checks whether a matching run could maintain any previously admitted offers.
+	 *
+	 * @internal
+	 * @since 2.1.67
+	 *
+	 * @param Site_Products_Filter $filter Current account and product selection.
+	 * @return bool
+	 */
+	public function has_admitted_offers( Site_Products_Filter $filter ): bool {
+		if ( null === $this->feed ) {
+			return false;
+		}
+
+		$where = $this->where( $filter ) . ' AND ' . $this->member( $filter->account_id(), 'AND ' . $this->feed->offer_has_admission() );
+		return '1' === (string) $this->db->get_var( 'SELECT 1 FROM ' . $this->db->prepare( '%i AS p', $this->db->posts ) . ' WHERE ' . $where . ' LIMIT 1' ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.DirectDatabaseQuery -- Every fragment is prepared.
+	}
+
+	/**
 	 * Reads the next listed products under the filter, by id: the parents of a bulk run's cursor.
 	 *
 	 * It is the list's own `where()` plus `p.ID > after ORDER BY p.ID ASC LIMIT n`, so a product is taken as it is when its turn comes:

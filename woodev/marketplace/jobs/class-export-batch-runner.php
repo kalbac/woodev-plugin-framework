@@ -7,6 +7,7 @@
 
 namespace Woodev\Framework\Marketplace\Jobs;
 
+use Woodev\Framework\Marketplace\Feed\Feed_Export_Admission;
 use Woodev\Framework\Marketplace\Feed\Feed_Export_Gateway;
 use Woodev\Framework\Marketplace\Feed\Feed_Lifecycle;
 
@@ -149,6 +150,8 @@ final class Export_Batch_Runner {
 	 */
 	private $poll_schedule;
 
+	private ?Feed_Export_Admission $admission;
+
 	/**
 	 * Creates the runner.
 	 *
@@ -169,8 +172,9 @@ final class Export_Batch_Runner {
 	 * @param callable                     $log_error     `function ( string $line ): void`.
 	 * @param Article_Keyed_Lifecycle|null $by_article    The lifecycle of a marketplace that gives no task number.
 	 * @param Import_Poll_Schedule|null    $poll_schedule The poll cadence of a marketplace that has its own.
+	 * @param Feed_Export_Admission|null   $admission     Optional first admission decision.
 	 */
-	public function __construct( Job_Gate $gate, Wpdb_Link_Store $links, Task_Ledger $ledger, Export_Context_Builder $contexts, Export_Validator $validator, Export_Gateway $gateway, Export_Scheduler $scheduler, Error_Classifier $classifier, Api_Error_Ring $ring, callable $log_error, ?Article_Keyed_Lifecycle $by_article = null, ?Import_Poll_Schedule $poll_schedule = null ) {
+	public function __construct( Job_Gate $gate, Wpdb_Link_Store $links, Task_Ledger $ledger, Export_Context_Builder $contexts, Export_Validator $validator, Export_Gateway $gateway, Export_Scheduler $scheduler, Error_Classifier $classifier, Api_Error_Ring $ring, callable $log_error, ?Article_Keyed_Lifecycle $by_article = null, ?Import_Poll_Schedule $poll_schedule = null, ?Feed_Export_Admission $admission = null ) {
 		$this->gate          = $gate;
 		$this->links         = $links;
 		$this->ledger        = $ledger;
@@ -183,6 +187,7 @@ final class Export_Batch_Runner {
 		$this->log_error     = $log_error;
 		$this->by_article    = $by_article;
 		$this->poll_schedule = $poll_schedule;
+		$this->admission     = $admission;
 	}
 
 	/**
@@ -241,19 +246,12 @@ final class Export_Batch_Runner {
 	 * @return void
 	 */
 	private function start( int $account_id, array $link_ids, int $attempt, int $recovery_task ): void {
-		list( $account, $wait ) = $this->gate->check( $account_id, Account_Part::PUBLICATION );
-
-		if ( null === $account || [] === $link_ids ) {
+		if ( [] === $link_ids ) {
 			return;
 		}
 
-		if ( $wait > 0 ) {
-			$this->retry_later( $account_id, $link_ids, $attempt, $wait, $recovery_task );
-			return;
-		}
-
-		if ( ! $this->gate->allows_writes( $account ) ) {
-			$this->retry_later( $account_id, $link_ids, $attempt, Job_Gate::WRITE_DELAY, $recovery_task );
+		$account = $this->account_for_run( $account_id, $link_ids, $attempt, $recovery_task );
+		if ( null === $account ) {
 			return;
 		}
 
@@ -267,6 +265,15 @@ final class Export_Batch_Runner {
 		$run = new Export_Run();
 
 		try {
+			if ( null !== $this->admission ) {
+				// The previous claim holder may have changed the account before this job acquired it.
+				$current = $this->account_for_run( $account_id, $link_ids, $attempt, $recovery_task );
+				if ( null === $current ) {
+					return;
+				}
+				$account = $current;
+			}
+
 			if ( $recovery_task > 0 ) {
 				$owned = $this->links->by_task( $recovery_task, [ Link_Record::STATE_QUEUED ] );
 				$ids = array_map( static fn( Link_Record $link ): int => (int) $link->link_id(), $owned );
@@ -284,6 +291,32 @@ final class Export_Batch_Runner {
 	}
 
 	/**
+	 * @param int   $account_id    Account id.
+	 * @param int[] $link_ids      Queued links.
+	 * @param int   $attempt       Failed attempts so far.
+	 * @param int   $recovery_task Task still owning a local retry.
+	 * @return Account|null The current eligible account.
+	 */
+	private function account_for_run( int $account_id, array $link_ids, int $attempt, int $recovery_task ): ?Account {
+		[ $account, $wait ] = $this->gate->check( $account_id, Account_Part::PUBLICATION );
+		if ( null === $account ) {
+			return null;
+		}
+
+		if ( $wait > 0 ) {
+			$this->retry_later( $account_id, $link_ids, $attempt, $wait, $recovery_task );
+			return null;
+		}
+
+		if ( ! $this->gate->allows_writes( $account ) ) {
+			$this->retry_later( $account_id, $link_ids, $attempt, Job_Gate::WRITE_DELAY, $recovery_task );
+			return null;
+		}
+
+		return $account;
+	}
+
+	/**
 	 * Does the work of one run.
 	 *
 	 * @param Account     $account  Account.
@@ -295,7 +328,10 @@ final class Export_Batch_Runner {
 	 */
 	private function execute( Account $account, array $link_ids, int $attempt, Claim_Fence $fence, Export_Run $run ): void {
 		$this->hand_over_claim( $account, $fence );
-		$this->refresh_articles( $account, $link_ids, $attempt, $fence );
+		$link_ids = $this->refresh_articles( $account, $link_ids, $attempt, $fence );
+		if ( [] === $link_ids ) {
+			return;
+		}
 
 		$local = $this->links->stages_local_feed();
 		$task  = $local
@@ -376,18 +412,26 @@ final class Export_Batch_Runner {
 	 * @param int[]       $link_ids Link ids.
 	 * @param int         $attempt  Failed attempts so far.
 	 * @param Claim_Fence $fence    The run's claim.
-	 * @return void
+	 * @return int[] Link ids still eligible for a task.
 	 */
-	private function refresh_articles( Account $account, array $link_ids, int $attempt, Claim_Fence $fence ): void {
-		$freeze = $this->contexts->uses_initial_offer_id() || $this->links->stages_local_feed();
-		foreach ( $link_ids as $link_id ) {
+	private function refresh_articles( Account $account, array $link_ids, int $attempt, Claim_Fence $fence ): array {
+		$freeze  = $this->contexts->uses_initial_offer_id() || $this->links->stages_local_feed();
+		$refusal = null === $this->admission ? null : $this->admission->refusal( $account );
+
+		foreach ( $link_ids as $index => $link_id ) {
 			$link = $this->links->get( (int) $link_id );
 			if ( null === $link || $account->id() !== $link->account_id() || Link_Record::STATE_QUEUED !== $link->card_state() ) {
 				continue;
 			}
 
+			if ( null !== $refusal && null !== $this->admission && ! $this->admission->was_admitted( $account, $link ) ) {
+				$this->links->refuse_queued_export( (int) $link_id, Feed_Export_Admission::CODE, $refusal, $fence, false );
+				unset( $link_ids[ $index ] );
+				continue;
+			}
+
 			if ( $freeze ) {
-				$this->admit_queued_article( $account, $link, $attempt, $fence );
+				$this->admit_queued_article( $account, $link, $attempt, $fence, null === $refusal ? null : $link->offer_id() );
 			} else {
 				$product = $this->contexts->product( $link->wc_product_id() );
 				if ( null !== $product ) {
@@ -395,6 +439,8 @@ final class Export_Batch_Runner {
 				}
 			}
 		}
+
+		return array_values( $link_ids );
 	}
 
 	/**
@@ -404,9 +450,10 @@ final class Export_Batch_Runner {
 	 * @param Link_Record $link    The queued row before claiming it.
 	 * @param int         $attempt Failed attempts so far.
 	 * @param Claim_Fence $fence   The run's claim.
+	 * @param string|null $preserved_article Previously stored Id to keep during maintenance under a refusal.
 	 * @return void
 	 */
-	private function admit_queued_article( Account $account, Link_Record $link, int $attempt, Claim_Fence $fence ): void {
+	private function admit_queued_article( Account $account, Link_Record $link, int $attempt, Claim_Fence $fence, ?string $preserved_article ): void {
 		$admitted = $link->initial_offer_id_frozen();
 		if ( true === $admitted ) {
 			return;
@@ -418,12 +465,12 @@ final class Export_Batch_Runner {
 		$link_id = (int) $link->link_id();
 		$product = $this->contexts->product( $link->wc_product_id() );
 		if ( null === $product ) {
-			$this->links->refuse_queued_article( $link_id, 'product_missing', __( 'Товар удалён с сайта или недоступен.', 'woodev-plugin-framework' ), $fence );
+			$this->links->refuse_queued_export( $link_id, 'product_missing', __( 'Товар удалён с сайта или недоступен.', 'woodev-plugin-framework' ), $fence );
 			return;
 		}
 
 		try {
-			if ( $this->links->queue( $link_id, $this->contexts->offer_id( $account, $product, $link ), true, $this->links->stages_local_feed() ) ) {
+			if ( $this->links->queue( $link_id, $preserved_article ?? $this->contexts->offer_id( $account, $product, $link ), true, $this->links->stages_local_feed() ) ) {
 				return;
 			}
 
@@ -432,19 +479,19 @@ final class Export_Batch_Runner {
 				return;
 			}
 
-			$context = $this->contexts->build( $account, $product, $current );
+			$context = $this->contexts->build( $account, $product, null === $preserved_article ? $current : $current->with( [ 'offer_id_frozen' => 1 ] ) );
 			$error   = ( new Offer_Id_Rule() )->check( $product, $context->mapping(), $context->profile(), $context->context(), new Validation_Report() )->first_error();
 			if ( null === $error ) {
 				throw Persistence_Exception::database( 'the first article of a queued offer' );
 			}
 
-			$this->links->refuse_queued_article( $link_id, $error['code'], $error['message'], $fence );
+			$this->links->refuse_queued_export( $link_id, $error['code'], $error['message'], $fence );
 		} catch ( Persistence_Exception $e ) {
 			if ( $attempt + 1 < self::MAX_ATTEMPTS ) {
 				throw $e;
 			}
 
-			$this->links->refuse_queued_article( $link_id, 'initial_offer_id_not_saved', __( 'Не удалось сохранить артикул. Запустите выгрузку товара ещё раз.', 'woodev-plugin-framework' ), $fence );
+			$this->links->refuse_queued_export( $link_id, 'initial_offer_id_not_saved', __( 'Не удалось сохранить артикул. Запустите выгрузку товара ещё раз.', 'woodev-plugin-framework' ), $fence );
 		}
 	}
 

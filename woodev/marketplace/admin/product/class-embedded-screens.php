@@ -16,6 +16,7 @@ use Woodev\Framework\Marketplace\Admin\Pages\Products\Site_Products_Bulk;
 use Woodev\Framework\Marketplace\Admin\Pages\Products\Site_Products_Module;
 use Woodev\Framework\Marketplace\Admin\Shared\Detach_Warning_Text;
 use Woodev\Framework\Marketplace\Feed\Feed_Document;
+use Woodev\Framework\Marketplace\Feed\Feed_Export_Admission;
 use Woodev\Framework\Marketplace\Feed\Local_Feed_Publication;
 use Woodev\Framework\Marketplace\Admin\Shared\Link_Notes;
 use Woodev\Framework\Marketplace\Admin\Shared\Posting_Action_Gate;
@@ -290,7 +291,7 @@ final class Embedded_Screens {
 			new Panel_View( $names, ! $local && $facts->supports_oversize(), $local || null !== $adapter->price_pusher(), null !== $renames, $read_only_article, ! $local && $model->has_warehouses(), Detach_Warning_Text::own( $adapter ), ! $adapter->supports( Capability::NO_MIN_PRICE ), $adapter instanceof Feed_Document, $local ),
 			new Link_Settings_Writer( $links, $intents, $mappings, $warehouses, $stock, $pinned, $renames, '' !== $read_only_article, $catalog_values ),
 			new Link_Form_Input( $pinned, ! $adapter->supports( Capability::NO_MIN_PRICE ), $catalog_values ),
-			new Export_Service( $links, $contexts, new Export_Scheduler( $job_names ), $adapter->export_facts(), $validator, null, null, $local ? $plugin->local_feed_gate( $accounts ) : null ),
+			new Export_Service( $links, $contexts, new Export_Scheduler( $job_names ), $adapter->export_facts(), $validator, null, null, $local ? $plugin->local_feed_gate( $accounts ) : null, Feed_Export_Admission::for_adapter( $adapter, $db, $table( 'feed_items' ) ) ),
 			new Link_Scheduler( $job_names ),
 			$license,
 			( new Link_Detacher( $links, $queue, $ledger, $accounts ) )->with_feed( $adapter, $db, $job_names ),

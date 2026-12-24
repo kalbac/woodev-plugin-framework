@@ -14,6 +14,7 @@ use Woodev\Framework\Marketplace\Capabilities\Capability;
 use Woodev\Framework\Marketplace\Admin\Diagnostics\Logging;
 use Woodev\Framework\Marketplace\Admin\Shared\Detach_Warning_Text;
 use Woodev\Framework\Marketplace\Feed\Feed_Document;
+use Woodev\Framework\Marketplace\Feed\Feed_Export_Admission;
 use Woodev\Framework\Marketplace\Feed\Local_Feed_Publication;
 use Woodev\Framework\Marketplace\Admin\Shared\Link_Notes;
 use Woodev\Framework\Marketplace\Capabilities\Marketplace_Adapter;
@@ -545,7 +546,7 @@ final class Site_Products_Module {
 		$detacher = ( new Link_Detacher( $links, $queue, $ledger, $accounts ) )->with_feed( $adapter, $db, $job_names );
 
 		return new Site_Products_Bulk(
-			new Export_Service( $links, $contexts, new Export_Scheduler( $job_names ), $adapter->export_facts(), new Export_Validator( $adapter->export_rules() ), $released, $detacher, $local ? $plugin->local_feed_gate( $accounts ) : null ),
+			new Export_Service( $links, $contexts, new Export_Scheduler( $job_names ), $adapter->export_facts(), new Export_Validator( $adapter->export_rules() ), $released, $detacher, $local ? $plugin->local_feed_gate( $accounts ) : null, Feed_Export_Admission::for_adapter( $adapter, $db, $table( 'feed_items' ) ) ),
 			$links,
 			new Stock_Intents( [ $accounts, 'get' ], $links, $store, $queue, $adapter->stock_policy(), Stock_Model::of( $adapter ) ),
 			new Price_Intents( $accounts, $adapter->id(), $links, $contexts, $store, $log ),
