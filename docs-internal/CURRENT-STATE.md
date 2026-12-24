@@ -21,13 +21,25 @@ Listings Seller opt-in awaits M4/M11 correlation.
 [2.1.64](../CHANGELOG.md#2164--2026-12-17) (#2364, item 224).
 AF3 file address layout (#2361, #2360).
 
-**Latest release: [2.1.65](../CHANGELOG.md#2165--2026-12-21)** (#2373, item 232).
-Settings tabs with zero sections open safely (#2372, #2371).
-Schema 14/5 (common/optional feed).
-**[2.1.66](../CHANGELOG.md#2166--2026-12-24)** ships opt-in local XML publication and common schema 15 (#2377, #2378, item 233).
-**Local withdrawal (#2381, item 234)** adds optional feed schema 6 and transactional permanent-deletion cleanup.
-Draft-only withdrawals can be compacted before assembly. Previously available and unknown rows still
-require verified closure. Live Avito closure evidence remains M6 work.
+[2.1.65](../CHANGELOG.md#2165--2026-12-21) (#2373, item 232) fixes opening settings tabs with zero sections
+(#2372, #2371). Schema 14/5 (common/optional feed).
+
+**Latest public release: [2.1.66](../CHANGELOG.md#2166--2026-12-24)** (#2379, item 233) ships opt-in
+local XML publication (#2377, #2378). Schema 15/5 (common/optional feed).
+
+**2.1.67 pending automated publication (item 234).** Schema 15/6. Verify the public tag and Framework ZIP
+before the Plugins handoff.
+
+- [Local feed withdrawal](wiki/marketplace-admin.md#local-publication-without-marketplace-jobs-2377)
+  (#2381, #2382) retires permanently deleted products and variations in the existing link transaction.
+  Only proven draft-only withdrawals can be compacted. Previously available and unknown rows still use
+  the adapter closure path. A failed rebuild keeps serving the previous complete XML. The mass-removal hold still applies.
+- [First admission](wiki/marketplace-admin.md#first-admission-to-a-local-feed-2380) (#2380, #2383)
+  lets local-feed adapters opt in to an account-level check before the first export. The adapter owns
+  tariff acknowledgement. Auto-add remains a separate merchant choice. Existing offers retain their
+  maintenance, refresh and withdrawal paths.
+- Avito closure and reactivation evidence remain [M6 work](specs/2026-11-30-avito-plugin-design.md).
+  Licensed-rig acceptance remains pending for the downstream adapter integration.
 Next planned release is set in `composer.json`.
 
 **Direct and bot mode** share this file. See [ownership and handoff](wiki/bot-mode.md).
