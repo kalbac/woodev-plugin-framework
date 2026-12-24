@@ -475,6 +475,42 @@ final class Feed_Item_Store {
 	}
 
 	/**
+	 * Reads the admission of this exact linked offer.
+	 *
+	 * @since 2.1.67
+	 *
+	 * @param Link_Record $link Current offer.
+	 * @return bool Whether a snapshot was stored under this account, link and article.
+	 */
+	public function has_admission( Link_Record $link ): bool {
+		$article = $link->offer_id();
+		if ( null === $article || '' === $article ) {
+			return false;
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.NotPrepared -- Read directly from feed state.
+		$found = $this->db->get_var( $this->db->prepare( 'SELECT 1 FROM %i WHERE account_id = %d AND link_id = %d AND article_hash = %s LIMIT 1', $this->table, $link->account_id(), $link->link_id(), hash( 'sha256', $article ) ) );
+		if ( '' !== $this->db->last_error ) {
+			throw new Persistence_Exception( 'Could not read the catalogue admission.' );
+		}
+		return '1' === (string) $found;
+	}
+
+	/**
+	 * Prepared SQL condition for the admission of the current offer, aliased as l.
+	 *
+	 * @since 2.1.67
+	 *
+	 * @return string
+	 */
+	public function offer_has_admission(): string {
+		return $this->db->prepare(
+			'EXISTS (SELECT 1 FROM %i AS f WHERE f.account_id = l.account_id AND f.link_id = l.link_id AND f.article_hash = SHA2(l.offer_id, 256))',
+			$this->table
+		);
+	}
+
+	/**
 	 * Records the observed lifecycle state while the builder holds its lock.
 	 *
 	 * @since 2.1.57

@@ -895,21 +895,22 @@ final class Wpdb_Link_Store implements Link_Store {
 	}
 
 	/**
-	 * Records a refusal on a provisional row before it can enter a task.
+	 * Records a refusal on a queued row before it can enter a task.
 	 *
-	 * @since 2.1.59
+	 * @since 2.1.67
 	 *
-	 * @param int         $link_id Link id.
-	 * @param string      $code    Refusal code.
-	 * @param string      $text    Reason shown to the merchant.
-	 * @param Claim_Fence $fence   The runner's account claim.
+	 * @param int         $link_id       Link id.
+	 * @param string      $code          Refusal code.
+	 * @param string      $text          Reason shown to the merchant.
+	 * @param Claim_Fence $fence         The runner's account claim.
+	 * @param bool        $only_unfrozen Whether to refuse only a provisional article.
 	 * @return void
 	 */
-	public function refuse_queued_article( int $link_id, string $code, string $text, Claim_Fence $fence ): void {
+	public function refuse_queued_export( int $link_id, string $code, string $text, Claim_Fence $fence, bool $only_unfrozen = true ): void {
 		list( $fence_sql, $fence_args ) = $this->fence_clause( $fence );
 		$release = $this->local_feed ? "card_state = COALESCE(feed_previous_state, IF(is_created = 1, 'created', %s)), feed_previous_state = NULL, last_task_id = NULL, " : 'card_state = %s, ';
 		$sql = $this->db->prepare(
-			'UPDATE %i SET ' . $release . 'last_error_code = %s, last_error_text = %s, updated_at = %s WHERE link_id = %d AND kind = %s AND card_state = %s AND offer_id_frozen = 0' . $fence_sql, // phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- The fence contains only placeholders.
+			'UPDATE %i SET ' . $release . 'last_error_code = %s, last_error_text = %s, updated_at = %s WHERE link_id = %d AND kind = %s AND card_state = %s' . ( $only_unfrozen ? ' AND offer_id_frozen = 0' : '' ) . $fence_sql, // phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- The fence contains only placeholders.
 			array_merge( [ $this->table, $this->local_feed ? Link_Record::STATE_UNLINKED : Link_Record::STATE_FAILED, $code, $text, $this->format_time( $this->now() ), $link_id, Link_Record::KIND_OFFER, Link_Record::STATE_QUEUED ], $fence_args )
 		);
 		if ( false === $this->db->query( $sql ) ) { // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.DirectDatabaseQuery -- Own table, prepared above.

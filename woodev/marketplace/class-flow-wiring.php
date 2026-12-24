@@ -36,6 +36,7 @@ use Woodev\Framework\Marketplace\Data\Wpdb_Seller_Action_Store;
 use Woodev\Framework\Marketplace\Data\Wpdb_Shipment_Store;
 use Woodev\Framework\Marketplace\Diagnostics\Api_Error_Ring;
 use Woodev\Framework\Marketplace\Feed\Feed_Document;
+use Woodev\Framework\Marketplace\Feed\Feed_Export_Admission;
 use Woodev\Framework\Marketplace\Feed\Local_Feed_Publication;
 use Woodev\Framework\Marketplace\Feed\Feed_Export_Gateway;
 use Woodev\Framework\Marketplace\Feed\Feed_Lifecycle;
@@ -597,6 +598,7 @@ if ( ! class_exists( '\\Woodev\\Framework\\Marketplace\\Flow_Wiring' ) ) :
 			$scheduler  = new Export_Scheduler( $this->names, new Poll_Queue_Lock( $this->db, $this->table( 'tasks' ) ) );
 			$names      = $this->names;
 			$local      = $adapter instanceof Local_Feed_Publication;
+			$admission  = Feed_Export_Admission::for_adapter( $adapter, $this->db, $this->table( 'feed_items' ) );
 			$lifecycle  = $local ? null : $adapter->card_lifecycle();
 			$by_article = $lifecycle instanceof Article_Keyed_Lifecycle ? $lifecycle : null;
 			$schedule   = $lifecycle instanceof Import_Poll_Schedule ? $lifecycle : null;
@@ -621,12 +623,12 @@ if ( ! class_exists( '\\Woodev\\Framework\\Marketplace\\Flow_Wiring' ) ) :
 				$gateway->connect( $publication, $reports, $prices );
 				$this->connected_feed_gateway = $gateway;
 				$publication->register();
-				$export = new Export_Service( $this->links, $this->contexts, $scheduler, $adapter->export_facts(), $validator, null, null, $local ? $this->gate : null );
+				$export = new Export_Service( $this->links, $this->contexts, $scheduler, $adapter->export_facts(), $validator, null, null, $local ? $this->gate : null, $admission );
 				( new Feed_Refresh( $adapter->id(), $names, $this->accounts, $this->gate, $storage, $items, $this->links, $publication, $this->contexts, $validator, $export, $gateway, $this->table( 'links' ), $this->log_error, $adapter instanceof Feed_Item_Assets ? $refs : null ) )
 					->register( $names, $this->table( 'mappings' ), $this->table( 'profiles' ) );
 			}
 
-			( new Export_Batch_Runner( $this->gate, $this->links, $ledger, $this->contexts, $validator, $gateway, $scheduler, $classifier, $this->ring, $this->log_error, $by_article, $schedule ) )->register();
+			( new Export_Batch_Runner( $this->gate, $this->links, $ledger, $this->contexts, $validator, $gateway, $scheduler, $classifier, $this->ring, $this->log_error, $by_article, $schedule, $admission ) )->register();
 			if ( null === $lifecycle ) {
 				return;
 			}
