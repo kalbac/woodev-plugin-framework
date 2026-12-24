@@ -40,19 +40,20 @@ AF3 file address layout (#2361, #2360).
 - Avito closure and reactivation evidence remain [M6 work](specs/2026-11-30-avito-plugin-design.md).
   Licensed-rig acceptance remains pending for the downstream adapter integration.
 
-**Latest public release: [2.1.68](../CHANGELOG.md#2168--2026-12-24)** (#2387, item 237). Schema 15/6.
+[2.1.68](../CHANGELOG.md#2168--2026-12-24) (#2387, item 237). Schema 15/6.
 Admin order rates and pickup-point persistence use the submitted order locality (#2385, #2386).
 An omitted locality is explicitly absent, and the order locality is saved or cleared before the
 pickup snapshot is fetched.
 
-**2.1.69 pending automated publication (item 239).** Schema 15/7.
+**Latest public release: [2.1.69](../CHANGELOG.md#2169--2026-12-24)** (#2390, item 239). Schema 15/7.
 Avito AP5/M6 closure confirmation (#2388, #2389) requires the exact identifiers and published
 closure version. Optional feed schema revision 7 records proof while preserving retention.
-`feed_published_closure()` exposes proof for the exact account and article. Verify the public tag
-and Framework ZIP before the downstream handoff. The Listings Seller report reader still needs
+`feed_published_closure()` exposes proof for the exact account and article. The
+[public tag and Framework ZIP](https://github.com/kalbac/woodev-plugin-framework/releases/tag/v2.1.69)
+were verified after automatic publication. The Listings Seller report reader still needs
 correlation and live M6 acceptance. See [the adapter contract](wiki/marketplace-admin.md#confirming-a-published-closure-2388).
 
-Next planned release is set in `composer.json`.
+Next planned release is 2.1.70 in `composer.json`.
 
 **Direct and bot mode** share this file. See [ownership and handoff](wiki/bot-mode.md).
 The [release changelog](../CHANGELOG.md) covers shipped changes. Follow the current project boards
