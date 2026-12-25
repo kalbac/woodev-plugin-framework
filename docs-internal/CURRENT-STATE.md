@@ -53,7 +53,12 @@ closure version. Optional feed schema revision 7 records proof while preserving 
 were verified after automatic publication. The Listings Seller report reader still needs
 correlation and live M6 acceptance. See [the adapter contract](wiki/marketplace-admin.md#confirming-a-published-closure-2388).
 
-Next planned release is 2.1.70 in `composer.json`.
+**2.1.70 pending automated publication (item 242).** Schema 15/7. Confirmed deactivation
+discards the local signed claim and keeps the licence editable through automatic checks
+until successful reactivation (#2392, #2394). Verify the public tag and Framework ZIP
+before the Plugins handoff.
+
+Next planned release is 2.1.71 in `composer.json`.
 
 **Direct and bot mode** share this file. See [ownership and handoff](wiki/bot-mode.md).
 The [release changelog](../CHANGELOG.md) covers shipped changes. Follow the current project boards
@@ -314,10 +319,6 @@ Gotchas: count in the `GOTCHAS.md` header.
 
 **The per-subsystem matrix is [wiki/architecture.md](wiki/architecture.md).** Browser verification
 there is historical evidence, not a fresh acceptance run. The live programme stage is the table above.
-
-- [#2392](https://github.com/kalbac/woodev-plugin-framework/issues/2392) — confirmed
-  deactivation discards the local signed claim and preserves the editable licence
-  state through automatic checks until successful reactivation.
 
 ## Known Bugs / Open debt
 
