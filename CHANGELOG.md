@@ -1,6 +1,16 @@
 # Changelog
 
 All notable changes to Woodev Plugin Framework are documented here.
+## [2.1.70] — 2026-12-25
+### Bug Fixes
+- **licensing**: Discard entitlement after confirmed deactivation (#2394)
+
+
+### Documentation
+- **release**: Record published framework 2.1.69
+
+
+
 ## [2.1.69] — 2026-12-24
 ### Bug Fixes
 - **marketplace**: Confirm only exact published feed closures
