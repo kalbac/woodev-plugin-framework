@@ -59,6 +59,10 @@ and `now <= license_expires` (`null` = lifetime). No claim → not in force. A p
 There is no constant, filter or option that switches it off — do not add one, and do not "fix" a failing test by
 reading `is_need_license()` or the status option instead.
 
+On confirmed merchant deactivation, the licence engine must discard the persisted signed claim
+and its memoized copy as well as clearing the separate display status. The EDD response must carry
+both `success: true` and `license: "deactivated"` before either state is cleared (#2392).
+
 Two rules that follow from it. A carrier's OWN order action (declared through `woodev_shipping_order_actions`) is gated by
 default — `Order_Actions::perform()` refuses it before `woodev_shipping_perform_order_action` runs — unless its declaration
 carries `'read_only' => true`. And a stored key with no usable claim (absent, or past its own 14 days) is refreshed promptly:

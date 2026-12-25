@@ -532,21 +532,21 @@ if ( ! class_exists( 'Woodev_Plugins_License' ) ) :
 		 * Deactivates the current license key against the store.
 		 *
 		 * Transport-agnostic single writer for deactivation. It dispatches the EDD
-		 * deactivate_license request with the stored key and, on success, deletes
-		 * the stored license object via Woodev_License::delete(). It NEVER writes or
+		 * deactivate_license request with the stored key and, on confirmation, deletes
+		 * the signed claim and the stored license object. It NEVER writes or
 		 * deletes the woodev_{id}_license_key option — parity with the legacy
 		 * handler, which left the key option in place on deactivation.
 		 *
 		 * License-free products are a no-op returning the current state.
 		 *
 		 * Throw contract: propagates the Exception thrown by dispatch() on transport
-		 * failure, and throws Woodev_Plugin_Exception when no license data comes
-		 * back. The REST layer maps both to a WP_Error.
+		 * failure, and throws Woodev_Plugin_Exception when the store does not
+		 * confirm deactivation. The REST layer maps both to a WP_Error.
 		 *
 		 * @since 2.0.0
 		 *
 		 * @return array The new license state (see get_state()).
-		 * @throws Woodev_Plugin_Exception When no license data is returned.
+		 * @throws Woodev_Plugin_Exception When deactivation is unconfirmed.
 		 * @throws Exception On transport failure (propagated from dispatch()).
 		 */
 		public function deactivate(): array {
@@ -558,10 +558,11 @@ if ( ! class_exists( 'Woodev_Plugins_License' ) ) :
 
 			$response = $this->dispatch( 'deactivate_license', $this->license_key );
 
-			if ( ! $response ) {
+			if ( ! $response || true !== $response->success || 'deactivated' !== $response->license ) {
 				throw new Woodev_Plugin_Exception( esc_html__( 'Не удалось деактивировать лицензию. Попробуйте ещё раз.', 'woodev-plugin-framework' ) );
 			}
 
+			$this->get_authority_claims()->discard_after_deactivation();
 			$this->woodev_license->delete();
 
 			// Woodev_License::delete() removes the license-data option but leaves the

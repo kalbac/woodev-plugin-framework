@@ -20,6 +20,8 @@ require_once dirname( __DIR__, 2 ) . '/woodev/functions-license-authority.php';
 require_once dirname( __DIR__, 2 ) . '/woodev/licensing/class-license-envelope-verifier.php';
 require_once dirname( __DIR__, 2 ) . '/woodev/licensing/class-license-authority-claims.php';
 require_once dirname( __DIR__, 2 ) . '/woodev/licensing/class-plugin-license.php';
+require_once dirname( __DIR__, 2 ) . '/woodev/licensing/class-license-messages.php';
+require_once dirname( __DIR__, 2 ) . '/woodev/licensing/api/class-licensing-api-response.php';
 
 /**
  * Class LicenseInForceTest.
@@ -618,6 +620,96 @@ class LicenseInForceTest extends TestCase {
 		$license->get_authority_claims()->consume_from_response( $response );
 
 		$this->assertTrue( $license->is_license_in_force(), 'an object response (the shape get_response_data() returns) is consumed too' );
+	}
+
+	/**
+	 * @return array<string, array{0: string|null, 1: bool}>
+	 */
+	public static function deactivation_responses(): array {
+		return [
+			'confirmed'         => [ '{"success":true,"license":"deactivated"}', true ],
+			'transport failure' => [ null, false ],
+			'refused'           => [ '{"success":false,"license":"failed"}', false ],
+			'contradictory'     => [ '{"success":false,"license":"deactivated"}', false ],
+			'missing success'   => [ '{"license":"deactivated"}', false ],
+			'missing status'    => [ '{"success":true}', false ],
+		];
+	}
+
+	/**
+	 * Covers the normal engine lifecycle and checks what an engine with no memoized claim reads from options.
+	 *
+	 * @dataProvider deactivation_responses
+	 * @param string|null $response_json EDD deactivation body, or null for a transport failure.
+	 * @param bool        $deactivated Whether the store confirmed deactivation.
+	 * @return void
+	 */
+	public function test_deactivation_changes_persisted_entitlement_only_on_confirmation( ?string $response_json, bool $deactivated ): void {
+		Functions\when( 'sanitize_text_field' )->returnArg();
+		Functions\when( 'delete_transient' )->justReturn( true );
+		Functions\when( 'current_time' )->justReturn( self::NOW );
+		Functions\when( 'is_admin' )->justReturn( false );
+		Functions\when( 'sanitize_title' )->returnArg();
+		Functions\when( 'trailingslashit' )->returnArg();
+		Functions\when( 'add_query_arg' )->returnArg( 2 );
+		Functions\when( 'wp_parse_args' )->alias( static function ( $args, $defaults = [] ) {
+			return array_merge( $defaults, (array) $args );
+		} );
+
+		$plugin = Mockery::mock( \Woodev_Plugin::class );
+		$plugin->shouldReceive( 'is_need_license' )->andReturn( true );
+		$plugin->shouldReceive( 'is_beta_allowed' )->andReturn( false );
+		$plugin->shouldReceive( 'get_id_underscored' )->andReturn( 'woodev_test_plugin' );
+		$plugin->shouldReceive( 'get_download_id' )->andReturn( 9001 );
+		$plugin->shouldReceive( 'get_version' )->andReturn( '1.0.0' );
+		$plugin->shouldReceive( 'get_plugin_name' )->andReturn( 'Test Plugin' );
+		$plugin->shouldReceive( 'get_plugin_option_name' )->andReturnUsing( static fn( $name ) => 'woodev_test_plugin_' . $name );
+
+		$activated = new \Woodev_Licencing_API_Response(
+			(string) wp_json_encode(
+				[
+					'success'           => true,
+					'license'           => 'valid',
+					'expires'           => 'lifetime',
+					'license_authority' => $this->sign( $this->paid( [ 'license_expires' => null ] ) ),
+				]
+			)
+		);
+		$api = Mockery::mock();
+		$api->shouldReceive( 'make_request' )->with( Mockery::subset( [ 'edd_action' => 'activate_license', 'license' => 'FIXTURE-KEY' ] ) )->once()->andReturn( $activated );
+		$deactivation = $api->shouldReceive( 'make_request' )->with( Mockery::subset( [ 'edd_action' => 'deactivate_license', 'license' => 'FIXTURE-KEY' ] ) )->once();
+		if ( null === $response_json ) {
+			$deactivation->andThrow( new \RuntimeException( 'Mock store unavailable' ) );
+		} else {
+			$deactivation->andReturn( new \Woodev_Licencing_API_Response( $response_json ) );
+		}
+
+		$license = $this->engine( $plugin );
+		$this->set_private_property( $license, 'woodev_license', new \Woodev_License( $plugin->get_id_underscored() ) );
+		$this->set_private_property( $license, 'api_handler', $api );
+		$this->assertSame( 'valid', $license->activate( 'FIXTURE-KEY' )['status'] );
+		$this->assertTrue( $license->is_license_in_force() );
+		$this->assertTrue( $this->engine( $plugin )->is_license_in_force(), 'Activation persisted the signed claim.' );
+		$active_options = $this->options;
+
+		if ( $deactivated ) {
+			$state = $license->deactivate();
+			$this->assertSame( '', $state['status'] );
+			$this->assertSame( 'FIXTURE-KEY', $state['license_key'] );
+			$this->assertFalse( $this->engine( $plugin )->is_license_in_force(), 'A fresh engine reads the persisted deactivation.' );
+			$this->assertFalse( $license->is_license_in_force(), 'Deactivation also invalidates the memoized claim.' );
+		} else {
+			$expected_exception = null === $response_json ? \RuntimeException::class : \Woodev_Plugin_Exception::class;
+			try {
+				$license->deactivate();
+				$this->fail( 'An unconfirmed deactivation must report an error.' );
+			} catch ( \RuntimeException | \Woodev_Plugin_Exception $exception ) {
+				$this->assertInstanceOf( $expected_exception, $exception );
+			}
+			$this->assertSame( $active_options, $this->options );
+			$this->assertSame( 'valid', $license->get_state()['status'] );
+			$this->assertTrue( $this->engine( $plugin )->is_license_in_force() );
+		}
 	}
 
 	// ---- prompt refresh of a missing claim (round 2) --------------------------------------------------------

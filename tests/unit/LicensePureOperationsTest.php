@@ -332,6 +332,7 @@ class LicensePureOperationsTest extends TestCase {
 		$plugin->shouldReceive( 'get_id_underscored' )->andReturn( 'woodev_test_plugin' );
 
 		$response          = Mockery::mock();
+		$response->success = true;
 		$response->license = 'deactivated';
 		// Carrier scope (holistic-round ruling): deactivate_license dispatches carry
 		// and consume NOTHING - the response payload is never parsed by dispatch().
@@ -995,6 +996,7 @@ class LicensePureOperationsTest extends TestCase {
 		$plugin->shouldReceive( 'get_id_underscored' )->andReturn( 'woodev_test_plugin' );
 
 		$response          = Mockery::mock();
+		$response->success = true;
 		$response->license = 'deactivated';
 		// Carrier scope (holistic-round ruling): deactivate_license dispatches carry
 		// and consume NOTHING - the response payload is never parsed by dispatch().
@@ -1099,6 +1101,7 @@ class LicensePureOperationsTest extends TestCase {
 		$plugin->shouldReceive( 'get_id_underscored' )->andReturn( 'woodev_test_plugin' );
 
 		$response          = Mockery::mock();
+		$response->success = true;
 		$response->license = 'deactivated';
 		// Carrier scope (holistic-round ruling): deactivate_license dispatches carry
 		// and consume NOTHING - the response payload is never parsed by dispatch().
@@ -1182,6 +1185,7 @@ class LicensePureOperationsTest extends TestCase {
 		$claims = Mockery::mock( \Woodev_License_Authority_Claims::class );
 		$claims->shouldReceive( 'get_verified' )->andReturn( null )->byDefault();
 		$claims->shouldReceive( 'consume_from_response' )->byDefault();
+		$claims->shouldReceive( 'discard_after_deactivation' )->byDefault();
 		$this->set_private_property( $license, 'authority_claims', $claims );
 
 		return $license;
