@@ -315,6 +315,10 @@ Gotchas: count in the `GOTCHAS.md` header.
 **The per-subsystem matrix is [wiki/architecture.md](wiki/architecture.md).** Browser verification
 there is historical evidence, not a fresh acceptance run. The live programme stage is the table above.
 
+- [#2392](https://github.com/kalbac/woodev-plugin-framework/issues/2392) — confirmed
+  deactivation discards the local signed claim and preserves the editable licence
+  state through automatic checks until successful reactivation.
+
 ## Known Bugs / Open debt
 
 - [⚠️] `class-payment-gateway.php` ~3.6k lines — trait-extraction candidate (#117).

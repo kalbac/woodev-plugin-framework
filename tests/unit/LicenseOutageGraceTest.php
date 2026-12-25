@@ -124,6 +124,7 @@ class LicenseOutageGraceTest extends TestCase {
 		$plugin->shouldReceive( 'get_version' )->andReturn( '2.0.0' );
 		$plugin->shouldReceive( 'get_plugin_name' )->andReturn( 'Test Plugin' );
 		$plugin->shouldReceive( 'get_plugin_option_name' )->with( 'license_key' )->andReturn( 'woodev_test_plugin_license_key' );
+		$plugin->shouldReceive( 'get_plugin_option_name' )->with( 'license_deactivated' )->andReturn( 'woodev_test_plugin_license_deactivated' );
 
 		$woodev_license          = ( new \ReflectionClass( \Woodev_License::class ) )->newInstanceWithoutConstructor();
 		$woodev_license->license = ''; // not 'valid' → activate() does not short-circuit pre-dispatch.

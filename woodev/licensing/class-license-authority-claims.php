@@ -135,6 +135,18 @@ if ( ! class_exists( 'Woodev_License_Authority_Claims' ) ) :
 		}
 
 		/**
+		 * Discards the stored and memoized claim after the store confirms deactivation.
+		 *
+		 * @internal
+		 * @since 2.1.70
+		 * @return void
+		 */
+		public function discard_after_deactivation(): void {
+			delete_option( $this->plugin->get_plugin_option_name( 'license_required' ) );
+			$this->memoized = null;
+		}
+
+		/**
 		 * Returns the verified payload of the stored claim, or null on any doubt.
 		 *
 		 * Reads the per-plugin option (array guard), re-verifies it AT REST (so a

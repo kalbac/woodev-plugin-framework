@@ -332,6 +332,7 @@ class LicensePureOperationsTest extends TestCase {
 		$plugin->shouldReceive( 'get_id_underscored' )->andReturn( 'woodev_test_plugin' );
 
 		$response          = Mockery::mock();
+		$response->success = true;
 		$response->license = 'deactivated';
 		// Carrier scope (holistic-round ruling): deactivate_license dispatches carry
 		// and consume NOTHING - the response payload is never parsed by dispatch().
@@ -348,7 +349,7 @@ class LicensePureOperationsTest extends TestCase {
 		// with the key option absent (the broad get_option stub returns '' for the
 		// *_license_key option) the new object reports status ''.
 		Functions\expect( 'home_url' )->andReturn( 'https://example.test' );
-		Functions\expect( 'update_option' )->never();
+		Functions\expect( 'update_option' )->once()->with( 'woodev_test_plugin_license_deactivated', 'yes', false );
 		Functions\expect( 'delete_option' )->never();
 		Functions\expect( 'current_time' )->andReturn( 1000 );
 
@@ -995,6 +996,7 @@ class LicensePureOperationsTest extends TestCase {
 		$plugin->shouldReceive( 'get_id_underscored' )->andReturn( 'woodev_test_plugin' );
 
 		$response          = Mockery::mock();
+		$response->success = true;
 		$response->license = 'deactivated';
 		// Carrier scope (holistic-round ruling): deactivate_license dispatches carry
 		// and consume NOTHING - the response payload is never parsed by dispatch().
@@ -1027,6 +1029,7 @@ class LicensePureOperationsTest extends TestCase {
 
 		// delete() on the real object deletes the data option (key option survives).
 		Functions\expect( 'delete_option' )->once()->with( 'woodev_test_plugin_license' );
+		Functions\expect( 'update_option' )->once()->with( 'woodev_test_plugin_license_deactivated', 'yes', false );
 		Functions\expect( 'home_url' )->andReturn( 'https://example.test' );
 		Functions\expect( 'current_time' )->andReturn( 1000 );
 
@@ -1099,6 +1102,7 @@ class LicensePureOperationsTest extends TestCase {
 		$plugin->shouldReceive( 'get_id_underscored' )->andReturn( 'woodev_test_plugin' );
 
 		$response          = Mockery::mock();
+		$response->success = true;
 		$response->license = 'deactivated';
 		// Carrier scope (holistic-round ruling): deactivate_license dispatches carry
 		// and consume NOTHING - the response payload is never parsed by dispatch().
@@ -1120,6 +1124,7 @@ class LicensePureOperationsTest extends TestCase {
 		// The license DATA option is deleted; the *_license_key option never is.
 		Functions\expect( 'delete_option' )->once()->with( 'woodev_test_plugin_license' );
 		Functions\expect( 'delete_option' )->never()->with( 'woodev_test_plugin_license_key' );
+		Functions\expect( 'update_option' )->once()->with( 'woodev_test_plugin_license_deactivated', 'yes', false );
 		// The release-blocking delete hook must fire exactly once.
 		Actions\expectDone( 'woodev_license_deleted' )->once();
 
@@ -1139,6 +1144,7 @@ class LicensePureOperationsTest extends TestCase {
 	private function make_plugin_stub() {
 		$plugin = Mockery::mock();
 		$plugin->shouldReceive( 'get_plugin_option_name' )->with( 'license_key' )->andReturn( 'woodev_test_plugin_license_key' );
+		$plugin->shouldReceive( 'get_plugin_option_name' )->with( 'license_deactivated' )->andReturn( 'woodev_test_plugin_license_deactivated' );
 		$plugin->shouldReceive( 'get_plugin_option_name' )->with( 'beta_version' )->andReturn( 'woodev_test_plugin_beta_version' );
 		// is_license_required() reads the §4 claim option; the get_option() stub returns
 		// the date-format fallback for it (not an array) → no verified claim → required.
@@ -1182,6 +1188,7 @@ class LicensePureOperationsTest extends TestCase {
 		$claims = Mockery::mock( \Woodev_License_Authority_Claims::class );
 		$claims->shouldReceive( 'get_verified' )->andReturn( null )->byDefault();
 		$claims->shouldReceive( 'consume_from_response' )->byDefault();
+		$claims->shouldReceive( 'discard_after_deactivation' )->byDefault();
 		$this->set_private_property( $license, 'authority_claims', $claims );
 
 		return $license;
