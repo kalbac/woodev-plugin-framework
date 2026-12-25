@@ -315,11 +315,12 @@ Gotchas: count in the `GOTCHAS.md` header.
 **The per-subsystem matrix is [wiki/architecture.md](wiki/architecture.md).** Browser verification
 there is historical evidence, not a fresh acceptance run. The live programme stage is the table above.
 
+- [#2392](https://github.com/kalbac/woodev-plugin-framework/issues/2392) — confirmed
+  deactivation discards the local signed claim and preserves the editable licence
+  state through automatic checks until successful reactivation.
+
 ## Known Bugs / Open debt
 
-- [#2392](https://github.com/kalbac/woodev-plugin-framework/issues/2392) — confirmed
-  local deactivation left a signed entitlement in force in 2.1.69. Fix prepared for
-  review with an isolated activation/deactivation regression.
 - [⚠️] `class-payment-gateway.php` ~3.6k lines — trait-extraction candidate (#117).
 - **s184 open debt:** >1000 variations are silently truncated by the wizard (cap 20×50, rated near-zero, not carded). (#1332, the
   #1279 upstream issue and the rig orders were all closed on 16.10.2026.)

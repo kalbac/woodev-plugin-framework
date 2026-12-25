@@ -623,11 +623,12 @@ class LicenseInForceTest extends TestCase {
 	}
 
 	/**
-	 * @return array<string, array{0: string|null, 1: bool}>
+	 * @return array<string, array{0: string|null, 1: bool, 2?: string, 3?: string}>
 	 */
 	public static function deactivation_responses(): array {
 		return [
-			'confirmed'         => [ '{"success":true,"license":"deactivated"}', true ],
+			'reactivate'        => [ '{"success":true,"license":"deactivated"}', true, 'FIXTURE-KEY', 'inactive' ],
+			'replace key'       => [ '{"success":true,"license":"deactivated"}', true, 'REPLACEMENT-FIXTURE', 'site_inactive' ],
 			'transport failure' => [ null, false ],
 			'refused'           => [ '{"success":false,"license":"failed"}', false ],
 			'contradictory'     => [ '{"success":false,"license":"deactivated"}', false ],
@@ -642,9 +643,11 @@ class LicenseInForceTest extends TestCase {
 	 * @dataProvider deactivation_responses
 	 * @param string|null $response_json EDD deactivation body, or null for a transport failure.
 	 * @param bool        $deactivated Whether the store confirmed deactivation.
+	 * @param string      $reactivation_key Key submitted after confirmed deactivation.
+	 * @param string      $check_status Status the store would return for the deactivated key.
 	 * @return void
 	 */
-	public function test_deactivation_changes_persisted_entitlement_only_on_confirmation( ?string $response_json, bool $deactivated ): void {
+	public function test_deactivation_changes_persisted_entitlement_only_on_confirmation( ?string $response_json, bool $deactivated, string $reactivation_key = '', string $check_status = '' ): void {
 		Functions\when( 'sanitize_text_field' )->returnArg();
 		Functions\when( 'delete_transient' )->justReturn( true );
 		Functions\when( 'current_time' )->justReturn( self::NOW );
@@ -693,19 +696,61 @@ class LicenseInForceTest extends TestCase {
 		$active_options = $this->options;
 
 		if ( $deactivated ) {
+			$checks = 0;
+			$api->shouldReceive( 'make_request' )->with( Mockery::subset( [ 'edd_action' => 'check_license' ] ) )->andReturnUsing(
+				static function () use ( &$checks, $check_status ) {
+					++$checks;
+					return new \Woodev_Licencing_API_Response( (string) wp_json_encode( [ 'success' => true, 'license' => $check_status ] ) );
+				}
+			);
+			$api->shouldReceive( 'make_request' )->with( Mockery::subset( [ 'edd_action' => 'activate_license', 'license' => $reactivation_key ] ) )->once()->andReturn( $activated );
 			$state = $license->deactivate();
 			$this->assertSame( '', $state['status'] );
 			$this->assertSame( 'FIXTURE-KEY', $state['license_key'] );
 			$this->assertFalse( $this->engine( $plugin )->is_license_in_force(), 'A fresh engine reads the persisted deactivation.' );
 			$this->assertFalse( $license->is_license_in_force(), 'Deactivation also invalidates the memoized claim.' );
+
+			$fresh = $this->engine( $plugin );
+			$stored = new \Woodev_License( $plugin->get_id_underscored() );
+			$this->set_private_property( $fresh, 'woodev_license', $stored );
+			$this->set_private_property( $fresh, 'license_key', $stored->key );
+			$this->set_private_property( $fresh, 'api_handler', $api );
+			Functions\when( 'wp_doing_ajax' )->justReturn( false );
+			Functions\when( 'wp_doing_cron' )->justReturn( false );
+			Functions\when( 'current_user_can' )->justReturn( true );
+
+			$this->assertFalse( $fresh->needs_claim_refresh() );
+			$this->assertFalse( $fresh->schedule_claim_refresh() );
+			$fresh->run_claim_refresh();
+			$fresh->refresh_claim_on_admin_init();
+			$fresh->validate_license( $stored->key ); // Weekly check.
+			$this->assertSame( 0, $checks );
+			$this->assertSame( '', $fresh->get_state()['status'] );
+
+			$other_plugin = Mockery::mock( \Woodev_Plugin::class );
+			$other_plugin->shouldReceive( 'get_download_id' )->andReturn( 9002 );
+			$other_plugin->shouldReceive( 'get_plugin_option_name' )->with( 'license_deactivated' )->andReturn( 'woodev_other_plugin_license_deactivated' );
+			$other_license = $this->engine( $other_plugin );
+			$this->set_private_property( $other_license, 'license_key', 'OTHER-FIXTURE' );
+			$this->assertTrue( $other_license->needs_claim_refresh(), 'Deactivation does not suppress refresh for another plugin.' );
+
+			$this->assertSame( 'valid', $fresh->activate( $reactivation_key )['status'] );
+			$this->assertSame( $reactivation_key, $fresh->get_state()['license_key'] );
+			$this->assertTrue( $fresh->is_license_in_force() );
+			$this->assertTrue( $this->engine( $plugin )->is_license_in_force() );
+			unset( $this->options[ self::CLAIM_OPTION ] );
+			$reactivated = $this->engine( $plugin );
+			$this->set_private_property( $reactivated, 'license_key', $reactivation_key );
+			$this->assertTrue( $reactivated->needs_claim_refresh(), 'After reactivation, missing-claim refresh is available again.' );
 		} else {
 			$expected_exception = null === $response_json ? \RuntimeException::class : \Woodev_Plugin_Exception::class;
+			$thrown = null;
 			try {
 				$license->deactivate();
-				$this->fail( 'An unconfirmed deactivation must report an error.' );
 			} catch ( \RuntimeException | \Woodev_Plugin_Exception $exception ) {
-				$this->assertInstanceOf( $expected_exception, $exception );
+				$thrown = $exception;
 			}
+			$this->assertInstanceOf( $expected_exception, $thrown );
 			$this->assertSame( $active_options, $this->options );
 			$this->assertSame( 'valid', $license->get_state()['status'] );
 			$this->assertTrue( $this->engine( $plugin )->is_license_in_force() );
@@ -762,6 +807,7 @@ class LicenseInForceTest extends TestCase {
 		$plugin->shouldReceive( 'get_download_id' )->andReturn( $download_id );
 		$plugin->shouldReceive( 'get_id' )->andReturn( 'test_plugin' );
 		$plugin->shouldReceive( 'get_plugin_option_name' )->with( 'claim_refresh_state' )->andReturn( self::STATE_OPTION );
+		$plugin->shouldReceive( 'get_plugin_option_name' )->with( 'license_deactivated' )->andReturn( 'woodev_test_plugin_license_deactivated' );
 
 		$license = new class() extends \Woodev_Plugins_License {
 
@@ -1077,6 +1123,7 @@ class LicenseInForceTest extends TestCase {
 		$plugin->shouldReceive( 'get_version' )->andReturn( '2.0.0' );
 		$plugin->shouldReceive( 'get_plugin_name' )->andReturn( 'Test Plugin' );
 		$plugin->shouldReceive( 'get_plugin_option_name' )->with( 'claim_refresh_state' )->andReturn( self::STATE_OPTION );
+		$plugin->shouldReceive( 'get_plugin_option_name' )->with( 'license_deactivated' )->andReturn( 'woodev_test_plugin_license_deactivated' );
 
 		$response = new class( [ 'license_authority' => $this->sign( $this->paid() ) ] ) {
 			public $license = 'valid';

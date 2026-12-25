@@ -62,6 +62,8 @@ reading `is_need_license()` or the status option instead.
 On confirmed merchant deactivation, the licence engine must discard the persisted signed claim
 and its memoized copy as well as clearing the separate display status. The EDD response must carry
 both `success: true` and `license: "deactivated"` before either state is cleared (#2392).
+The per-plugin deactivation marker skips automatic refreshes and the weekly check until activation
+succeeds, so a retained key stays editable on the licence page.
 
 Two rules that follow from it. A carrier's OWN order action (declared through `woodev_shipping_order_actions`) is gated by
 default — `Order_Actions::perform()` refuses it before `woodev_shipping_perform_order_action` runs — unless its declaration

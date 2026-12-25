@@ -75,6 +75,9 @@ if ( ! class_exists( 'Woodev_Plugins_License' ) ) :
 		 */
 		private $authority_claims = null;
 
+		/** @var string Per-plugin option suffix for confirmed local deactivation. */
+		private const DEACTIVATION_OPTION = 'license_deactivated';
+
 		/**
 		 * Registry of live license engines keyed by (string) download id.
 		 *
@@ -525,6 +528,10 @@ if ( ! class_exists( 'Woodev_Plugins_License' ) ) :
 
 			$this->woodev_license->save( $response_data );
 
+			if ( 'valid' === $license_data->license && $this->is_locally_deactivated() ) {
+				delete_option( $this->plugin->get_plugin_option_name( self::DEACTIVATION_OPTION ) );
+			}
+
 			return $this->get_state();
 		}
 
@@ -562,6 +569,7 @@ if ( ! class_exists( 'Woodev_Plugins_License' ) ) :
 				throw new Woodev_Plugin_Exception( esc_html__( 'Не удалось деактивировать лицензию. Попробуйте ещё раз.', 'woodev-plugin-framework' ) );
 			}
 
+			update_option( $this->plugin->get_plugin_option_name( self::DEACTIVATION_OPTION ), 'yes', false );
 			$this->get_authority_claims()->discard_after_deactivation();
 			$this->woodev_license->delete();
 
@@ -836,6 +844,10 @@ if ( ! class_exists( 'Woodev_Plugins_License' ) ) :
 
 			if ( $deprecated ) {
 				_deprecated_argument( __METHOD__, '1.2.1', 'The "forced" parameter is not using anymore.' );
+			}
+
+			if ( ! $ajax && $this->is_locally_deactivated() ) {
+				return;
 			}
 
 			try {
@@ -1246,7 +1258,14 @@ if ( ! class_exists( 'Woodev_Plugins_License' ) ) :
 				return false;
 			}
 
-			return null === $this->get_authority_claims()->get_verified();
+			return null === $this->get_authority_claims()->get_verified() && ! $this->is_locally_deactivated();
+		}
+
+		/**
+		 * Distinguishes merchant deactivation from a missing claim on an existing installation.
+		 */
+		private function is_locally_deactivated(): bool {
+			return 'yes' === get_option( $this->plugin->get_plugin_option_name( self::DEACTIVATION_OPTION ) );
 		}
 
 		/**
