@@ -46,22 +46,26 @@ An omitted locality is explicitly absent, and the order locality is saved or cle
 pickup snapshot is fetched.
 
 [2.1.69](../CHANGELOG.md#2169--2026-12-24) (#2390, item 239). Schema 15/7.
-Avito AP5/M6 closure confirmation (#2388, #2389) requires the exact identifiers and published
-closure version. Optional feed schema revision 7 records proof while preserving retention.
-`feed_published_closure()` exposes proof for the exact account and article. The
-[public tag and Framework ZIP](https://github.com/kalbac/woodev-plugin-framework/releases/tag/v2.1.69)
-were verified after automatic publication. The Listings Seller report reader still needs
-correlation and live M6 acceptance. See [the adapter contract](wiki/marketplace-admin.md#confirming-a-published-closure-2388).
+Avito AP5/M6 (#2388, #2389) requires the exact identifiers and published closure version.
+Feed schema 7 records proof and preserves retention. `feed_published_closure()` exposes proof for
+the exact account and article. [Tag and Framework ZIP](https://github.com/kalbac/woodev-plugin-framework/releases/tag/v2.1.69)
+verified after automatic publication. Listings Seller still needs report correlation and live M6
+acceptance. See [the adapter contract](wiki/marketplace-admin.md#confirming-a-published-closure-2388).
 
 **Latest public release: [2.1.70](../CHANGELOG.md#2170--2026-12-25)** (#2395, item 242). Schema 15/7.
-Confirmed deactivation clears the local signed claim immediately and pauses automatic checks
-until successful activation. The saved key remains editable for reactivation or replacement
-(#2392, #2394). The [public tag and Framework ZIP](https://github.com/kalbac/woodev-plugin-framework/releases/tag/v2.1.70)
-were verified after automatic publication.
+Confirmed deactivation clears the local signed claim immediately, pauses automatic checks until
+successful activation and leaves the saved key editable for reactivation or replacement (#2392, #2394).
+[Public tag and Framework ZIP](https://github.com/kalbac/woodev-plugin-framework/releases/tag/v2.1.70)
+verified after automatic publication.
 
-Next planned release is 2.1.71 in `composer.json`.
+**2.1.71 pending publication (items 245, 247).** Schema 15/7.
+AP12 (#2397, #2398) holds unconfirmed reasonless cancellations. Enablement needs M14 evidence and
+[refusal classification](wiki/marketplace-admin.md#reasonless-cancellation-receipts-2397).
+AP2/AP3 (#2399, #2400) validates opt-in catalog lists on save and export admission. Avito opt-in pending.
+Verify tag and ZIP before Plugins handoff.
 
-**Direct and bot mode** share this file. See [ownership and handoff](wiki/bot-mode.md).
+Next planned release is 2.1.72 in `composer.json`.
+
 The [release changelog](../CHANGELOG.md) covers shipped changes. Follow the current project boards
 for open Framework and plugin work. The first-click checkout guard (#2164) remains until
 the minimum WooCommerce version is 11.4. The delivery-on-receipt opt-in is documented in the
@@ -323,8 +327,6 @@ there is historical evidence, not a fresh acceptance run. The live programme sta
 
 ## Known Bugs / Open debt
 
-- **Avito AP12 (#2397):** M14 evidence and refusal classification remain pending before enablement.
-  See [cancellation receipts](wiki/marketplace-admin.md#reasonless-cancellation-receipts-2397).
 - [⚠️] `class-payment-gateway.php` ~3.6k lines — trait-extraction candidate (#117).
 - **s184 open debt:** >1000 variations are silently truncated by the wizard (cap 20×50, rated near-zero, not carded). (#1332, the
   #1279 upstream issue and the rig orders were all closed on 16.10.2026.)
@@ -341,7 +343,6 @@ against 2.0.x and critic-checked; the framework version is read from `Woodev_Plu
 
 ## Next Actions
 
-- AP2/AP3 (#2399): Avito opt-in pending.
 - **Avito AP4 (#2380):** The optional adapter decision covers first local feed
   admission across manual, bulk and automatic export. The Avito adapter consumes the
   contract once the framework version ships. See [marketplace admin](wiki/marketplace-admin.md#first-admission-to-a-local-feed-2380).
