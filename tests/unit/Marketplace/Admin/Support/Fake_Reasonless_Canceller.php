@@ -11,9 +11,12 @@ use Woodev\Framework\Marketplace\Account\Account;
 use Woodev\Framework\Marketplace\Admin\Order\Reasonless_Canceller;
 
 /**
- * {@see Fake_Order_Canceller} for a marketplace that gives no reasons: any call is accepted and names no reason.
+ * {@see Fake_Order_Canceller} for a marketplace that gives no reasons.
  */
 final class Fake_Reasonless_Canceller extends Fake_Order_Canceller implements Reasonless_Canceller {
+	/** @var \Throwable|null The first cancellation's failure. */
+	public $failure;
+
 	/**
 	 * Cancels.
 	 *
@@ -25,6 +28,12 @@ final class Fake_Reasonless_Canceller extends Fake_Order_Canceller implements Re
 	 */
 	public function cancel( Account $account, string $posting_number, int $reason_id, string $message ): array {
 		$this->cancelled[] = [ $account->id(), $posting_number, $reason_id, $message ];
+
+		if ( null !== $this->failure ) {
+			$failure       = $this->failure;
+			$this->failure = null;
+			throw $failure;
+		}
 
 		return [ 'title' => '' ];
 	}

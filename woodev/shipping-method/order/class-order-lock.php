@@ -71,6 +71,22 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Order\\Order_Lock' ) ) :
 		}
 
 		/**
+		 * Checks that the current connection still owns the order lock.
+		 *
+		 * @since 2.1.71
+		 *
+		 * @param string $scope    See {@see self::name()}.
+		 * @param int    $order_id The order.
+		 * @return bool
+		 */
+		public static function is_held( string $scope, int $order_id ): bool {
+			global $wpdb;
+
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- A connection lock, not data.
+			return '1' === (string) $wpdb->get_var( $wpdb->prepare( 'SELECT IS_USED_LOCK(%s) = CONNECTION_ID()', self::name( $scope, $order_id ) ) );
+		}
+
+		/**
 		 * Releases a lock taken by {@see self::acquire()}.
 		 *
 		 * @since 2.0.2

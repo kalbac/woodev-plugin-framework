@@ -12,12 +12,14 @@ use Woodev\Framework\Marketplace\Account\Account;
 use Woodev\Framework\Marketplace\Admin\Guard\Admin_Guard;
 use Woodev\Framework\Marketplace\Admin\Order\Cancel_Ajax;
 use Woodev\Framework\Marketplace\Admin\Order\Cancel_Refused;
+use Woodev\Framework\Marketplace\Admin\Pages\Orders\Site_Orders_Cancel;
 use Woodev\Framework\Marketplace\Admin\Product\Screen_Names;
 use Woodev\Framework\Marketplace\Admin\Shared\Label_Availability;
 use Woodev\Framework\Marketplace\Admin\Shared\Posting_Action_Gate;
 use Woodev\Framework\Marketplace\Admin\Shared\Posting_Allowed_Actions;
 use Woodev\Framework\Marketplace\Jobs\License_Gate;
 use Woodev\Tests\Unit\Marketplace\Admin\Support\Fake_Order_Canceller;
+use Woodev\Tests\Unit\Marketplace\Admin\Support\Fake_Cancel_Storage;
 use Woodev\Tests\Unit\Marketplace\Admin\Support\Fake_Reasonless_Canceller;
 use Woodev\Tests\Unit\Marketplace\Admin\Support\Json_Answer;
 use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace\Fake_Account_Store;
@@ -29,6 +31,8 @@ use Woodev\Tests\Unit\TestCase;
  * and a user without `edit_shop_orders` or an order that is not this marketplace's never reaches the marketplace.
  */
 final class CancelAjaxTest extends TestCase {
+	use Fake_Cancel_Storage;
+
 	private const ORDER_ID = 5501;
 
 	/**
@@ -134,6 +138,7 @@ final class CancelAjaxTest extends TestCase {
 	 * @return void
 	 */
 	protected function tearDown(): void {
+		$this->restore_cancel_db();
 		$_POST = [];
 		parent::tearDown();
 	}
@@ -338,6 +343,7 @@ final class CancelAjaxTest extends TestCase {
 			}
 
 			public function cancel( \Woodev\Framework\Marketplace\Account\Account $account, string $posting_number, int $reason_id, string $message ): array {
+				$this->cancelled[] = [ $account->id(), $posting_number, $reason_id, $message ];
 				throw new Cancel_Refused( 'Ozon: отправление уже в доставке.', 502 );
 			}
 		};
@@ -351,9 +357,12 @@ final class CancelAjaxTest extends TestCase {
 		}
 
 		$this->assertSame( [], $this->logged );
+		$this->assertSame( 422, $this->call( 'handle_cancel' )->status );
+		$this->assertCount( 2, $this->canceller->cancelled, 'Ozon can retry its legacy 502 refusal.' );
 	}
 
 	public function test_a_cancellation_that_takes_no_reason_ignores_the_request_s_reason_and_writes_a_note_without_one(): void {
+		$this->fake_cancel_lock();
 		$this->canceller    = new Fake_Reasonless_Canceller();
 		$_POST['reason_id'] = '9';
 		$_POST['message']   = 'Склад закрыт';
@@ -366,6 +375,65 @@ final class CancelAjaxTest extends TestCase {
 		$this->assertSame( 0, $this->canceller->reason_calls );
 		$this->assertSame( [ [ 1, 'P-100', 0, '' ] ], $this->canceller->cancelled );
 		$this->assertSame( [ 'Отправление P-100 отменено: Fake, из WooCommerce.' ], $this->notes );
+	}
+
+	public function test_an_accepted_reasonless_cancel_blocks_both_screens_until_the_refresh_observes_terminal_state(): void {
+		$this->fake_cancel_lock();
+		$this->canceller = new Fake_Reasonless_Canceller();
+
+		$this->assertTrue( $this->call( 'handle_cancel' )->success );
+		$this->add_order( self::ORDER_ID, 'cabinet-1', 'P-100', false );
+
+		$pending = $this->call( 'handle_cancel' );
+		$this->assertSame( 409, $pending->status );
+		$this->assertSame( 'Результат отмены ещё не подтверждён. Дождитесь обновления заказа.', $pending->data['message'] );
+
+		$table = new Site_Orders_Cancel( $this->canceller, new License_Gate( '__return_true' ), 'Fake' );
+		try {
+			$table->cancel( $this->accounts->get( 1 ), $this->orders[ self::ORDER_ID ], 0, '' );
+			$this->fail( 'The table must see the order screen’s cancellation.' );
+		} catch ( Cancel_Refused $e ) {
+			$this->assertSame( $pending->data['message'], $e->getMessage() );
+		}
+
+		$this->add_order( self::ORDER_ID, 'cabinet-1', 'P-100', true );
+		$finished = $this->call( 'handle_cancel' );
+		$this->assertSame( 409, $finished->status );
+		$this->assertStringContainsString( 'уже завершено или отменено', $finished->data['message'] );
+		$this->assertSame( [ [ 1, 'P-100', 0, '' ] ], $this->canceller->cancelled );
+		$this->assertSame( [ [ 1, 'P-100' ] ], $this->canceller->refreshed );
+		$this->assertCount( 1, $this->notes );
+	}
+
+	public function test_the_order_screen_holds_an_unclassified_transport_failure(): void {
+		$this->fake_cancel_lock();
+		$canceller          = new Fake_Reasonless_Canceller();
+		$canceller->failure = new \RuntimeException( 'Connection ended before a response.' );
+		$this->canceller    = $canceller;
+
+		$this->assertSame( 502, $this->call( 'handle_cancel' )->status );
+		$this->assertSame( 409, $this->call( 'handle_cancel' )->status );
+		$this->assertSame( [ [ 1, 'P-100', 0, '' ] ], $canceller->cancelled );
+		$this->assertSame( [ [ 1, 'P-100' ] ], $canceller->refreshed );
+		$this->assertSame( [], $this->notes );
+	}
+
+	public function test_a_busy_order_lock_or_failed_receipt_write_sends_nothing(): void {
+		$this->fake_cancel_lock();
+		$this->canceller = new Fake_Reasonless_Canceller();
+
+		$this->cancel_lock_busy = true;
+		$this->assertSame( 409, $this->call( 'handle_cancel' )->status );
+		$this->assertSame( [], $this->canceller->cancelled );
+
+		$this->cancel_lock_busy     = false;
+		$this->cancel_meta_writable = false;
+		$this->assertSame( 502, $this->call( 'handle_cancel' )->status );
+		$this->assertSame( [], $this->canceller->cancelled );
+
+		$this->cancel_meta_writable = true;
+		$this->assertTrue( $this->call( 'handle_cancel' )->success );
+		$this->assertCount( 1, $this->canceller->cancelled );
 	}
 
 	/**
@@ -439,6 +507,7 @@ final class CancelAjaxTest extends TestCase {
 		$order = \Mockery::mock( '\WC_Order' );
 
 		$order->shouldReceive( 'get_id' )->andReturn( $id );
+		$this->fake_cancel_meta( $order, $id );
 		$order->shouldReceive( 'get_meta' )->andReturnUsing(
 			static function ( $key ) use ( $meta ) {
 				return $meta[ $key ] ?? '';
