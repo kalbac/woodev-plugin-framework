@@ -343,11 +343,18 @@ final class ProductTabAjaxTest extends Sync_Test_Case {
 		$this->assertNull( $this->links()->find( $this->account_id, 7000 ) );
 	}
 
-	/** @dataProvider catalog_save_targets */
+	/**
+	 * @dataProvider catalog_save_targets
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
 	public function test_catalog_save_keeps_the_previous_value_on_collection_error( bool $variation ): void {
 		$id  = $this->tab_product( 'COLLECTION', 5033, false, $variation ? 7000 : null );
 		$tab = $this->tab( [], false, null, new Fake_Catalog_Value_Adapter() );
 		$_REQUEST['woodev_fake_nonce'] = 'ok:woodev_fake_product_save';
+		\Mockery::mock( 'alias:WC_Admin_Meta_Boxes' )->shouldReceive( 'add_error' )->twice()->with(
+			sprintf( 'Fake, аккаунт «%s»: %s', $this->account_now()->name(), Fake_Catalog_Value_Adapter::CHANNELS_ERROR )
+		);
 
 		$save = function ( array $channels ) use ( $id, $tab, $variation ): void {
 			$account_block = [

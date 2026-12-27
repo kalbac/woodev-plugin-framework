@@ -95,6 +95,10 @@ holds the first entry of a stored override.
 The shared save and preview paths validate the normalized collection. An older invalid
 selection stays readable and can be corrected through the form.
 
+Export admission must use the same validation as the preview. Otherwise a bulk action can
+count the offer as skipped and still queue it, freeze its article, and report a negative
+failure count.
+
 ## Takeaway
 
 When you add a new control type to the Settings API, walk the **whole save path**

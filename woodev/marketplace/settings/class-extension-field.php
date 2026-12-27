@@ -161,6 +161,8 @@ final class Extension_Field {
 	/**
 	 * A multiple-choice field.
 	 *
+	 * The whole-list validator is used by marketplace catalog controls and their export validation.
+	 *
 	 * @since 2.1.57
 	 * @since 2.1.71 Added the whole-list validator.
 	 * @param string               $id                  Field ID.

@@ -21,6 +21,7 @@ use Woodev\Framework\Marketplace\Flows\Card_Linker;
 use Woodev\Framework\Marketplace\Flows\Link_Detacher;
 use Woodev\Framework\Marketplace\Jobs\License_Gate;
 use Woodev\Framework\Marketplace\Jobs\Link_Scheduler;
+use Woodev\Framework\Marketplace\Settings\Catalog_Value_Settings;
 use Woodev\Framework\Marketplace\Settings\Warehouse_Options;
 use Woodev\Framework\Marketplace\Sync\Price_Intents;
 use Woodev\Tests\Unit\Marketplace\Data\Support\Sqlite_Tables;
@@ -153,11 +154,12 @@ abstract class Products_Test_Case extends Export_Test_Case {
 	/**
 	 * The bulk actions, over the harness' stores.
 	 *
+	 * @param Catalog_Value_Settings|null $values Adapter declaring catalog values.
 	 * @return Site_Products_Bulk
 	 */
-	protected function bulk(): Site_Products_Bulk {
+	protected function bulk( ?Catalog_Value_Settings $values = null ): Site_Products_Bulk {
 		return new Site_Products_Bulk(
-			$this->service(),
+			$this->service( $values ),
 			$this->links(),
 			$this->stock_hook,
 			new Price_Intents( $this->accounts(), Sqlite_Tables::MARKETPLACE_ID, $this->links(), $this->contexts(), $this->intents(), [ $this, 'log_line' ] ),

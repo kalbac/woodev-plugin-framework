@@ -47,6 +47,8 @@ defined( 'ABSPATH' ) || exit;
  * @since 2.1.0
  */
 final class Export_Context_Builder implements Price_Context {
+	public const CATALOG_COLLECTION_ERROR = 'catalog_value_collection';
+
 	/**
 	 * Mapping resolution.
 	 *
@@ -185,22 +187,23 @@ final class Export_Context_Builder implements Price_Context {
 	}
 
 	/**
-	 * Validates a product preview, including the full winning collections from saved controls.
+	 * Validates a product for preview and admission against the same effective catalog controls.
 	 *
 	 * @since 2.1.71
 	 * @param Account          $account   Account.
 	 * @param \WC_Product      $product   Product or variation.
 	 * @param Link_Record|null $link      Offer row, if one exists.
 	 * @param Export_Validator $validator Existing product rules.
-	 * @return Validation_Report
+	 * @return array{Export_Context,Validation_Report}
 	 */
-	public function preview( Account $account, \WC_Product $product, ?Link_Record $link, Export_Validator $validator ): Validation_Report {
+	public function validate( Account $account, \WC_Product $product, ?Link_Record $link, Export_Validator $validator ): array {
 		$context = $this->build( $account, $product, $link );
-		$report  = $validator->validate( $product, $context->mapping(), $context->profile(), $context->raw_context() );
+		$raw     = $context->raw_context();
+		$report  = $validator->validate( $product, $context->mapping(), $context->profile(), $raw );
 		$fields  = array_intersect_key( $this->resolver->catalog_fields(), $context->overrides() );
 
-		if ( [] === $fields ) {
-			return $report;
+		if ( [] === $fields || ! empty( $raw['feed_category_error'] ) ) {
+			return [ $context, $report ];
 		}
 
 		$facts = $context->context();
@@ -213,11 +216,11 @@ final class Export_Context_Builder implements Price_Context {
 			$value   = Catalog_Value_Fields::form_value( $field, $context->overrides()[ $attribute ] );
 			$problem = is_array( $value ) ? $field->collection_error( $value ) : null;
 			if ( null !== $problem ) {
-				$report = $report->with_issue( Validation_Report::ERROR, 'catalog_value_collection', $problem, (string) $attribute, Validation_Report::FIX_PRODUCT );
+				$report = $report->with_issue( Validation_Report::ERROR, self::CATALOG_COLLECTION_ERROR, $problem, (string) $attribute, Validation_Report::FIX_PRODUCT );
 			}
 		}
 
-		return $report;
+		return [ $context, $report ];
 	}
 
 	/**

@@ -1425,8 +1425,9 @@ selection is legitimate. Keep the callback side-effect free.
 The account save returns the sentence as an error on the field. The product and variation saves
 show it through WooCommerce's save notices. A rejected edit leaves the previous values stored.
 Product panels and export confirmation previews show the same sentence for a saved effective
-override, including an inherited one. With a known catalog category, the preview checks the
-visible fields. Saved values that violate the new rule stay available for correction.
+override, including an inherited one. Export admission uses that check before creating a link,
+reserving the article or scheduling a job. With a known catalog category, validation checks the
+visible fields. Saved values that violate the rule stay available for correction.
 
 Use the adapter's export validation for values from mapping sources and for the final payload.
 The collection callback and preview use the storage resolution above. The XML gateway still

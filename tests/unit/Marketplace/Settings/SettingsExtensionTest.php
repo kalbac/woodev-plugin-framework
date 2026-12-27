@@ -223,6 +223,21 @@ final class SettingsExtensionTest extends TestCase {
 		Extension_Field::select( 'a', 'A', [ 'x' => 'X' ], 'y' );
 	}
 
+	public function test_collection_validator_receives_ordered_distinct_choices_and_can_reject_an_empty_list(): void {
+		$validate = static fn( array $choices ): ?string => [ '3', '1' ] === $choices ? null : 'Choose three, then one.';
+		$field    = Extension_Field::multiselect( 'channels', 'Channels', [ '1' => 'One', '3' => 'Three' ], [ '3', '1' ], '', $validate );
+
+		$this->assertNull( $field->collection_error( [ '3', '3', '1' ] ) );
+		$this->assertSame( 'Choose three, then one.', $field->collection_error( [ '1', '3' ] ) );
+		$this->assertSame( 'Choose three, then one.', $field->collection_error( [] ) );
+	}
+
+	public function test_multiselect_rejects_an_invalid_collection_default(): void {
+		$this->expectException( \InvalidArgumentException::class );
+
+		Extension_Field::multiselect( 'channels', 'Channels', [ '1' => 'One' ], [], '', static fn( array $choices ): ?string => [] === $choices ? 'Choose a channel.' : null );
+	}
+
 	public function test_catalog_values_validate_and_save_through_account_rest(): void {
 		Functions\when( 'sanitize_text_field' )->alias( 'strip_tags' );
 		Functions\when( 'wp_strip_all_tags' )->alias( 'strip_tags' );

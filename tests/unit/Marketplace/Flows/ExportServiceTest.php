@@ -7,14 +7,43 @@
 
 namespace Woodev\Tests\Unit\Marketplace\Flows;
 
+use Woodev\Framework\Marketplace\Account\Account;
 use Woodev\Framework\Marketplace\Data\Link_Record;
+use Woodev\Framework\Marketplace\Flows\Initial_Offer_Id_Source;
 use Woodev\Framework\Marketplace\Jobs\Export_Not_Scheduled;
+use Woodev\Framework\Marketplace\Settings\Catalog_Value_Fields;
 use Woodev\Tests\Unit\Marketplace\Support\Export_Test_Case;
+use Woodev\Tests\Unit\Marketplace\Support\Fake_Catalog_Value_Adapter;
+use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace\Fake_Export_Facts;
 
 /**
  * @covers \Woodev\Framework\Marketplace\Flows\Export_Service
  */
 final class ExportServiceTest extends Export_Test_Case {
+	public function test_legacy_invalid_catalog_values_block_admission_before_reserving_an_article(): void {
+		$this->set_account( [ Catalog_Value_Fields::ACCOUNT_KEY => [ 'channels' => [ '3', '2' ] ] ] );
+		$this->facts = new class() extends Fake_Export_Facts implements Initial_Offer_Id_Source {
+			public function initial_offer_id( Account $account, \WC_Product $product ): ?string {
+				return 'fixture-' . $product->get_id();
+			}
+		};
+		$id        = (int) $this->add_product()->get_id();
+		$variation = (int) $this->add_product( [ 'parent_id' => 400 ] )->get_id();
+		$this->add_product( [ 'id' => 400, 'type' => 'variable', 'children' => [ $variation ] ] );
+		$account = $this->account_now();
+		$service = $this->service( new Fake_Catalog_Value_Adapter() );
+
+		$expected = $service->preview( $account, [ $id ] )->report_for( $id )->errors();
+		$this->assertSame( [ Fake_Catalog_Value_Adapter::CHANNELS_ERROR ], array_column( $expected, 'message' ) );
+		$result = $service->enqueue( $account, [ $id ] );
+		$this->assertSame( [], $result['queued'] );
+		$this->assertSame( $expected, $result['report']->report_for( $id )->errors() );
+		$this->assertSame( $expected, $service->queue( $account, [ 400 ] )->report_for( $variation )->errors() );
+		$this->assertNull( $this->links()->find( $this->account_id, $id ) );
+		$this->assertNull( $this->links()->find( $this->account_id, $variation ) );
+		$this->assertSame( [], $this->scheduler->of( 'woodev_fake_seller_export_batch' ) );
+	}
+
 	/**
 	 * A valid product gets an offer row, goes to `queued` and one batch is scheduled for it.
 	 *
