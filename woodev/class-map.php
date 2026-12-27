@@ -105,6 +105,7 @@ return [
 	'Woodev\\Framework\\Marketplace\\Admin\\Order\\Order_Source_Query' => 'woodev/marketplace/admin/order/class-order-source-query.php',
 	'Woodev\\Framework\\Marketplace\\Admin\\Order\\Order_Unit_List' => 'woodev/marketplace/admin/order/class-order-unit-list.php',
 	'Woodev\\Framework\\Marketplace\\Admin\\Order\\Posting_Unit' => 'woodev/marketplace/admin/order/class-posting-unit.php',
+	'Woodev\\Framework\\Marketplace\\Admin\\Order\\Reasonless_Cancellation' => 'woodev/marketplace/admin/order/class-reasonless-cancellation.php',
 	'Woodev\\Framework\\Marketplace\\Admin\\Order\\Reasonless_Canceller' => 'woodev/marketplace/admin/order/interface-reasonless-canceller.php',
 	'Woodev\\Framework\\Marketplace\\Admin\\Order\\Seller_Action' => 'woodev/marketplace/admin/order/class-seller-action.php',
 	'Woodev\\Framework\\Marketplace\\Admin\\Order\\Seller_Action_Ajax' => 'woodev/marketplace/admin/order/class-seller-action-ajax.php',

@@ -45,7 +45,11 @@ fixture that kills the connection inside an actual WooCommerce save with empty S
 Test it on **two real connections** (`tests/integration/Marketplace/BulkRunTwoConnectionsTest.php`): SQLite has no `GET_LOCK` and
 a mocked `wpdb` cannot reconnect.
 
+For reasonless order cancellation, acquire once per connection and qualify release with the original connection id in the SQL.
+An attempt token also lets an unsent cancellation release only its own order metadata after lock loss.
+
 ## Related
 
 - [Marketplace bulk operations spec](../specs/2026-11-16-marketplace-bulk-operations.md) §2.3
 - [Marketplace module wiki — bulk runs](../wiki/marketplace-admin.md)
+- [Reasonless cancellation receipts](../wiki/marketplace-admin.md#reasonless-cancellation-receipts-2397)

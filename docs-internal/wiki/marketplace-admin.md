@@ -2168,6 +2168,33 @@ message of its definition — a definition that declares `scanned_code` sends th
 that cancels **per unit** (Wildberries) declares its cancellation as a seller action instead — `cancel()` answers for the whole
 posting only. Implementing both puts two cancel buttons on a row.
 
+### Reasonless cancellation receipts (#2397)
+
+Since 2.1.71, the table and order screen share a receipt on the WooCommerce order,
+scoped to the marketplace, account and exact posting id. An order lock serializes the read and durable write on either order
+store before either screen may delegate. A repeat answers with a conflict while the same posting still appears open.
+
+| Adapter's `cancel()` outcome | Receipt and refresh |
+|---|---|
+| `Cancel_Refused` with 4xx other than 408, reserved for a confirmed no-write outcome | Remove the receipt immediately. Preserve the refusal message and allow normal retry. |
+| `Cancel_Refused` with 502, timeout or other unclassified failure | Keep the receipt and invoke the existing `queue_refresh()`. Preserve the original failure. |
+| Return `['title' => '']` after acceptance | Keep the receipt, write the normal cancellation note and invoke the existing `queue_refresh()`. |
+
+The normal canonical refresh supplies the terminal posting state. The finished check takes precedence once observed and
+the receipt remains on the order against stale open snapshots for the same posting. A still-open snapshot, failed refresh or
+elapsed time provides no evidence of a failed write. A prior genuine 502 refusal and an ambiguous 502 cannot be distinguished
+in Framework. AP12 must send a classified confirmed cancellation refusal as `Cancel_Refused( $message, 422 )` and keep 502 for
+uncertainty before enabling the action. Its M14 read-back and refusal evidence remains pending. The reason-taking cancellation
+contract used by Ozon Seller keeps its existing behavior.
+
+The order lock belongs to the connection that acquired it. A nested call cannot acquire it again, and a reconnect cannot release
+it on behalf of the old connection. Each receipt carries an attempt token. When lock loss stopped the send or the adapter
+definitively refused it, cleanup removes only that attempt's receipt. If deletion fails, a separate value records release
+for that same token so the next request can retry. If both writes fail, the order stays held and the diagnostic names the order,
+meta key and proven token. After storage recovers, support can remove that exact value through
+`WC_Order::delete_meta_data_value( $key, $token )` and `save_meta_data()` on a freshly loaded order. The diagnostic applies
+only to its specific token. An uncertain attempt has no release evidence.
+
 ## Choices of one order and order deadlines (#2107)
 
 Card AF10 of the [Avito design](../specs/2026-11-30-avito-plugin-design.md) §13.3 (`2.1.36`). Two optional interfaces in

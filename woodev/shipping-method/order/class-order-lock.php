@@ -71,17 +71,57 @@ if ( ! class_exists( '\\Woodev\\Framework\\Shipping\\Order\\Order_Lock' ) ) :
 		}
 
 		/**
+		 * Acquires a new lock and returns its connection id in the same statement.
+		 *
+		 * @since 2.1.71
+		 *
+		 * @param string $scope    See {@see self::name()}.
+		 * @param int    $order_id The order.
+		 * @return int The connection id, or zero when no new lock was taken.
+		 */
+		public static function acquire_once( string $scope, int $order_id ): int {
+			global $wpdb;
+
+			$name = self::name( $scope, $order_id );
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- A connection lock, not data.
+			return (int) $wpdb->get_var( $wpdb->prepare( 'SELECT IF(IS_USED_LOCK(%s) = CONNECTION_ID(), NULL, IF(GET_LOCK(%s, 0) = 1, CONNECTION_ID(), NULL))', $name, $name ) );
+		}
+
+		/**
+		 * Checks that the current connection still owns the order lock.
+		 *
+		 * @since 2.1.71
+		 *
+		 * @param string $scope    See {@see self::name()}.
+		 * @param int    $order_id The order.
+		 * @param int    $owner    The original connection id, or zero to check the current connection only.
+		 * @return bool
+		 */
+		public static function is_held( string $scope, int $order_id, int $owner = 0 ): bool {
+			global $wpdb;
+
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- A connection lock, not data.
+			return '1' === (string) $wpdb->get_var( $wpdb->prepare( 'SELECT IS_USED_LOCK(%s) = CONNECTION_ID() AND (%d = 0 OR CONNECTION_ID() = %d)', self::name( $scope, $order_id ), $owner, $owner ) );
+		}
+
+		/**
 		 * Releases a lock taken by {@see self::acquire()}.
 		 *
 		 * @since 2.0.2
 		 *
 		 * @param string $scope    see {@see self::name()}.
 		 * @param int    $order_id the order.
+		 * @param int    $owner    When set, release only on that original connection (since 2.1.71).
 		 * @return void
 		 */
-		public static function release( string $scope, int $order_id ): void {
+		public static function release( string $scope, int $order_id, int $owner = 0 ): void {
 			global $wpdb;
 
+			if ( $owner > 0 ) {
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Keep the ownership check in the statement wpdb may replay.
+				$wpdb->query( $wpdb->prepare( 'SELECT IF(CONNECTION_ID() = %d, RELEASE_LOCK(%s), NULL)', $owner, self::name( $scope, $order_id ) ) );
+				return;
+			}
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- releases a server-side lock: nothing to cache.
 			$wpdb->query( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', self::name( $scope, $order_id ) ) );
 		}
