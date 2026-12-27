@@ -1,11 +1,10 @@
 # Current State — Woodev Plugin Framework
 
-> **State only — never history.** Phase status, open debt, next actions, rig/infrastructure facts.
-> Session history → `SESSION-LOG.md` (index, s50+) + `sessions/sNN.md` (per-session detail).
-> Lessons learned → a gotcha (`gotchas/{slug}.md`) if it is about code or a mechanism, the session
-> file if it is about how the work went. **Never a third copy here.**
-> Program map → `specs/2026-06-25-shipping-module-decisions.md`.
-> This file is the shared truth of the direct and the bot mode (`wiki/bot-mode.md`).
+> **State only.** Phase status, open debt, next actions and rig/infrastructure facts.
+> History: `SESSION-LOG.md` (s50+) and `sessions/sNN.md`. Code and mechanism lessons go in
+> `gotchas/{slug}.md`. Lessons about the work go in its session file.
+> Program map: `specs/2026-06-25-shipping-module-decisions.md`.
+> Shared by direct and bot modes (`wiki/bot-mode.md`).
 
 [2.1.60](../CHANGELOG.md#2160--2026-12-16) (#2350) opt-in XML GET tracking (#2346).
 
@@ -30,9 +29,9 @@ AF3 file address layout (#2361, #2360).
 [2.1.67](../CHANGELOG.md#2167--2026-12-24) (#2384, item 234). Schema 15/6.
 
 - [Local feed withdrawal](wiki/marketplace-admin.md#local-publication-without-marketplace-jobs-2377)
-  (#2381, #2382) retires permanently deleted products and variations in the existing link transaction.
-  Only proven draft-only withdrawals can be compacted. Previously available and unknown rows still use
-  the adapter closure path. A failed rebuild keeps serving the previous complete XML. The mass-removal hold still applies.
+  (#2381, #2382) retires permanently deleted products and variations in the link transaction.
+  Only proven draft-only withdrawals can be compacted. Previously available and unknown rows use
+  adapter closure. Failed rebuilds serve the previous complete XML. The mass-removal hold applies.
 - [First admission](wiki/marketplace-admin.md#first-admission-to-a-local-feed-2380) (#2380, #2383)
   lets local-feed adapters opt in to an account-level check before the first export. The adapter owns
   tariff acknowledgement. Auto-add remains a separate merchant choice. Existing offers retain their
@@ -41,41 +40,40 @@ AF3 file address layout (#2361, #2360).
   Licensed-rig acceptance remains pending for the downstream adapter integration.
 
 [2.1.68](../CHANGELOG.md#2168--2026-12-24) (#2387, item 237). Schema 15/6.
-Admin order rates and pickup-point persistence use the submitted order locality (#2385, #2386).
-An omitted locality is explicitly absent, and the order locality is saved or cleared before the
-pickup snapshot is fetched.
+Admin order rates and pickup-point persistence use submitted locality (#2385, #2386).
+Omitted locality is absent. Order locality is saved or cleared before fetching the pickup snapshot.
 
 [2.1.69](../CHANGELOG.md#2169--2026-12-24) (#2390, item 239). Schema 15/7.
-Avito AP5/M6 (#2388, #2389) requires the exact identifiers and published closure version.
+Avito AP5/M6 (#2388, #2389) requires exact identifiers and the published closure version.
 Feed schema 7 records proof and preserves retention. `feed_published_closure()` exposes proof for
-the exact account and article. [Tag and Framework ZIP](https://github.com/kalbac/woodev-plugin-framework/releases/tag/v2.1.69)
-verified after automatic publication. Listings Seller still needs report correlation and live M6
-acceptance. See [the adapter contract](wiki/marketplace-admin.md#confirming-a-published-closure-2388).
+the exact account and article. [Tag and ZIP](https://github.com/kalbac/woodev-plugin-framework/releases/tag/v2.1.69)
+verified after auto-publication. Listings Seller needs report correlation and live M6 acceptance.
+See [adapter contract](wiki/marketplace-admin.md#confirming-a-published-closure-2388).
 
-**Latest public release: [2.1.70](../CHANGELOG.md#2170--2026-12-25)** (#2395, item 242). Schema 15/7.
-Confirmed deactivation clears the local signed claim immediately, pauses automatic checks until
+[2.1.70](../CHANGELOG.md#2170--2026-12-25) (#2395, item 242). Schema 15/7.
+Confirmed deactivation immediately clears the local signed claim, pauses automatic checks until
 successful activation and leaves the saved key editable for reactivation or replacement (#2392, #2394).
-[Public tag and Framework ZIP](https://github.com/kalbac/woodev-plugin-framework/releases/tag/v2.1.70)
-verified after automatic publication.
+[Tag and ZIP](https://github.com/kalbac/woodev-plugin-framework/releases/tag/v2.1.70) verified after auto-publication.
 
-**2.1.71 pending publication (items 245, 247).** Schema 15/7.
+**Latest public release: [2.1.71](../CHANGELOG.md#2171--2026-12-27)** (#2401, items 245 and 247). Schema 15/7.
+[Stable tag](https://github.com/kalbac/woodev-plugin-framework/releases/tag/v2.1.71) at
+`f990e1816f3e9cce13bf04ac7cd4376b924fd1f9` and
+[ZIP](https://github.com/kalbac/woodev-plugin-framework/releases/download/v2.1.71/woodev-plugin-framework-2.1.71.zip)
+verified after [main CI 52176681028](https://github.com/kalbac/woodev-plugin-framework/actions/runs/52176681028).
+Asset 954688934, 5,202,252 bytes, SHA-256 `6fc47bb12f9c10c5f8d1e052bb100eca4f9e0c9d9a906d8ab2fb2f0a9f7e00ed`.
 AP12 (#2397, #2398) holds unconfirmed reasonless cancellations. Enablement needs M14 evidence and
 [refusal classification](wiki/marketplace-admin.md#reasonless-cancellation-receipts-2397).
 AP2/AP3 (#2399, #2400) validates opt-in catalog lists on save and export admission. Avito opt-in pending.
-Verify tag and ZIP before Plugins handoff.
 
 Next planned release is 2.1.72 in `composer.json`.
 
-The [release changelog](../CHANGELOG.md) covers shipped changes. Follow the current project boards
-for open Framework and plugin work. The first-click checkout guard (#2164) remains until
-the minimum WooCommerce version is 11.4. The delivery-on-receipt opt-in is documented in the
-[shipping skill](../.ai/skills/woodev-shipping-plugin/references/method-features.md).
+See the [changelog](../CHANGELOG.md) for shipped changes and project boards for open work.
+The first-click checkout guard (#2164) remains until WooCommerce 11.4 is the minimum.
+The [shipping skill](../.ai/skills/woodev-shipping-plugin/references/method-features.md) covers delivery-on-receipt opt-in.
 
 **Marketplace adapter contract:** extend released adapters through new optional interfaces. The
 highest framework copy can load alongside an older installed plugin, so changing a required method
 signature can break the plugin at load time.
-
-**Earlier sessions:** `SESSION-LOG.md` (index) and `sessions/sNN.md` hold the per-session state of every earlier session.
 
 ✅ **Fixtures carry real download ids `9001`-`9005`** (#910), so `LicenseCommandEndpointTest` drives
 the real signed-envelope route. The admin license REST route refuses an ambiguous id (#907) but
