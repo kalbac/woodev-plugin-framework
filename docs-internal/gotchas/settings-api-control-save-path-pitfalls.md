@@ -80,6 +80,25 @@ if ( is_string( $value ) ) {
 }
 ```
 
+## 4. Marketplace catalog multiselects need the full list (#2399)
+
+Framework 2.1.70 accepted a contradictory pair in both the account and product forms because
+each choice was valid by itself. Preview read the first entry through the fixed mapping
+source. The XML gateway received the whole list and rejected the row, leaving the previous
+ready file byte-identical.
+
+❌ Validate the combination through `$mapping->source_for( 'Channels' )->value()`. This source
+holds the first entry of a stored override.
+
+✅ Pass the rule to
+`Extension_Field::multiselect( 'channels', $label, $options, [], '', $validate_collection )`.
+The shared save and preview paths validate the normalized collection. An older invalid
+selection stays readable and can be corrected through the form.
+
+Export admission must use the same validation as the preview. Otherwise a bulk action can
+count the offer as skipped and still queue it, freeze its article, and report a negative
+failure count.
+
 ## Takeaway
 
 When you add a new control type to the Settings API, walk the **whole save path**
@@ -90,5 +109,6 @@ script payloads) — the happy path will pass regardless.
 
 ## Related
 
+- [Marketplace adapter contract](../wiki/marketplace-admin.md#whole-list-validation-of-catalog-values)
 - [gotchas/wp-scripts-css-enqueue-version-by-mtime.md](wp-scripts-css-enqueue-version-by-mtime.md) — sibling wizard gotcha
 - [gotchas/codex-shell-sandbox-broken-windows.md](codex-shell-sandbox-broken-windows.md) — how the inline-bundle critic that found these was run

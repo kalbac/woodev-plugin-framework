@@ -152,10 +152,11 @@ final class Link_Settings_Writer {
 	public function save( Account $account, \WC_Product $product, array $values ): array {
 		$row    = $this->links->find( $account->id(), (int) $product->get_id() );
 		$errors = $this->unknown_references( $account, $row, $values );
-		$changes = $this->catalog_changes( $row, (array) ( $values['catalog_values'] ?? [] ) );
+		$problem = null;
+		$changes = $this->catalog_changes( $row, (array) ( $values['catalog_values'] ?? [] ), $problem );
 
 		if ( null === $changes ) {
-			$errors[] = __( 'Выберите допустимые значения полей товара.', 'woodev-plugin-framework' );
+			$errors[] = $problem ?? __( 'Выберите допустимые значения полей товара.', 'woodev-plugin-framework' );
 		}
 
 		if ( [] !== $errors || null === $changes ) {
@@ -214,10 +215,11 @@ final class Link_Settings_Writer {
 	 * Reads catalog controls without replacing unsubmitted values or rewriting old dictionary entries.
 	 *
 	 * @param Link_Record|null $row Product row.
-	 * @param array<mixed>     $posted Form values keyed by field ID.
+	 * @param array<mixed>     $posted  Form values keyed by field ID.
+	 * @param string|null      $problem Collection validator's error, when it rejects a submitted value.
 	 * @return array<string|int,array<int,array{dictionary_value_id:int,value:string|bool}>|null>|null Null for an invalid submission.
 	 */
-	private function catalog_changes( ?Link_Record $row, array $posted ): ?array {
+	private function catalog_changes( ?Link_Record $row, array $posted, ?string &$problem ): ?array {
 		$changes = [];
 		$current = null === $row ? [] : (array) $row->attribute_overrides();
 
@@ -253,6 +255,11 @@ final class Link_Settings_Writer {
 			}
 
 			if ( ! $field->accepts( $value ) ) {
+				return null;
+			}
+
+			$problem = is_array( $value ) ? $field->collection_error( $value ) : null;
+			if ( null !== $problem ) {
 				return null;
 			}
 

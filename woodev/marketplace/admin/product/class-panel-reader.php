@@ -519,9 +519,9 @@ final class Panel_Reader {
 	 */
 	private function report( Account $account, \WC_Product $product, ?Link_Record $record ): ?Validation_Report {
 		try {
-			$context = $this->contexts->build( $account, $product, $record );
+			[ , $report ] = $this->contexts->validate( $account, $product, $record, $this->validator );
 
-			return $this->validator->validate( $product, $context->mapping(), $context->profile(), $context->raw_context() );
+			return $report;
 		} catch ( \Throwable $e ) {
 			return null;
 		}

@@ -1414,6 +1414,25 @@ Account values live in the account's `catalog_value_defaults` settings entry. Pr
 variation values use the account's existing `attribute_overrides` link data. Shop-wide
 `Settings_Extension` fields keep their existing option and product-meta storage.
 
+### Whole-list validation of catalog values
+
+Pass a sixth argument to `Extension_Field::multiselect()` to validate combinations of choices.
+The callback runs locally over one ordered, deduplicated list of string option keys. It returns
+`null` on success or a non-empty, localized plain-text sentence that tells the merchant how to
+correct the selection. The declared default must pass the callback. Allow `[]` if an empty
+selection is legitimate. Keep the callback side-effect free.
+
+The account save returns the sentence as an error on the field. The product and variation saves
+show it through WooCommerce's save notices. A rejected edit leaves the previous values stored.
+Product panels and export confirmation previews show the same sentence for a saved effective
+override, including an inherited one. Export admission uses that check before creating a link,
+reserving the article or scheduling a job. With a known catalog category, validation checks the
+visible fields. Saved values that violate the rule stay available for correction.
+
+Use the adapter's export validation for values from mapping sources and for the final payload.
+The collection callback and preview use the storage resolution above. The XML gateway still
+receives the original full entries through `Export_Context::overrides()`.
+
 ### Initial articles by account
 
 Implement `Flows\Initial_Offer_Id_Source` on the adapter's `Export_Facts` to choose the first article

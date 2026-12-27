@@ -12,8 +12,11 @@ use Woodev\Framework\Marketplace\Catalog\Article_Policy;
 use Woodev\Framework\Marketplace\Catalog\Catalog_Schema;
 use Woodev\Framework\Marketplace\Catalog\Conditional_Catalog_Schema;
 use Woodev\Framework\Marketplace\Catalog\Dictionary_Label_Lookup;
+use Woodev\Framework\Marketplace\Catalog\Export_Validator;
+use Woodev\Framework\Marketplace\Catalog\Field_Definition;
 use Woodev\Framework\Marketplace\Catalog\Mapping;
 use Woodev\Framework\Marketplace\Catalog\Profile;
+use Woodev\Framework\Marketplace\Catalog\Validation_Report;
 use Woodev\Framework\Marketplace\Data\Link_Record;
 use Woodev\Framework\Marketplace\Data\Pinned_Offer_Id;
 use Woodev\Framework\Marketplace\Data\Wpdb_Link_Store;
@@ -25,6 +28,7 @@ use Woodev\Framework\Marketplace\Price\Price_Currency;
 use Woodev\Framework\Marketplace\Price\Price_Pair;
 use Woodev\Framework\Marketplace\Price\Price_Rule;
 use Woodev\Framework\Marketplace\Price\Price_Source;
+use Woodev\Framework\Marketplace\Settings\Catalog_Value_Fields;
 use Woodev\Framework\Marketplace\Settings\Listing_Text_Settings;
 use Woodev\Framework\Marketplace\Sync\Price_Context;
 
@@ -43,6 +47,8 @@ defined( 'ABSPATH' ) || exit;
  * @since 2.1.0
  */
 final class Export_Context_Builder implements Price_Context {
+	public const CATALOG_COLLECTION_ERROR = 'catalog_value_collection';
+
 	/**
 	 * Mapping resolution.
 	 *
@@ -178,6 +184,43 @@ final class Export_Context_Builder implements Price_Context {
 
 			return $product instanceof \WC_Product ? $product : null;
 		};
+	}
+
+	/**
+	 * Validates a product for preview and admission against the same effective catalog controls.
+	 *
+	 * @since 2.1.71
+	 * @param Account          $account   Account.
+	 * @param \WC_Product      $product   Product or variation.
+	 * @param Link_Record|null $link      Offer row, if one exists.
+	 * @param Export_Validator $validator Existing product rules.
+	 * @return array{Export_Context,Validation_Report}
+	 */
+	public function validate( Account $account, \WC_Product $product, ?Link_Record $link, Export_Validator $validator ): array {
+		$context = $this->build( $account, $product, $link );
+		$raw     = $context->raw_context();
+		$report  = $validator->validate( $product, $context->mapping(), $context->profile(), $raw );
+		$fields  = array_intersect_key( $this->resolver->catalog_fields(), $context->overrides() );
+
+		if ( [] === $fields || ! empty( $raw['feed_category_error'] ) ) {
+			return [ $context, $report ];
+		}
+
+		$facts = $context->context();
+		if ( $facts->fields_known() ) {
+			$visible = array_map( static fn( Field_Definition $field ): string => $field->id(), $facts->fields() );
+			$fields  = array_intersect_key( $fields, array_flip( $visible ) );
+		}
+
+		foreach ( $fields as $attribute => $field ) {
+			$value   = Catalog_Value_Fields::form_value( $field, $context->overrides()[ $attribute ] );
+			$problem = is_array( $value ) ? $field->collection_error( $value ) : null;
+			if ( null !== $problem ) {
+				$report = $report->with_issue( Validation_Report::ERROR, self::CATALOG_COLLECTION_ERROR, $problem, (string) $attribute, Validation_Report::FIX_PRODUCT );
+			}
+		}
+
+		return [ $context, $report ];
 	}
 
 	/**

@@ -67,6 +67,13 @@ final class Extension_Field {
 	private $tooltip;
 
 	/**
+	 * Whole-list rule for an opted-in multiselect.
+	 *
+	 * @var (callable(string[]): (?string))|null
+	 */
+	private $collection_validator;
+
+	/**
 	 * Use {@see self::select()} or {@see self::toggle()}.
 	 *
 	 * @param string               $id      Id.
@@ -154,23 +161,33 @@ final class Extension_Field {
 	/**
 	 * A multiple-choice field.
 	 *
+	 * The whole-list validator is used by marketplace catalog controls and their export validation.
+	 *
 	 * @since 2.1.57
-	 * @param string               $id      Field ID.
-	 * @param string               $label   Label.
-	 * @param array<string,string> $options Value => label.
-	 * @param string[]             $default Default values.
-	 * @param string               $tooltip Tooltip.
+	 * @since 2.1.71 Added the whole-list validator.
+	 * @param string               $id                  Field ID.
+	 * @param string               $label               Label.
+	 * @param array<string,string> $options             Value => label.
+	 * @param string[]             $default             Default values.
+	 * @param string               $tooltip             Tooltip.
+	 * @param callable|null        $validate_collection Pure rule over the normalized list. Return null or a localized plain-text error.
+	 * @phpstan-param (callable(string[]): (?string))|null $validate_collection
 	 * @return self
-	 * @throws \InvalidArgumentException When a choice is missing or invalid.
+	 * @throws \InvalidArgumentException When a choice or the default is invalid.
 	 */
-	public static function multiselect( string $id, string $label, array $options, array $default = [], string $tooltip = '' ): self {
+	public static function multiselect( string $id, string $label, array $options, array $default = [], string $tooltip = '', ?callable $validate_collection = null ): self {
 		$field = new self( $id, self::TYPE_MULTISELECT, $label, $options, $default, $tooltip );
 
 		if ( [] === $options || ! $field->accepts( $default ) ) {
 			throw new \InvalidArgumentException( 'A multiselect needs options and every default must be one of them.' );
 		}
 
-		$field->default = array_values( array_unique( $default ) );
+		$field->default              = array_values( array_unique( $default ) );
+		$field->collection_validator = $validate_collection;
+
+		if ( null !== $field->collection_error( $field->default ) ) {
+			throw new \InvalidArgumentException( 'The default must satisfy the multiselect collection validator.' );
+		}
 
 		return $field;
 	}
@@ -286,6 +303,17 @@ final class Extension_Field {
 		}
 
 		return is_string( $value ) && array_key_exists( $value, $this->options );
+	}
+
+	/**
+	 * Checks a collection as a whole after deduplicating it, preserving the choice order.
+	 *
+	 * @since 2.1.71
+	 * @param string[] $value Choice keys. On writes, check the submitted shape and options with {@see self::accepts()} first.
+	 * @return string|null Localized error, or null when valid or no whole-list validator is registered.
+	 */
+	public function collection_error( array $value ): ?string {
+		return null === $this->collection_validator ? null : ( $this->collection_validator )( (array) $this->normalize( $value ) );
 	}
 
 	/**

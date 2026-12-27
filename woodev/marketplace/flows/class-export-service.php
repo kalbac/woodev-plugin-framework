@@ -249,7 +249,9 @@ final class Export_Service {
 				}
 
 				$bulk->add( $product_id, $report );
-				if ( ! empty( $context->raw_context()['feed_category_error'] ) ) {
+				if ( ! empty( $context->raw_context()['feed_category_error'] )
+					|| in_array( Export_Context_Builder::CATALOG_COLLECTION_ERROR, array_column( $report->errors(), 'code' ), true ) ) {
+					// These settings can be corrected without creating a product link.
 					continue;
 				}
 
@@ -384,8 +386,7 @@ final class Export_Service {
 	}
 
 	/**
-	 * Validates products exactly as {@see self::queue()} would and writes nothing: the report of the confirmation window on the
-	 * products screen (the report comes first, the queue after the merchant agrees).
+	 * Builds the confirmation report on the products screen, including diagnostics for saved catalog controls.
 	 *
 	 * @since 2.1.0
 	 *
@@ -440,8 +441,7 @@ final class Export_Service {
 	 * @return array{Export_Context,Validation_Report}
 	 */
 	private function validate_offer( Account $account, \WC_Product $product, ?Link_Record $link ): array {
-		$context = $this->contexts->build( $account, $product, $link );
-		return [ $context, $this->validator->validate( $product, $context->mapping(), $context->profile(), $context->raw_context() ) ];
+		return $this->contexts->validate( $account, $product, $link, $this->validator );
 	}
 
 	/**

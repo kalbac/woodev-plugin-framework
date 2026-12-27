@@ -16,9 +16,11 @@ use Woodev\Framework\Marketplace\Data\Link_Record;
 use Woodev\Framework\Marketplace\Flows\Link_Detacher;
 use Woodev\Framework\Marketplace\Jobs\Link_Scheduler;
 use Woodev\Framework\Marketplace\Ledger\Async_Task;
+use Woodev\Framework\Marketplace\Settings\Catalog_Value_Fields;
 use Woodev\Framework\Marketplace\Stock\Sync_State_Store;
 use Woodev\Framework\Marketplace\Sync\Price_Intents;
 use Woodev\Tests\Unit\Marketplace\Data\Support\Sqlite_Tables;
+use Woodev\Tests\Unit\Marketplace\Support\Fake_Catalog_Value_Adapter;
 
 require_once dirname( __DIR__ ) . '/Mappings/wp-term-stub.php';
 
@@ -390,6 +392,23 @@ final class SiteProductsBulkTest extends Products_Test_Case {
 		$reasons = array_column( $plan['groups'], 'reason' );
 		$this->assertContains( 'карточка сейчас отправляется на маркетплейс — дождитесь результата', $reasons );
 		$this->assertContains( 'этот товар не продаётся на маркетплейсе (например, виртуальный или скачиваемый)', $reasons );
+	}
+
+	public function test_bulk_export_counts_a_legacy_invalid_collection_only_as_skipped(): void {
+		$this->set_account( [ Catalog_Value_Fields::ACCOUNT_KEY => [ 'channels' => [ '3', '2' ] ] ] );
+		$id   = (int) $this->add_product()->get_id();
+		$bulk = $this->bulk( new Fake_Catalog_Value_Adapter() );
+
+		$result = $bulk->apply( $this->account_now(), Site_Products_Bulk::EXPORT, [ $id ], [ $id => $id ] );
+
+		$this->assertSame( 1, $result['requested'] );
+		$this->assertSame( 1, $result['skipped'] );
+		$this->assertSame( 0, $result['failed'] );
+		$this->assertSame( 0, $result['accepted'] );
+		$this->assertFalse( $result['queued'] );
+		$this->assertContains( Fake_Catalog_Value_Adapter::CHANNELS_ERROR, array_column( $result['groups'], 'reason' ) );
+		$this->assertNull( $this->links()->find( $this->account_id, $id ) );
+		$this->assertSame( [], $this->scheduler->of( 'woodev_fake_seller_export_batch' ) );
 	}
 
 	public function test_export_does_not_reach_a_product_the_user_may_not_edit(): void {

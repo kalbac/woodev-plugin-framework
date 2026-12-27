@@ -223,6 +223,21 @@ final class SettingsExtensionTest extends TestCase {
 		Extension_Field::select( 'a', 'A', [ 'x' => 'X' ], 'y' );
 	}
 
+	public function test_collection_validator_receives_ordered_distinct_choices_and_can_reject_an_empty_list(): void {
+		$validate = static fn( array $choices ): ?string => [ '3', '1' ] === $choices ? null : 'Choose three, then one.';
+		$field    = Extension_Field::multiselect( 'channels', 'Channels', [ '1' => 'One', '3' => 'Three' ], [ '3', '1' ], '', $validate );
+
+		$this->assertNull( $field->collection_error( [ '3', '3', '1' ] ) );
+		$this->assertSame( 'Choose three, then one.', $field->collection_error( [ '1', '3' ] ) );
+		$this->assertSame( 'Choose three, then one.', $field->collection_error( [] ) );
+	}
+
+	public function test_multiselect_rejects_an_invalid_collection_default(): void {
+		$this->expectException( \InvalidArgumentException::class );
+
+		Extension_Field::multiselect( 'channels', 'Channels', [ '1' => 'One' ], [], '', static fn( array $choices ): ?string => [] === $choices ? 'Choose a channel.' : null );
+	}
+
 	public function test_catalog_values_validate_and_save_through_account_rest(): void {
 		Functions\when( 'sanitize_text_field' )->alias( 'strip_tags' );
 		Functions\when( 'wp_strip_all_tags' )->alias( 'strip_tags' );
@@ -256,6 +271,7 @@ final class SettingsExtensionTest extends TestCase {
 		$address = Accounts_Sections::setting_id( (string) $id, 'catalog_value_address' );
 		$choice = Accounts_Sections::setting_id( (string) $id, 'catalog_value_condition' );
 		$multi = Accounts_Sections::setting_id( (string) $id, 'catalog_value_delivery' );
+		$channels = Accounts_Sections::setting_id( (string) $id, 'catalog_value_channels' );
 		$optional = Accounts_Sections::setting_id( (string) $id, 'catalog_value_optional' );
 		$append = Accounts_Sections::setting_id( (string) $id, 'catalog_value_append_variation_values' );
 		$values = [ $address => 'Лесная, 1', $choice => '0', $multi => [ 'courier', 'pickup' ], $append => true ];
@@ -307,6 +323,25 @@ final class SettingsExtensionTest extends TestCase {
 			[ 'address' => '', 'condition' => '0', 'delivery' => [], 'append_variation_values' => false, 'optional' => '' ],
 			$store->get( $id )->setting( Catalog_Value_Fields::ACCOUNT_KEY )
 		);
+
+		$this->assertTrue( $save( [ $channels => [ '3', '3', '1' ], $multi => [ 'courier', 'pickup' ] ] )['saved'] );
+		$before = $store->get( $id )->setting( Catalog_Value_Fields::ACCOUNT_KEY );
+		$this->assertSame( [ '3', '1' ], $before['channels'] );
+		$this->assertSame( [ 'courier', 'pickup' ], $before['delivery'] );
+
+		$rejected = $save( [ $channels => [ '3', '2' ], $multi => [] ] );
+		$this->assertInstanceOf( \WP_Error::class, $rejected );
+		$this->assertSame( [ $channels => Fake_Catalog_Value_Adapter::CHANNELS_ERROR ], $rejected->get_error_data()['errors'] );
+		$this->assertSame( $before, $store->get( $id )->setting( Catalog_Value_Fields::ACCOUNT_KEY ) );
+		$provider->write( $channels, [ '3', '2' ] );
+		$this->assertSame( $before, $store->get( $id )->setting( Catalog_Value_Fields::ACCOUNT_KEY ) );
+
+		$store->update_settings( $id, static function ( array $settings ): array {
+			$settings[ Catalog_Value_Fields::ACCOUNT_KEY ]['channels'] = [ '3', '2' ];
+			return $settings;
+		} );
+		$reopened = new Accounts_Sections( $store, $adapter, new Account_Status( $store, $adapter ), $warehouses, self::PLUGIN );
+		$this->assertSame( [ '3', '2' ], $reopened->read( $channels ) );
 	}
 
 	public function test_account_only_catalog_settings_register_and_dispatch_a_change(): void {
