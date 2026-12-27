@@ -482,7 +482,7 @@ final class Accounts_Sections implements Connection_Section_Provider, Table_Back
 			return;
 		}
 
-		if ( ! $field->accepts( $value ) ) {
+		if ( ! $field->accepts( $value ) || ( is_array( $value ) && null !== $field->collection_error( $value ) ) ) {
 			return;
 		}
 
@@ -538,6 +538,11 @@ final class Accounts_Sections implements Connection_Section_Provider, Table_Back
 			if ( null !== $catalog_field ) {
 				if ( ! $catalog_field->accepts( $raw_value ) ) {
 					$errors[ (string) $setting_id ] = __( 'Некорректное значение.', 'woodev-plugin-framework' );
+				} elseif ( is_array( $raw_value ) ) {
+					$problem = $catalog_field->collection_error( $raw_value );
+					if ( null !== $problem ) {
+						$errors[ (string) $setting_id ] = $problem;
+					}
 				}
 				continue;
 			}

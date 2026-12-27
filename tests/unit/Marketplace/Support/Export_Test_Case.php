@@ -346,12 +346,13 @@ abstract class Export_Test_Case extends Sync_Test_Case {
 	/**
 	 * The request-time service.
 	 *
+	 * @param Catalog_Value_Settings|null $values Adapter declaring catalog values.
 	 * @return Export_Service
 	 */
-	protected function service(): Export_Service {
+	protected function service( ?Catalog_Value_Settings $values = null ): Export_Service {
 		$released = $this->lifecycle instanceof Releases_Reset_Imports ? $this->ledger() : null;
 
-		return new Export_Service( $this->links(), $this->contexts(), $this->export_scheduler(), $this->facts, $this->validator(), $released, new Link_Detacher( $this->links(), $this->queue(), $this->ledger(), $this->accounts() ) );
+		return new Export_Service( $this->links(), $this->contexts( null, $values ), $this->export_scheduler(), $this->facts, $this->validator(), $released, new Link_Detacher( $this->links(), $this->queue(), $this->ledger(), $this->accounts() ) );
 	}
 
 	/**

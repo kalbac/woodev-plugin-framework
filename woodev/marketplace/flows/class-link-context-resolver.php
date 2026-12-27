@@ -71,6 +71,16 @@ final class Link_Context_Resolver {
 	}
 
 	/**
+	 * Returns the declared controls keyed by catalog attribute ID.
+	 *
+	 * @since 2.1.71
+	 * @return array<string|int,\Woodev\Framework\Marketplace\Settings\Extension_Field>
+	 */
+	public function catalog_fields(): array {
+		return $this->fields->fields();
+	}
+
+	/**
 	 * Resolves the mapping and all override entries from the same link rows.
 	 *
 	 * @since 2.1.57

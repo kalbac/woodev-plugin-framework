@@ -343,6 +343,49 @@ final class ProductTabAjaxTest extends Sync_Test_Case {
 		$this->assertNull( $this->links()->find( $this->account_id, 7000 ) );
 	}
 
+	/** @dataProvider catalog_save_targets */
+	public function test_catalog_save_keeps_the_previous_value_on_collection_error( bool $variation ): void {
+		$id  = $this->tab_product( 'COLLECTION', 5033, false, $variation ? 7000 : null );
+		$tab = $this->tab( [], false, null, new Fake_Catalog_Value_Adapter() );
+		$_REQUEST['woodev_fake_nonce'] = 'ok:woodev_fake_product_save';
+
+		$save = function ( array $channels ) use ( $id, $tab, $variation ): void {
+			$account_block = [
+				$this->account_id => [
+					'catalog_values' => [
+						'channels' => [ 'own' => '1', 'value' => $channels ],
+						'delivery' => [ 'own' => '1', 'value' => [ 'courier', 'pickup' ] ],
+					],
+				],
+			];
+			if ( $variation ) {
+				$_POST['woodev_fake_variation'][3] = $account_block;
+				$tab->save_variation( $id, 3 );
+			} else {
+				$_POST['woodev_fake'] = $account_block;
+				$tab->save_product( $id );
+			}
+		};
+
+		$save( [ '3', '2' ] );
+		$this->assertNull( $this->links()->find( $this->account_id, $id ) );
+
+		$save( [ '3', '3', '1' ] );
+		$before = $this->links()->find( $this->account_id, $id )->attribute_overrides();
+		$this->assertSame( [ '3', '1' ], array_column( $before['Channels'], 'value' ) );
+		$this->assertSame( [ 'courier', 'pickup' ], array_column( $before['Delivery'], 'value' ) );
+
+		$save( [ '3', '2' ] );
+		$this->assertSame( $before, $this->links()->find( $this->account_id, $id )->attribute_overrides() );
+	}
+
+	public static function catalog_save_targets(): array {
+		return [
+			'product'   => [ false ],
+			'variation' => [ true ],
+		];
+	}
+
 	public function test_the_tab_and_the_hooks_are_named_after_the_marketplace(): void {
 		$tabs = $this->tab()->add_tab( [ 'general' => [] ] );
 

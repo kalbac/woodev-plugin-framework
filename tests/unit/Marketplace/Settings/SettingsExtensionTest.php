@@ -256,6 +256,7 @@ final class SettingsExtensionTest extends TestCase {
 		$address = Accounts_Sections::setting_id( (string) $id, 'catalog_value_address' );
 		$choice = Accounts_Sections::setting_id( (string) $id, 'catalog_value_condition' );
 		$multi = Accounts_Sections::setting_id( (string) $id, 'catalog_value_delivery' );
+		$channels = Accounts_Sections::setting_id( (string) $id, 'catalog_value_channels' );
 		$optional = Accounts_Sections::setting_id( (string) $id, 'catalog_value_optional' );
 		$append = Accounts_Sections::setting_id( (string) $id, 'catalog_value_append_variation_values' );
 		$values = [ $address => 'Лесная, 1', $choice => '0', $multi => [ 'courier', 'pickup' ], $append => true ];
@@ -307,6 +308,25 @@ final class SettingsExtensionTest extends TestCase {
 			[ 'address' => '', 'condition' => '0', 'delivery' => [], 'append_variation_values' => false, 'optional' => '' ],
 			$store->get( $id )->setting( Catalog_Value_Fields::ACCOUNT_KEY )
 		);
+
+		$this->assertTrue( $save( [ $channels => [ '3', '3', '1' ], $multi => [ 'courier', 'pickup' ] ] )['saved'] );
+		$before = $store->get( $id )->setting( Catalog_Value_Fields::ACCOUNT_KEY );
+		$this->assertSame( [ '3', '1' ], $before['channels'] );
+		$this->assertSame( [ 'courier', 'pickup' ], $before['delivery'] );
+
+		$rejected = $save( [ $channels => [ '3', '2' ], $multi => [] ] );
+		$this->assertInstanceOf( \WP_Error::class, $rejected );
+		$this->assertSame( [ $channels => Fake_Catalog_Value_Adapter::CHANNELS_ERROR ], $rejected->get_error_data()['errors'] );
+		$this->assertSame( $before, $store->get( $id )->setting( Catalog_Value_Fields::ACCOUNT_KEY ) );
+		$provider->write( $channels, [ '3', '2' ] );
+		$this->assertSame( $before, $store->get( $id )->setting( Catalog_Value_Fields::ACCOUNT_KEY ) );
+
+		$store->update_settings( $id, static function ( array $settings ): array {
+			$settings[ Catalog_Value_Fields::ACCOUNT_KEY ]['channels'] = [ '3', '2' ];
+			return $settings;
+		} );
+		$reopened = new Accounts_Sections( $store, $adapter, new Account_Status( $store, $adapter ), $warehouses, self::PLUGIN );
+		$this->assertSame( [ '3', '2' ], $reopened->read( $channels ) );
 	}
 
 	public function test_account_only_catalog_settings_register_and_dispatch_a_change(): void {

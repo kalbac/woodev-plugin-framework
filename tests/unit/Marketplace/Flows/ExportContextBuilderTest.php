@@ -62,6 +62,46 @@ final class ExportContextBuilderTest extends Export_Test_Case {
 		$this->assertSame( [], $report->errors() );
 	}
 
+	public function test_export_preview_validates_the_winning_saved_collection_without_rewriting_it(): void {
+		$this->set_account( [ Catalog_Value_Fields::ACCOUNT_KEY => [ 'channels' => [ '3', '2' ], 'delivery' => [ 'pickup', 'courier' ] ] ] );
+		$account = $this->account_now();
+		$adapter = new Fake_Catalog_Value_Adapter();
+		$preview = $this->service( $adapter );
+		$simple  = $this->add_product();
+		$child   = $this->add_product( [ 'parent_id' => 400 ] );
+		$this->add_product( [ 'id' => 400, 'type' => 'variable', 'children' => [ $child->get_id() ] ] );
+		$this->facts->facts['fields'] = [
+			new Field_Definition( 'Channels', 'Channels', false, Field_Definition::TYPE_STRING, true ),
+			new Field_Definition( 'Delivery', 'Delivery', false, Field_Definition::TYPE_STRING, true ),
+		];
+
+		$errors = $preview->preview( $account, [ $simple->get_id() ] )->report_for( $simple->get_id() )->errors();
+		$this->assertSame( [ Fake_Catalog_Value_Adapter::CHANNELS_ERROR ], array_column( $errors, 'message' ) );
+		$this->assertSame( [ 'Channels' ], array_column( $errors, 'field_id' ) );
+		$this->assertNull( $this->links()->find( $this->account_id, $simple->get_id() ) );
+
+		$this->mappings()->update( $this->mapping_id, 'Mapped', [ 'category_ref' => 'c-1' ], null, [ 'Channels' => [ 'source' => Source::FIXED, 'value' => '1' ] ] );
+		$this->assertSame( [], $preview->preview( $account, [ $simple->get_id() ] )->report_for( $simple->get_id() )->errors() );
+
+		$legacy = Catalog_Value_Fields::entries( [ '2', '3' ] );
+		$this->links()->insert_if_absent( Link_Record::parent_row( $this->account_id, 400, [ 'attribute_overrides' => [ 'Channels' => $legacy ] ] ) );
+		$errors = $preview->preview( $account, [ 400 ] )->report_for( $child->get_id() )->errors();
+		$this->assertSame( [ Fake_Catalog_Value_Adapter::CHANNELS_ERROR ], array_column( $errors, 'message' ) );
+		$this->assertSame( $legacy, $this->links()->find( $this->account_id, 400 )->attribute_overrides()['Channels'] );
+
+		$row = $this->add_link( $child, Link_Record::STATE_UNLINKED, [ 'attribute_overrides' => [ 'Channels' => Catalog_Value_Fields::entries( [ '3', '1' ] ) ] ] );
+		$this->assertSame( [], $preview->preview( $account, [ 400 ] )->report_for( $child->get_id() )->errors() );
+
+		$this->links()->update_attribute_overrides( $row->link_id(), [ 'Channels' => $legacy ] );
+		$this->assertSame( [ Fake_Catalog_Value_Adapter::CHANNELS_ERROR ], array_column( $preview->preview( $account, [ 400 ] )->report_for( $child->get_id() )->errors(), 'message' ) );
+		$this->facts->facts['fields'] = [];
+		$this->assertSame( [], $preview->preview( $account, [ 400 ] )->report_for( $child->get_id() )->errors() );
+
+		$context = $this->contexts( null, $adapter )->build( $account, $child, $row );
+		$this->assertSame( '2', $context->mapping()->source_for( 'Channels' )->value() );
+		$this->assertSame( $legacy, $context->overrides()['Channels'] );
+	}
+
 	public function test_hidden_and_required_fields_follow_all_four_value_levels(): void {
 		$schema = \Mockery::mock( Conditional_Catalog_Schema::class );
 		$courier = [ 'operator' => 'and', 'pairs' => [ [ 'field' => 'Delivery', 'operator' => 'value', 'values' => [ 'courier' ] ] ] ];

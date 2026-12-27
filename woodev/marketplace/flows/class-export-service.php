@@ -384,8 +384,7 @@ final class Export_Service {
 	}
 
 	/**
-	 * Validates products exactly as {@see self::queue()} would and writes nothing: the report of the confirmation window on the
-	 * products screen (the report comes first, the queue after the merchant agrees).
+	 * Builds the confirmation report on the products screen, including diagnostics for saved catalog controls.
 	 *
 	 * @since 2.1.0
 	 *
@@ -409,8 +408,7 @@ final class Export_Service {
 				$link = $link->with( [ 'offer_id_frozen' => 1 ] );
 			}
 
-			[ , $report ] = $this->validate_offer( $account, $product, $link );
-			$bulk->add( $product_id, $report );
+			$bulk->add( $product_id, $this->contexts->preview( $account, $product, $link, $this->validator ) );
 		}
 
 		return $bulk;

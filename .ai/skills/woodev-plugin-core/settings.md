@@ -188,6 +188,12 @@ page slug is `woodev-{id}-setup`. For WooCommerce plugins use `Woocommerce_Setup
 (`woodev/setup/class-woocommerce-setup-wizard.php`). `show_if` works in wizard steps too. The wizard and
 the settings page share the field schema, so a field validated on one is validated on the other.
 
+## Marketplace catalog fields
+
+For adapter catalog multiselects, pass a whole-list validator when individually valid choices can
+conflict. See [marketplace catalog validation](../../../docs-internal/wiki/marketplace-admin.md#whole-list-validation-of-catalog-values)
+for the callback and its save and preview errors.
+
 ## Merchant-facing copy (operator rules)
 
 - **Label:** short essence, one line, usually 2 words (3 if short). A checkbox already says "on/off", so

@@ -339,6 +339,7 @@ against 2.0.x and critic-checked; the framework version is read from `Woodev_Plu
 
 ## Next Actions
 
+- AP2/AP3 (#2399): Avito opt-in pending.
 - **Avito AP4 (#2380):** The optional adapter decision covers first local feed
   admission across manual, bulk and automatic export. The Avito adapter consumes the
   contract once the framework version ships. See [marketplace admin](wiki/marketplace-admin.md#first-admission-to-a-local-feed-2380).
