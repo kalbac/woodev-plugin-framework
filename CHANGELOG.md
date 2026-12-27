@@ -1,6 +1,18 @@
 # Changelog
 
 All notable changes to Woodev Plugin Framework are documented here.
+## [2.1.71] — 2026-12-27
+### Bug Fixes
+- **marketplace**: Hold unconfirmed reasonless cancellations (#2398)
+
+- **marketplace**: Validate catalog multiselect collections (#2400)
+
+
+### Documentation
+- **release**: Record published framework 2.1.70 (#2396)
+
+
+
 ## [2.1.70] — 2026-12-25
 ### Bug Fixes
 - **licensing**: Discard entitlement after confirmed deactivation (#2394)
