@@ -65,6 +65,7 @@ use Woodev\Framework\Marketplace\Jobs\Posting_Poll_Times;
 use Woodev\Framework\Marketplace\Ledger\Async_Task;
 use Woodev\Framework\Marketplace\Settings\Effective_Settings;
 use Woodev\Tests\Unit\Marketplace\Admin\Support\Fake_Order_Canceller;
+use Woodev\Tests\Unit\Marketplace\Admin\Support\Fake_Cancel_Storage;
 use Woodev\Tests\Unit\Marketplace\Admin\Support\Fake_Order_Choices_Adapter;
 use Woodev\Tests\Unit\Marketplace\Admin\Support\Fake_Reasonless_Canceller;
 use Woodev\Tests\Unit\Marketplace\Admin\Support\Fake_Seller_Adapter;
@@ -90,6 +91,7 @@ require_once dirname( __DIR__, 3 ) . '/Shipping/Rest_Api/wp-rest-controller-stub
  * @covers \Woodev\Framework\Marketplace\Admin\Shared\Order_Unit_Text
  */
 final class SiteOrdersProviderTest extends Label_Test_Case {
+	use Fake_Cancel_Storage;
 	/**
 	 * The stamp the account puts on its orders (the `cabinet_ref` credential of the shared account).
 	 */
@@ -322,6 +324,7 @@ final class SiteOrdersProviderTest extends Label_Test_Case {
 	}
 
 	protected function tearDown(): void {
+		$this->restore_cancel_db();
 		Mockery::close();
 		parent::tearDown();
 	}
@@ -359,6 +362,7 @@ final class SiteOrdersProviderTest extends Label_Test_Case {
 		$order = Mockery::mock( '\WC_Order' );
 
 		$order->shouldReceive( 'get_id' )->andReturn( $id );
+		$this->fake_cancel_meta( $order, $id );
 		$order->shouldReceive( 'get_order_number' )->andReturn( (string) $id );
 		$order->shouldReceive( 'get_edit_order_url' )->andReturn( 'https://shop.test/wp-admin/post.php?post=' . $id . '&action=edit' );
 		$order->shouldReceive( 'get_status' )->andReturn( $status );
@@ -2354,6 +2358,7 @@ final class SiteOrdersProviderTest extends Label_Test_Case {
 	}
 
 	public function test_a_cancellation_that_takes_no_reason_asks_for_none_and_writes_a_note_without_one(): void {
+		$this->fake_cancel_lock();
 		$this->stock( false );
 		$this->canceller = new Fake_Reasonless_Canceller();
 
@@ -2377,6 +2382,70 @@ final class SiteOrdersProviderTest extends Label_Test_Case {
 
 		$this->expectException( Action_Input_Exception::class );
 		$this->provider()->apply( $this->context(), 'cancel', [ $this->row_id( 104 ) ], [] );
+	}
+
+	/**
+	 * @dataProvider storages
+	 */
+	public function test_an_ambiguous_reasonless_cancel_is_not_sent_again_while_the_order_is_open( bool $hpos ): void {
+		$this->fake_cancel_lock();
+		$this->stock( $hpos );
+		$canceller          = new Fake_Reasonless_Canceller();
+		$canceller->failure = new Cancel_Refused( 'Результат отмены неизвестен.', 502 );
+		$this->canceller    = $canceller;
+
+		try {
+			$this->provider()->apply( $this->context(), 'cancel', [ $this->row_id( 104 ) ], [] );
+			$this->fail( 'The first cancellation has an unknown outcome.' );
+		} catch ( Action_State_Exception $e ) {
+			$this->assertSame( 'Результат отмены неизвестен.', $e->getMessage() );
+		}
+
+		// A freshly loaded, still-open snapshot cannot establish that the cancellation failed.
+		$this->add_order( 104, 'processing', '2026-11-07 08:30:00', '250', '', 'P-104', false );
+		try {
+			$this->provider()->apply( $this->context(), 'cancel', [ $this->row_id( 104 ) ], [] );
+			$this->fail( 'The second request must report the outstanding cancellation.' );
+		} catch ( Action_State_Exception $e ) {
+			$this->assertSame( 'Результат отмены ещё не подтверждён. Дождитесь обновления заказа.', $e->getMessage() );
+		}
+
+		$this->assertSame( [ [ $this->account_id, 'P-104', 0, '' ] ], $canceller->cancelled );
+		$this->assertSame( [ [ $this->account_id, 'P-104' ] ], $canceller->refreshed );
+		$this->assertSame( [], $this->notes );
+
+		$this->add_order( 104, 'cancelled', '2026-11-07 08:30:00', '250', '', 'P-104', true );
+		$result = $this->provider()->apply( $this->context(), 'cancel', [ $this->row_id( 104 ) ], [] );
+
+		$this->assertSame( 1, $result['skipped'] );
+		$this->assertSame( [ [ $this->account_id, 'P-104', 0, '' ] ], $canceller->cancelled );
+		$this->assertStringContainsString( 'уже завершено или отменено', $result['groups'][0]['reason'] );
+
+		$other = $this->provider()->apply( $this->context(), 'cancel', [ $this->row_id( 101 ) ], [] );
+
+		$this->assertSame( 1, $other['accepted'], 'The receipt belongs to one order.' );
+	}
+
+	public function test_a_confirmed_cancel_refusal_still_allows_retry(): void {
+		$this->fake_cancel_lock();
+		$this->stock( false );
+		$canceller          = new Fake_Reasonless_Canceller();
+		$canceller->failure = new Cancel_Refused( 'Отмена отклонена.', 422 );
+		$this->canceller    = $canceller;
+
+		try {
+			$this->provider()->apply( $this->context(), 'cancel', [ $this->row_id( 104 ) ], [] );
+			$this->fail( 'The first cancellation is refused.' );
+		} catch ( Action_State_Exception $e ) {
+			$this->assertSame( 'Отмена отклонена.', $e->getMessage() );
+		}
+
+		$result = $this->provider()->apply( $this->context(), 'cancel', [ $this->row_id( 104 ) ], [] );
+
+		$this->assertSame( 1, $result['accepted'] );
+		$this->assertSame( [ [ $this->account_id, 'P-104', 0, '' ], [ $this->account_id, 'P-104', 0, '' ] ], $canceller->cancelled );
+		$this->assertSame( [ [ $this->account_id, 'P-104' ] ], $canceller->refreshed );
+		$this->assertCount( 1, $this->notes[104] );
 	}
 
 	/**

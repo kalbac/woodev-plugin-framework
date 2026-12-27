@@ -190,12 +190,9 @@ final class Cancel_Ajax {
 			$this->require_open( $order );
 
 			$reasonless = $this->canceller instanceof Reasonless_Canceller;
-			$reason     = $this->canceller->cancel(
-				$account,
-				$posting_number,
-				$reasonless ? 0 : self::positive_int( self::field( 'reason_id' ) ),
-				$reasonless ? '' : self::text( self::field( 'message' ) )
-			);
+			$reason     = $reasonless
+				? Reasonless_Cancellation::send( $this->canceller, $account, $order, $posting_number, 0, '' )
+				: $this->canceller->cancel( $account, $posting_number, self::positive_int( self::field( 'reason_id' ) ), self::text( self::field( 'message' ) ) );
 		} catch ( Cancel_Refused $e ) {
 			$this->answer_refusal( $e );
 		} catch ( \Throwable $e ) {

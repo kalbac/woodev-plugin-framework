@@ -12,6 +12,7 @@ use Woodev\Framework\Marketplace\Admin\Order\Cancel_Note;
 use Woodev\Framework\Marketplace\Admin\Order\Cancel_Refused;
 use Woodev\Framework\Marketplace\Admin\Order\Order_Canceller;
 use Woodev\Framework\Marketplace\Admin\Order\Reasonless_Canceller;
+use Woodev\Framework\Marketplace\Admin\Order\Reasonless_Cancellation;
 use Woodev\Framework\Marketplace\Data\Persistence_Exception;
 use Woodev\Framework\Marketplace\Jobs\License_Gate;
 use Woodev\Framework\Marketplace\Settings\Effective_Settings;
@@ -211,7 +212,9 @@ final class Site_Orders_Cancel {
 			throw new Cancel_Refused( $text, 409 ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
 		}
 
-		$reason = $this->canceller->cancel( $account, $posting, $reason_id, $message );
+		$reason = $this->canceller instanceof Reasonless_Canceller
+			? Reasonless_Cancellation::send( $this->canceller, $account, $order, $posting, $reason_id, $message )
+			: $this->canceller->cancel( $account, $posting, $reason_id, $message );
 
 		$order->add_order_note( Cancel_Note::text( Posting_Noun::capitalised( $this->noun->one() ), $posting, $this->marketplace, (string) $reason['title'] ) );
 

@@ -12,12 +12,14 @@ use Woodev\Framework\Marketplace\Account\Account;
 use Woodev\Framework\Marketplace\Admin\Guard\Admin_Guard;
 use Woodev\Framework\Marketplace\Admin\Order\Cancel_Ajax;
 use Woodev\Framework\Marketplace\Admin\Order\Cancel_Refused;
+use Woodev\Framework\Marketplace\Admin\Pages\Orders\Site_Orders_Cancel;
 use Woodev\Framework\Marketplace\Admin\Product\Screen_Names;
 use Woodev\Framework\Marketplace\Admin\Shared\Label_Availability;
 use Woodev\Framework\Marketplace\Admin\Shared\Posting_Action_Gate;
 use Woodev\Framework\Marketplace\Admin\Shared\Posting_Allowed_Actions;
 use Woodev\Framework\Marketplace\Jobs\License_Gate;
 use Woodev\Tests\Unit\Marketplace\Admin\Support\Fake_Order_Canceller;
+use Woodev\Tests\Unit\Marketplace\Admin\Support\Fake_Cancel_Storage;
 use Woodev\Tests\Unit\Marketplace\Admin\Support\Fake_Reasonless_Canceller;
 use Woodev\Tests\Unit\Marketplace\Admin\Support\Json_Answer;
 use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace\Fake_Account_Store;
@@ -29,6 +31,8 @@ use Woodev\Tests\Unit\TestCase;
  * and a user without `edit_shop_orders` or an order that is not this marketplace's never reaches the marketplace.
  */
 final class CancelAjaxTest extends TestCase {
+	use Fake_Cancel_Storage;
+
 	private const ORDER_ID = 5501;
 
 	/**
@@ -134,6 +138,7 @@ final class CancelAjaxTest extends TestCase {
 	 * @return void
 	 */
 	protected function tearDown(): void {
+		$this->restore_cancel_db();
 		$_POST = [];
 		parent::tearDown();
 	}
@@ -338,6 +343,7 @@ final class CancelAjaxTest extends TestCase {
 			}
 
 			public function cancel( \Woodev\Framework\Marketplace\Account\Account $account, string $posting_number, int $reason_id, string $message ): array {
+				$this->cancelled[] = [ $account->id(), $posting_number, $reason_id, $message ];
 				throw new Cancel_Refused( 'Ozon: отправление уже в доставке.', 502 );
 			}
 		};
@@ -351,9 +357,12 @@ final class CancelAjaxTest extends TestCase {
 		}
 
 		$this->assertSame( [], $this->logged );
+		$this->assertSame( 422, $this->call( 'handle_cancel' )->status );
+		$this->assertCount( 2, $this->canceller->cancelled, 'Ozon can retry its legacy 502 refusal.' );
 	}
 
 	public function test_a_cancellation_that_takes_no_reason_ignores_the_request_s_reason_and_writes_a_note_without_one(): void {
+		$this->fake_cancel_lock();
 		$this->canceller    = new Fake_Reasonless_Canceller();
 		$_POST['reason_id'] = '9';
 		$_POST['message']   = 'Склад закрыт';
@@ -366,6 +375,180 @@ final class CancelAjaxTest extends TestCase {
 		$this->assertSame( 0, $this->canceller->reason_calls );
 		$this->assertSame( [ [ 1, 'P-100', 0, '' ] ], $this->canceller->cancelled );
 		$this->assertSame( [ 'Отправление P-100 отменено: Fake, из WooCommerce.' ], $this->notes );
+	}
+
+	public function test_an_accepted_reasonless_cancel_blocks_both_screens_until_the_refresh_observes_terminal_state(): void {
+		$this->fake_cancel_lock();
+		$this->canceller = new Fake_Reasonless_Canceller();
+
+		$this->assertTrue( $this->call( 'handle_cancel' )->success );
+		$this->add_order( self::ORDER_ID, 'cabinet-1', 'P-100', false );
+
+		$pending = $this->call( 'handle_cancel' );
+		$this->assertSame( 409, $pending->status );
+		$this->assertSame( 'Результат отмены ещё не подтверждён. Дождитесь обновления заказа.', $pending->data['message'] );
+
+		$table = new Site_Orders_Cancel( $this->canceller, new License_Gate( '__return_true' ), 'Fake' );
+		try {
+			$table->cancel( $this->accounts->get( 1 ), $this->orders[ self::ORDER_ID ], 0, '' );
+			$this->fail( 'The table must see the order screen’s cancellation.' );
+		} catch ( Cancel_Refused $e ) {
+			$this->assertSame( $pending->data['message'], $e->getMessage() );
+		}
+
+		$this->add_order( self::ORDER_ID, 'cabinet-1', 'P-100', true );
+		$finished = $this->call( 'handle_cancel' );
+		$this->assertSame( 409, $finished->status );
+		$this->assertStringContainsString( 'уже завершено или отменено', $finished->data['message'] );
+		$this->assertSame( [ [ 1, 'P-100', 0, '' ] ], $this->canceller->cancelled );
+		$this->assertSame( [ [ 1, 'P-100' ] ], $this->canceller->refreshed );
+		$this->assertCount( 1, $this->notes );
+	}
+
+	public function test_the_order_screen_holds_an_unclassified_transport_failure(): void {
+		$this->fake_cancel_lock();
+		$canceller          = new Fake_Reasonless_Canceller();
+		$canceller->failure = new \RuntimeException( 'Connection ended before a response.' );
+		$this->canceller    = $canceller;
+
+		$this->assertSame( 502, $this->call( 'handle_cancel' )->status );
+		$this->assertSame( 409, $this->call( 'handle_cancel' )->status );
+		$this->assertSame( [ [ 1, 'P-100', 0, '' ] ], $canceller->cancelled );
+		$this->assertSame( [ [ 1, 'P-100' ] ], $canceller->refreshed );
+		$this->assertSame( [], $this->notes );
+	}
+
+	public function test_a_busy_order_lock_or_failed_receipt_write_sends_nothing(): void {
+		$this->fake_cancel_lock();
+		$this->canceller = new Fake_Reasonless_Canceller();
+
+		$this->cancel_lock_busy = true;
+		$this->assertSame( 409, $this->call( 'handle_cancel' )->status );
+		$this->assertSame( [], $this->canceller->cancelled );
+
+		$this->cancel_lock_busy     = false;
+		$this->cancel_reads_fail    = true;
+		$this->assertSame( 502, $this->call( 'handle_cancel' )->status );
+		$this->assertSame( [], $this->canceller->cancelled );
+
+		$this->cancel_reads_fail    = false;
+		$this->cancel_meta_writable = false;
+		$this->assertSame( 502, $this->call( 'handle_cancel' )->status );
+		$this->assertSame( [], $this->canceller->cancelled );
+
+		$this->cancel_meta_writable = true;
+		$this->assertTrue( $this->call( 'handle_cancel' )->success );
+		$this->assertCount( 1, $this->canceller->cancelled );
+	}
+
+	public function test_timeout_and_ambiguous_refusal_hold_even_when_refresh_throws(): void {
+		$this->fake_cancel_lock();
+		$canceller             = new Fake_Reasonless_Canceller();
+		$canceller->on_refresh = static function (): void {
+			throw new \RuntimeException( 'fixture refresh failed' );
+		};
+		$this->canceller = $canceller;
+
+		foreach ( [ 408 => 408, 502 => 422 ] as $status => $http_status ) {
+			$this->add_order( self::ORDER_ID, 'cabinet-1', 'P-' . $status, false );
+			$canceller->failure = new Cancel_Refused( 'Uncertain fixture ' . $status, $status );
+			$answer             = $this->call( 'handle_cancel' );
+			$this->assertSame( $http_status, $answer->status );
+			$this->assertSame( 'Uncertain fixture ' . $status, $answer->data['message'] );
+			$this->assertSame( 409, $this->call( 'handle_cancel' )->status );
+		}
+
+		$this->assertCount( 2, $canceller->cancelled );
+		$this->assertCount( 2, $canceller->refreshed );
+		$this->assertSame( [], $this->notes );
+	}
+
+	public function test_release_failure_keeps_the_success_and_runs_the_existing_refresh(): void {
+		$this->fake_cancel_lock();
+		$this->cancel_release_throws = true;
+		$this->canceller             = new Fake_Reasonless_Canceller();
+		Functions\expect( 'error_log' )->once()->with( '[woodev] Could not release the cancellation lock for order ' . self::ORDER_ID );
+
+		$this->assertTrue( $this->call( 'handle_cancel' )->success );
+		$this->assertSame( [ [ 1, 'P-100' ] ], $this->canceller->refreshed );
+		$this->assertCount( 1, $this->notes );
+	}
+
+	public function test_a_failed_cleanup_and_lock_release_preserve_the_refusal_and_retry(): void {
+		$this->fake_cancel_lock();
+		$this->cancel_delete_throws  = true;
+		$this->cancel_release_throws = true;
+		$canceller                  = new Fake_Reasonless_Canceller();
+		$canceller->failure         = new Cancel_Refused( 'Confirmed fixture refusal', 422 );
+		$this->canceller            = $canceller;
+		Functions\expect( 'error_log' )->once()->with( '[woodev] Could not release the cancellation lock for order ' . self::ORDER_ID );
+
+		$answer = $this->call( 'handle_cancel' );
+		$this->assertSame( 422, $answer->status );
+		$this->assertSame( 'Confirmed fixture refusal', $answer->data['message'] );
+		$this->assertSame( [], $canceller->refreshed );
+
+		$this->cancel_locks          = [];
+		++$this->cancel_connection;
+		$this->cancel_release_throws = false;
+		$this->add_order( self::ORDER_ID, 'cabinet-1', 'P-100', false );
+		$this->assertTrue( $this->call( 'handle_cancel' )->success );
+		$this->assertCount( 2, $canceller->cancelled );
+	}
+
+	public function test_when_cleanup_cannot_write_proof_the_refusal_is_preserved_and_retry_stays_held(): void {
+		$this->fake_cancel_lock();
+		$canceller            = new Fake_Reasonless_Canceller();
+		$canceller->failure   = new Cancel_Refused( 'Confirmed fixture refusal', 422 );
+		$canceller->on_cancel = function (): void {
+			$this->cancel_meta_writable = false;
+		};
+		$this->canceller = $canceller;
+		Functions\expect( 'error_log' )->once()->with( \Mockery::pattern( '/Could not clear proven unsent or refused cancellation receipt/' ) );
+
+		$answer = $this->call( 'handle_cancel' );
+		$this->assertSame( 422, $answer->status );
+		$this->assertSame( 'Confirmed fixture refusal', $answer->data['message'] );
+		$this->assertSame( 409, $this->call( 'handle_cancel' )->status );
+		$this->assertCount( 1, $canceller->cancelled );
+		$this->assertSame( [ [ 1, 'P-100' ] ], $canceller->refreshed );
+	}
+
+	public function test_loss_before_sending_clears_only_the_attempt_that_lost_the_lock(): void {
+		$this->fake_cancel_lock();
+		$this->canceller          = new Fake_Reasonless_Canceller();
+		$this->after_cancel_write = function ( int $id, string $key ): void {
+			$this->after_cancel_write = null;
+			++$this->cancel_connection;
+			$this->cancel_locks[ \Woodev\Framework\Shipping\Order\Order_Lock::name( 'mp_cancel', $id ) ] = $this->cancel_connection;
+			$this->saved_cancel_meta[ $id ][ $key ][] = 'concurrent-attempt';
+		};
+
+		$this->assertSame( 502, $this->call( 'handle_cancel' )->status );
+		$this->assertSame( [ [ 'concurrent-attempt' ] ], array_values( $this->saved_cancel_meta[ self::ORDER_ID ] ) );
+		$this->assertTrue( \Woodev\Framework\Shipping\Order\Order_Lock::is_held( 'mp_cancel', self::ORDER_ID ) );
+		$this->cancel_locks = [];
+		$this->assertSame( 409, $this->call( 'handle_cancel' )->status );
+		$this->assertSame( [], $this->canceller->cancelled );
+	}
+
+	public function test_receipt_is_scoped_to_the_adapter_account_and_posting_on_one_order(): void {
+		$this->fake_cancel_lock();
+		$canceller          = new Fake_Reasonless_Canceller();
+		$this->canceller    = $canceller;
+		$canceller->failure = new Cancel_Refused( 'Ambiguous fixture refusal', 502 );
+		$this->assertSame( 422, $this->call( 'handle_cancel' )->status );
+
+		$table = new Site_Orders_Cancel( $canceller, new License_Gate( '__return_true' ), 'Fake' );
+		$order = $this->orders[ self::ORDER_ID ];
+		$table->cancel( new Account( 2, 'fake', 'Another account', true, [], null, [] ), $order, 0, '' );
+		$table->cancel( new Account( 1, 'other-adapter', 'Another marketplace', true, [], null, [] ), $order, 0, '' );
+		$this->add_order( self::ORDER_ID, 'cabinet-1', 'P-200', false );
+		$this->assertTrue( $this->call( 'handle_cancel' )->success );
+
+		$this->add_order( self::ORDER_ID, 'cabinet-1', 'P-100', false );
+		$this->assertSame( 409, $this->call( 'handle_cancel' )->status );
+		$this->assertCount( 4, $canceller->cancelled );
 	}
 
 	/**
@@ -439,6 +622,7 @@ final class CancelAjaxTest extends TestCase {
 		$order = \Mockery::mock( '\WC_Order' );
 
 		$order->shouldReceive( 'get_id' )->andReturn( $id );
+		$this->fake_cancel_meta( $order, $id );
 		$order->shouldReceive( 'get_meta' )->andReturnUsing(
 			static function ( $key ) use ( $meta ) {
 				return $meta[ $key ] ?? '';
