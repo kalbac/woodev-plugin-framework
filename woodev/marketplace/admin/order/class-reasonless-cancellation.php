@@ -24,6 +24,10 @@ defined( 'ABSPATH' ) || exit;
 final class Reasonless_Cancellation {
 	private const LOCK_SCOPE  = 'mp_cancel';
 	private const META_PREFIX = '_woodev_mp_cancel_receipt_';
+	private const RELEASED    = 'released:';
+
+	/** @var array<string,true> Active named locks in this PHP request, including acquisition. */
+	private static $active = [];
 
 	/**
 	 * Sends one cancellation for this order, account and posting until a refusal proves it can be retried.
@@ -42,25 +46,39 @@ final class Reasonless_Cancellation {
 	 */
 	public static function send( Reasonless_Canceller $canceller, Account $account, \WC_Order $order, string $posting, int $reason_id, string $message ): array {
 		$order_id = $order->get_id();
-		if ( ! Order_Lock::acquire( self::LOCK_SCOPE, $order_id, 0 ) ) {
+		$lock     = Order_Lock::name( self::LOCK_SCOPE, $order_id );
+		if ( isset( self::$active[ $lock ] ) ) {
 			throw self::pending(); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
 		}
 
+		self::$active[ $lock ] = true;
+		$owner                 = 0;
 		try {
-			$key = self::claim( $canceller, $account, $order, $posting );
+			$owner = Order_Lock::acquire_once( self::LOCK_SCOPE, $order_id );
+			if ( 0 === $owner ) {
+				throw self::pending(); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
+			}
+
+			$key   = self::META_PREFIX . hash( 'sha256', $account->adapter_id() . '|' . $account->id() . '|' . $posting );
+			$token = self::claim( $canceller, $order, $posting, $key, $owner );
 			try {
 				return $canceller->cancel( $account, $posting, $reason_id, $message );
 			} catch ( \Throwable $failure ) {
-				if ( self::confirmed_refusal( $failure ) ) {
-					$order->delete_meta_data( $key );
-					$order->save_meta_data();
-				} else {
+				if ( ! self::confirmed_refusal( $failure ) || ! self::forget( $order, $key, $token ) ) {
 					self::refresh_uncertain( $canceller, $account, $posting );
 				}
 				throw $failure;
 			}
 		} finally {
-			Order_Lock::release( self::LOCK_SCOPE, $order_id );
+			try {
+				if ( $owner > 0 ) {
+					Order_Lock::release( self::LOCK_SCOPE, $order_id, $owner );
+				}
+			} catch ( \Throwable $failure ) {
+				self::report( 'Could not release the cancellation lock for order ' . $order_id );
+			} finally {
+				unset( self::$active[ $lock ] );
+			}
 		}
 	}
 
@@ -68,35 +86,109 @@ final class Reasonless_Cancellation {
 	 * Records the attempt through WooCommerce's order data store before any remote call.
 	 *
 	 * @param Reasonless_Canceller $canceller The adapter's cancellation.
-	 * @param Account              $account   The order account.
 	 * @param \WC_Order            $order     The order.
 	 * @param string               $posting   The exact external posting identifier.
-	 * @return string The receipt's meta key.
+	 * @param string               $key       The receipt meta key.
+	 * @param int                  $owner     The connection that took the lock.
+	 * @return string The token of the persisted attempt.
 	 */
-	private static function claim( Reasonless_Canceller $canceller, Account $account, \WC_Order $order, string $posting ): string {
+	private static function claim( Reasonless_Canceller $canceller, \WC_Order $order, string $posting, string $key, int $owner ): string {
+		$receipts = self::receipts( $order, $key );
+		if ( $posting !== $canceller->posting_number( $order ) || $canceller->is_finished( $order ) ) {
+			throw new Cancel_Refused( __( 'Не удалось выполнить запрос. Обновите страницу и повторите.', 'woodev-plugin-framework' ) ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
+		}
+		if ( [] !== $receipts ) {
+			throw self::pending(); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
+		}
+
+		$token = bin2hex( random_bytes( 16 ) );
+		try {
+			// Append, so a reconnect cannot replace another connection's attempt.
+			$order->add_meta_data( $key, $token );
+			$order->save_meta_data();
+			if ( [ $token ] === self::receipts( $order, $key ) && Order_Lock::is_held( self::LOCK_SCOPE, $order->get_id(), $owner ) ) {
+				return $token;
+			}
+			throw Persistence_Exception::database( 'the order cancellation receipt under its lock' );
+		} catch ( \Throwable $failure ) {
+			self::forget( $order, $key, $token );
+			throw $failure;
+		}
+	}
+
+	/**
+	 * Reads active attempt tokens and leaves the order's meta snapshot current.
+	 *
+	 * @param \WC_Order $order The order.
+	 * @param string    $key   The receipt meta key.
+	 * @return string[]
+	 */
+	private static function receipts( \WC_Order $order, string $key ): array {
 		global $wpdb;
 
 		$order->read_meta_data( true );
 		if ( '' !== $wpdb->last_error ) {
 			throw Persistence_Exception::read( 'the order cancellation receipt', $wpdb->last_error );
 		}
-		if ( $posting !== $canceller->posting_number( $order ) || $canceller->is_finished( $order ) ) {
-			throw new Cancel_Refused( __( 'Не удалось выполнить запрос. Обновите страницу и повторите.', 'woodev-plugin-framework' ) ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
+
+		$values = array_column( $order->get_meta( $key, false, 'edit' ), 'value' );
+		return array_values(
+			array_filter(
+				$values,
+				static fn( string $value ): bool => 0 !== strpos( $value, self::RELEASED ) && ! in_array( self::RELEASED . $value, $values, true )
+			)
+		);
+	}
+
+	/**
+	 * Releases just this proven unsent or definitively refused attempt.
+	 *
+	 * @param \WC_Order $order The order.
+	 * @param string    $key   The receipt meta key.
+	 * @param string    $token The attempt that may be released.
+	 * @return bool Whether that attempt is clear.
+	 */
+	private static function forget( \WC_Order $order, string $key, string $token ): bool {
+		try {
+			if ( ! in_array( $token, self::receipts( $order, $key ), true ) ) {
+				return true;
+			}
+			$order->delete_meta_data_value( $key, $token );
+			$order->save_meta_data();
+			if ( ! in_array( $token, self::receipts( $order, $key ), true ) ) {
+				return true;
+			}
+		} catch ( \Throwable $failure ) {
+			// Try recording the same evidence separately when WooCommerce cannot delete a meta row.
 		}
 
-		$key = self::META_PREFIX . hash( 'sha256', $account->adapter_id() . '|' . $account->id() . '|' . $posting );
-		if ( '' !== $order->get_meta( $key, true, 'edit' ) ) {
-			throw self::pending(); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output.
+		try {
+			self::receipts( $order, $key );
+			$order->add_meta_data( $key, self::RELEASED . $token );
+			$order->save_meta_data();
+			if ( ! in_array( $token, self::receipts( $order, $key ), true ) ) {
+				return true;
+			}
+		} catch ( \Throwable $failure ) {
+			// Preserve the original outcome and leave an actionable diagnostic below.
 		}
 
-		$order->update_meta_data( $key, '1' );
-		$order->save_meta_data();
-		$order->read_meta_data( true );
-		if ( '' !== $wpdb->last_error || '1' !== $order->get_meta( $key, true, 'edit' ) || ! Order_Lock::is_held( self::LOCK_SCOPE, $order->get_id() ) ) {
-			throw Persistence_Exception::database( 'the order cancellation receipt under its lock' );
-		}
+		self::report( 'Could not clear proven unsent or refused cancellation receipt for order ' . $order->get_id() . ' (' . $key . ', ' . $token . ')' );
+		return false;
+	}
 
-		return $key;
+	/**
+	 * Records local cleanup failures without replacing the outcome of the send.
+	 *
+	 * @param string $message Diagnostic with local order and attempt ids.
+	 * @return void
+	 */
+	private static function report( string $message ): void {
+		try {
+			error_log( '[woodev] ' . $message ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- Keep cleanup failures visible to support.
+		} catch ( \Throwable $ignored ) {
+			return;
+		}
 	}
 
 	/**

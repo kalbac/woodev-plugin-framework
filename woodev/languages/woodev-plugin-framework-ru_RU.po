@@ -13709,7 +13709,7 @@ msgstr ""
 msgid "Позиция"
 msgstr ""
 
-#: marketplace/admin/order/class-reasonless-cancellation.php:138
+#: marketplace/admin/order/class-reasonless-cancellation.php:230
 msgid "Результат отмены ещё не подтверждён. Дождитесь обновления заказа."
 msgstr ""
 

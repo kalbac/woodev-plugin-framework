@@ -18,7 +18,8 @@ defined( 'ABSPATH' ) || exit;
  * Since 2.1.71, a `Cancel_Refused` with a 4xx status other than 408 must mean the cancellation definitely did not happen.
  * Use status 502 or let the failure propagate when the request may have been applied. On acceptance or uncertainty the framework
  * blocks another send for the same posting and invokes the existing `queue_refresh()` to let the normal order observation settle it.
- * A still-open snapshot is not a refusal. Adapters using 502 for confirmed refusals must distinguish them before adopting this path.
+ * The default exception status is 409, a confirmed refusal here. A still-open snapshot is not a refusal. Adapters using 502
+ * for confirmed refusals must distinguish them before adopting this path.
  *
  * An empty list from `reasons()` of a canceller that is not one of these still means «the marketplace gave no reasons, try later».
  *
