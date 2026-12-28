@@ -79,13 +79,13 @@ limited per second.
 
 ## 2. Product boundary and identity
 
-**Working name: «Listings Seller».** Every identifier below is a **placeholder** until the name is decided (D2). They
+**Working name: «Listings Seller».** The plugin identifiers below are **placeholders** until the name is decided (D2). They
 are used during development and frozen — renamed everywhere if need be — **before the first release** (card AP10, I1).
 The marketplace id sets the table prefix, so no site outside the project installs the plugin before the freeze.
 
-| Item | Placeholder | Note |
+| Item | Value | Note |
 |---|---|---|
-| Repository | `kalbac/woocommerce-listings-seller`, private | not created by this spec |
+| Repository | [`kalbac/woocommerce-avito-seller`](https://github.com/kalbac/woocommerce-avito-seller), private | Existing repository renamed with owner approval |
 | Version | `1.0.0` | |
 | Marketplace id | `listings` | within `Schema::MAX_ID_LENGTH` 16 (READ `data/class-schema.php`); table prefix `woodev_listings_` |
 | Plugin id, text domain, namespace | `listings_seller`, `woocommerce-listings-seller`, `Woodev\Listings_Seller` | Ozon Seller's shape |
@@ -1143,7 +1143,9 @@ acceptance work. The original estimates below remain provisional until the owner
 | AF12 — Assembled texts | M · Sonnet 5.5 | AF8 (settings fields) | `catalog/**` (source), `flows/**`, `settings/**` | §7.3. Accept: the rules of §7.3 on a simple product and on a variation; hidden tags; both filters; other sources unchanged |
 | AF13 — Match by WooCommerce id | S · Sonnet 5.5 | — | `flows/class-match-key.php`, `flows/class-unit-matcher.php`, `flows/class-unit-product-source.php` | §11.1. Accept: with product 42 (SKU `BLUE`) and product 17 (SKU `42`) the id key `42` links product 42, the SKU key `42` links product 17, and neither kind is tried for the other; a variation id links the variation; an id of no product links nothing; adapters without the key unchanged |
 
-### Plugin (working repository `woocommerce-listings-seller`)
+<a name="plugin-working-repository-woocommerce-listings-seller"></a>
+
+### Plugin (working repository [`woocommerce-avito-seller`](https://github.com/kalbac/woocommerce-avito-seller))
 
 | Id | Size · tier | Depends on | Scope · acceptance |
 |---|---|---|---|
