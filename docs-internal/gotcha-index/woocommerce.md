@@ -5,6 +5,7 @@
 
 ## [woocommerce/*] — WooCommerce-specific
 
+- [woocommerce/variation-bulk] **WooCommerce calls custom bulk-action data handlers directly on the Variations select and can replace that select after saving attributes. Bind on load and rebind after variations reload.** → [woocommerce-replaces-the-variation-bulk-select](../gotchas/woocommerce-replaces-the-variation-bulk-select.md) (#2414)
 - [woocommerce/variation-save] **WooCommerce’s Add variation action inserts a published post before the form is saved. Defer publication work for those provisional variations until the variation-save hook.** → [woocommerce-admin-inserts-variations-before-saving-the-form](../gotchas/woocommerce-admin-inserts-variations-before-saving-the-form.md) (#2096)
 - [woocommerce/ajax] **`is_admin()` is true in a storefront `admin-ajax.php` request: a veto keyed on it hid every carrier rate after a theme's AJAX add-to-cart, and WC kept the empty list in the session.** → [is-admin-is-true-in-a-storefront-admin-ajax-request](../gotchas/is-admin-is-true-in-a-storefront-admin-ajax-request.md) (#2229)
 - [woocommerce/orders] **`wc_get_order()` answers `false` for a deleted order AND for a failed load: a cleanup that skips it and drops its reference loses the data for good — confirm absence with a successful store read.** → [wc-get-order-answers-false-for-a-deleted-order-and-for-a-failed-read](../gotchas/wc-get-order-answers-false-for-a-deleted-order-and-for-a-failed-read.md) (#2007)

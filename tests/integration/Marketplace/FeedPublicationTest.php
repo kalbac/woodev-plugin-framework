@@ -189,7 +189,7 @@ class FeedPublicationTest extends TestCase {
 			$this->adapter = new Fake_Local_Feed_Adapter();
 		}
 		if ( 0 === strpos( $this->getName( false ), 'test_local_feed_admission_' ) ) {
-			$this->adapter = 'test_local_feed_admission_takeover_notice' === $this->getName( false )
+			$this->adapter = in_array( $this->getName( false ), [ 'test_local_feed_admission_takeover_notice', 'test_local_feed_admission_native_takeover' ], true )
 				? new Fake_Listing_Takeover_Adapter() : new Fake_Feed_Admission_Adapter();
 		}
 		$this->schema    = new Schema( $this->adapter->id(), true );
@@ -1212,6 +1212,85 @@ class FeedPublicationTest extends TestCase {
 
 	public function test_local_feed_admission_existing_links_without_takeover_notice(): void {
 		$this->assert_takeover_surfaces( false );
+		$names = new Screen_Names( $this->adapter->id(), 'Local feed test' );
+		$this->assertFalse( has_action( 'wp_ajax_' . $names->variations_action() . '_takeover' ) );
+	}
+
+	public function test_local_feed_admission_native_takeover(): void {
+		global $wpdb;
+
+		wp_set_current_user( self::factory()->user->create( [ 'role' => 'administrator' ] ) );
+		$allowed = $this->account( 'native-allowed' );
+		$refused = $this->account( 'native-refused' );
+		$other   = $this->account( 'native-new' );
+		$this->set_admission_settings( $allowed, [ 'fixture_seller' => 100, 'fixture_ack' => 100 ] );
+		$this->set_admission_settings( $refused, [ 'fixture_seller' => 200, 'fixture_ack' => 100 ] );
+		$this->set_admission_settings( $other, [ 'fixture_seller' => 300, 'fixture_ack' => 300 ] );
+		$term = self::factory()->term->create( [ 'taxonomy' => 'product_cat' ] );
+		$this->map_feed_category( $term );
+		$parent = new \WC_Product_Variable();
+		$parent->set_name( 'Native variations' );
+		$parent->set_category_ids( [ $term ] );
+		$parent->save();
+		$ids = [];
+		foreach ( [ 'publish', 'private', 'draft' ] as $status ) {
+			$variation = new \WC_Product_Variation();
+			$variation->set_parent_id( $parent->get_id() );
+			$variation->set_status( $status );
+			$variation->set_regular_price( '17.25' );
+			$ids[] = $variation->save();
+		}
+
+		$links = $this->links();
+		foreach ( [ $allowed, $refused, $other ] as $account ) {
+			$id = $other === $account ? $ids[2] : $ids[1];
+			$this->assertTrue( $links->insert_if_absent( Link_Record::offer(
+				$account->id(), $id, $parent->get_id(), 'external', [ 'is_created' => 1, 'card_state' => Link_Record::STATE_CREATED, 'remote_ids' => [ 'product_id' => '7001' ] ]
+			) ) );
+		}
+
+		$names = new Screen_Names( $this->adapter->id(), 'Local feed test' );
+		$request = static fn( Account $account ): array => [
+			'security' => wp_create_nonce( 'bulk-edit-variations' ),
+			'product_id' => (string) $parent->get_id(),
+			'bulk_action' => 'woodev_' . $account->adapter_id() . '_bulk_' . $account->id() . '_export',
+			'variations' => [ $ids[0] ], // Even if only a new row is visible, the preview must include the private child.
+		];
+		$preview = fn( Account $account ): array => json_decode(
+			$this->capture_product_ajax( $names->variations_action() . '_takeover', $request( $account ) ),
+			true,
+			512,
+			JSON_THROW_ON_ERROR
+		);
+		$allowed_notice = $preview( $allowed )['data'];
+		$this->assertFalse( $allowed_notice['blocked'] );
+		$this->assertStringContainsString( 'описание, фотографии и поля будут заменены', $allowed_notice['message'] );
+		$this->assertSame( [ 'message' => Fake_Feed_Admission_Adapter::REFUSAL, 'blocked' => true ], $preview( $refused )['data'] );
+		$this->assertSame( [ 'success' => true ], $preview( $other ), 'A draft child is outside the native action.' );
+
+		$this->assertTrue( $links->insert_if_absent( Link_Record::offer(
+			$refused->id(), $ids[0], $parent->get_id(), 'admitted', [ 'is_created' => 1, 'card_state' => Link_Record::STATE_CREATED, 'remote_ids' => [ 'product_id' => '7002' ] ]
+		) ) );
+		$admitted = $links->find( $refused->id(), $ids[0] );
+		$this->assertSame( 1, $wpdb->insert(
+			$this->schema->table_name( 'feed_items', $wpdb->prefix ),
+			[
+				'account_id' => $refused->id(),
+				'link_id' => $admitted->link_id(),
+				'article_hash' => hash( 'sha256', 'admitted' ),
+				'article' => 'admitted',
+				'item' => '{}',
+				'price' => '17.25',
+			]
+		) );
+		$this->assertSame( [ 'message' => Fake_Feed_Admission_Adapter::REFUSAL, 'blocked' => false ], $preview( $refused )['data'] );
+		$this->assertCount( 0, $this->export_actions() );
+		$this->assertNull( $this->stored_item( $allowed, $links->find( $allowed->id(), $ids[1] )->link_id() ) );
+
+		$result = $this->capture_product_ajax( 'woocommerce_bulk_edit_variations', $request( $refused ) );
+		$this->assertStringContainsString( Fake_Feed_Admission_Adapter::REFUSAL, $result );
+		$this->assertCount( 1, $this->export_actions(), 'Only the already admitted offer can be queued.' );
+		$this->assertNull( $this->stored_item( $refused, $links->find( $refused->id(), $ids[1] )->link_id() ) );
 	}
 
 	private function assert_takeover_surfaces( bool $enabled ): void {
@@ -1645,20 +1724,26 @@ class FeedPublicationTest extends TestCase {
 	}
 
 	private function local_feed_ajax( Account $account, \WC_Product $product, string $action = 'export', array $variations = [] ): array {
-		$posted = $_POST;
-		$request = $_REQUEST;
 		$names = new Screen_Names( $this->adapter->id(), 'Local feed test' );
 		$variation_action = [] !== $variations;
 		$hook = $variation_action ? $names->variations_action() : $names->product_action();
 		$nonce = $variation_action ? $names->variations_action() : $names->save_nonce() . '_' . $action;
-		$_POST = $_REQUEST = [
+		$body = $this->capture_product_ajax( $hook, [
 			'op' => $action,
 			'bulk_action' => $action,
 			'variations' => $variations,
 			'product_id' => (string) $product->get_id(),
 			'account_id' => (string) $account->id(),
 			'_wpnonce' => wp_create_nonce( $nonce ),
-		];
+		] );
+		return json_decode( $body, true, 512, JSON_THROW_ON_ERROR );
+	}
+
+	private function capture_product_ajax( string $hook, array $params ): string {
+		$posted = $_POST;
+		$request = $_REQUEST;
+		$_POST = $_REQUEST = $params;
+		$buffer_level = ob_get_level();
 		$ajax_die = static fn() => static function (): void {
 			throw new \RuntimeException( 'Product AJAX fixture finished' );
 		};
@@ -1673,9 +1758,11 @@ class FeedPublicationTest extends TestCase {
 			$this->fail( 'The registered product AJAX action did not answer.' );
 		} catch ( \RuntimeException $error ) {
 			$this->assertSame( 'Product AJAX fixture finished', $error->getMessage() );
-			return json_decode( ob_get_contents(), true, 512, JSON_THROW_ON_ERROR );
+			return (string) ob_get_contents();
 		} finally {
-			ob_end_clean();
+			while ( ob_get_level() > $buffer_level ) {
+				ob_end_clean();
+			}
 			remove_filter( 'wp_die_ajax_handler', $ajax_die );
 			remove_filter( 'wp_doing_ajax', '__return_true' );
 			remove_filter( 'status_header', $status_header );
