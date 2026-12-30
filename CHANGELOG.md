@@ -1,6 +1,32 @@
 # Changelog
 
 All notable changes to Woodev Plugin Framework are documented here.
+## [2.1.72] — 2026-12-30
+### Bug Fixes
+- **test**: Scope marketplace feed notice assertion (#2408)
+
+- **marketplace**: Allow initial sync flags on export links (#2409)
+
+
+### Documentation
+- **release**: Record published framework 2.1.71 (#2402)
+
+- **avito**: Reassess S0 against the offline release candidate (#2403)
+
+- **avito**: Link the renamed plugin repository (#2404)
+
+
+### Features
+- **marketplace**: Support custom listing terminology (AF11) (#2410)
+
+
+### Build
+- **deps**: Bump taiki-e/install-action from 2.91.4 to 2.91.9 (#2406)
+
+- **deps-dev**: Update woocommerce/php-stubs requirement from 2026.12.18.1 to 2026.12.24.1 in the woocommerce-stubs group (#2405)
+
+
+
 ## [2.1.71] — 2026-12-27
 ### Bug Fixes
 - **marketplace**: Hold unconfirmed reasonless cancellations (#2398)
