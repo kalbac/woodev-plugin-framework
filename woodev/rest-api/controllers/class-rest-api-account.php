@@ -232,6 +232,10 @@ if ( ! class_exists( 'Woodev_REST_API_Account' ) ) :
 
 			$response = $connection->request( 'GET', '/purchases' );
 
+			if ( is_wp_error( $response ) && Woodev_Account_Connection::REVOKED_ERROR === $response->get_error_code() ) {
+				return $this->revoked_purchases_response( $response );
+			}
+
 			// A genuine connector reply always carries an ARRAY `purchases`. A
 			// WP_Error (transport/HTTP failure) or a present-but-non-array value
 			// (e.g. "purchases": null from a buggy/hostile issuer) is a bad reply:
@@ -256,6 +260,30 @@ if ( ! class_exists( 'Woodev_REST_API_Account' ) ) :
 			set_transient( self::PURCHASES_CACHE_KEY, $payload, 5 * MINUTE_IN_SECONDS );
 
 			return rest_ensure_response( $payload );
+		}
+
+		/**
+		 * The purchases reply for a connection woodev.ru has just rejected: nothing
+		 * owned, plus the flag and sentence that switch the page to «not connected».
+		 *
+		 * @since 2.1.39
+		 *
+		 * @param WP_Error $error The transport's revoked-connection error.
+		 *
+		 * @return WP_REST_Response|array<string,mixed>
+		 */
+		private function revoked_purchases_response( WP_Error $error ) {
+
+			delete_transient( self::PURCHASES_CACHE_KEY );
+
+			return rest_ensure_response(
+				[
+					'purchases' => [],
+					'purchased' => [],
+					'revoked'   => true,
+					'message'   => $error->get_error_message(),
+				]
+			);
 		}
 	}
 

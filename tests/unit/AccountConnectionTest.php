@@ -371,4 +371,56 @@ final class AccountConnectionTest extends TestCase {
 
 		$this->assertSame( '', ob_get_clean() );
 	}
+
+	/**
+	 * Right after the handshake, a new token that woodev.ru refuses must not be
+	 * reported as a successful connection; a merely failed profile fetch must.
+	 *
+	 * @dataProvider provide_profile_replies
+	 */
+	public function test_exchange_token_result_follows_the_profile_reply( int $code, string $body, bool $expected ): void {
+		$stored = false;
+		$reply  = static function ( $url ) use ( $code, $body ) {
+			return false !== strpos( $url, '/oauth/access_token' )
+				? array( 'code' => 200, 'body' => '{"access_token":"tok","access_token_secret":"sec"}' )
+				: array( 'code' => $code, 'body' => $body );
+		};
+
+		Functions\when( 'wp_json_encode' )->alias( static function ( $data ) { return json_encode( $data ); } );
+		Functions\when( 'home_url' )->justReturn( 'https://shop.test' );
+		Functions\when( 'get_current_user_id' )->justReturn( 1 );
+		Functions\when( 'delete_transient' )->justReturn( true );
+		Functions\when( 'wp_safe_remote_post' )->alias( $reply );
+		Functions\when( 'wp_safe_remote_request' )->alias( $reply );
+		Functions\when( 'is_wp_error' )->alias( static function ( $thing ) { return $thing instanceof \WP_Error; } );
+		Functions\when( 'wp_remote_retrieve_response_code' )->alias( static function ( $r ) { return $r['code']; } );
+		Functions\when( 'wp_remote_retrieve_body' )->alias( static function ( $r ) { return $r['body']; } );
+		Functions\when( 'get_option' )->alias( static function () use ( &$stored ) { return $stored; } );
+		Functions\when( 'update_option' )->alias(
+			static function ( $key, $value ) use ( &$stored ) {
+				$stored = $value;
+				return true;
+			}
+		);
+		Functions\when( 'delete_option' )->alias(
+			static function () use ( &$stored ) {
+				$stored = false;
+				return true;
+			}
+		);
+
+		$connection = new \Woodev_Account_Connection();
+
+		$this->assertSame( $expected, $this->call_private( $connection, 'exchange_token', array( 'secret', 'request' ) ) );
+		$this->assertSame( $expected, $connection->is_connected() );
+	}
+
+	/** @return array<string,array{0:int,1:string,2:bool}> */
+	public function provide_profile_replies(): array {
+		return array(
+			'profile returned'   => array( 200, '{"name":"Jane"}', true ),
+			'profile unreachable' => array( 500, '', true ),
+			'new token rejected' => array( 401, '{"code":"woodev_account_unauthorized"}', false ),
+		);
+	}
 }
