@@ -367,9 +367,10 @@ abstract class Export_Test_Case extends Sync_Test_Case {
 	/**
 	 * The `poll_task` job.
 	 *
+	 * @param callable|null $seed Optional production seeder in place of the recording fake.
 	 * @return Poll_Task_Runner
 	 */
-	protected function poll_runner(): Poll_Task_Runner {
+	protected function poll_runner( ?callable $seed = null ): Poll_Task_Runner {
 		return new Poll_Task_Runner(
 			$this->job_gate(),
 			$this->links(),
@@ -377,7 +378,7 @@ abstract class Export_Test_Case extends Sync_Test_Case {
 			$this->export_scheduler(),
 			$this->lifecycle,
 			$this->classifier,
-			function ( Account $account, Link_Record $link ): void {
+			$seed ?? function ( Account $account, Link_Record $link ): void {
 				if ( null !== $this->seed_failure ) {
 					throw $this->seed_failure;
 				}
