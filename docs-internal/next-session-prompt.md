@@ -1,41 +1,31 @@
-> По итогам s245 (25.11.2026). Формат: `DOCS-SCHEMA.md` → Handoff. `main` фреймворка — после PR «docs: save session s245»; открытых PR нет.
-> С s245 рядом с прямым режимом — режим ботов ([bot mode](wiki/bot-mode.md)); открытая работа отправлена ботам письмом.
+> s250 (30.12.2026). This documentation branch started at `origin/main` `3a68428e`.
+> GitHub lists one open PR, draft #2191. The published framework is 2.1.71.
+> See [s250](sessions/s250.md) and [current state](CURRENT-STATE.md).
 
-# Режим — С ОПЕРАТОРОМ (режим назовёт он)
+## Ждёт кнопки оператора
 
-Прочесть `CURRENT-STATE.md`, `sessions/s245.md`.
+- Avito seller acceptance awaits written consent and selection of the products for the run.
+- Previously carried operator decisions from s245 remain recorded on #1909, #1474, #1428, #1550,
+  #1554, #1509, #1475, #1476, #1911 and #1912, and ozon#90. Use the owning board for current status.
+  The Framework board shows #1980 completed.
 
-# Решения оператора — читать до любой работы
+## Обязательства (перенос)
 
-- **s245 (25.11):** боты Framework и Plugins (вариант B), прямой режим цел, один протокол сохранения; откат — тег `docs-before-bots`.
-  Волна — по лимиту ([sizing agent waves](wiki/sizing-agent-waves.md)); local-ci — `-w`; детали `sessions/s245.md`.
-- **s244 (25.11):** Ozon 2.0 выпущен; цены 8000/14000/30000, OZON20 убран; Telegram — без цен (детали `sessions/s244.md`).
-- **s243 (24.11):** Самовыкуп запрещён → этикетка/отмена/`TYPE_STATE_CHANGED` — известный риск. Funnel — только путь уведомлений.
-  Сопоставление продавца импорт не трогает (Б, #1940). #98 — после 2.0.
-- **s241–s237:** пилот (аккаунт 2) не удалять, в Ozon не писать; ozon#34 — только чтение.
-
-# Очередь — у ботов (передано в s245)
-
-1. yandex#170 + #1974 (общий корень — ключ кэша тарифов); #1979; yandex#171.
-2. ozon#134 (событие GlitchTip — от оператора), ozon#144, ozon#145; #98 — по слову оператора.
-
-# Хвосты поддержки
-
-edostavka#178 ждёт журнал; #1818 #1823 #1813 — Потом; #878 — по его слову.
-
-# Ждёт кнопки оператора
-
-Ключ 1909; #1639 #1474 #1428 #1550; ротация после #1554; #1509 #1475 #1476; ozon#90; #1911 #1912; клиенту удалить ключ — после
-его слова убрать пилота. **s245:** #1980 (уборка диска — да/нет).
-
-# Обязательства (перенос)
+- #2380 and #2388 (s250): Framework contracts are released. Downstream Avito acceptance and M6
+  report correlation remain pending. The owning item holds the acceptance materials and next check.
+- #2348 (s250): the Avito order import remains opt-in pending the M13 timestamp check.
+- #2191 (s250): preserve the open draft and its local work for review.
 
 1. **Ozon Seller:** выпуск 2.0.0 закрыл обязательства s224–s243 (17 карточек с `fixed_in: 2.0.0`, s244); #58 #59 #55 #49 #50 #45 — после
    релиза, по слову оператора.
 2. **Отслеживание #10** (s222); **#1654**; #1663/#1664 не проверены; **#1574** — `setup-php` под local-ci.
-3. Actions приватных репо закрыт до 01.12 (s239, #1574): слияние приватных репо — local-ci (`-w` по каждому workflow, s245) + критик.
-4. **#1639** — режим ботов (s245): через неделю проверить и закрыть; тогда удалить `~/Documents/woodev-backup-before-bots-20261125/`
-   и `.old-<repo>-20261125` на Homelab. В силе.
+3. **#1574** (s239, s245) — для закрытых репозиториев при слиянии требуются local-ci (`-w` для каждого workflow) и независимая проверка.
+4. **#1639** — режим ботов (s245): карточка в «Готово» при сверке s250.
+5. The s245 queue for the Plugins bot is indexed in [s245](sessions/s245.md). It included
+   yandex#170 and Framework #1974, plus #1979 and yandex#171. Check their current cards
+   before resuming the old queue.
+6. The support and Ozon carry-over from s245 remains with the owning bots: edostavka#178,
+   #1818, #1823, #1813, #878, and ozon#134, #144, #145 and #98. Use the existing cards.
 
 Отложено: #1691; #1731.
 **Сделано:** vkredit#40 (Т-Банк 2.0.1, s245); #1538 #1786 #1795 #1796 #1797 #1829 #1828 #1833 #1789 #1835, yandex#152, edostavka#166, ozon#82 ozon#84 #92.
@@ -124,23 +114,29 @@ edostavka#178 ждёт журнал; #1818 #1823 #1813 — Потом; #878 — 
 Плюс s245: #1974 #1979 #1980 #1981 #1982; vkredit#40 vkredit#42 vkredit#43; yandex#170 yandex#171.
 <!-- markdownlint-enable MD018 -->
 
-# С чего начать
+## С чего начать
 
-`orchestration` + `orca-team`; CLI `/Applications/Orca.app/Contents/Resources/bin/orca`; первым — yandex#170 + #1974.
+1. Read the [Avito design](specs/2026-11-30-avito-plugin-design.md) and the existing downstream
+   acceptance item. Confirm written consent and product selection before any live run.
+2. Keep the existing CDEK issues as the source for the underlying defects.
+3. Use Framework board #6 for issue status and priority. The October/November history remains
+   in [s245](sessions/s245.md) and its predecessor handoff in Git.
 
-# Доказано замером
+## Доказано замером
 
-- 25.11.2026: EDD 1849 `get_version` = 2.0.1, sha сервера = release; unit на Homelab 1089 / 213 / 328; Qwen Code через `worker-start` — OK.
+- On 30.12.2026 the board audit matched all 59 open Framework issues to cards with priorities.
+- GitHub reported only draft #2191 open on 30.12.2026.
 
-# Ловушки
+## Ловушки
 
-- Первый бот Orca создаётся только в UI; комната и effort — тоже (gotcha `the-first-orca-bot-on-a-computer-is-made-in-the-ui`).
+- A squash can integrate the complete PR even when the binary patches differ. Verify the complete
+  tree with a [clean merge replay](gotchas/git-squash-onto-stale-origin-main-diverge.md#worktree-cleanup-after-a-squash-merge).
 
-# Состояние на входе
+## Состояние на входе
 
-| | |
+| Check | State |
 |---|---|
-| Дерево | `main` фреймворка после PR сохранения s245; Ozon `main` `4b346b6`; vkredit `main` `67c97b9` (на Homelab) |
-| Выпуски | framework 2.1.19; перевозчики 2.1.9; Ozon Seller 2.0.0 (EDD 9765); Т-Банк 2.0.1 (EDD 1849) |
-| Риг | Ozon `4b346b6`, `woodev/` 2.1.19; аккаунт 2 — пилот; Funnel и «Логирование» выключены |
-| Готчи | 554 |
+| Framework | `origin/main` at `3a68428e` on 30.12.2026, published 2.1.71 |
+| Open PRs | One draft (#2191) on 30.12.2026 |
+| Gotchas | 595 as measured by `npm run lint:docs` on 30.12.2026 |
+| Gates | Documentation lint and whitespace checked on 30.12.2026 |

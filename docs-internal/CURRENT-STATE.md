@@ -6,12 +6,7 @@
 > Program map: `specs/2026-06-25-shipping-module-decisions.md`.
 > Shared by direct and bot modes (`wiki/bot-mode.md`).
 
-[2.1.60](../CHANGELOG.md#2160--2026-12-16) (#2350) opt-in XML GET tracking (#2346).
-
-[2.1.61](../CHANGELOG.md#2161--2026-12-16) (#2355) mass-removal holds (#2352) and versioned single-order imports (#2349).
-`postings.snapshot_version` nullable. Avito order opt-in awaits M13 timestamp check.
-
-[2.1.62](../CHANGELOG.md#2162--2026-12-16) (#2358, item 220) AF3 (#2351) opt-in Autoload page. Schema 13/5.
+See the [changelog](../CHANGELOG.md) for early 2.1.60–2.1.62 releases.
 
 [2.1.63](../CHANGELOG.md#2163--2026-12-16) (#2362, item 223).
 AP7 (#2356) verified-report price reconciliation. Schema 14/5 (common/optional feed).
@@ -344,6 +339,11 @@ against 2.0.x and critic-checked; the framework version is read from `Woodev_Plu
 - **Avito AP4 (#2380):** The optional adapter decision covers first local feed
   admission across manual, bulk and automatic export. The Avito adapter consumes the
   contract once the framework version ships. See [marketplace admin](wiki/marketplace-admin.md#first-admission-to-a-local-feed-2380).
+
+- **Avito seller acceptance:** Wait for written consent and product selection before any live
+  run. Keep the offline acceptance evidence with the existing downstream item. M6 report
+  correlation and licensed live acceptance remain pending.
+- **Draft #2191 / #124:** Preserve the in-progress account revocation work for review.
 
 **Next:** use `next-session-prompt.md` for the current handoff and GitHub Project №6 for open work and priorities.
 

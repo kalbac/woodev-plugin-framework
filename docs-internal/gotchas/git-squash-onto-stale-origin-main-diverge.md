@@ -49,6 +49,21 @@ older side) confirms local main is stale, not ahead.
 - **Push `main` immediately** after any direct-to-main docs commit — local-only main commits are the trigger.
 - Prefer never committing straight to `main`; use a branch + PR even for docs (then this can't happen).
 
+## Worktree cleanup after a squash merge
+
+In s250 the binary patch from the PR head's merge base differed from the landed patch for
+PR #2333. A clean merge of the exact PR head onto the squash commit's parent produced the
+same tree as the landed squash. Base changes can account for patch differences.
+
+After checking that the squash commit is on the integration branch and the local head is the
+PR head, compare the complete trees. A merge conflict or a different tree leaves the
+integration check unresolved.
+
+```bash
+git merge-tree --write-tree "${squash}^" "$head"  # Require exit 0.
+git rev-parse "${squash}^{tree}"                 # Require the same tree ID.
+```
+
 ## Related
 
 - `autodev-loop-gate-fence-pitfalls` (archived) — same s33 session (autodev-loop tooling).
