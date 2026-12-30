@@ -61,12 +61,12 @@ AP12 (#2397, #2398) holds unconfirmed reasonless cancellations. Enablement needs
 [refusal classification](wiki/marketplace-admin.md#reasonless-cancellation-receipts-2397).
 AP2/AP3 (#2399, #2400) validates opt-in catalog lists on save and export admission. Avito opt-in pending.
 
-**Latest public release: [2.1.72](../CHANGELOG.md#2172--2026-12-30)** (#2411, item 262). Schema 15/7.
-[Tag and ZIP verification record](https://github.com/kalbac/woodev-plugin-framework/pull/2412).
+[2.1.72 publication record](https://github.com/kalbac/woodev-plugin-framework/pull/2412).
 
-**2.1.73 pending publication.** Schema 15/7.
-AF9 (#2413) shows the optional takeover warning or refusal before export from the marketplace product screens.
-Native WooCommerce Variations bulk export uses the same preflight and submits once on confirmation (#2415).
+**Latest public release: [2.1.73](../CHANGELOG.md#2173--2026-12-30)** (#2416, item 265). Schema 15/7.
+AF9 takeover warning and refusal (#2413) extend to native WooCommerce Variations bulk export (#2415).
+[Tag and ZIP](https://github.com/kalbac/woodev-plugin-framework/releases/tag/v2.1.73) verified against the tagged tree.
+ZIP SHA-256 `e221f0903953a70a45229f77d0d6c9321762a15dd401e22c33099235979331bf`.
 Next planned release is 2.1.74.
 
 The first-click checkout guard (#2164) remains until WooCommerce 11.4 is the minimum.
