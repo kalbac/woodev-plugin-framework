@@ -148,3 +148,96 @@ describe( 'variation bulk notice', () => {
 		expect( document.querySelector( '.woodev-mp-variation-notice' ) ).toBeNull();
 	} );
 } );
+
+describe( 'native variation takeover', () => {
+	beforeAll( () => new Promise( ( resolve ) => $( resolve ) ) );
+
+	test.each( [ false, true ] )( 'gates the native action with or without a Go button (%s)', async ( hasGo ) => {
+		const exportValue = PREFIX + '1_export';
+		const otherValue = 'woodev_plain_bulk_2_export';
+		const nativeValue = 'toggle_enabled';
+		const preview = 'woodev_fake_variations_takeover';
+		document.body.innerHTML = `
+			<div id="variable_product_options" class="wc-metaboxes-wrapper">
+				<select class="variation_actions">
+					<option value="bulk_actions">Bulk actions</option>
+					<option value="${ exportValue }">Takeover export</option>
+					<option value="${ otherValue }">Opted-out export</option>
+					<option value="${ nativeValue }">Native action</option>
+				</select>
+				${ hasGo ? '<a class="do_variation_action">Go</a>' : '' }
+			</div>
+		`;
+		const $select = $( 'select.variation_actions' );
+		const $control = hasGo ? $( 'a.do_variation_action' ) : $select;
+		const event = hasGo ? 'click' : 'change';
+		const go = ( value ) => {
+			$select.val( value );
+			$control.trigger( event );
+		};
+		const sent = jest.fn();
+		const xhr = {};
+		$control.on( event, () => {
+			const value = $select.val();
+			if ( null !== $select.triggerHandler( value + '_ajax_data', [ {} ] ) ) {
+				sent( value );
+				$( document ).trigger( 'ajaxSend', [ xhr, { data: 'action=woocommerce_bulk_edit_variations&bulk_action=' + value } ] );
+			}
+			if ( ! hasGo ) {
+				$select.val( 'bulk_actions' );
+			}
+		} );
+
+		window.woocommerce_admin_meta_boxes_variations = { ajax_url: '/wp-admin/admin-ajax.php', post_id: 7, bulk_edit_variations_nonce: 'nonce' };
+		const originalConfig = window.woodevMarketplaceVariationBulk;
+		window.woodevMarketplaceVariationBulk = [ { ...originalConfig[ 0 ], preview }, { prefix: 'woodev_plain_bulk_' } ];
+		const confirm = jest.spyOn( window, 'confirm' );
+		const post = jest.spyOn( $, 'post' );
+		let answer;
+		post.mockImplementation( () => {
+			answer = $.Deferred();
+			return answer.promise();
+		} );
+
+		try {
+			jest.isolateModules( () => require( SCRIPT ) );
+			await new Promise( ( resolve ) => $( resolve ) );
+
+			go( exportValue );
+			go( exportValue );
+			expect( sent ).not.toHaveBeenCalled();
+			expect( post ).toHaveBeenCalledTimes( 1 );
+			expect( post.mock.calls[ 0 ][ 1 ] ).toEqual( { action: preview, security: 'nonce', product_id: 7, bulk_action: exportValue } );
+			confirm.mockReturnValueOnce( false );
+			answer.resolve( { success: true, data: { message: 'Take over listing', blocked: false } } );
+			expect( confirm ).toHaveBeenCalledWith( 'Take over listing' );
+			expect( sent ).not.toHaveBeenCalled();
+
+			go( exportValue );
+			answer.resolve( { success: true, data: { message: 'Admission refused', blocked: true } } );
+			expect( document.querySelector( '.notice-error p' ).textContent ).toBe( 'Admission refused' );
+			expect( sent ).not.toHaveBeenCalled();
+
+			go( exportValue );
+			confirm.mockReturnValueOnce( true );
+			answer.resolve( { success: true, data: { message: 'Take over listing', blocked: false } } );
+			go( exportValue );
+			expect( sent.mock.calls ).toEqual( [ [ exportValue ] ] );
+			expect( post ).toHaveBeenCalledTimes( 3 );
+			$( document ).trigger( 'ajaxComplete', [ xhr ] );
+
+			go( exportValue );
+			answer.resolve( { success: true } );
+			go( otherValue );
+			go( nativeValue );
+			expect( sent.mock.calls ).toEqual( [ [ exportValue ], [ exportValue ], [ otherValue ], [ nativeValue ] ] );
+			expect( post ).toHaveBeenCalledTimes( 4 );
+			expect( confirm ).toHaveBeenCalledTimes( 2 );
+		} finally {
+			confirm.mockRestore();
+			post.mockRestore();
+			window.woodevMarketplaceVariationBulk = originalConfig;
+			delete window.woocommerce_admin_meta_boxes_variations;
+		}
+	} );
+} );

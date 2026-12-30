@@ -98,6 +98,11 @@ final class Variation_Bulk_Actions {
 	private $apply;
 
 	/**
+	 * @var callable|null Read-only takeover preview for an opting-in adapter.
+	 */
+	private $preview_takeover;
+
+	/**
 	 * @var array<string,string>
 	 */
 	private $urls;
@@ -132,8 +137,9 @@ final class Variation_Bulk_Actions {
 	 * @param string               $version  Plugin version.
 	 * @param string[]             $withheld Actions the marketplace cannot serve ({@see \Woodev\Framework\Marketplace\Admin\Pages\Products\Site_Products_Module::withheld_actions()}).
 	 * @param callable|null        $log      Writes a line to the log.
+	 * @param callable|null        $preview_takeover Previews takeover for the account, product id and variation ids.
 	 */
-	public function __construct( Account_Store $accounts, License_Gate $license, Screen_Names $names, callable $apply, array $urls, string $version, array $withheld = [], ?callable $log = null ) {
+	public function __construct( Account_Store $accounts, License_Gate $license, Screen_Names $names, callable $apply, array $urls, string $version, array $withheld = [], ?callable $log = null, ?callable $preview_takeover = null ) {
 		$this->accounts = $accounts;
 		$this->license  = $license;
 		$this->names    = $names;
@@ -142,6 +148,7 @@ final class Variation_Bulk_Actions {
 		$this->version  = $version;
 		$this->withheld = $withheld;
 		$this->log      = $log;
+		$this->preview_takeover = $preview_takeover;
 	}
 
 	/**
@@ -156,6 +163,10 @@ final class Variation_Bulk_Actions {
 		add_action( 'woocommerce_bulk_edit_variations', [ $this, 'handle' ], 10, 4 );
 		add_action( 'admin_enqueue_scripts', [ $this, 'enqueue_assets' ] );
 		add_action( 'wp_ajax_' . $this->names->variations_action(), [ $this, 'handle_ajax' ] );
+
+		if ( null !== $this->preview_takeover && in_array( Site_Products_Bulk::EXPORT, $this->offered(), true ) ) {
+			add_action( 'wp_ajax_' . $this->names->variations_action() . '_takeover', [ $this, 'handle_takeover_preview' ] );
+		}
 	}
 
 	/**
@@ -216,6 +227,56 @@ final class Variation_Bulk_Actions {
 		}
 
 		wp_send_json_success( $this->run( $account_id, $action, (int) $product->get_id(), $variations ) );
+	}
+
+	/**
+	 * Checks for a takeover before WooCommerce dispatches its native export.
+	 *
+	 * @internal
+	 * @since 2.1.73
+	 * @return void
+	 */
+	public function handle_takeover_preview(): void {
+		check_ajax_referer( 'bulk-edit-variations', 'security' );
+
+		$value = isset( $_POST['bulk_action'] ) && is_string( $_POST['bulk_action'] ) ? sanitize_key( wp_unslash( $_POST['bulk_action'] ) ) : '';
+		$target = $this->parse( $value );
+		$product_id = isset( $_POST['product_id'] ) && is_scalar( $_POST['product_id'] ) ? absint( wp_unslash( $_POST['product_id'] ) ) : 0; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- absint().
+		if ( null === $target || Site_Products_Bulk::EXPORT !== $target['action'] || ! $product_id || null === $this->preview_takeover ) {
+			wp_send_json_error( [ 'message' => __( 'Запрос не удалось разобрать. Обновите страницу и повторите.', 'woodev-plugin-framework' ) ], 400 );
+		}
+
+		if ( ! current_user_can( 'edit_products' ) || ! $this->may( Site_Products_Bulk::EXPORT, $product_id ) ) { // phpcs:ignore WordPress.WP.Capabilities.Unknown -- WooCommerce's own capability.
+			wp_send_json_error( [ 'message' => __( 'У вас нет прав на это действие.', 'woodev-plugin-framework' ) ], 403 );
+		}
+
+		$product = wc_get_product( $product_id );
+		if ( ! $product instanceof \WC_Product_Variable ) {
+			wp_send_json_error( [ 'message' => __( 'Запрос не удалось разобрать. Обновите страницу и повторите.', 'woodev-plugin-framework' ) ], 400 );
+		}
+
+		$account = $this->enabled_account( $target['account_id'] );
+		if ( null === $account ) {
+			wp_send_json_error( [ 'message' => __( 'Аккаунт не найден или выключен.', 'woodev-plugin-framework' ) ], 400 );
+		}
+
+		// Match WC_AJAX::bulk_edit_variations(), including private variations and children outside the current page.
+		$offers = apply_filters( 'woocommerce_bulk_edit_variations_need_children', true ) ? get_posts(
+			[
+				'post_parent'    => $product_id,
+				'posts_per_page' => -1,
+				'post_type'      => 'product_variation',
+				'fields'         => 'ids',
+				'post_status'    => [ 'publish', 'private' ],
+			]
+		) : [];
+
+		$notice = null;
+		if ( count( $offers ) <= Site_Products_Selection::MAX_OFFERS ) {
+			$notice = call_user_func( $this->preview_takeover, $account, $product_id, array_map( 'intval', $offers ) );
+		}
+
+		wp_send_json_success( $notice );
 	}
 
 	/**
@@ -311,6 +372,10 @@ final class Variation_Bulk_Actions {
 			'stale'   => Foreign_Answer_Text::stale_session(),
 			'dismiss' => __( 'Скрыть это уведомление.', 'woodev-plugin-framework' ),
 		];
+
+		if ( null !== $this->preview_takeover && in_array( Site_Products_Bulk::EXPORT, $this->offered(), true ) ) {
+			$config['preview'] = $this->names->variations_action() . '_takeover';
+		}
 
 		// One entry per marketplace plugin: the script is loaded once, whatever the number of plugins.
 		wp_add_inline_script( self::SCRIPT, 'window.woodevMarketplaceVariationBulk = ( window.woodevMarketplaceVariationBulk || [] ).concat( [ ' . wp_json_encode( $config, JSON_HEX_TAG | JSON_HEX_AMP ) . ' ] );', 'before' );

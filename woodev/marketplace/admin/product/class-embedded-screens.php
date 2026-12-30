@@ -54,6 +54,7 @@ use Woodev\Framework\Marketplace\Sync\Stock_Intents;
 use Woodev\Framework\Marketplace\Sync\Stock_Model;
 use Woodev\Framework\Marketplace\Admin\Diagnostics\Logging;
 use Woodev\Framework\Marketplace\Flows\Sellable_Units;
+use Woodev\Framework\Marketplace\Flows\Listing_Takeover;
 use Woodev\Framework\Marketplace\Flows\Takeover_Notice;
 use Woodev\Framework\Marketplace\Flows\Article_Display;
 use Woodev\Framework\Marketplace\Data\Wpdb_Card_Store;
@@ -201,7 +202,12 @@ final class Embedded_Screens {
 			Site_Products_Module::withheld_actions( $adapter ),
 			static function ( string $line ) use ( $plugin ): void {
 				$plugin->log_error( $line );
-			}
+			},
+			$adapter instanceof Listing_Takeover
+				? static function ( Account $account, int $product_id, array $offers ) use ( $plugin, $accounts, $db ): ?array {
+					return Site_Products_Module::bulk_for( $plugin, $accounts, $db )->preview_variation_takeover( $account, $product_id, $offers );
+				}
+				: null
 		);
 	}
 

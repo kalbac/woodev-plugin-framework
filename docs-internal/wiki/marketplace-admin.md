@@ -1713,6 +1713,12 @@ read the same candidate and first-admission facts. An existing first-admission r
 takes precedence over the takeover warning. The existing export path still makes the
 admission decision.
 
+The native WooCommerce Variations bulk export (#2414) previews all published and
+private children, including collapsed variations and children on other pages. It shows
+the refusal before dispatch and still offers confirmation when already admitted
+variations are eligible for an update. After confirmation, WooCommerce runs its native
+action and the existing export service checks admission again.
+
 ### Holding a mass removal (#2098)
 
 A completed build is held if it removes more than half of the active listings in

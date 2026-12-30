@@ -396,6 +396,38 @@ final class Site_Products_Bulk {
 	}
 
 	/**
+	 * Previews a takeover in the native WooCommerce Variations action.
+	 *
+	 * @internal
+	 * @since 2.1.73
+	 * @param Account $account    Selected account.
+	 * @param int     $product_id Variable product whose edit right covers the offers.
+	 * @param int[]   $offers     Variations covered by the native action.
+	 * @return array{message:string,blocked:bool}|null
+	 */
+	public function preview_variation_takeover( Account $account, int $product_id, array $offers ): ?array {
+		if ( null === $this->takeover ) {
+			return null;
+		}
+
+		foreach ( $this->links->rows_of_products( $offers ) as $link ) {
+			if ( $account->id() !== $link->account_id() || ! $this->takeover->applies( $link ) ) {
+				continue;
+			}
+
+			$notice = $this->takeover->message( $account );
+
+			// A refused first admission does not prevent already admitted offers from being updated.
+			return [
+				'message' => $notice['message'],
+				'blocked' => $notice['refused'] && 0 === $this->preview( $account, self::EXPORT, $offers, array_fill_keys( $offers, $product_id ) )['eligible'],
+			];
+		}
+
+		return null;
+	}
+
+	/**
 	 * Does the action.
 	 *
 	 * @since 2.1.4
