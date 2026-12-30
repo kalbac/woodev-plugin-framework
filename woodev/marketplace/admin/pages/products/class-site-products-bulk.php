@@ -22,6 +22,7 @@ use Woodev\Framework\Marketplace\Data\Persistence_Exception;
 use Woodev\Framework\Marketplace\Data\Wpdb_Link_Store;
 use Woodev\Framework\Marketplace\Flows\Export_Service;
 use Woodev\Framework\Marketplace\Flows\Link_Detacher;
+use Woodev\Framework\Marketplace\Flows\Takeover_Notice;
 use Woodev\Framework\Marketplace\Jobs\Bulk_Run_Lost;
 use Woodev\Framework\Marketplace\Jobs\Bulk_Run_Report;
 use Woodev\Framework\Marketplace\Jobs\Link_Scheduler;
@@ -56,6 +57,9 @@ defined( 'ABSPATH' ) || exit;
 final class Site_Products_Bulk {
 	/** @var Listing_Noun|null Custom listing noun. */
 	private $listing;
+
+	/** @var Takeover_Notice|null Existing listing notice. */
+	private ?Takeover_Notice $takeover;
 
 	public const EXPORT          = 'export';
 	public const LINK_BY_ARTICLE = 'link_by_article';
@@ -239,19 +243,21 @@ final class Site_Products_Bulk {
 	 *
 	 * @since 2.1.4
 	 *
-	 * @param Export_Service      $export          Export service.
-	 * @param Wpdb_Link_Store     $links           Links.
-	 * @param Stock_Intents       $stock           Stock intents (and the archive intent).
-	 * @param Price_Intents       $prices          Price intents.
-	 * @param Price_Context       $contexts        Reads a product and works out its price.
-	 * @param Link_Detacher       $detacher        Detaches cards.
-	 * @param Link_Scheduler      $scheduler       Queues the linking job.
-	 * @param array<string,mixed> $callbacks       `link_candidates`, `can_edit`, `describe` (see the properties), `fix_urls` (FIX_* => address) and, optionally, `link_effect` and `pull_prices`.
-	 * @param Stock_Model|null    $model           How the marketplace holds stock ({@see Stock_Model::of()}); warehouses when null. Added in 2.1.36.
-	 * @param Listing_Noun|null   $listing Custom listing noun.
+	 * @param Export_Service       $export          Export service.
+	 * @param Wpdb_Link_Store      $links           Links.
+	 * @param Stock_Intents        $stock           Stock intents (and the archive intent).
+	 * @param Price_Intents        $prices          Price intents.
+	 * @param Price_Context        $contexts        Reads a product and works out its price.
+	 * @param Link_Detacher        $detacher        Detaches cards.
+	 * @param Link_Scheduler       $scheduler       Queues the linking job.
+	 * @param array<string,mixed>  $callbacks       `link_candidates`, `can_edit`, `describe` (see the properties), `fix_urls` (FIX_* => address) and, optionally, `link_effect` and `pull_prices`.
+	 * @param Stock_Model|null     $model           How the marketplace holds stock ({@see Stock_Model::of()}); warehouses when null. Added in 2.1.36.
+	 * @param Listing_Noun|null    $listing Custom listing noun.
+	 * @param Takeover_Notice|null $takeover Existing listing notice.
 	 */
-	public function __construct( Export_Service $export, Wpdb_Link_Store $links, Stock_Intents $stock, Price_Intents $prices, Price_Context $contexts, Link_Detacher $detacher, Link_Scheduler $scheduler, Task_Ledger $ledger, array $callbacks, ?Stock_Model $model = null, ?Listing_Noun $listing = null ) {
-		$this->listing = $listing;
+	public function __construct( Export_Service $export, Wpdb_Link_Store $links, Stock_Intents $stock, Price_Intents $prices, Price_Context $contexts, Link_Detacher $detacher, Link_Scheduler $scheduler, Task_Ledger $ledger, array $callbacks, ?Stock_Model $model = null, ?Listing_Noun $listing = null, ?Takeover_Notice $takeover = null ) {
+		$this->listing  = $listing;
+		$this->takeover = $takeover;
 		$this->export          = $export;
 		$this->links           = $links;
 		$this->stock           = $stock;
@@ -359,7 +365,7 @@ final class Site_Products_Bulk {
 	 * @return array<string,mixed> The preview answer of the records engine.
 	 */
 	public function preview( Account $account, string $action, array $offers, array $editable, ?int $warehouse = null, ?int $category = null ): array {
-		$plan = $this->plan( $account, $action, $offers, $editable, $warehouse, $category );
+		$plan = $this->plan( $account, $action, $offers, $editable, $warehouse, $category, true );
 
 		if ( self::LINK_BY_ARTICLE === $action ) {
 			return [
@@ -380,6 +386,10 @@ final class Site_Products_Bulk {
 
 		if ( $plan['warnings'] > 0 ) {
 			$result['warnings'] = [ $this->warning_sentence( $plan['warnings'] ) ];
+		}
+
+		if ( ! empty( $plan['takeover'] ) && null !== $this->takeover ) {
+			$result['warnings'][] = mb_substr( $this->takeover->warning( $account ), 0, Records_Definition::MAX_STRING_LENGTH );
 		}
 
 		return $result;
@@ -511,9 +521,10 @@ final class Site_Products_Bulk {
 	 * @param array<int,int> $editable  Offer => product whose right decides.
 	 * @param int|null       $warehouse Warehouse.
 	 * @param int|null       $category  Category of the linking; null for the whole shop.
-	 * @return array{targets:Link_Record[],will:int,warnings:int,groups:array<int,array<string,mixed>>}
+	 * @param bool           $preview  Whether the plan is for the confirmation dialog.
+	 * @return array{targets:Link_Record[],will:int,warnings:int,groups:array<int,array<string,mixed>>,takeover?:bool}
 	 */
-	private function plan( Account $account, string $action, array $offers, array $editable, ?int $warehouse, ?int $category ): array {
+	private function plan( Account $account, string $action, array $offers, array $editable, ?int $warehouse, ?int $category, bool $preview = false ): array {
 		if ( self::LINK_BY_ARTICLE === $action ) {
 			return $this->plan_linking( $account, $category );
 		}
@@ -525,7 +536,7 @@ final class Site_Products_Bulk {
 			list( $allowed, $busy ) = $this->without_open_tasks( $account, $allowed );
 		}
 
-		$plan           = self::EXPORT === $action ? $this->plan_export( $account, $allowed ) : $this->plan_links( $account, $action, $allowed, $warehouse );
+		$plan           = self::EXPORT === $action ? $this->plan_export( $account, $allowed, $preview ) : $this->plan_links( $account, $action, $allowed, $warehouse );
 		$plan['offers'] ??= $allowed;
 
 		if ( [] !== $denied ) {
@@ -592,16 +603,18 @@ final class Site_Products_Bulk {
 	 *
 	 * @param Account $account Account.
 	 * @param int[]   $offers  Offers.
-	 * @return array{targets:Link_Record[],will:int,warnings:int,groups:array<int,array<string,mixed>>,offers?:int[]}
+	 * @param bool    $preview Whether to check for an existing listing notice.
+	 * @return array{targets:Link_Record[],will:int,warnings:int,groups:array<int,array<string,mixed>>,offers?:int[],takeover?:bool}
 	 */
-	private function plan_export( Account $account, array $offers ): array {
+	private function plan_export( Account $account, array $offers, bool $preview ): array {
 		if ( [] === $offers ) {
 			return $this->empty_plan();
 		}
 
 		$report  = $this->export->preview( $account, $offers );
-		$refused = [];
-		$will    = 0;
+		$refused  = [];
+		$will     = 0;
+		$takeover = false;
 
 		foreach ( $report->valid_ids() as $product_id ) {
 			$link  = $this->links->find( $account->id(), $product_id );
@@ -613,6 +626,9 @@ final class Site_Products_Bulk {
 			}
 
 			++$will;
+			if ( $preview && ! $takeover && null !== $this->takeover ) {
+				$takeover = $this->takeover->applies( $link );
+			}
 		}
 
 		$unadmitted = [];
@@ -626,6 +642,7 @@ final class Site_Products_Bulk {
 			'warnings' => count( $report->warned_ids() ),
 			'groups'   => array_merge( $this->report_groups( $report, $offers ), $this->refusal_groups( $refused ) ),
 			'offers'   => array_values( array_diff( $offers, $unadmitted ) ),
+			'takeover' => $takeover,
 		];
 	}
 

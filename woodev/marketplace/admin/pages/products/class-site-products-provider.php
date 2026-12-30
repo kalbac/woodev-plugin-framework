@@ -29,6 +29,7 @@ use Woodev\Framework\Marketplace\Jobs\License_Gate;
 use Woodev\Framework\Marketplace\Settings\Warehouse_Options;
 use Woodev\Framework\Marketplace\Flows\Article_Display;
 use Woodev\Framework\Marketplace\Flows\Shown_Article;
+use Woodev\Framework\Marketplace\Flows\Takeover_Notice;
 use Woodev\Framework\Marketplace\Flows\Unit_Products;
 
 defined( 'ABSPATH' ) || exit;
@@ -108,7 +109,7 @@ final class Site_Products_Provider implements Records_Provider, Provides_Field_O
 	 * marketplace that sells units shows an article, else null), `notes` (what the plugin says about a link, else null),
 	 * `detach_warning` (the adapter's warning of taking a link off, else '').
 	 *
-	 * @var array{adapter_id:string,marketplace:string,withheld:string[],articles:Article_Display|null,notes:Link_Notes|null,detach_warning:string,waiting_rows_open:bool,has_feed:bool,listing:Listing_Noun|null,has_warehouses:bool}
+	 * @var array{adapter_id:string,marketplace:string,withheld:string[],articles:Article_Display|null,notes:Link_Notes|null,detach_warning:string,waiting_rows_open:bool,has_feed:bool,listing:Listing_Noun|null,has_warehouses:bool,takeover:Takeover_Notice|null}
 	 */
 	private $config;
 
@@ -144,6 +145,7 @@ final class Site_Products_Provider implements Records_Provider, Provides_Field_O
 			'withheld'    => (array) ( $config['withheld'] ?? [] ),
 			'articles'    => ( $config['articles'] ?? null ) instanceof Article_Display ? $config['articles'] : null,
 			'notes'       => ( $config['notes'] ?? null ) instanceof Link_Notes ? $config['notes'] : null,
+			'takeover'    => ( $config['takeover'] ?? null ) instanceof Takeover_Notice ? $config['takeover'] : null,
 			'detach_warning' => (string) ( $config['detach_warning'] ?? '' ),
 			'has_feed'       => (bool) ( $config['has_feed'] ?? false ),
 			'listing'        => ( $config['listing'] ?? null ) instanceof Listing_Noun ? $config['listing'] : null,
@@ -428,8 +430,11 @@ final class Site_Products_Provider implements Records_Provider, Provides_Field_O
 			'messages'       => [ 'summary' => Site_Products_Run_Line::unchecked() ],
 		];
 
+		$takeover = $this->config['takeover'];
 		if ( null !== $call['admission_refusal'] ) {
 			$out['warnings'] = [ mb_substr( $call['admission_refusal'], 0, Records_Definition::MAX_STRING_LENGTH ) ];
+		} elseif ( Site_Products_Bulk::EXPORT === $action && null !== $takeover && $this->reader->has_takeover_candidates( $call['filter'] ) ) {
+			$out['warnings'] = [ mb_substr( $takeover->warning( $call['account'] ), 0, Records_Definition::MAX_STRING_LENGTH ) ];
 		}
 
 		if ( Site_Products_Bulk::ARCHIVE === $action ) {
@@ -1054,7 +1059,8 @@ final class Site_Products_Provider implements Records_Provider, Provides_Field_O
 				return $articles->card_article_of_link( $account_id, $offer_id );
 			},
 			$currency,
-			$this->config['has_warehouses']
+			$this->config['has_warehouses'],
+			$this->config['takeover'] ? $this->config['takeover']->message( $account )['message'] : ''
 		);
 	}
 

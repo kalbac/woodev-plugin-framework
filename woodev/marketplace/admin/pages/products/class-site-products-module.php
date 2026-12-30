@@ -49,6 +49,7 @@ use Woodev\Framework\Marketplace\Flows\Releases_Reset_Imports;
 use Woodev\Framework\Marketplace\Flows\Unit_Products;
 use Woodev\Framework\Marketplace\Flows\Unit_Product_Source;
 use Woodev\Framework\Marketplace\Flows\Sellable_Units;
+use Woodev\Framework\Marketplace\Flows\Takeover_Notice;
 use Woodev\Framework\Marketplace\Flows\Article_Display;
 use Woodev\Framework\Marketplace\Flows\Shop_Sku_Source;
 use Woodev\Framework\Marketplace\Jobs\Account_Pause;
@@ -292,7 +293,8 @@ final class Site_Products_Module {
 		};
 		$links    = self::action_links( $adapter, $db, $table );
 		$feed     = $adapter instanceof Feed_Document ? new Feed_Item_Store( $db, $table( 'feed_items' ) ) : null;
-		$reader   = new Site_Products_Reader( $db, $table( 'links' ), $table( 'sync_state' ), null, $feed );
+		$takeover = Takeover_Notice::for_adapter( $adapter, $db, $table( 'feed_items' ) );
+		$reader   = new Site_Products_Reader( $db, $table( 'links' ), $table( 'sync_state' ), null, $feed, null === $takeover ? '' : $takeover->condition( $db, $table( 'link_ids' ) ) );
 		$ledger   = new Wpdb_Task_Ledger( $db, $table( 'tasks' ), $table( 'task_items' ) );
 		$license  = License_Gate::for_plugin( $plugin );
 		$bulk     = self::bulk( $plugin, $adapter, $accounts, $db, $links, $ledger, $table );
@@ -332,6 +334,7 @@ final class Site_Products_Module {
 				'has_warehouses' => ! $adapter->supports( Capability::NO_WAREHOUSES ),
 				'articles'    => $adapter instanceof Sellable_Units ? new Article_Display( $adapter, self::card_store( $plugin, $adapter, $db ) ) : null,
 				'notes'       => $adapter instanceof Link_Notes ? $adapter : null,
+				'takeover'    => $takeover,
 				'detach_warning' => Detach_Warning_Text::own( $adapter ),
 				'has_feed'       => $adapter instanceof Feed_Document,
 				'listing'        => Listing_Noun::for_descriptor( $adapter->settings_descriptor() ),
@@ -583,7 +586,8 @@ final class Site_Products_Module {
 				],
 			],
 			Stock_Model::of( $adapter ),
-			Listing_Noun::for_descriptor( $adapter->settings_descriptor() )
+			Listing_Noun::for_descriptor( $adapter->settings_descriptor() ),
+			Takeover_Notice::for_adapter( $adapter, $db, $table( 'feed_items' ) )
 		);
 	}
 

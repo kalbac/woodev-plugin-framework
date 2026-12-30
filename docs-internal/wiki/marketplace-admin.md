@@ -1699,6 +1699,20 @@ store establishes prior admission for maintenance. That identity survives edits 
 local withdrawal state on the same link. Refresh, assembly and withdrawal continue
 using their existing account and licence gates.
 
+### Existing listings before export (AF9, #2106)
+
+A local feed adapter can implement `Flows\Listing_Takeover` to show a warning before a
+known listing first enters its local feed. The listing must already have the adapter's
+`feed_listing_id_name()` identifier. Admission history is scoped to the account, link
+and article. A link that has already entered the feed keeps the normal update workflow.
+
+`listing_takeover_warning(Account $account)` is a local, read-only presentation method.
+Return `null` for the framework copy, which uses the descriptor's listing noun. The
+product tab, shop product list row and selected or filtered bulk confirmations
+read the same candidate and first-admission facts. An existing first-admission refusal
+takes precedence over the takeover warning. The existing export path still makes the
+admission decision.
+
 ### Holding a mass removal (#2098)
 
 A completed build is held if it removes more than half of the active listings in

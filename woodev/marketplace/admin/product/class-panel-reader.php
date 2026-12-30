@@ -27,6 +27,7 @@ use Woodev\Framework\Marketplace\Diagnostics\Why_Not_Syncing;
 use Woodev\Framework\Marketplace\Flows\Export_Context_Builder;
 use Woodev\Framework\Marketplace\Flows\Export_Facts;
 use Woodev\Framework\Marketplace\Flows\Initial_Offer_Id_Source;
+use Woodev\Framework\Marketplace\Flows\Takeover_Notice;
 use Woodev\Framework\Marketplace\Jobs\License_Gate;
 use Woodev\Framework\Marketplace\Settings\Catalog_Value_Fields;
 use Woodev\Framework\Marketplace\Settings\Catalog_Value_Settings;
@@ -47,6 +48,9 @@ defined( 'ABSPATH' ) || exit;
  * @since 2.1.2
  */
 final class Panel_Reader {
+	/** @var Takeover_Notice|null Existing listing notice. */
+	private ?Takeover_Notice $takeover;
+
 	/** @var Listing_Noun|null Custom listing noun. */
 	private $listing;
 
@@ -208,8 +212,10 @@ final class Panel_Reader {
 	 * @param Stock_Model|null            $model          How the marketplace holds stock ({@see Stock_Model::of()}); warehouses when null. Added in 2.1.36.
 	 * @param Catalog_Value_Settings|null $adapter Adapter opt-in (since 2.1.57).
 	 * @param Listing_Noun|null           $listing Custom listing noun.
+	 * @param Takeover_Notice|null        $takeover Existing listing notice.
 	 */
-	public function __construct( Wpdb_Link_Store $links, Export_Context_Builder $contexts, Export_Facts $facts, Export_Validator $validator, Wpdb_Mapping_Store $mappings, Warehouse_Options $warehouses, Sync_State_Store $sync_state, Wpdb_Account_Store $accounts, License_Gate $license, Logging $logging, Pinned_Offer_Id $pinned, Article_Policy $article_policy, Product_Tab_Facts $tab_facts, ?callable $clock = null, bool $renames_articles = false, ?Article_Display $articles = null, ?Link_Notes $notes = null, ?Stock_Model $model = null, ?Catalog_Value_Settings $adapter = null, ?Listing_Noun $listing = null ) {
+	public function __construct( Wpdb_Link_Store $links, Export_Context_Builder $contexts, Export_Facts $facts, Export_Validator $validator, Wpdb_Mapping_Store $mappings, Warehouse_Options $warehouses, Sync_State_Store $sync_state, Wpdb_Account_Store $accounts, License_Gate $license, Logging $logging, Pinned_Offer_Id $pinned, Article_Policy $article_policy, Product_Tab_Facts $tab_facts, ?callable $clock = null, bool $renames_articles = false, ?Article_Display $articles = null, ?Link_Notes $notes = null, ?Stock_Model $model = null, ?Catalog_Value_Settings $adapter = null, ?Listing_Noun $listing = null, ?Takeover_Notice $takeover = null ) {
+		$this->takeover = $takeover;
 		$this->listing = $listing;
 		$this->model    = $model ?? new Stock_Model();
 		$this->catalog_values = new Catalog_Value_Fields( $adapter );
@@ -258,7 +264,7 @@ final class Panel_Reader {
 		);
 		$overview = $link_id > 0 ? ( $this->sync_state->overview( $account->id(), [ $link_id ] )[ $link_id ] ?? null ) : null;
 
-		return [
+		$block = [
 			'kind'        => 'offer',
 			'product_id'  => (int) $product->get_id(),
 			'account'     => $account,
@@ -282,6 +288,12 @@ final class Panel_Reader {
 			'can_detach'  => null !== $record && $this->links->can_detach( $record ),
 			'can_archive' => Link_Record::STATE_CREATED === $state,
 		];
+
+		if ( null !== $this->takeover && $this->takeover->applies( $record ) ) {
+			$block['takeover'] = $this->takeover->message( $account );
+		}
+
+		return $block;
 	}
 
 	/**
@@ -832,7 +844,7 @@ final class Panel_Reader {
 			$facts  = null === $record ? null : ( $overview[ (int) $record->link_id() ] ?? null );
 			$stock  = $facts['stock'] ?? null;
 			$sent   = $facts['price']['sent'] ?? null;
-			$rows[] = [
+			$row    = [
 				'id'       => $child_id,
 				'image'    => $this->image_url( $child ),
 				'is_new'   => Card_State_Badge::is_unsent( $state ),
@@ -855,6 +867,11 @@ final class Panel_Reader {
 				'currency' => is_array( $sent ) && isset( $sent['currency_code'] ) ? (string) $sent['currency_code'] : '',
 				'price_issue' => self::price_issue( $facts ),
 			];
+
+			if ( null !== $this->takeover && $this->takeover->applies( $record ) ) {
+				$row['takeover'] = $this->takeover->message( $account );
+			}
+			$rows[] = $row;
 		}
 
 		return $rows;
