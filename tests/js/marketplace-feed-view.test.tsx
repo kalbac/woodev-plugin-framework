@@ -85,7 +85,7 @@ test( 'pins one confirmed candidate and refreshes the same account after refusal
 test( 'an account change discards an open confirmation and submits the new account revision', async () => {
 	fetch.mockResolvedValueOnce( state() ).mockResolvedValueOnce( state( '102' ) )
 		.mockResolvedValueOnce( null ).mockResolvedValueOnce( state( '102', true ) );
-	const { rerender } = render( <Feed query={ { account: '101' } } /> );
+	const { container, rerender } = render( <Feed query={ { account: '101' } } /> );
 	fireEvent.click( await screen.findByRole( 'button', { name: 'Load now' } ) );
 	expect( await screen.findByRole( 'dialog' ) ).toHaveTextContent( 'First shop' );
 
@@ -94,7 +94,8 @@ test( 'an account change discards an open confirmation and submits the new accou
 	expect( await screen.findByRole( 'dialog' ) ).toHaveTextContent( 'Second shop' );
 	fireEvent.click( button( 'Confirm' ) );
 
-	await screen.findByText( 'Load accepted' );
+	// WordPress repeats the notice text in a live region outside the render container.
+	expect( await within( container ).findByText( 'Load accepted' ) ).toBeVisible();
 	expect( fetch ).toHaveBeenNthCalledWith( 3, { path: base + '/actions/load-now', method: 'POST', data: { account: '102', revision: 'load-102', confirmed: true } } );
 	expect( fetch ).toHaveBeenLastCalledWith( expect.objectContaining( { path: base + '?account=102' } ) );
 } );
