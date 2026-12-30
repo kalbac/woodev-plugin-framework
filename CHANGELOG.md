@@ -1,6 +1,20 @@
 # Changelog
 
 All notable changes to Woodev Plugin Framework are documented here.
+## [2.1.73] — 2026-12-30
+### Bug Fixes
+- **marketplace**: Confirm takeover before native variation export (#2415)
+
+
+### Documentation
+- **release**: Record published framework 2.1.72 (#2412)
+
+
+### Features
+- **marketplace**: Show pre-export listing takeover notice (#2413)
+
+
+
 ## [2.1.72] — 2026-12-30
 ### Bug Fixes
 - **test**: Scope marketplace feed notice assertion (#2408)
