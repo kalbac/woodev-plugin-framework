@@ -7,6 +7,8 @@
 
 namespace Woodev\Framework\Marketplace\Admin\Pages\Products;
 
+use Woodev\Framework\Marketplace\Settings\Listing_Noun;
+
 use Woodev\Framework\Admin\Records\Action_Input_Exception;
 
 defined( 'ABSPATH' ) || exit;
@@ -18,6 +20,9 @@ defined( 'ABSPATH' ) || exit;
  * @since 2.1.5
  */
 final class Remote_Cards_Products {
+	/** @var Listing_Noun|null Custom listing noun. */
+	private $listing;
+
 	/**
 	 * Shortest search text the field acts on, and most products it lists: the catalogue can be large.
 	 */
@@ -36,9 +41,11 @@ final class Remote_Cards_Products {
 	 *
 	 * @since 2.1.5
 	 *
-	 * @param callable $search `function ( string $term, int $limit ): int[]`: ids of products and variations that match the text.
+	 * @param callable          $search `function ( string $term, int $limit ): int[]`: ids of products and variations that match the text.
+	 * @param Listing_Noun|null $listing Custom listing noun.
 	 */
-	public function __construct( callable $search ) {
+	public function __construct( callable $search, ?Listing_Noun $listing = null ) {
+		$this->listing = $listing;
 		$this->search = $search;
 	}
 
@@ -111,7 +118,7 @@ final class Remote_Cards_Products {
 		}
 
 		if ( $product->is_type( 'variable' ) ) {
-			throw new Action_Input_Exception( [ $field => __( 'К вариативному товару нельзя привязать карточку. Выберите один из его вариантов.', 'woodev-plugin-framework' ) ] );
+			throw new Action_Input_Exception( [ $field => ( null === $this->listing ? __( 'К вариативному товару нельзя привязать карточку. Выберите один из его вариантов.', 'woodev-plugin-framework' ) : sprintf( /* translators: %s: marketplace listing noun. */ __( 'К вариативному товару нельзя привязать %s. Выберите один из его вариантов.', 'woodev-plugin-framework' ), $this->listing->form( 'acc' ) ) ) ] );
 		}
 
 		if ( ! current_user_can( 'edit_post', $id ) ) {

@@ -29,6 +29,7 @@ use Woodev\Framework\Marketplace\Intake\Notification_Account;
 use Woodev\Framework\Marketplace\Intake\Notification_Account_Reader;
 use Woodev\Framework\Marketplace\Intake\Notification_Url;
 use Woodev\Framework\Marketplace\Jobs\License_Gate;
+use Woodev\Framework\Marketplace\Settings\Listing_Noun;
 use Woodev\Framework\Marketplace\Settings\Warehouse_Options;
 
 defined( 'ABSPATH' ) || exit;
@@ -438,7 +439,7 @@ final class Report_Builder {
 		}
 
 		$warehouse_id = (int) $account->setting( 'warehouse_id', 0 );
-		if ( $warehouse_id > 0 ) {
+		if ( $warehouse_id > 0 && ! $this->adapter->supports( Capability::NO_WAREHOUSES ) ) {
 			$names     = $this->warehouses->for_account( $account->id() );
 			$warehouse = $names[ (string) $warehouse_id ] ?? ( '#' . $warehouse_id );
 			$lines[ __( 'Склад по умолчанию', 'woodev-plugin-framework' ) ] = $warehouse;
@@ -728,8 +729,10 @@ final class Report_Builder {
 		$counts  = $this->reader->link_counts( $account->id() );
 		$backlog = $this->reader->sync_backlog( $account->id() );
 
-		$lines = [
-			__( 'Карточки', 'woodev-plugin-framework' )                                         => $this->card_states_text( $counts ),
+		$listing = Listing_Noun::for_descriptor( $this->adapter->settings_descriptor() );
+		$title   = null === $listing ? __( 'Карточки', 'woodev-plugin-framework' ) : $listing->form( 'many', true );
+		$lines   = [
+			$title => $this->card_states_text( $counts ),
 			__( 'Очередь остатков (ожидают / ошибки)', 'woodev-plugin-framework' )              => sprintf(
 				'%d / %d',
 				$backlog['stock_pending'],

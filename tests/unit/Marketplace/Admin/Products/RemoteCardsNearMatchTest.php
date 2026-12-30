@@ -157,6 +157,19 @@ final class RemoteCardsNearMatchTest extends Remote_Cards_Test_Case {
 		$this->assertStringContainsString( 'которые ждут вашего решения: 2', $summary );
 	}
 
+	public function test_both_views_and_near_match_confirmation_use_the_descriptor_noun(): void {
+		$this->custom_listing = true;
+		$this->reports()->save_run( $this->account_id, [ 'finished_at' => 1700000000, 'cards' => 40 ] );
+		foreach ( [ [], [ 'show' => 'near' ] ] as $filters ) {
+			$summary = $this->list_body( $filters )['messages']['summary'];
+			$this->assertStringContainsString( 'объявлений просмотрено — 40', $summary );
+			$this->assertStringNotContainsString( 'карточек просмотрено', $summary );
+		}
+
+		$body = $this->confirm( 'abc-001', 41 );
+		$this->assertStringContainsString( 'Товар связан с объявлением на маркетплейсе.', (string) json_encode( $body['messages'], JSON_UNESCAPED_UNICODE ) );
+	}
+
 	public function test_the_line_of_the_last_run_names_its_category_and_a_whole_shop_run_names_none(): void {
 		Functions\when( 'get_term' )->alias(
 			static function ( int $term_id ) {

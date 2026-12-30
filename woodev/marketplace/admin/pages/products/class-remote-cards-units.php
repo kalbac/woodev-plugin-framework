@@ -7,6 +7,8 @@
 
 namespace Woodev\Framework\Marketplace\Admin\Pages\Products;
 
+use Woodev\Framework\Marketplace\Settings\Listing_Noun;
+
 use Woodev\Framework\Admin\Records\Activity_Normalizer;
 use Woodev\Framework\Admin\Records\Row_Normalizer;
 use Woodev\Framework\Marketplace\Admin\Shared\Link_Note_Badge;
@@ -28,6 +30,9 @@ defined( 'ABSPATH' ) || exit;
  * @since 2.1.23
  */
 final class Remote_Cards_Units {
+	/** @var Listing_Noun|null Custom listing noun. */
+	private $listing;
+
 	/**
 	 * The unit rows, and the cells a card row shares with them.
 	 *
@@ -65,8 +70,10 @@ final class Remote_Cards_Units {
 	 * @param Remote_Cards_Rows  $rows       Row builder.
 	 * @param Remote_Cards_Cells $cells      Cell builder.
 	 * @param bool               $importable Whether the table offers «Импортировать».
+	 * @param Listing_Noun|null  $listing Custom listing noun.
 	 */
-	public function __construct( Sellable_Units $units, Remote_Cards_Rows $rows, Remote_Cards_Cells $cells, bool $importable ) {
+	public function __construct( Sellable_Units $units, Remote_Cards_Rows $rows, Remote_Cards_Cells $cells, bool $importable, ?Listing_Noun $listing = null ) {
+		$this->listing = $listing;
 		$this->units      = $units;
 		$this->rows       = $rows;
 		$this->cells      = $cells;
@@ -111,7 +118,7 @@ final class Remote_Cards_Units {
 			'actions'      => $this->rows->within_access( $account_id, $this->actions( $units, $busy ) ),
 			'selectable'   => $this->importable,
 			'has_children' => true,
-			'activity'     => $busy ? Remote_Cards_Rows::importing_activity() : Activity_Normalizer::idle(),
+			'activity'     => $busy ? Remote_Cards_Rows::importing_activity( $this->listing ) : Activity_Normalizer::idle(),
 		];
 	}
 
@@ -128,7 +135,7 @@ final class Remote_Cards_Units {
 		$text        = Unit_Matcher::CONTESTED === $conflict['reason']
 			? sprintf(
 				/* translators: %s: number of a product. */
-				__( 'Подходящий товар №%s подходит и другой карточке. Свяжите нужный вручную: «Связать с товаром…».', 'woodev-plugin-framework' ),
+				( null === $this->listing ? __( 'Подходящий товар №%s подходит и другой карточке. Свяжите нужный вручную: «Связать с товаром…».', 'woodev-plugin-framework' ) : __( 'Товар №%s подходит и другой записи на маркетплейсе. Свяжите нужный вручную через «Связать с товаром…».', 'woodev-plugin-framework' ) ),
 				(string) ( $product_ids[0] ?? '' )
 			)
 			: Card_Import::ambiguous_text( $product_ids );
@@ -230,7 +237,7 @@ final class Remote_Cards_Units {
 				continue;
 			}
 
-			$own    = $this->rows->import_action( $unit, $busy ? Remote_Cards_Rows::locked_reason() : '' );
+			$own    = $this->rows->import_action( $unit, $busy ? Remote_Cards_Rows::locked_reason( $this->listing ) : '' );
 			$import = null !== $import && $import['enabled'] ? $import : $own;
 		}
 

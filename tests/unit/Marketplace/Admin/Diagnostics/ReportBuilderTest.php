@@ -34,6 +34,7 @@ use Woodev\Framework\Marketplace\Jobs\License_Gate;
 use Woodev\Framework\Marketplace\Settings\Credential_Field_Spec;
 use Woodev\Framework\Marketplace\Settings\Warehouse_Options;
 use Woodev\Tests\Unit\Marketplace\Data\Support\Sqlite_Tables;
+use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace\Fake_Listing_Descriptor;
 use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace\Fake_Settings_Descriptor;
 use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace_Adapter;
 use Woodev\Tests\Unit\Marketplace\Support\Sqlite_Wpdb;
@@ -510,14 +511,36 @@ final class ReportBuilderTest extends TestCase {
 	 * @param Credential_Fields $fields       Credential fields.
 	 * @param string[]          $capabilities Capabilities.
 	 */
-	private function make_adapter( Credential_Fields $fields, array $capabilities ): Fake_Marketplace_Adapter {
+	public function test_listing_wording_and_warehouse_capability_both_apply_to_the_support_report(): void {
+		$fields = new Credential_Fields( 'cabinet_code', [ 'vendor_key' ] );
+
+		foreach ( [ false, true ] as $custom ) {
+			$descriptor = $custom ? new Fake_Listing_Descriptor( $fields, 'Fake Market' ) : new Fake_Settings_Descriptor( $fields, 'Fake Market' );
+			$adapter    = $this->make_adapter( $fields, $custom ? [ Capability::NO_WAREHOUSES ] : [], $descriptor );
+			$store      = Wpdb_Account_Store::for_adapter( $this->db, $this->schema->table_name( 'accounts', Sqlite_Tables::PREFIX ), new Secret_Cipher( 'salt-a' ), $adapter );
+			$store->save( new Account( 0, Sqlite_Tables::MARKETPLACE_ID, 'Cabinet', true, [ 'cabinet_code' => $custom ? '2' : '1', 'vendor_key' => 'fake-key' ], null, [ 'warehouse_id' => 17 ] ) );
+			$builder = $this->make_builder( $adapter, $store, true );
+			$report  = $builder->support_report( $builder->operational_sections(), $builder->diagnostic_sections() );
+
+			if ( $custom ) {
+				$this->assertStringContainsString( 'Объявления', $report );
+				$this->assertStringNotContainsStringIgnoringCase( 'карточ', $report );
+				$this->assertStringNotContainsStringIgnoringCase( 'склад', $report );
+			} else {
+				$this->assertStringContainsString( 'Карточки', $report );
+				$this->assertStringContainsString( 'Склад по умолчанию', $report );
+			}
+		}
+	}
+
+	private function make_adapter( Credential_Fields $fields, array $capabilities, ?Fake_Settings_Descriptor $descriptor = null ): Fake_Marketplace_Adapter {
 		return new Fake_Marketplace_Adapter(
 			null,
 			[
 				'id'                  => Sqlite_Tables::MARKETPLACE_ID,
 				'capabilities'        => $capabilities,
 				'credential_fields'   => $fields,
-				'settings_descriptor' => new Fake_Settings_Descriptor( $fields, 'Acme Market' ),
+				'settings_descriptor' => $descriptor ?? new Fake_Settings_Descriptor( $fields, 'Acme Market' ),
 			]
 		);
 	}

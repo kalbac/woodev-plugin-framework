@@ -1976,6 +1976,12 @@ constructor argument. A new sentence about a posting uses the noun — `WordingN
 marketplace name in any string of `woodev/marketplace/`. The words of the shared «Аналитика» tab travel with each marketplace entry
 of the `ordersPage` manifest.
 
+**Listing wording (#2108).** A descriptor implementing `Listing_Wording` returns the marketplace's
+`Listing_Noun`. Shared product, mapping, settings, diagnostics and deletion screens use those forms
+for marketplace listings. Existing translations supply the default copy. Give forms in lower case
+and include the preposition in `with_one` and `about_one`. Use `NO_WAREHOUSES` independently when
+the marketplace has no warehouse selector or read-back by warehouse.
+
 **The catalogue.** Export, linking, the cabinet's cards and the catalogue refresh ask `Capability::has_catalog()`. Import
 (`Flow_Wiring::import()`, the import settings, «Импортировать») still asks `IMPORT_PRODUCTS`.
 

@@ -15,7 +15,7 @@ use Woodev\Framework\Marketplace\Settings\Settings_Descriptor;
 /**
  * In-memory {@see Settings_Descriptor} used by {@see \Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace_Adapter}.
  */
-final class Fake_Settings_Descriptor implements Settings_Descriptor, Credentials_Cabinet_Link {
+class Fake_Settings_Descriptor implements Settings_Descriptor, Credentials_Cabinet_Link {
 	/**
 	 * Credential fields of the owning adapter.
 	 *

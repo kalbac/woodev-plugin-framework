@@ -165,7 +165,7 @@ final class Defaults_Section implements Settings_Section_Provider, Table_Backed_
 		}
 
 		if ( [] !== $exchange_ids ) {
-			$groups[] = Settings_Group::create( 'defaults_exchange', __( 'Заказы и карточки', 'woodev-plugin-framework' ) )->with_fields( $exchange_ids );
+			$groups[] = Settings_Group::create( 'defaults_exchange', Shared_Fields::exchange_title( $this->adapter->settings_descriptor() ) )->with_fields( $exchange_ids );
 		}
 
 		if ( null !== $this->extension ) {
@@ -350,6 +350,7 @@ final class Defaults_Section implements Settings_Section_Provider, Table_Backed_
 	 * @return void
 	 */
 	private function register_import_fields( Settings_Handler $handler ): void {
+		$listing = Listing_Noun::for_descriptor( $this->adapter->settings_descriptor() );
 		if ( [] === $this->import_fields() ) {
 			return;
 		}
@@ -359,7 +360,7 @@ final class Defaults_Section implements Settings_Section_Provider, Table_Backed_
 			self::setting_id( Effective_Settings::KEY_IMPORT_PUBLISH ),
 			__( 'Сразу публиковать импортированные товары', 'woodev-plugin-framework' ),
 			false,
-			__( 'Если выключено, товары, созданные из карточек, сохраняются как черновики: проверьте их и опубликуйте сами. Действует для всех аккаунтов.', 'woodev-plugin-framework' )
+			( null === $listing ? __( 'Если выключено, товары, созданные из карточек, сохраняются как черновики: проверьте их и опубликуйте сами. Действует для всех аккаунтов.', 'woodev-plugin-framework' ) : sprintf( /* translators: %s: marketplace listing noun. */ __( 'Если выключено, товары, созданные из %s, сохраняются как черновики: проверьте их и опубликуйте сами. Действует для всех аккаунтов.', 'woodev-plugin-framework' ), $listing->form( 'of_many' ) ) )
 		);
 
 		Field_Kit::add_toggle(
@@ -367,7 +368,8 @@ final class Defaults_Section implements Settings_Section_Provider, Table_Backed_
 			self::setting_id( Effective_Settings::KEY_IMPORT_CATEGORIES ),
 			__( 'Создавать категории для импортированных товаров', 'woodev-plugin-framework' ),
 			true,
-			__( 'Если для карточки нет подходящей категории на сайте, плагин создаст её. Если выключено, товар сохранится без категории. Действует для всех аккаунтов.', 'woodev-plugin-framework' )
+			null === $listing
+				? __( 'Если для карточки нет подходящей категории на сайте, плагин создаст её. Если выключено, товар сохранится без категории. Действует для всех аккаунтов.', 'woodev-plugin-framework' ) : sprintf( __( 'Если для %s нет подходящей категории на сайте, плагин создаст её. Если выключено, товар сохранится без категории. Действует для всех аккаунтов.', 'woodev-plugin-framework' ), $listing->form( 'of_one' ) )
 		);
 	}
 

@@ -7,6 +7,9 @@
 
 namespace Woodev\Tests\Unit\Marketplace\Admin\Products;
 
+use Woodev\Framework\Marketplace\Account\Credential_Fields;
+use Woodev\Framework\Marketplace\Settings\Listing_Noun;
+use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace\Fake_Listing_Descriptor;
 use Brain\Monkey\Functions;
 use Woodev\Framework\Admin\Records\Action_State_Exception;
 use Woodev\Framework\Marketplace\Admin\Pages\Products\Site_Products_Bulk;
@@ -49,9 +52,10 @@ final class BulkRunWorkerTest extends Products_Test_Case {
 
 	/**
 	 * @param bool $groups_exports Whether the adapter groups its exports.
+	 * @param Listing_Noun|null $listing Custom listing noun.
 	 * @return Site_Products_Run_Worker
 	 */
-	private function worker( bool $groups_exports = false ): Site_Products_Run_Worker {
+	private function worker( bool $groups_exports = false, ?Listing_Noun $listing = null ): Site_Products_Run_Worker {
 		return new Site_Products_Run_Worker(
 			$this->reader(),
 			$this->bulk(),
@@ -61,7 +65,9 @@ final class BulkRunWorkerTest extends Products_Test_Case {
 				}
 			),
 			null,
-			$groups_exports
+			$groups_exports,
+			[],
+			$listing
 		);
 	}
 
@@ -692,6 +698,14 @@ final class BulkRunWorkerTest extends Products_Test_Case {
 		$why = $this->worker()->refusal( $this->account_now(), $this->run_of( Site_Products_Bulk::SYNC_STOCK_ON ) );
 
 		$this->assertSame( 'У пользователя, запустившего действие, больше нет прав.', $why );
+	}
+
+	public function test_a_scheduled_archive_refusal_uses_the_descriptor_noun(): void {
+		$this->licensed = false;
+		$descriptor     = new Fake_Listing_Descriptor( new Credential_Fields( 'merchant_uid', [ 'access_token' ] ) );
+		$run            = $this->run_of( Site_Products_Bulk::ARCHIVE );
+		$this->assertStringContainsString( 'архивировать объявление', $this->worker( false, Listing_Noun::for_descriptor( $descriptor ) )->refusal( $this->account_now(), $run ) );
+		$this->assertStringContainsString( 'архивировать карточку', $this->worker()->refusal( $this->account_now(), $run ) );
 	}
 
 	public function test_a_lapsed_licence_stops_the_actions_that_write_to_the_marketplace_and_not_the_others(): void {

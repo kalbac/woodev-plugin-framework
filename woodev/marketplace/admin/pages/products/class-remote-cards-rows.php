@@ -7,6 +7,8 @@
 
 namespace Woodev\Framework\Marketplace\Admin\Pages\Products;
 
+use Woodev\Framework\Marketplace\Settings\Listing_Noun;
+
 use Woodev\Framework\Admin\Records\Activity_Normalizer;
 use Woodev\Framework\Admin\Records\Row_Normalizer;
 use Woodev\Framework\Marketplace\Account\Account;
@@ -26,6 +28,9 @@ defined( 'ABSPATH' ) || exit;
  * @since 2.1.5
  */
 final class Remote_Cards_Rows {
+	/** @var Listing_Noun|null Custom listing noun. */
+	private $listing;
+
 	/**
 	 * Card tone => the tone of the records engine.
 	 *
@@ -101,8 +106,10 @@ final class Remote_Cards_Rows {
 	 * @param callable|null        $card_url  {@see Remote_Card_Address::remote_card_url()}: the address of a card in the seller's cabinet; null when the adapter gives none.
 	 * @param Article_Display|null $articles How an article is shown; as it is when null.
 	 * @param callable|null        $accounts `function ( int $account_id ): ?Account`: a row action of a closed access part is off.
+	 * @param Listing_Noun|null    $listing Custom listing noun.
 	 */
-	public function __construct( callable $describe, ?Logging $logging = null, bool $importable = false, ?callable $card_url = null, ?Article_Display $articles = null, ?callable $accounts = null ) {
+	public function __construct( callable $describe, ?Logging $logging = null, bool $importable = false, ?callable $card_url = null, ?Article_Display $articles = null, ?callable $accounts = null, ?Listing_Noun $listing = null ) {
+		$this->listing = $listing;
 		$this->accounts   = $accounts;
 		$this->articles   = $articles ?? new Article_Display();
 		$this->describe   = $describe;
@@ -140,7 +147,7 @@ final class Remote_Cards_Rows {
 			'actions'      => $this->within_access( $account_id, $this->actions( $card, $importing ) ),
 			'selectable'   => $this->importable,
 			'has_children' => false,
-			'activity'     => $importing ? self::importing_activity() : Activity_Normalizer::idle(),
+			'activity'     => $importing ? self::importing_activity( $this->listing ) : Activity_Normalizer::idle(),
 		];
 	}
 
@@ -193,12 +200,13 @@ final class Remote_Cards_Rows {
 	 * The activity of a row whose card is being imported: it is locked, and neither the row's «Импортировать» nor «Связать с…» may run. The bulk
 	 * action is not blocked: it would go grey for a whole selection because of one locked row, and the plan already skips such a card with its own reason.
 	 *
+	 * @param Listing_Noun|null $listing Custom listing noun.
 	 * @return array<string,mixed> Shape of {@see Activity_Normalizer::row()}.
 	 */
-	public static function importing_activity(): array {
+	public static function importing_activity( ?Listing_Noun $listing = null ): array {
 		return [
 			'locked'          => true,
-			'reason'          => self::locked_reason(),
+			'reason'          => self::locked_reason( $listing ),
 			'blocked_actions' => [ Remote_Cards_Definition::IMPORT, Remote_Cards_Definition::LINK_TO ],
 			'processes'       => [
 				[
@@ -270,10 +278,11 @@ final class Remote_Cards_Rows {
 	/**
 	 * @since 2.1.23 Public: the parent row of a card with several units says it too.
 	 *
+	 * @param Listing_Noun|null $listing Custom listing noun.
 	 * @return string Why a card that is being imported takes no action.
 	 */
-	public static function locked_reason(): string {
-		return __( 'Карточка сейчас импортируется — дождитесь результата.', 'woodev-plugin-framework' );
+	public static function locked_reason( ?Listing_Noun $listing = null ): string {
+		return ( null === $listing ? __( 'Карточка сейчас импортируется — дождитесь результата.', 'woodev-plugin-framework' ) : sprintf( /* translators: %s: marketplace listing noun. */ __( '%s сейчас импортируется — дождитесь результата.', 'woodev-plugin-framework' ), $listing->form( 'one', true ) ) );
 	}
 
 	/**
@@ -438,7 +447,7 @@ final class Remote_Cards_Rows {
 			return array_merge( $remote, [ $open, $this->unlink_action( $open ) ] );
 		}
 
-		$locked = $importing ? self::locked_reason() : '';
+		$locked = $importing ? self::locked_reason( $this->listing ) : '';
 		$link   = $this->link_action( $card );
 
 		if ( $importing ) {
@@ -524,9 +533,9 @@ final class Remote_Cards_Rows {
 		}
 
 		if ( empty( $card['details_ok'] ) ) {
-			$action['reason'] = __( 'О карточке нет полных данных. Обновите список.', 'woodev-plugin-framework' );
+			$action['reason'] = ( null === $this->listing ? __( 'О карточке нет полных данных. Обновите список.', 'woodev-plugin-framework' ) : sprintf( /* translators: %s: marketplace listing noun. */ __( 'Нет полных данных %s. Обновите список.', 'woodev-plugin-framework' ), $this->listing->form( 'about_one' ) ) );
 		} elseif ( ! empty( $card['archived'] ) || Link_Record::STATE_ARCHIVED === (string) ( $card['state'] ?? '' ) ) {
-			$action['reason'] = __( 'Карточка в архиве — не импортируем.', 'woodev-plugin-framework' );
+			$action['reason'] = ( null === $this->listing ? __( 'Карточка в архиве — не импортируем.', 'woodev-plugin-framework' ) : sprintf( /* translators: %s: marketplace listing noun. */ __( '%s в архиве — пропускаем при импорте.', 'woodev-plugin-framework' ), $this->listing->form( 'one', true ) ) );
 		} else {
 			$action['enabled'] = true;
 		}
@@ -548,7 +557,7 @@ final class Remote_Cards_Rows {
 		];
 
 		if ( empty( $card['details_ok'] ) ) {
-			$action['reason'] = __( 'О карточке нет полных данных. Обновите список.', 'woodev-plugin-framework' );
+			$action['reason'] = ( null === $this->listing ? __( 'О карточке нет полных данных. Обновите список.', 'woodev-plugin-framework' ) : sprintf( /* translators: %s: marketplace listing noun. */ __( 'Нет полных данных %s. Обновите список.', 'woodev-plugin-framework' ), $this->listing->form( 'about_one' ) ) );
 		} else {
 			$action['enabled'] = true;
 		}

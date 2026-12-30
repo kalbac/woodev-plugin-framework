@@ -7,6 +7,8 @@
 
 namespace Woodev\Framework\Marketplace\Admin\Pages\Products;
 
+use Woodev\Framework\Marketplace\Settings\Listing_Noun;
+
 use Woodev\Framework\Marketplace\Catalog\Bulk_Validation_Report;
 use Woodev\Framework\Marketplace\Data\Bulk_Run;
 
@@ -45,11 +47,12 @@ final class Site_Products_Run_Line {
 	 *
 	 * @since 2.1.8
 	 *
-	 * @param Bulk_Run|null $run Run of the account.
-	 * @param int           $now Unix time.
+	 * @param Bulk_Run|null     $run Run of the account.
+	 * @param int               $now Unix time.
+	 * @param Listing_Noun|null $listing Custom listing noun.
 	 * @return array{active:bool,text:string,actions:array<int,array{action:string,label:string,payload:array<string,string>}>}|null
 	 */
-	public static function line( ?Bulk_Run $run, int $now ): ?array {
+	public static function line( ?Bulk_Run $run, int $now, ?Listing_Noun $listing = null ): ?array {
 		if ( null === $run || $run->is_hidden() || ( ! $run->is_running() && $run->finished_at() + self::SHOW_FINISHED_SECONDS < $now ) ) {
 			return null;
 		}
@@ -64,7 +67,7 @@ final class Site_Products_Run_Line {
 		if ( ! $run->is_running() ) {
 			return [
 				'active'  => false,
-				'text'    => self::finished( $run ),
+				'text'    => self::finished( $run, $listing ),
 				'actions' => [ $report, self::hide_button( $payload ) ],
 			];
 		}
@@ -77,7 +80,7 @@ final class Site_Products_Run_Line {
 
 		return [
 			'active'  => true,
-			'text'    => self::running( $run ),
+			'text'    => self::running( $run, $listing ),
 			'actions' => $run->cancel_requested() ? [ $report ] : [ $stop, $report ],
 		];
 	}
@@ -102,12 +105,13 @@ final class Site_Products_Run_Line {
 	 *
 	 * @since 2.1.8
 	 *
-	 * @param Bulk_Run $run A running run.
+	 * @param Bulk_Run          $run A running run.
+	 * @param Listing_Noun|null $listing Custom listing noun.
 	 * @return string
 	 */
-	public static function running( Bulk_Run $run ): string {
+	public static function running( Bulk_Run $run, ?Listing_Noun $listing = null ): string {
 		if ( Remote_Cards_Run_Line::is_import( $run ) ) {
-			return Remote_Cards_Run_Line::running( $run ); // The import of cards counts cards, not products.
+			return Remote_Cards_Run_Line::running( $run, $listing ); // The import of cards counts cards, not products.
 		}
 
 		$counts = $run->counts();
@@ -115,7 +119,7 @@ final class Site_Products_Run_Line {
 		$text = sprintf(
 			/* translators: 1: the action, 2: products done, 3: products expected, 4: offers handled. */
 			__( 'Выполняется «%1$s» по фильтру: товаров %2$s из ~%3$s (обработано вариантов и простых товаров: %4$s).', 'woodev-plugin-framework' ),
-			Site_Products_Definition::label_of( $run->action() ),
+			Site_Products_Definition::label_of( $run->action(), $listing ),
 			self::number( $counts['products_done'] ),
 			self::number( $counts['products_total'] ),
 			self::number( self::handled( $counts ) )
@@ -129,16 +133,17 @@ final class Site_Products_Run_Line {
 	 *
 	 * @since 2.1.8
 	 *
-	 * @param Bulk_Run $run A finished run.
+	 * @param Bulk_Run          $run A finished run.
+	 * @param Listing_Noun|null $listing Custom listing noun.
 	 * @return string
 	 */
-	public static function finished( Bulk_Run $run ): string {
+	public static function finished( Bulk_Run $run, ?Listing_Noun $listing = null ): string {
 		if ( Remote_Cards_Run_Line::is_import( $run ) ) {
-			return Remote_Cards_Run_Line::finished( $run );
+			return Remote_Cards_Run_Line::finished( $run, $listing );
 		}
 
 		$counts = $run->counts();
-		$label  = Site_Products_Definition::label_of( $run->action() );
+		$label  = Site_Products_Definition::label_of( $run->action(), $listing );
 
 		if ( Bulk_Run::STOPPED === $run->state() ) {
 			return sprintf(
@@ -209,17 +214,18 @@ final class Site_Products_Run_Line {
 	 *
 	 * @since 2.1.39
 	 *
-	 * @param Bulk_Run $run The run of the button.
+	 * @param Bulk_Run          $run The run of the button.
+	 * @param Listing_Noun|null $listing Custom listing noun.
 	 * @return array<string,mixed> A preview answer of the records engine.
 	 */
-	public static function stop_preview( Bulk_Run $run ): array {
+	public static function stop_preview( Bulk_Run $run, ?Listing_Noun $listing = null ): array {
 		return [
 			'requested'   => 1,
 			'eligible'    => 1,
 			'skipped'     => 0,
 			'hide_counts' => true,
 			'can_apply'   => $run->is_running(),
-			'messages'    => [ 'summary' => $run->is_running() ? self::running( $run ) : self::finished( $run ) ],
+			'messages'    => [ 'summary' => $run->is_running() ? self::running( $run, $listing ) : self::finished( $run, $listing ) ],
 		];
 	}
 
@@ -239,14 +245,28 @@ final class Site_Products_Run_Line {
 	 *
 	 * @since 2.1.8
 	 *
-	 * @param string $action      Action id.
-	 * @param string $marketplace Merchant-facing marketplace name.
-	 * @param bool   $has_feed    Whether unlinking withdraws the listing from a feed.
+	 * @param string            $action      Action id.
+	 * @param string            $marketplace Merchant-facing marketplace name.
+	 * @param bool              $has_feed    Whether unlinking withdraws the listing from a feed.
+	 * @param Listing_Noun|null $listing Custom listing noun.
 	 * @return string
 	 */
-	public static function effect( string $action, string $marketplace, bool $has_feed = false ): string {
+	public static function effect( string $action, string $marketplace, bool $has_feed = false, ?Listing_Noun $listing = null ): string {
 		if ( Site_Products_Bulk::DETACH === $action && $has_feed ) {
-			return __( 'Сайт забудет карточки всех товаров по фильтру.', 'woodev-plugin-framework' );
+			return ( null === $listing ? __( 'Сайт забудет карточки всех товаров по фильтру.', 'woodev-plugin-framework' ) : sprintf( /* translators: %s: marketplace listing noun. */ __( 'Сайт забудет %s всех товаров по фильтру.', 'woodev-plugin-framework' ), $listing->form( 'many' ) ) );
+		}
+
+		if ( null !== $listing ) {
+			switch ( $action ) {
+				case Site_Products_Bulk::ARCHIVE:
+					return sprintf( /* translators: 1: marketplace name, 2: listing noun. */ __( 'Остаток на %1$s станет нулевым, затем %2$s уйдут в архив. Товары на сайте не меняются.', 'woodev-plugin-framework' ), $marketplace, $listing->form( 'many' ) );
+				case Site_Products_Bulk::DETACH:
+					return sprintf( /* translators: 1: marketplace name, 2: listing noun. */ __( 'Сайт забудет %2$s всех товаров по фильтру. На %1$s они останутся без изменений.', 'woodev-plugin-framework' ), $marketplace, $listing->form( 'many' ) );
+				case Site_Products_Bulk::RESET:
+					return sprintf( /* translators: 1: marketplace name, 2: listing noun. */ __( 'Сбросятся ожидание ответа и ошибка. Товары %2$s на маркетплейсе получат статус «Создан», остальные — «Не связан». На %1$s ничего не меняется.', 'woodev-plugin-framework' ), $marketplace, $listing->form( 'with_one' ) );
+				case Site_Products_Bulk::PULL_PRICES:
+					return sprintf( /* translators: 1: marketplace name, 2: listing noun. */ __( 'Цены %2$s будут прочитаны с %1$s и записаны в товары сайта.', 'woodev-plugin-framework' ), $marketplace, $listing->form( 'of_many' ) );
+			}
 		}
 
 		$sentences = [

@@ -7,6 +7,8 @@
 
 namespace Woodev\Framework\Marketplace\Flows;
 
+use Woodev\Framework\Marketplace\Settings\Listing_Noun;
+
 use Woodev\Framework\Marketplace\Account\Account;
 use Woodev\Framework\Marketplace\Data\Claim_Fence;
 use Woodev\Framework\Marketplace\Data\Link_Record;
@@ -249,21 +251,22 @@ final class Card_Linker {
 	 *
 	 * @since 2.1.0
 	 *
-	 * @param string $outcome One of the class constants.
+	 * @param string            $outcome One of the class constants.
+	 * @param Listing_Noun|null $listing Custom listing noun.
 	 * @return string Russian sentence.
 	 */
-	public static function message( string $outcome ): string {
+	public static function message( string $outcome, ?Listing_Noun $listing = null ): string {
 		switch ( $outcome ) {
 			case self::LINKED:
-				return __( 'Товар связан с карточкой маркетплейса.', 'woodev-plugin-framework' );
+				return null === $listing ? __( 'Товар связан с карточкой маркетплейса.', 'woodev-plugin-framework' ) : sprintf( /* translators: %s: marketplace listing noun. */ __( 'Товар связан %s на маркетплейсе.', 'woodev-plugin-framework' ), $listing->form( 'with_one' ) );
 			case self::PRODUCT_LINKED:
-				return __( 'Этот товар уже связан с карточкой маркетплейса. Сначала снимите старую связь.', 'woodev-plugin-framework' );
+				return null === $listing ? __( 'Этот товар уже связан с карточкой маркетплейса. Сначала снимите старую связь.', 'woodev-plugin-framework' ) : sprintf( /* translators: %s: marketplace listing noun. */ __( 'Этот товар уже связан %s на маркетплейсе. Сначала снимите старую связь.', 'woodev-plugin-framework' ), $listing->form( 'with_one' ) );
 			case self::CARD_LINKED:
-				return __( 'Эта карточка маркетплейса уже связана с другим товаром.', 'woodev-plugin-framework' );
+				return null === $listing ? __( 'Эта карточка маркетплейса уже связана с другим товаром.', 'woodev-plugin-framework' ) : sprintf( /* translators: %s: marketplace listing noun. */ __( 'У %s на маркетплейсе уже есть связь с другим товаром.', 'woodev-plugin-framework' ), $listing->form( 'of_one' ) );
 			case self::NOT_A_CARD:
-				return __( 'К этому товару нельзя привязать карточку. Для вариативного товара выберите один из его вариантов.', 'woodev-plugin-framework' );
+				return null === $listing ? __( 'К этому товару нельзя привязать карточку. Для вариативного товара выберите один из его вариантов.', 'woodev-plugin-framework' ) : sprintf( /* translators: %s: marketplace listing noun. */ __( 'К этому товару нельзя привязать %s. Для вариативного товара выберите один из его вариантов.', 'woodev-plugin-framework' ), $listing->form( 'acc' ) );
 			case self::KEY_TOO_LONG:
-				return __( 'Артикул карточки длиннее 191 символа — связать её нельзя. Сократите артикул в кабинете маркетплейса.', 'woodev-plugin-framework' );
+				return null === $listing ? __( 'Артикул карточки длиннее 191 символа — связать её нельзя. Сократите артикул в кабинете маркетплейса.', 'woodev-plugin-framework' ) : sprintf( /* translators: %s: marketplace listing noun. */ __( 'Артикул %s длиннее 191 символа. Сократите артикул в кабинете маркетплейса, чтобы создать связь.', 'woodev-plugin-framework' ), $listing->form( 'of_one' ) );
 			default:
 				return __( 'Товар сейчас обрабатывается (например, выгружается на маркетплейс). Повторите чуть позже.', 'woodev-plugin-framework' );
 		}

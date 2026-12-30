@@ -7,6 +7,8 @@
 
 namespace Woodev\Framework\Marketplace\Admin\Pages\Products;
 
+use Woodev\Framework\Marketplace\Settings\Listing_Noun;
+
 use Woodev\Framework\Admin\Records\Records_Definition;
 use Woodev\Framework\Admin\Records\Records_Registry;
 use Woodev\Framework\Marketplace\Account\Account;
@@ -166,7 +168,8 @@ final class Site_Products_Module {
 			License_Gate::for_plugin( $plugin ),
 			Account_Pause::over( $accounts, $adapter->error_classifier() ),
 			$adapter->export_facts() instanceof Export_Grouping,
-			$adapter instanceof Local_Feed_Publication ? self::withheld_actions( $adapter ) : []
+			$adapter instanceof Local_Feed_Publication ? self::withheld_actions( $adapter ) : [],
+			Listing_Noun::for_descriptor( $adapter->settings_descriptor() )
 		);
 
 		return new Bulk_Run_Runner(
@@ -315,7 +318,8 @@ final class Site_Products_Module {
 				[
 					'stock' => $adapter->stock_cadence()->max_attempts(),
 					'price' => $adapter->price_cadence()->max_attempts(),
-				]
+				],
+				Listing_Noun::for_descriptor( $adapter->settings_descriptor() )
 			),
 			$bulk,
 			new Warehouse_Options( new Wpdb_Catalog_Cache( $db, $table( 'catalog_cache' ) ) ),
@@ -325,10 +329,12 @@ final class Site_Products_Module {
 				'marketplace' => $adapter->settings_descriptor()->marketplace_name(),
 				'withheld'    => $withheld,
 				'waiting_rows_open' => $waiting,
+				'has_warehouses' => ! $adapter->supports( Capability::NO_WAREHOUSES ),
 				'articles'    => $adapter instanceof Sellable_Units ? new Article_Display( $adapter, self::card_store( $plugin, $adapter, $db ) ) : null,
 				'notes'       => $adapter instanceof Link_Notes ? $adapter : null,
 				'detach_warning' => Detach_Warning_Text::own( $adapter ),
 				'has_feed'       => $adapter instanceof Feed_Document,
+				'listing'        => Listing_Noun::for_descriptor( $adapter->settings_descriptor() ),
 			],
 			$runner,
 			$runs
@@ -441,18 +447,19 @@ final class Site_Products_Module {
 		};
 		$links    = new Wpdb_Link_Store( $db, $table( 'links' ), $table( 'link_ids' ) );
 		$ledger   = new Wpdb_Task_Ledger( $db, $table( 'tasks' ), $table( 'task_items' ) );
-		$products = new Remote_Cards_Products( Remote_Cards_Products::woocommerce_search() );
+		$listing  = Listing_Noun::for_descriptor( $adapter->settings_descriptor() );
+		$products = new Remote_Cards_Products( Remote_Cards_Products::woocommerce_search(), $listing );
 		$importer = $adapter instanceof Card_Importer && $adapter->supports( Capability::IMPORT_PRODUCTS ) ? new Import_Scheduler( new Job_Names( $plugin->get_id() ) ) : null;
 		$units    = $adapter instanceof Sellable_Units ? $adapter : null;
 		$articles = new Article_Display( $units, self::card_store( $plugin, $adapter, $db ) );
-		$rows     = new Remote_Cards_Rows( [ $products, 'describe' ], Logging::for_plugin( $plugin ), null !== $importer, $adapter instanceof Remote_Card_Address ? [ $adapter, 'remote_card_url' ] : null, $articles, [ $accounts, 'get' ] );
+		$rows     = new Remote_Cards_Rows( [ $products, 'describe' ], Logging::for_plugin( $plugin ), null !== $importer, $adapter instanceof Remote_Card_Address ? [ $adapter, 'remote_card_url' ] : null, $articles, [ $accounts, 'get' ], $listing );
 		$options  = Uninstaller::option_prefix( $plugin->get_id() );
 		$store    = self::card_store( $plugin, $adapter, $db );
 		$reports  = new Link_Report_Store( $options );
 		$lookup   = null === $units || null === $importer ? null : Remote_Cards_Import_Plan::unit_lookup( new Unit_Products( $units, self::unit_product_source( $adapter, $db, $table ), $links ), Product_Writer::marker_key( $adapter->id() ) );
 		$plan     = null === $importer ? null : new Remote_Cards_Import_Plan( Remote_Cards_Import_Plan::woocommerce_lookup( Product_Writer::marker_key( $adapter->id() ) ), Group_Assembler::lookup( $adapter->id() ), $lookup );
 		$license  = License_Gate::for_plugin( $plugin );
-		$runs     = null === $importer ? null : new Remote_Cards_Run_Actions( self::bulk_runner( $plugin, $accounts, $db ), new Bulk_Run_Store( $db, $table( 'bulk_runs' ) ), new Remote_Cards_Matching( $store ), $license );
+		$runs     = null === $importer ? null : new Remote_Cards_Run_Actions( self::bulk_runner( $plugin, $accounts, $db ), new Bulk_Run_Store( $db, $table( 'bulk_runs' ) ), new Remote_Cards_Matching( $store ), $license, $listing );
 		$actions  = new Remote_Cards_Actions(
 			$store,
 			$links,
@@ -466,7 +473,8 @@ final class Site_Products_Module {
 			$importer,
 			$plan,
 			$runs,
-			$articles
+			$articles,
+			$listing
 		);
 
 		return new Remote_Cards_Provider(
@@ -481,10 +489,11 @@ final class Site_Products_Module {
 				'marketplace' => $adapter->settings_descriptor()->marketplace_name(),
 				'detach_warning' => Detach_Warning_Text::own( $adapter ),
 				'has_feed'       => $adapter instanceof Feed_Document,
+				'listing'        => Listing_Noun::for_descriptor( $adapter->settings_descriptor() ),
 			],
 			$importer,
 			null,
-			null === $units ? null : new Remote_Cards_Units( $units, $rows, new Remote_Cards_Cells( $adapter instanceof Remote_Card_Address ? [ $adapter, 'remote_card_url' ] : null ), null !== $importer ),
+			null === $units ? null : new Remote_Cards_Units( $units, $rows, new Remote_Cards_Cells( $adapter instanceof Remote_Card_Address ? [ $adapter, 'remote_card_url' ] : null ), null !== $importer, $listing ),
 			$adapter instanceof Link_Notes ? $adapter : null
 		);
 	}
@@ -573,7 +582,8 @@ final class Site_Products_Module {
 					Validation_Report::FIX_ACCOUNT    => $plugin->get_settings_url(),
 				],
 			],
-			Stock_Model::of( $adapter )
+			Stock_Model::of( $adapter ),
+			Listing_Noun::for_descriptor( $adapter->settings_descriptor() )
 		);
 	}
 

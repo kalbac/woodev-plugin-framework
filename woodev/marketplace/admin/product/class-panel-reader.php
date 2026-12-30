@@ -7,6 +7,8 @@
 
 namespace Woodev\Framework\Marketplace\Admin\Product;
 
+use Woodev\Framework\Marketplace\Settings\Listing_Noun;
+
 use Woodev\Framework\Marketplace\Account\Account;
 use Woodev\Framework\Marketplace\Account\Health_Result;
 use Woodev\Framework\Marketplace\Admin\Diagnostics\Logging;
@@ -45,6 +47,9 @@ defined( 'ABSPATH' ) || exit;
  * @since 2.1.2
  */
 final class Panel_Reader {
+	/** @var Listing_Noun|null Custom listing noun. */
+	private $listing;
+
 	/**
 	 * Links.
 	 *
@@ -202,8 +207,10 @@ final class Panel_Reader {
 	 * @param Link_Notes|null             $notes          What the plugin says about a link, shown at the product.
 	 * @param Stock_Model|null            $model          How the marketplace holds stock ({@see Stock_Model::of()}); warehouses when null. Added in 2.1.36.
 	 * @param Catalog_Value_Settings|null $adapter Adapter opt-in (since 2.1.57).
+	 * @param Listing_Noun|null           $listing Custom listing noun.
 	 */
-	public function __construct( Wpdb_Link_Store $links, Export_Context_Builder $contexts, Export_Facts $facts, Export_Validator $validator, Wpdb_Mapping_Store $mappings, Warehouse_Options $warehouses, Sync_State_Store $sync_state, Wpdb_Account_Store $accounts, License_Gate $license, Logging $logging, Pinned_Offer_Id $pinned, Article_Policy $article_policy, Product_Tab_Facts $tab_facts, ?callable $clock = null, bool $renames_articles = false, ?Article_Display $articles = null, ?Link_Notes $notes = null, ?Stock_Model $model = null, ?Catalog_Value_Settings $adapter = null ) {
+	public function __construct( Wpdb_Link_Store $links, Export_Context_Builder $contexts, Export_Facts $facts, Export_Validator $validator, Wpdb_Mapping_Store $mappings, Warehouse_Options $warehouses, Sync_State_Store $sync_state, Wpdb_Account_Store $accounts, License_Gate $license, Logging $logging, Pinned_Offer_Id $pinned, Article_Policy $article_policy, Product_Tab_Facts $tab_facts, ?callable $clock = null, bool $renames_articles = false, ?Article_Display $articles = null, ?Link_Notes $notes = null, ?Stock_Model $model = null, ?Catalog_Value_Settings $adapter = null, ?Listing_Noun $listing = null ) {
+		$this->listing = $listing;
 		$this->model    = $model ?? new Stock_Model();
 		$this->catalog_values = new Catalog_Value_Fields( $adapter );
 		$this->notes    = $notes;
@@ -703,7 +710,7 @@ final class Panel_Reader {
 			'last_error'            => self::first_filled( $error, (string) ( $overview['stock']['last_error'] ?? '' ), '' === $price['code'] ? (string) ( $overview['price']['last_error'] ?? '' ) : '' ),
 		];
 		$reasons = Why_Not_Syncing::reasons( $link, $account, $facts );
-		$list    = Sync_Reason_Text::sentences( $reasons );
+		$list    = Sync_Reason_Text::sentences( $reasons, $this->listing );
 
 		if ( $this->tab_facts->supports_oversize() && $record->is_oversize() && null === $record->warehouse_id() ) {
 			$list = self::with_oversize_reason( $reasons, $list );

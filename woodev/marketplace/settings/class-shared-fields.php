@@ -199,6 +199,19 @@ final class Shared_Fields {
 	}
 
 	/**
+	 * Returns the heading of the shared exchange settings.
+	 *
+	 * @since 2.1.72
+	 * @param Settings_Descriptor $descriptor Marketplace descriptor.
+	 * @return string
+	 */
+	public static function exchange_title( Settings_Descriptor $descriptor ): string {
+		$listing = Listing_Noun::for_descriptor( $descriptor );
+		/* translators: %s: plural listing noun. */
+		return null === $listing ? __( 'Заказы и карточки', 'woodev-plugin-framework' ) : sprintf( __( 'Заказы и %s', 'woodev-plugin-framework' ), $listing->form( 'many' ) );
+	}
+
+	/**
 	 * Registers the orders, card-import and «sync on link» switches the adapter supports.
 	 *
 	 * @since 2.1.5
@@ -210,7 +223,9 @@ final class Shared_Fields {
 	 * @return void
 	 */
 	public static function register_exchange( Settings_Handler $handler, callable $id_for, Marketplace_Adapter $adapter, array $setting_extra = [] ): void {
-		$marketplace = $adapter->settings_descriptor()->marketplace_name();
+		$descriptor  = $adapter->settings_descriptor();
+		$marketplace = $descriptor->marketplace_name();
+		$listing     = Listing_Noun::for_descriptor( $descriptor );
 		$names       = self::exchange_field_names( $adapter );
 
 		if ( in_array( 'orders_enabled', $names, true ) ) {
@@ -230,10 +245,12 @@ final class Shared_Fields {
 			Field_Kit::add_toggle(
 				$handler,
 				$id_for( 'import_enabled' ),
-				__( 'Импортировать новые карточки автоматически', 'woodev-plugin-framework' ),
+				null === $listing ? __( 'Импортировать новые карточки автоматически', 'woodev-plugin-framework' ) : sprintf( __( 'Импортировать %s автоматически', 'woodev-plugin-framework' ), $listing->form( 'many' ) ),
 				false,
 				/* translators: %s: marketplace name. */
-				sprintf( __( 'Когда в кабинете %s появляется новая карточка, плагин создаёт для неё товар на сайте. По умолчанию выключено.', 'woodev-plugin-framework' ), $marketplace ) . ' ' . __( 'В обратную сторону товары попадают на маркетплейс, только когда вы добавляете их вручную на экране «Товары».', 'woodev-plugin-framework' ),
+				( null === $listing
+					? sprintf( __( 'Когда в кабинете %s появляется новая карточка, плагин создаёт для неё товар на сайте. По умолчанию выключено.', 'woodev-plugin-framework' ), $marketplace )
+					: sprintf( __( 'Когда в кабинете %1$s появляются новые %2$s, плагин создаёт для них товары на сайте. По умолчанию выключено.', 'woodev-plugin-framework' ), $marketplace, $listing->form( 'many' ) ) ) . ' ' . __( 'В обратную сторону товары попадают на маркетплейс, только когда вы добавляете их вручную на экране «Товары».', 'woodev-plugin-framework' ),
 				$setting_extra
 			);
 		}
@@ -244,7 +261,9 @@ final class Shared_Fields {
 			__( 'Включать синхронизацию остатков и цен сразу после связывания', 'woodev-plugin-framework' ),
 			true,
 			/* translators: %s: marketplace name. */
-			sprintf( __( 'Когда товар связывается с карточкой — по артикулу, вручную, при импорте или подтверждении похожего артикула, — у него сразу включается синхронизация. Если в настройках аккаунта остатки и цены отправляются с сайта, текущие остаток и цена сразу уйдут на %s и заменят те, что там сейчас. Выключите, если хотите сначала проверить связанные товары и включать синхронизацию сами.', 'woodev-plugin-framework' ), $marketplace ),
+			null === $listing
+				? sprintf( __( 'Когда товар связывается с карточкой — по артикулу, вручную, при импорте или подтверждении похожего артикула, — у него сразу включается синхронизация. Если в настройках аккаунта остатки и цены отправляются с сайта, текущие остаток и цена сразу уйдут на %s и заменят те, что там сейчас. Выключите, если хотите сначала проверить связанные товары и включать синхронизацию сами.', 'woodev-plugin-framework' ), $marketplace )
+				: sprintf( __( 'Когда товар связывается %1$s — по артикулу, вручную, при импорте или подтверждении похожего артикула, — у него сразу включается синхронизация. Если в настройках аккаунта остатки и цены отправляются с сайта, текущие остаток и цена сразу уйдут на %2$s и заменят те, что там сейчас. Выключите, если хотите сначала проверить связанные товары и включать синхронизацию сами.', 'woodev-plugin-framework' ), $listing->form( 'with_one' ), $marketplace ),
 			$setting_extra
 		);
 	}

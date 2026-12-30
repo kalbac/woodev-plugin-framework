@@ -7,6 +7,8 @@
 
 namespace Woodev\Framework\Marketplace\Admin\Pages\Products;
 
+use Woodev\Framework\Marketplace\Settings\Listing_Noun;
+
 use Woodev\Framework\Admin\Records\Activity_Normalizer;
 use Woodev\Framework\Marketplace\Admin\Shared\Sync_Reason_Text;
 use Woodev\Framework\Marketplace\Data\Bulk_Run_Store;
@@ -33,6 +35,8 @@ defined( 'ABSPATH' ) || exit;
  * @since 2.1.47 With `waiting_rows_open`, a send that waits for its next try is a waiting process of a usable row, not «Отправляется».
  */
 final class Site_Products_Activity {
+	/** @var Listing_Noun|null Custom listing noun. */
+	private $listing;
 	/**
 	 * Actions that conflict with a card being exported.
 	 */
@@ -107,8 +111,10 @@ final class Site_Products_Activity {
 	 * @param callable|null       $recover        `function ( int $account_id ): void` — the recovery check the line's read makes for a run in progress.
 	 * @param bool                $waiting_rows_open Whether the processes that only wait for the marketplace leave their row usable, since 2.1.45.
 	 * @param array<string,int>   $max_attempts `stock` and `price` attempt caps of the adapter, since 2.1.47; a kind without one never counts as exhausted.
+	 * @param Listing_Noun|null   $listing Custom listing noun.
 	 */
-	public function __construct( Task_Ledger $ledger, \wpdb $db, string $sync_table, string $accounts_table, ?callable $clock = null, ?Bulk_Run_Store $runs = null, ?callable $recover = null, bool $waiting_rows_open = false, array $max_attempts = [] ) {
+	public function __construct( Task_Ledger $ledger, \wpdb $db, string $sync_table, string $accounts_table, ?callable $clock = null, ?Bulk_Run_Store $runs = null, ?callable $recover = null, bool $waiting_rows_open = false, array $max_attempts = [], ?Listing_Noun $listing = null ) {
+		$this->listing = $listing;
 		$this->ledger         = $ledger;
 		$this->db             = $db;
 		$this->sync_table     = $sync_table;
@@ -233,7 +239,7 @@ final class Site_Products_Activity {
 			call_user_func( $this->recover, $account_id );
 		}
 
-		return Site_Products_Run_Line::line( $run, (int) call_user_func( $this->clock ) );
+		return Site_Products_Run_Line::line( $run, (int) call_user_func( $this->clock ), $this->listing );
 	}
 
 	/**
@@ -253,7 +259,7 @@ final class Site_Products_Activity {
 
 		return [
 			'active'          => true,
-			'text'            => __( 'По аккаунту идёт фоновая работа: отправка остатков, цен или карточек. «Снять связь» станет доступно, когда она закончится.', 'woodev-plugin-framework' ),
+			'text'            => ( null === $this->listing ? __( 'По аккаунту идёт фоновая работа: отправка остатков, цен или карточек. «Снять связь» станет доступно, когда она закончится.', 'woodev-plugin-framework' ) : sprintf( /* translators: %s: marketplace listing noun. */ __( 'По аккаунту идёт отправка остатков, цен или %s. «Снять связь» станет доступно после отправки.', 'woodev-plugin-framework' ), $this->listing->form( 'of_many' ) ) ),
 			'blocked_actions' => [ Site_Products_Bulk::DETACH ],
 			'observed_at'     => Activity_Normalizer::now(),
 		];
@@ -279,7 +285,7 @@ final class Site_Products_Activity {
 
 		return [
 			'locked'          => $exporting,
-			'reason'          => $exporting ? __( 'Карточка сейчас отправляется на маркетплейс — дождитесь результата.', 'woodev-plugin-framework' ) : '',
+			'reason'          => $exporting ? ( null === $this->listing ? __( 'Карточка сейчас отправляется на маркетплейс — дождитесь результата.', 'woodev-plugin-framework' ) : sprintf( /* translators: %s: marketplace listing noun. */ __( '%s сейчас отправляется на маркетплейс — дождитесь результата.', 'woodev-plugin-framework' ), $this->listing->form( 'one', true ) ) ) : '',
 			'blocked_actions' => $exporting ? self::EXPORT_LOCKED : [],
 			'processes'       => array_slice( $processes, 0, Activity_Normalizer::MAX_PROCESSES ),
 			'observed_at'     => $now,
@@ -300,14 +306,14 @@ final class Site_Products_Activity {
 		];
 
 		foreach ( Link_Record::LIFECYCLE_STATES as $lifecycle ) {
-			$states[ $lifecycle ] = [ 'running', __( 'Маркетплейс создаёт карточку', 'woodev-plugin-framework' ) ];
+			$states[ $lifecycle ] = [ 'running', ( null === $this->listing ? __( 'Маркетплейс создаёт карточку', 'woodev-plugin-framework' ) : sprintf( /* translators: %s: marketplace listing noun. */ __( 'Маркетплейс создаёт %s', 'woodev-plugin-framework' ), $this->listing->form( 'acc' ) ) ) ];
 		}
 
 		if ( ! isset( $states[ $state ] ) ) {
 			return [];
 		}
 
-		$process = $this->process( 'card-' . $link_id, $states[ $state ][0], __( 'Карточка', 'woodev-plugin-framework' ), $states[ $state ][1] );
+		$process = $this->process( 'card-' . $link_id, $states[ $state ][0], ( null === $this->listing ? __( 'Карточка', 'woodev-plugin-framework' ) : $this->listing->form( 'one', true ) ), $states[ $state ][1] );
 
 		// A queued card is about to be sent; only what was sent already waits for the marketplace.
 		return [ Link_Record::STATE_QUEUED === $state ? $process : $this->waiting( $process ) ];

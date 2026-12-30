@@ -7,6 +7,7 @@
 
 namespace Woodev\Framework\Marketplace\Admin\Product;
 
+use Woodev\Framework\Marketplace\Settings\Listing_Noun;
 use Woodev\Framework\Marketplace\Settings\Posting_Noun;
 
 defined( 'ABSPATH' ) || exit;
@@ -19,6 +20,19 @@ defined( 'ABSPATH' ) || exit;
  * @since 2.1.2
  */
 final class Screen_Names {
+	/** @var Listing_Noun|null The marketplace's word for a listing. */
+	private $listing_noun;
+
+	/**
+	 * Returns custom listing wording if the marketplace declares it.
+	 *
+	 * @since 2.1.72
+	 * @return Listing_Noun|null
+	 */
+	public function listing_noun(): ?Listing_Noun {
+		return $this->listing_noun;
+	}
+
 	/**
 	 * Adapter id.
 	 *
@@ -49,8 +63,10 @@ final class Screen_Names {
 	 * @param string            $marketplace_id   Adapter id (`ozon`).
 	 * @param string            $marketplace_name Merchant-facing name, translated.
 	 * @param Posting_Noun|null $posting_noun     The marketplace's word for a posting; null for «отправление».
+	 * @param Listing_Noun|null $listing_noun     The marketplace's word for a listing.
 	 */
-	public function __construct( string $marketplace_id, string $marketplace_name, ?Posting_Noun $posting_noun = null ) {
+	public function __construct( string $marketplace_id, string $marketplace_name, ?Posting_Noun $posting_noun = null, ?Listing_Noun $listing_noun = null ) {
+		$this->listing_noun     = $listing_noun;
 		$this->marketplace_id   = (string) preg_replace( '/[^a-z0-9_]/', '', strtolower( $marketplace_id ) );
 		$this->marketplace_name = $marketplace_name;
 		$this->posting_noun     = $posting_noun;

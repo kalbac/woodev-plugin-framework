@@ -28,6 +28,9 @@ defined( 'ABSPATH' ) || exit;
  * @since 2.1.5
  */
 final class Account_Deletion {
+	/** @var bool Whether the descriptor supplies its own listing words. */
+	private $custom_wording;
+
 	/**
 	 * Accounts.
 	 *
@@ -81,8 +84,10 @@ final class Account_Deletion {
 	 * @param Account_Deletion_Preview   $preview          Preview.
 	 * @param Account_Deletion_Progress  $progress         Progress.
 	 * @param Account_Deletion_Scheduler $scheduler        Scheduler.
+	 * @param bool                       $custom_wording   Whether the descriptor supplies its own listing words.
 	 */
-	public function __construct( Wpdb_Account_Store $accounts, string $adapter_id, string $identifier_field, Account_Deletion_Preview $preview, Account_Deletion_Progress $progress, Account_Deletion_Scheduler $scheduler ) {
+	public function __construct( Wpdb_Account_Store $accounts, string $adapter_id, string $identifier_field, Account_Deletion_Preview $preview, Account_Deletion_Progress $progress, Account_Deletion_Scheduler $scheduler, bool $custom_wording = false ) {
+		$this->custom_wording   = $custom_wording;
 		$this->accounts         = $accounts;
 		$this->adapter_id       = $adapter_id;
 		$this->identifier_field = $identifier_field;
@@ -136,7 +141,7 @@ final class Account_Deletion {
 		}
 
 		if ( trim( $confirmation ) !== $this->identifier_of( $account ) || '' === trim( $confirmation ) ) {
-			throw new Account_Deletion_Refused( __( 'Идентификатор введён неверно. Введите его в точности как на карточке аккаунта.', 'woodev-plugin-framework' ), 400 );
+			throw new Account_Deletion_Refused( $this->custom_wording ? __( 'Идентификатор введён неверно. Введите его в точности как в настройках аккаунта.', 'woodev-plugin-framework' ) : __( 'Идентификатор введён неверно. Введите его в точности как на карточке аккаунта.', 'woodev-plugin-framework' ), 400 );
 		}
 
 		$was_enabled = $account->is_enabled();

@@ -15125,3 +15125,503 @@ msgstr ""
 #: marketplace/admin/pages/feed/class-feed-page-controller.php:305
 msgid "При следующей загрузке снятые с публикации объявления уйдут в архив."
 msgstr ""
+
+#: marketplace/admin/pages/mappings/class-view-config.php:232
+msgid "Поле товара на сайте"
+msgstr ""
+
+#: marketplace/admin/pages/mappings/class-view-config.php:233
+msgid "Название атрибута, как на странице товара"
+msgstr ""
+
+#: marketplace/admin/pages/mappings/class-view-config.php:244
+msgid "Артикулы новых %s"
+msgstr ""
+
+#: marketplace/admin/pages/mappings/class-view-config.php:245
+msgid "Какой артикул получит товар при создании %s. Показано по сохранённому сопоставлению. Если у товара есть своя настройка, показан артикул с ней и причина. Здесь только товары, которые ещё не отправлялись на маркетплейс."
+msgstr ""
+
+#: marketplace/admin/pages/mappings/class-view-config.php:248
+msgid "В этом сопоставлении нет товаров, для которых нужно создать %s."
+msgstr ""
+
+#: marketplace/admin/pages/mappings/class-view-config.php:250
+msgid "Для уже проверенных товаров не нужно создавать %s. Нажмите «Показать ещё», чтобы проверить следующие."
+msgstr ""
+
+#: marketplace/admin/pages/products/class-remote-cards-actions.php:307
+msgid "Этот маркетплейс не умеет импортировать %s."
+msgstr ""
+
+#: marketplace/admin/pages/products/class-remote-cards-actions.php:322
+msgid "Это действие нельзя выполнить для всех %s по фильтру."
+msgstr ""
+
+#: marketplace/admin/pages/products/class-remote-cards-actions.php:387
+msgid "Импорт поставлен в очередь. Товары появятся на сайте в течение нескольких минут. Обновите страницу, чтобы увидеть результат. Пока %s импортируются, их строки заблокированы."
+msgstr ""
+
+#: marketplace/admin/pages/products/class-remote-cards-actions.php:469
+msgid "%s одной группы станут вариантами одного товара."
+msgstr ""
+
+#: marketplace/admin/pages/products/class-remote-cards-actions.php:509
+msgid "Импорт %s из этой группы ещё идёт. Дождитесь его окончания"
+msgstr ""
+
+#: marketplace/admin/pages/products/class-remote-cards-actions.php:512
+msgid "%s в архиве — пропускаем при импорте"
+msgstr ""
+
+#: marketplace/admin/pages/products/class-remote-cards-actions.php:574
+msgid "Для этого действия можно выбрать только один элемент из списка %s."
+msgstr ""
+
+#: marketplace/admin/pages/products/class-remote-cards-actions.php:599 marketplace/admin/pages/products/class-remote-cards-actions.php:738
+msgid "Будет создана связь между товаром «%3$s» и записью %1$s «%2$s» на маркетплейсе. %4$s"
+msgstr ""
+
+#: marketplace/admin/pages/products/class-remote-cards-actions.php:669 marketplace/admin/pages/products/class-remote-cards-actions.php:688
+msgid "У %s уже нет связи с товаром."
+msgstr ""
+
+#: marketplace/admin/pages/products/class-remote-cards-actions.php:726
+msgid "Пара будет убрана из списка. Товар и %s останутся несвязанными. При следующем поиске пара появится только после изменения артикула."
+msgstr ""
+
+#: marketplace/admin/pages/products/class-remote-cards-actions.php:806
+msgid "Пара убрана из списка. Товар и %s остаются несвязанными."
+msgstr ""
+
+#: marketplace/admin/pages/products/class-remote-cards-actions.php:976
+msgid "В списке нет нужного элемента. Нажмите «Обновить список %s» и повторите."
+msgstr ""
+
+#: marketplace/admin/pages/products/class-remote-cards-actions.php:980
+msgid "Нет полных данных %s: при загрузке списка они не совпали. Обновите список и повторите."
+msgstr ""
+
+#: marketplace/admin/pages/products/class-remote-cards-actions.php:984 marketplace/admin/pages/products/class-remote-cards-rows.php:282
+msgid "%s сейчас импортируется — дождитесь результата."
+msgstr ""
+
+#: marketplace/admin/pages/products/class-remote-cards-actions.php:1057 marketplace/admin/pages/products/class-site-products-bulk.php:311
+msgid "искать %s на маркетплейсе"
+msgstr ""
+
+#: marketplace/admin/pages/products/class-remote-cards-actions.php:1058 marketplace/admin/pages/products/class-remote-cards-actions.php:1059 marketplace/admin/pages/products/class-remote-cards-run-actions.php:285
+msgid "импортировать %s с маркетплейса"
+msgstr ""
+
+#: marketplace/admin/pages/products/class-remote-cards-definition.php:170
+msgid "Связывание идёт по всему магазину или по одной категории. По артикулу сопоставляются все %s аккаунта."
+msgstr ""
+
+#: marketplace/admin/pages/products/class-remote-cards-definition.php:209
+msgid "Цена %s на маркетплейсе. «—» значит, что значения нет."
+msgstr ""
+
+#: marketplace/admin/pages/products/class-remote-cards-definition.php:215
+msgid "Остаток %s на маркетплейсе. «—» значит, что значения нет."
+msgstr ""
+
+#: marketplace/admin/pages/products/class-remote-cards-definition.php:290
+msgid "Для выбранных %s будут созданы товары на сайте. Если товар с таким артикулом уже есть, он будет связан с записью на маркетплейсе. Импорт идёт в фоне."
+msgstr ""
+
+#: marketplace/admin/pages/products/class-remote-cards-definition.php:364
+msgid "Будет создана связь %s и похожего товара на сайте."
+msgstr ""
+
+#: marketplace/admin/pages/products/class-remote-cards-definition.php:382
+msgid "Пара будет убрана из списка. Товар и %s останутся несвязанными."
+msgstr ""
+
+#: marketplace/admin/pages/products/class-remote-cards-definition.php:455
+msgid "Будет создана связь %s и выбранного товара сайта."
+msgstr ""
+
+#: marketplace/admin/pages/products/class-remote-cards-definition.php:490
+msgid "Весь аккаунт — список %1$s загрузится с маркетплейса %2$s заново. Он обновляется и сам: раз в сутки и после уведомлений о новых или изменённых записях. Товары на сайте и данные на маркетплейсе не меняются."
+msgstr ""
+
+#: marketplace/admin/pages/products/class-remote-cards-definition.php:509
+msgid "На этой странице отображаются %1$s из вашего кабинета %2$s. Их можно загрузить в магазин или связать с товарами сайта, чтобы остатки и цены обновлялись автоматически."
+msgstr ""
+
+#: marketplace/admin/pages/products/class-remote-cards-definition.php:510
+msgid "Список %s ещё не загружен."
+msgstr ""
+
+#: marketplace/admin/pages/products/class-remote-cards-definition.php:512
+msgid "По этим фильтрам %s нет."
+msgstr ""
+
+#: marketplace/admin/pages/products/class-remote-cards-definition.php:514
+msgid "Не удалось показать список %1$s из кабинета %2$s. Повторите чуть позже."
+msgstr ""
+
+#: marketplace/admin/pages/products/class-remote-cards-definition.php:518
+msgid "Выбрать все %s на странице"
+msgstr ""
+
+#: marketplace/admin/pages/products/class-remote-cards-definition.php:520
+msgid "Выбрано предельное число %s. Выполните действие и выберите остальные."
+msgstr ""
+
+#: marketplace/admin/pages/products/class-remote-cards-definition.php:521
+msgid "Все %s"
+msgstr ""
+
+#: marketplace/admin/pages/products/class-remote-cards-definition.php:522
+msgid "%s на странице"
+msgstr ""
+
+#: marketplace/admin/pages/products/class-remote-cards-products.php:120
+msgid "К вариативному товару нельзя привязать %s. Выберите один из его вариантов."
+msgstr ""
+
+#: marketplace/admin/pages/products/class-remote-cards-provider.php:254
+msgid "В кабинете пока нет %s."
+msgstr ""
+
+#: marketplace/admin/pages/products/class-remote-cards-provider.php:550
+msgid "Список %s загружается с маркетплейса."
+msgstr ""
+
+#: marketplace/admin/pages/products/class-remote-cards-provider.php:554
+msgid "Импортируем %s…"
+msgstr ""
+
+#: marketplace/admin/pages/products/class-remote-cards-provider.php:716
+msgid "В списке %1$s: %2$d, из них в архиве — %3$d."
+msgstr ""
+
+#: marketplace/admin/pages/products/class-remote-cards-provider.php:717
+msgid "В списке %1$s: %2$d."
+msgstr ""
+
+#: marketplace/admin/pages/products/class-remote-cards-rows.php:533 marketplace/admin/pages/products/class-remote-cards-rows.php:557
+msgid "Нет полных данных %s. Обновите список."
+msgstr ""
+
+#: marketplace/admin/pages/products/class-remote-cards-rows.php:535
+msgid "%s в архиве — пропускаем при импорте."
+msgstr ""
+
+#: marketplace/admin/pages/products/class-remote-cards-run-actions.php:292
+msgid "Похожие артикулы не импортируются все сразу: по каждой паре решение принимаете вы. Выберите вид «%s» и повторите."
+msgstr ""
+
+#: marketplace/admin/pages/products/class-remote-cards-run-actions.php:304
+msgid "Список %s устарел — нажмите «Обновить список» и повторите."
+msgstr ""
+
+#: marketplace/admin/pages/products/class-remote-cards-run-actions.php:308
+msgid "По этому фильтру %s нет."
+msgstr ""
+
+#: marketplace/admin/pages/products/class-remote-cards-run-line.php:60
+msgid "Импорт по фильтру: готовим список %s."
+msgstr ""
+
+#: marketplace/admin/pages/products/class-remote-cards-run-line.php:103
+msgid "Поставлено в очередь на импорт: %1$s. Пропущено: %2$s. Результат виден в строках списка."
+msgstr ""
+
+#: marketplace/admin/pages/products/class-remote-cards-run-line.php:125
+msgid "Будет импортировано до %s: часть из них свяжется с уже существующими товарами. Картинки загружаются по одной — для большого списка это займёт несколько часов."
+msgstr ""
+
+#: marketplace/admin/pages/products/class-remote-cards-units.php:137
+msgid "Товар №%s подходит и другой записи на маркетплейсе. Свяжите нужный вручную через «Связать с товаром…»."
+msgstr ""
+
+#: marketplace/admin/pages/products/class-site-products-activity.php:262
+msgid "По аккаунту идёт отправка остатков, цен или %s. «Снять связь» станет доступно после отправки."
+msgstr ""
+
+#: marketplace/admin/pages/products/class-site-products-activity.php:288
+msgid "%s сейчас отправляется на маркетплейс — дождитесь результата."
+msgstr ""
+
+#: marketplace/admin/pages/products/class-site-products-activity.php:309
+msgid "Маркетплейс создаёт %s"
+msgstr ""
+
+#: marketplace/admin/pages/products/class-site-products-bulk.php:314
+msgid "архивировать %s на маркетплейсе"
+msgstr ""
+
+#: marketplace/admin/pages/products/class-site-products-bulk.php:534 marketplace/admin/pages/products/class-site-products-bulk.php:738 marketplace/admin/pages/products/class-site-products-bulk.php:977
+msgid "%s сейчас отправляется на маркетплейс — дождитесь результата"
+msgstr ""
+
+#: marketplace/admin/pages/products/class-site-products-bulk.php:718
+msgid "другой запрос уже изменил %s — повторите действие"
+msgstr ""
+
+#: marketplace/admin/pages/products/class-site-products-bulk.php:741
+msgid "%s в архиве маркетплейса — повторная отправка недоступна"
+msgstr ""
+
+#: marketplace/admin/pages/products/class-site-products-bulk.php:896
+msgid "на маркетплейсе нет %s для этого товара"
+msgstr ""
+
+#: marketplace/admin/pages/products/class-site-products-bulk.php:930
+msgid "%s в архиве, сбрасывать нечего"
+msgstr ""
+
+#: marketplace/admin/pages/products/class-site-products-bulk.php:930
+msgid "товар уже связан %s на маркетплейсе, сбрасывать нечего"
+msgstr ""
+
+#: marketplace/admin/pages/products/class-site-products-bulk.php:940
+msgid "%s сейчас обновляется на маркетплейсе — дождитесь результата"
+msgstr ""
+
+#: marketplace/admin/pages/products/class-site-products-bulk.php:940
+msgid "на маркетплейсе ещё нет %s"
+msgstr ""
+
+#: marketplace/admin/pages/products/class-site-products-bulk.php:1667
+msgid "Категория «%1$s» и её подкатегории — %2$s без связи с маркетплейсом. Список на маркетплейсе читается целиком, а связываются только товары этой категории. %3$s"
+msgstr ""
+
+#: marketplace/admin/pages/products/class-site-products-bulk.php:1688
+msgid "Уйдут с предупреждением: %s. Подробности — на странице товара."
+msgstr ""
+
+#: marketplace/admin/pages/products/class-site-products-definition.php:152
+msgid "Сбросятся ожидание ответа маркетплейса и ошибка. Если связь %s уже есть, она сохранится. Иначе товар получит статус «Не связан». На маркетплейсе ничего не меняется."
+msgstr ""
+
+#: marketplace/admin/pages/products/class-site-products-definition.php:180
+msgid "Связывание идёт по всему магазину или по одной категории, не только по отмеченным товарам. По артикулу сопоставляются все %s аккаунта."
+msgstr ""
+
+#: marketplace/admin/pages/products/class-site-products-definition.php:311
+msgid "Цены %1$s будут прочитаны с %2$s и заменят цены товаров на сайте. Действие разовое, настройка направления цен не меняется."
+msgstr ""
+
+#: marketplace/admin/pages/products/class-site-products-definition.php:319
+msgid "Остаток на маркетплейсе станет нулевым, затем %1$s уйдёт в архив %2$s. Товар на сайте не меняется."
+msgstr ""
+
+#: marketplace/admin/pages/products/class-site-products-definition.php:328
+msgid "Сбросятся ожидание ответа маркетплейса и ошибка. Товары %s на маркетплейсе получат статус «Создан», остальные — «Не связан». На маркетплейсе ничего не меняется."
+msgstr ""
+
+#: marketplace/admin/pages/products/class-site-products-definition.php:378
+msgid "Экспортировать / Обновить %s"
+msgstr ""
+
+#: marketplace/admin/pages/products/class-site-products-definition.php:486
+msgid "На этой странице отображаются товары вашего магазина и их состояние на %1$s. Отсюда товары можно выгрузить на маркетплейс, обновить остатки и цены или связать с записями на маркетплейсе. Здесь также показаны %2$s по каждому товару."
+msgstr ""
+
+#: marketplace/admin/pages/products/class-site-products-run-line.php:252
+msgid "Сайт забудет %s всех товаров по фильтру."
+msgstr ""
+
+#: marketplace/admin/pages/products/class-site-products-run-line.php:258
+msgid "Остаток на %1$s станет нулевым, затем %2$s уйдут в архив. Товары на сайте не меняются."
+msgstr ""
+
+#: marketplace/admin/pages/products/class-site-products-run-line.php:260
+msgid "Сайт забудет %2$s всех товаров по фильтру. На %1$s они останутся без изменений."
+msgstr ""
+
+#: marketplace/admin/pages/products/class-site-products-run-line.php:262
+msgid "Сбросятся ожидание ответа и ошибка. Товары %2$s на маркетплейсе получат статус «Создан», остальные — «Не связан». На %1$s ничего не меняется."
+msgstr ""
+
+#: marketplace/admin/pages/products/class-site-products-run-line.php:264
+msgid "Цены %2$s будут прочитаны с %1$s и записаны в товары сайта."
+msgstr ""
+
+#: marketplace/admin/product/class-panel-view.php:597
+msgid "Артикул будет отправлен на маркетплейс вместе %s."
+msgstr ""
+
+#: marketplace/admin/product/class-panel-view.php:1274
+msgid "Действия %s"
+msgstr ""
+
+#: marketplace/admin/product/class-panel-view.php:1344
+msgid "Обновить %s"
+msgstr ""
+
+#: marketplace/admin/product/class-panel-view.php:1366
+msgid "Остаток %1$s на маркетплейсе станет нулевым, затем %2$s уйдёт в архив. Товар на сайте не меняется."
+msgstr ""
+
+#: marketplace/admin/product/class-panel-view.php:1368
+msgid "Сайт забудет связь %s на маркетплейсе."
+msgstr ""
+
+#: marketplace/admin/product/class-panel-view.php:1369
+msgid "Сайт забудет связь %1$s на маркетплейсе. %2$s остаётся на маркетплейсе без изменений."
+msgstr ""
+
+#: marketplace/admin/product/class-panel-view.php:1380
+msgid "Это вариативный товар: на маркетплейсе для каждого варианта создаётся отдельная запись. Остатки, цены, склад и проверка товара — у каждого варианта."
+msgstr ""
+
+#: marketplace/admin/product/class-panel-view.php:1381
+msgid "Это вариативный товар: на маркетплейсе для каждого варианта создаётся отдельная запись. Остатки, цены и проверка товара — у каждого варианта."
+msgstr ""
+
+#: marketplace/admin/product/class-panel-view.php:1443
+msgid "Ищет %1$s с таким же артикулом на маркетплейсе для всех товаров категории «%2$s», а не только для этого товара."
+msgstr ""
+
+#: marketplace/admin/product/class-product-tab.php:689
+msgid "Поставили в очередь на отправку %1$s: %2$d."
+msgstr ""
+
+#: marketplace/admin/product/class-product-tab.php:713
+msgid "Ищем %s с совпадающим артикулом на маркетплейсе среди всех товаров магазина: у этого товара нет категории. Результат появится через минуту-две, затем обновите страницу."
+msgstr ""
+
+#: marketplace/admin/product/class-product-tab.php:714
+msgid "Ищем %s с совпадающим артикулом на маркетплейсе у товаров этой категории. Результат появится через минуту-две, затем обновите страницу. Похожие артикулы покажет раздел «Товары»."
+msgstr ""
+
+#: marketplace/admin/product/class-product-tab.php:752
+msgid "Связь снята. %s на маркетплейсе остаётся без изменений. Обновите страницу: после этого можно выбрать артикул и выгрузить товар заново."
+msgstr ""
+
+#: marketplace/admin/product/class-product-tab.php:806
+msgid "Архивировать нечего: на маркетплейсе нет %s для этого товара."
+msgstr ""
+
+#: marketplace/admin/product/class-product-tab.php:809
+msgid "Архивация поставлена в очередь: остаток на маркетплейсе станет нулевым, затем %s уйдёт в архив. Это происходит в течение нескольких минут. Обновите страницу, чтобы увидеть результат. Товар на сайте не меняется."
+msgstr ""
+
+#: marketplace/admin/shared/class-detach-warning-text.php:52
+msgid "Сайт забудет связь %s. Товар можно будет выгрузить заново или связать с другой записью на маркетплейсе."
+msgstr ""
+
+#: marketplace/admin/shared/class-detach-warning-text.php:80
+msgid "Остаток на %1$s останется прежним: сайт перестанет его обновлять, а %2$s продолжит продаваться. Если это не нужно, обнулите остаток в кабинете %1$s."
+msgstr ""
+
+#: marketplace/admin/shared/class-sync-reason-text.php:49
+msgid "У товара нет связи %s на маркетплейсе. Выгрузите товар или свяжите его с уже размещённым товаром."
+msgstr ""
+
+#: marketplace/admin/shared/class-sync-reason-text.php:54
+msgid "%1$s ещё создаётся (статус: %2$s). Остатки и цены отправятся после создания."
+msgstr ""
+
+#: marketplace/class-marketplace-plugin.php:303
+msgid "%s на маркетплейсе"
+msgstr ""
+
+#: marketplace/deletion/class-account-deletion-preview.php:142
+msgid "Аккаунт включён. Выключить и удалить? Перед удалением плагин выключит аккаунт: остатки, цены и заказы по нему перестанут синхронизироваться. Связи товаров и %1$s, а также записи %2$s будут удалены."
+msgstr ""
+
+#: marketplace/deletion/class-account-deletion-preview.php:156
+msgid "Связи товаров и %s"
+msgstr ""
+
+#: marketplace/deletion/class-account-deletion.php:144
+msgid "Идентификатор введён неверно. Введите его в точности как в настройках аккаунта."
+msgstr ""
+
+#: marketplace/settings/class-accounts-sections.php:391
+msgid "Здесь задаётся, как плагин работает с каждым аккаунтом по отдельности: склад и учёт остатков, цены, заказы и %s. Параметры появляются после того, как аккаунт добавлен на вкладке «Подключение»."
+msgstr ""
+
+#: marketplace/settings/class-accounts-sections.php:392
+msgid "Здесь задаётся, как плагин работает с каждым аккаунтом по отдельности: учёт остатков, цены, заказы и %s. Параметры появляются после того, как аккаунт добавлен на вкладке «Подключение»."
+msgstr ""
+
+#: marketplace/settings/class-accounts-sections.php:1163
+msgid "Необязательно. Короткая заметка рядом с названием аккаунта помогает отличить его от других."
+msgstr ""
+
+#: marketplace/settings/class-defaults-section.php:363
+msgid "Если выключено, товары, созданные из %s, сохраняются как черновики: проверьте их и опубликуйте сами. Действует для всех аккаунтов."
+msgstr ""
+
+#: marketplace/settings/class-defaults-section.php:372
+msgid "Если для %s нет подходящей категории на сайте, плагин создаст её. Если выключено, товар сохранится без категории. Действует для всех аккаунтов."
+msgstr ""
+
+#: marketplace/settings/class-notifications-section.php:255
+msgid "Адрес сайта для уведомлений показан в настройках аккаунта ниже. Кнопка «Зарегистрировать адрес» сама передаёт его в личный кабинет %s."
+msgstr ""
+
+#: marketplace/settings/class-notifications-section.php:266
+msgid "Скопируйте адрес сайта для уведомлений из настроек аккаунта ниже и впишите его в личном кабинете."
+msgstr ""
+
+#: marketplace/settings/class-notifications-section.php:344
+msgid "Такой адрес проверяет отправителя по IP. За прокси сайт видит адрес прокси и может отклонять настоящие уведомления. Замените старый адрес в личном кабинете на адрес с секретным ключом из настроек аккаунта ниже. Разработчик может указать адреса своих прокси фильтром %s."
+msgstr ""
+
+#: marketplace/settings/class-shared-fields.php:211
+msgid "Заказы и %s"
+msgstr ""
+
+#: marketplace/settings/class-shared-fields.php:248
+msgid "Импортировать %s автоматически"
+msgstr ""
+
+#: marketplace/settings/class-shared-fields.php:253
+msgid "Когда в кабинете %1$s появляются новые %2$s, плагин создаёт для них товары на сайте. По умолчанию выключено."
+msgstr ""
+
+#: marketplace/settings/class-shared-fields.php:266
+msgid "Когда товар связывается %1$s — по артикулу, вручную, при импорте или подтверждении похожего артикула, — у него сразу включается синхронизация. Если в настройках аккаунта остатки и цены отправляются с сайта, текущие остаток и цена сразу уйдут на %2$s и заменят те, что там сейчас. Выключите, если хотите сначала проверить связанные товары и включать синхронизацию сами."
+msgstr ""
+
+#: marketplace/admin/product/class-panel-view.php:1444
+msgid "У товара нет категории, поэтому поиск %s с таким же артикулом на маркетплейсе идёт по всем товарам магазина, а не только по этому."
+msgstr ""
+
+#: marketplace/admin/pages/products/class-remote-cards-actions.php:943
+msgid "Список %s загружается. Это займёт от нескольких секунд до пары минут. Таблица обновится сама, когда загрузка закончится."
+msgstr ""
+
+#: marketplace/admin/pages/products/class-remote-cards-actions.php:1057
+msgid "загрузить список %s с маркетплейса"
+msgstr ""
+
+#: marketplace/admin/pages/products/class-remote-cards-summary.php:55
+msgid "Последний поиск по артикулу (%1$s): %6$s просмотрено — %2$d, связано — %3$d, уже были связаны — %4$d, неоднозначных — %5$d."
+msgstr ""
+
+#: marketplace/admin/shared/class-detach-warning-text.php:55
+msgid "%s на маркетплейсе не меняется."
+msgstr ""
+
+#: marketplace/flows/class-card-linker.php:261
+msgid "Товар связан %s на маркетплейсе."
+msgstr ""
+
+#: marketplace/flows/class-card-linker.php:263
+msgid "Этот товар уже связан %s на маркетплейсе. Сначала снимите старую связь."
+msgstr ""
+
+#: marketplace/flows/class-card-linker.php:265
+msgid "У %s на маркетплейсе уже есть связь с другим товаром."
+msgstr ""
+
+#: marketplace/flows/class-card-linker.php:267
+msgid "К этому товару нельзя привязать %s. Для вариативного товара выберите один из его вариантов."
+msgstr ""
+
+#: marketplace/flows/class-card-linker.php:269
+msgid "Артикул %s длиннее 191 символа. Сократите артикул в кабинете маркетплейса, чтобы создать связь."
+msgstr ""
+
+#: marketplace/admin/pages/products/class-remote-cards-actions.php:977
+msgid "В загруженном списке нет %s. Нажмите «Обновить список» и повторите."
+msgstr ""

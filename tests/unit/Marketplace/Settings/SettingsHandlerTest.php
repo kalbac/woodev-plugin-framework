@@ -31,6 +31,7 @@ use Woodev\Framework\Marketplace\Sync\Stock_Model;
 use Woodev\Framework\Marketplace\Sync\Unmanaged_Stock;
 use Woodev\Framework\Settings\Field_Schema;
 use Woodev\Tests\Unit\Marketplace\Data\Support\Sqlite_Tables;
+use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace\Fake_Listing_Descriptor;
 use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace\Fake_Settings_Descriptor;
 use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace_Adapter;
 use Woodev\Tests\Unit\Marketplace\Support\Sqlite_Wpdb;
@@ -556,7 +557,7 @@ final class SettingsHandlerTest extends TestCase {
 				'id'                  => Sqlite_Tables::MARKETPLACE_ID,
 				'capabilities'        => [ Capability::NO_WAREHOUSES ],
 				'credential_fields'   => new Credential_Fields( 'merchant_uid', [ 'access_token' ] ),
-				'settings_descriptor' => new Fake_Settings_Descriptor( new Credential_Fields( 'merchant_uid', [ 'access_token' ] ), 'Acme', [] ),
+				'settings_descriptor' => new Fake_Listing_Descriptor( new Credential_Fields( 'merchant_uid', [ 'access_token' ] ), 'Acme' ),
 			]
 		);
 		$adapter = \Mockery::mock( Marketplace_Adapter::class, Unmanaged_Stock::class );
@@ -571,14 +572,18 @@ final class SettingsHandlerTest extends TestCase {
 
 		$adapter->shouldReceive( 'default_unmanaged_quantity' )->andReturn( 10 );
 
-		$status  = new Account_Status( $store, $adapter, $this->clock() );
-		$handler = new Settings_Handler( 'fake_mp', [ new Accounts_Sections( $store, $adapter, $status, new Warehouse_Options( $this->cache, $this->clock() ), 'fake_mp', null ) ], 'Fake Market' );
+		$status   = new Account_Status( $store, $adapter, $this->clock() );
+		$sections = new Accounts_Sections( $store, $adapter, $status, new Warehouse_Options( $this->cache, $this->clock() ), 'fake_mp', null );
+		$handler  = new Settings_Handler( 'fake_mp', [ $sections ], 'Fake Market' );
 		$schema  = Field_Schema::from_handler( $handler );
 		$field   = "account_{$acc_id}_" . Stock_Model::UNMANAGED_SETTING;
 
 		$this->assertArrayNotHasKey( "account_{$acc_id}_warehouse_id", $schema );
 		$this->assertSame( 10, (int) $schema[ $field ]['value'], 'the adapter\'s number until the merchant names one' );
 		$this->assertStringNotContainsStringIgnoringCase( 'склад', (string) json_encode( $schema, JSON_UNESCAPED_UNICODE ) );
+		$this->assertStringNotContainsStringIgnoringCase( 'карточ', (string) json_encode( $schema, JSON_UNESCAPED_UNICODE ) );
+		$this->assertStringContainsString( 'заказы и объявления', $sections->parameters_description() );
+		$this->assertStringNotContainsStringIgnoringCase( 'склад', $sections->parameters_description() );
 
 		$handler->get_setting( $field )->set_value( 4 );
 		Actions\expectDone( 'woodev_fake_mp_account_warehouse_changed' )->once()->with( $acc_id );

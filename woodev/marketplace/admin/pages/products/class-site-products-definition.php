@@ -7,6 +7,8 @@
 
 namespace Woodev\Framework\Marketplace\Admin\Pages\Products;
 
+use Woodev\Framework\Marketplace\Settings\Listing_Noun;
+
 use Woodev\Framework\Admin\Records\Records_Definition;
 use Woodev\Framework\Admin\Records\Standard_Messages;
 use Woodev\Framework\Marketplace\Admin\Shared\Detach_Warning_Text;
@@ -41,9 +43,10 @@ final class Site_Products_Definition {
 	 * @param string                                      $detach_warning The adapter's warning of taking a link off ({@see Detach_Warning_Text}), '' for the framework's. Added in 2.1.44.
 	 * @param bool                                        $waiting_reset Whether a row that waits for the marketplace may carry its own
 	 *                                                              «Сбросить состояние» (since 2.1.45).
+	 * @param Listing_Noun|null                           $listing        Custom listing noun.
 	 * @return array<string,mixed>
 	 */
-	public static function build( array $accounts, string $marketplace, array $categories, array $withheld = [], string $detach_warning = '', bool $waiting_reset = false, bool $has_feed = false ): array {
+	public static function build( array $accounts, string $marketplace, array $categories, array $withheld = [], string $detach_warning = '', bool $waiting_reset = false, bool $has_feed = false, ?Listing_Noun $listing = null ): array {
 		$state_options = [];
 
 		foreach ( State_Groups::labels() as $group => $label ) {
@@ -113,9 +116,9 @@ final class Site_Products_Definition {
 						'interaction' => 'link',
 					],
 				],
-				$waiting_reset ? [ self::waiting_reset() ] : []
+				$waiting_reset ? [ self::waiting_reset( $listing ) ] : []
 			),
-			'bulk_actions' => self::bulk_actions( $marketplace, $withheld, Detach_Warning_Text::table_scope( Detach_Warning_Text::text( $detach_warning, $marketplace ), $has_feed ) ),
+			'bulk_actions' => self::bulk_actions( $marketplace, $withheld, Detach_Warning_Text::table_scope( Detach_Warning_Text::text( $detach_warning, $marketplace, $listing ), $has_feed, $listing ), $listing ),
 			'children'     => [
 				'default_per_page' => 20,
 				'max_per_page'     => 100,
@@ -126,7 +129,7 @@ final class Site_Products_Definition {
 				'stale_after_ms' => 30000,
 				'id_limit'       => 100,
 			],
-			'messages'     => self::messages( $marketplace ),
+			'messages'     => self::messages( $marketplace, $listing ),
 			'analytics'    => null,
 		];
 	}
@@ -137,7 +140,7 @@ final class Site_Products_Definition {
 	 *
 	 * @return array<string,mixed>
 	 */
-	private static function waiting_reset(): array {
+	private static function waiting_reset( ?Listing_Noun $listing ): array {
 		return [
 			'id'             => Site_Products_Bulk::RESET_ROW,
 			'label'          => self::label_of( Site_Products_Bulk::RESET ),
@@ -146,7 +149,7 @@ final class Site_Products_Definition {
 			'interaction'    => 'dialog',
 			'scope'          => 'selection',
 			'capability'     => self::EDIT,
-			'scope_sentence' => __( 'Сбросятся ожидание ответа маркетплейса и ошибка. Если карточка уже создана, товар останется связанным с ней; иначе станет «Не связан». На маркетплейсе ничего не меняется. Забыть карточку можно только через «Снять связь».', 'woodev-plugin-framework' ),
+			'scope_sentence' => ( null === $listing ? __( 'Сбросятся ожидание ответа маркетплейса и ошибка. Если карточка уже создана, товар останется связанным с ней; иначе станет «Не связан». На маркетплейсе ничего не меняется. Забыть карточку можно только через «Снять связь».', 'woodev-plugin-framework' ) : sprintf( /* translators: %s: marketplace listing noun. */ __( 'Сбросятся ожидание ответа маркетплейса и ошибка. Если связь %s уже есть, она сохранится. Иначе товар получит статус «Не связан». На маркетплейсе ничего не меняется.', 'woodev-plugin-framework' ), $listing->form( 'with_one' ) ) ),
 		];
 	}
 
@@ -157,13 +160,14 @@ final class Site_Products_Definition {
 	 * @since 2.1.5
 	 * @since 2.1.8 `$by_category` adds the choice «весь магазин / одна категория».
 	 *
-	 * @param string|null $scope_sentence The sentence that names the reach of the job, for a table whose rows cannot be selected. The
-	 *                                    products table's own wording (which speaks of the marked products) when omitted.
-	 * @param bool        $by_category    Whether the dialog asks «весь магазин / одна категория». Only the products table does: the
-	 *                                    category list is served by its provider.
+	 * @param string|null       $scope_sentence The sentence that names the reach of the job, for a table whose rows cannot be selected. The
+	 *                                          products table's own wording (which speaks of the marked products) when omitted.
+	 * @param bool              $by_category    Whether the dialog asks «весь магазин / одна категория». Only the products table does: the
+	 *                                          category list is served by its provider.
+	 * @param Listing_Noun|null $listing Custom listing noun.
 	 * @return array<string,mixed>
 	 */
-	public static function link_by_article( ?string $scope_sentence = null, bool $by_category = false ): array {
+	public static function link_by_article( ?string $scope_sentence = null, bool $by_category = false, ?Listing_Noun $listing = null ): array {
 		$action = [
 			'id'             => Site_Products_Bulk::LINK_BY_ARTICLE,
 			'label'          => __( 'Связать по артикулу', 'woodev-plugin-framework' ),
@@ -173,7 +177,7 @@ final class Site_Products_Definition {
 			'interaction'    => 'dialog',
 			'scope'          => 'account',
 			'capability'     => 'manage_woocommerce',
-			'scope_sentence' => $scope_sentence ?? __( 'Связывание идёт по всему магазину или по одной категории, не только по отмеченным товарам. По артикулу сопоставляются все карточки аккаунта.', 'woodev-plugin-framework' ),
+			'scope_sentence' => $scope_sentence ?? ( null === $listing ? __( 'Связывание идёт по всему магазину или по одной категории, не только по отмеченным товарам. По артикулу сопоставляются все карточки аккаунта.', 'woodev-plugin-framework' ) : sprintf( /* translators: %s: marketplace listing noun. */ __( 'Связывание идёт по всему магазину или по одной категории, не только по отмеченным товарам. По артикулу сопоставляются все %s аккаунта.', 'woodev-plugin-framework' ), $listing->form( 'many' ) ) ),
 		];
 
 		if ( $by_category ) {
@@ -273,13 +277,13 @@ final class Site_Products_Definition {
 	 * @param string   $detach_warning What «Снять связь» warns of.
 	 * @return array<int,array<string,mixed>>
 	 */
-	private static function bulk_actions( string $marketplace, array $withheld, string $detach_warning ): array {
+	private static function bulk_actions( string $marketplace, array $withheld, string $detach_warning, ?Listing_Noun $listing ): array {
 		$export = __( 'Выгрузка', 'woodev-plugin-framework' );
 		$sync   = __( 'Синхронизация', 'woodev-plugin-framework' );
 		$links  = in_array( Site_Products_Bulk::ARCHIVE, $withheld, true ) ? __( 'Связи', 'woodev-plugin-framework' ) : __( 'Связи и архив', 'woodev-plugin-framework' );
 		$actions = [
-			self::action( Site_Products_Bulk::EXPORT, self::label_of( Site_Products_Bulk::EXPORT ), __( 'Товары, прошедшие проверку, уйдут в очередь на отправку. Остальные останутся как есть — исправьте причину и повторите.', 'woodev-plugin-framework' ), $export ),
-			self::link_by_article( null, true ),
+			self::action( Site_Products_Bulk::EXPORT, self::label_of( Site_Products_Bulk::EXPORT, $listing ), __( 'Товары, прошедшие проверку, уйдут в очередь на отправку. Остальные останутся как есть — исправьте причину и повторите.', 'woodev-plugin-framework' ), $export ),
+			self::link_by_article( null, true, $listing ),
 			self::action( Site_Products_Bulk::SEND_STOCK, self::label_of( Site_Products_Bulk::SEND_STOCK ), __( 'Текущий остаток с сайта будет отправлен на маркетплейс в ближайшее время.', 'woodev-plugin-framework' ), $export ),
 			self::action( Site_Products_Bulk::SEND_PRICE, self::label_of( Site_Products_Bulk::SEND_PRICE ), __( 'Текущая цена с сайта будет отправлена на маркетплейс в ближайшее время.', 'woodev-plugin-framework' ), $export ),
 			self::action( Site_Products_Bulk::SYNC_STOCK_ON, self::label_of( Site_Products_Bulk::SYNC_STOCK_ON ), '', $sync ),
@@ -304,7 +308,7 @@ final class Site_Products_Definition {
 				Site_Products_Bulk::PULL_PRICES,
 				self::label_of( Site_Products_Bulk::PULL_PRICES ),
 				/* translators: %s: marketplace name. */
-				sprintf( __( 'Цены созданных карточек будут прочитаны с %s и записаны в товары сайта: цена на сайте заменится ценой с маркетплейса. Действие разовое, настройка направления цен не меняется.', 'woodev-plugin-framework' ), $marketplace ),
+				( null === $listing ? sprintf( __( 'Цены созданных карточек будут прочитаны с %s и записаны в товары сайта: цена на сайте заменится ценой с маркетплейса. Действие разовое, настройка направления цен не меняется.', 'woodev-plugin-framework' ), $marketplace ) : sprintf( /* translators: 1: listing noun, 2: marketplace name. */ __( 'Цены %1$s будут прочитаны с %2$s и заменят цены товаров на сайте. Действие разовое, настройка направления цен не меняется.', 'woodev-plugin-framework' ), $listing->form( 'of_many' ), $marketplace ) ),
 				$sync
 			),
 			array_merge(
@@ -312,7 +316,7 @@ final class Site_Products_Definition {
 					Site_Products_Bulk::ARCHIVE,
 					self::label_of( Site_Products_Bulk::ARCHIVE ),
 					/* translators: %s: marketplace name. */
-					sprintf( __( 'Остаток на маркетплейсе станет нулевым, затем карточка уйдёт в архив %s. Товар на сайте не меняется.', 'woodev-plugin-framework' ), $marketplace ),
+					( null === $listing ? sprintf( __( 'Остаток на маркетплейсе станет нулевым, затем карточка уйдёт в архив %s. Товар на сайте не меняется.', 'woodev-plugin-framework' ), $marketplace ) : sprintf( /* translators: 1: listing noun, 2: marketplace name. */ __( 'Остаток на маркетплейсе станет нулевым, затем %1$s уйдёт в архив %2$s. Товар на сайте не меняется.', 'woodev-plugin-framework' ), $listing->form( 'one' ), $marketplace ) ),
 					$links
 				),
 				[ 'tone' => 'danger' ]
@@ -321,7 +325,7 @@ final class Site_Products_Definition {
 				self::action( Site_Products_Bulk::DETACH, self::label_of( Site_Products_Bulk::DETACH ), mb_substr( $detach_warning, 0, Records_Definition::MAX_STRING_LENGTH ), $links ),
 				[ 'tone' => 'danger' ]
 			),
-			self::action( Site_Products_Bulk::RESET, self::label_of( Site_Products_Bulk::RESET ), __( 'Сбросятся ожидание ответа маркетплейса и ошибка. Товар с уже созданной карточкой останется в «Создан» или вернётся в него, остальные станут «Не связан». На маркетплейсе ничего не меняется. Забыть карточку можно только через «Снять связь».', 'woodev-plugin-framework' ), $links ),
+			self::action( Site_Products_Bulk::RESET, self::label_of( Site_Products_Bulk::RESET ), ( null === $listing ? __( 'Сбросятся ожидание ответа маркетплейса и ошибка. Товар с уже созданной карточкой останется в «Создан» или вернётся в него, остальные станут «Не связан». На маркетплейсе ничего не меняется. Забыть карточку можно только через «Снять связь».', 'woodev-plugin-framework' ) : sprintf( /* translators: %s: marketplace listing noun. */ __( 'Сбросятся ожидание ответа маркетплейса и ошибка. Товары %s на маркетплейсе получат статус «Создан», остальные — «Не связан». На маркетплейсе ничего не меняется.', 'woodev-plugin-framework' ), $listing->form( 'with_one' ) ) ), $links ),
 			self::action( Site_Products_Bulk::RESET_PRICE, self::label_of( Site_Products_Bulk::RESET_PRICE ), __( 'У товаров своя цена для маркетплейса будет удалена: цена снова считается по правилу аккаунта. Цены на сайте не меняются.', 'woodev-plugin-framework' ), $links ),
 		];
 
@@ -365,12 +369,13 @@ final class Site_Products_Definition {
 	 *
 	 * @since 2.1.8
 	 *
-	 * @param string $action Action id.
+	 * @param string            $action Action id.
+	 * @param Listing_Noun|null $listing Custom listing noun.
 	 * @return string The id itself for an action with no label here.
 	 */
-	public static function label_of( string $action ): string {
+	public static function label_of( string $action, ?Listing_Noun $listing = null ): string {
 		$labels = [
-			Site_Products_Bulk::EXPORT        => __( 'Экспортировать / Обновить карточку', 'woodev-plugin-framework' ),
+			Site_Products_Bulk::EXPORT        => ( null === $listing ? __( 'Экспортировать / Обновить карточку', 'woodev-plugin-framework' ) : sprintf( /* translators: %s: marketplace listing noun. */ __( 'Экспортировать / Обновить %s', 'woodev-plugin-framework' ), $listing->form( 'acc' ) ) ),
 			Site_Products_Bulk::SEND_STOCK    => __( 'Отправить остатки', 'woodev-plugin-framework' ),
 			Site_Products_Bulk::SEND_PRICE    => __( 'Отправить цены', 'woodev-plugin-framework' ),
 			Site_Products_Bulk::SYNC_STOCK_ON => __( 'Включить синхронизацию остатков', 'woodev-plugin-framework' ),
@@ -452,9 +457,9 @@ final class Site_Products_Definition {
 	 * @param string $marketplace Marketplace name.
 	 * @return array<string,string>
 	 */
-	private static function messages( string $marketplace ): array {
+	private static function messages( string $marketplace, ?Listing_Noun $listing ): array {
 		return array_merge(
-			self::shell_messages( $marketplace ),
+			self::shell_messages( $marketplace, $listing ),
 			Standard_Messages::bulk(),
 			Standard_Messages::matching( __( 'товары', 'woodev-plugin-framework' ) ),
 			Standard_Messages::views(),
@@ -473,10 +478,12 @@ final class Site_Products_Definition {
 	 * @param string $marketplace Marketplace name.
 	 * @return array<string,string>
 	 */
-	private static function shell_messages( string $marketplace ): array {
+	private static function shell_messages( string $marketplace, ?Listing_Noun $listing ): array {
 		return [
 			/* translators: %s: marketplace name. */
-			'description'           => sprintf( __( 'На этой странице отображаются товары вашего магазина и их состояние на %s. Отсюда товары можно выгрузить на маркетплейс, обновить остатки и цены или связать с уже существующими карточками.', 'woodev-plugin-framework' ), $marketplace ),
+			'description'           => null === $listing
+				? sprintf( __( 'На этой странице отображаются товары вашего магазина и их состояние на %s. Отсюда товары можно выгрузить на маркетплейс, обновить остатки и цены или связать с уже существующими карточками.', 'woodev-plugin-framework' ), $marketplace )
+				: sprintf( /* translators: 1: marketplace name, 2: plural listing noun. */ __( 'На этой странице отображаются товары вашего магазина и их состояние на %1$s. Отсюда товары можно выгрузить на маркетплейс, обновить остатки и цены или связать с записями на маркетплейсе. Здесь также показаны %2$s по каждому товару.', 'woodev-plugin-framework' ), $marketplace, $listing->form( 'many' ) ),
 			'empty'                 => __( 'Товаров не найдено. Добавьте аккаунт в настройках или измените фильтры.', 'woodev-plugin-framework' ),
 			'empty_filtered'        => __( 'По этим фильтрам товаров нет.', 'woodev-plugin-framework' ),
 			'error'                 => __( 'Не удалось загрузить товары. Повторите чуть позже.', 'woodev-plugin-framework' ),

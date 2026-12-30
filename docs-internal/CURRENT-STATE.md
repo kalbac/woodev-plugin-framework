@@ -65,7 +65,7 @@ AP12 (#2397, #2398) holds unconfirmed reasonless cancellations. Enablement needs
 [refusal classification](wiki/marketplace-admin.md#reasonless-cancellation-receipts-2397).
 AP2/AP3 (#2399, #2400) validates opt-in catalog lists on save and export admission. Avito opt-in pending.
 
-Next planned release is 2.1.72 in `composer.json`.
+Planned release 2.1.72 includes AF11 (#2108).
 
 See the [changelog](../CHANGELOG.md) for shipped changes and project boards for open work.
 The first-click checkout guard (#2164) remains until WooCommerce 11.4 is the minimum.

@@ -7,6 +7,8 @@
 
 namespace Woodev\Framework\Marketplace\Admin\Pages\Products;
 
+use Woodev\Framework\Marketplace\Settings\Listing_Noun;
+
 use Woodev\Framework\Marketplace\Account\Account;
 use Woodev\Framework\Marketplace\Data\Bulk_Run;
 use Woodev\Framework\Marketplace\Jobs\Account_Pause;
@@ -91,6 +93,9 @@ final class Site_Products_Run_Worker implements Bulk_Run_Worker {
 	/** @var string[] Actions the adapter cannot run. */
 	private array $withheld;
 
+	/** @var Listing_Noun|null Custom listing noun. */
+	private $listing;
+
 	/**
 	 * Creates the worker.
 	 *
@@ -104,14 +109,16 @@ final class Site_Products_Run_Worker implements Bulk_Run_Worker {
 	 * @param Account_Pause|null   $pause          Account pause; none when null.
 	 * @param bool                 $groups_exports Whether the adapter groups its exports, so an export part must not cut a product.
 	 * @param string[]             $withheld       Actions the adapter cannot run.
+	 * @param Listing_Noun|null    $listing        Custom listing noun.
 	 */
-	public function __construct( Site_Products_Reader $reader, Site_Products_Bulk $bulk, License_Gate $license, ?Account_Pause $pause = null, bool $groups_exports = false, array $withheld = [] ) {
+	public function __construct( Site_Products_Reader $reader, Site_Products_Bulk $bulk, License_Gate $license, ?Account_Pause $pause = null, bool $groups_exports = false, array $withheld = [], ?Listing_Noun $listing = null ) {
 		$this->reader         = $reader;
 		$this->bulk           = $bulk;
 		$this->license        = $license;
 		$this->pause          = $pause;
 		$this->groups_exports = $groups_exports;
 		$this->withheld       = $withheld;
+		$this->listing        = $listing;
 	}
 
 	/**
@@ -146,7 +153,7 @@ final class Site_Products_Run_Worker implements Bulk_Run_Worker {
 			return null;
 		}
 
-		$phrase = Site_Products_Bulk::license_phrase( $run->action() );
+		$phrase = Site_Products_Bulk::license_phrase( $run->action(), $this->listing );
 		$lapsed = null === $phrase ? null : $this->license->refusal_for( $phrase );
 
 		if ( null !== $lapsed ) {

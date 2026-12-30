@@ -8,6 +8,7 @@
 namespace Woodev\Framework\Marketplace\Deletion;
 
 use Woodev\Framework\Marketplace\Account\Account;
+use Woodev\Framework\Marketplace\Settings\Listing_Noun;
 use Woodev\Framework\Marketplace\Settings\Posting_Noun;
 
 defined( 'ABSPATH' ) || exit;
@@ -20,6 +21,9 @@ defined( 'ABSPATH' ) || exit;
  */
 final class Account_Deletion_Preview {
 	private bool $has_feed;
+
+	/** @var Listing_Noun|null Marketplace listing noun. */
+	private $listing;
 
 	/**
 	 * Counters by what they count: `function ( int $account_id ): int`.
@@ -72,9 +76,11 @@ final class Account_Deletion_Preview {
 	 * @param bool                   $keeps_buyer_data Whether the marketplace's orders may keep the buyer's data (an adapter with delivery schemes).
 	 * @param bool                   $has_warehouses   Whether the marketplace holds stock in warehouses.
 	 * @param bool                   $has_feed         Whether to warn that the catalogue file address will stop working.
+	 * @param Listing_Noun|null      $listing          Custom listing noun.
 	 */
-	public function __construct( array $counters, bool $has_push, ?Posting_Noun $noun = null, bool $keeps_buyer_data = false, bool $has_warehouses = true, bool $has_feed = false ) {
+	public function __construct( array $counters, bool $has_push, ?Posting_Noun $noun = null, bool $keeps_buyer_data = false, bool $has_warehouses = true, bool $has_feed = false, ?Listing_Noun $listing = null ) {
 		$this->has_feed = $has_feed;
+		$this->listing  = $listing;
 		$this->counters         = $counters;
 		$this->has_push         = $has_push;
 		$this->noun             = $noun ?? Posting_Noun::shipment();
@@ -131,6 +137,11 @@ final class Account_Deletion_Preview {
 	 * @return string
 	 */
 	private function enabled_note(): string {
+		if ( null !== $this->listing ) {
+			/* translators: 1: plural listing noun (genitive), 2: «about several postings», including the preposition. */
+			return sprintf( __( 'Аккаунт включён. Выключить и удалить? Перед удалением плагин выключит аккаунт: остатки, цены и заказы по нему перестанут синхронизироваться. Связи товаров и %1$s, а также записи %2$s будут удалены.', 'woodev-plugin-framework' ), $this->listing->form( 'of_many' ), $this->noun->about_many() );
+		}
+
 		/* translators: %s: «about several postings», preposition included: «об отправлениях». */
 		return sprintf( __( 'Аккаунт включён. Выключить и удалить? Перед удалением плагин выключит аккаунт: остатки, цены и заказы по нему перестанут синхронизироваться. Связи товаров с карточками и записи %s будут удалены.', 'woodev-plugin-framework' ), $this->noun->about_many() );
 	}
@@ -142,7 +153,7 @@ final class Account_Deletion_Preview {
 	 */
 	private function labels(): array {
 		return [
-			'links'     => __( 'Связи товаров с карточками', 'woodev-plugin-framework' ),
+			'links'     => null === $this->listing ? __( 'Связи товаров с карточками', 'woodev-plugin-framework' ) : sprintf( __( 'Связи товаров и %s', 'woodev-plugin-framework' ), $this->listing->form( 'of_many' ) ),
 			'tasks'     => __( 'Задачи на отправку и проверку', 'woodev-plugin-framework' ),
 			'postings'  => Posting_Noun::capitalised( $this->noun->many() ),
 			'documents' => __( 'Документы и этикетки', 'woodev-plugin-framework' ),

@@ -189,7 +189,7 @@ final class Account_Status {
 	 * @return string|null Null when every saved warehouse is available or unknown.
 	 */
 	private function unavailable_warehouse_warning( Account $account ): ?string {
-		if ( null === $this->warehouses ) {
+		if ( null === $this->warehouses || $this->adapter->supports( \Woodev\Framework\Marketplace\Capabilities\Capability::NO_WAREHOUSES ) ) {
 			return null;
 		}
 

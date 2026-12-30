@@ -39,6 +39,7 @@ use Woodev\Framework\Marketplace\Ledger\Wpdb_Event_Ledger;
 use Woodev\Framework\Marketplace\Ledger\Wpdb_Task_Ledger;
 use Woodev\Framework\Marketplace\Marketplace_Plugin;
 use Woodev\Framework\Marketplace\Orders\Order_Registry;
+use Woodev\Framework\Marketplace\Settings\Listing_Noun;
 use Woodev\Framework\Marketplace\Settings\Posting_Noun;
 use Woodev\Framework\Marketplace\Settings\Warehouse_Options;
 use Woodev\Framework\Marketplace\Stock\Sync_State_Store;
@@ -172,7 +173,9 @@ final class Deletion_Module {
 			[ $plugin, 'log_error' ]
 		);
 
-		$preview = new Account_Deletion_Preview(
+		$descriptor = $adapter->settings_descriptor();
+		$listing    = Listing_Noun::for_descriptor( $descriptor );
+		$preview    = new Account_Deletion_Preview(
 			[
 				'links'          => [ $stores['links'], 'count_for_account' ],
 				'tasks'          => [ $stores['tasks'], 'count_for_account' ],
@@ -182,15 +185,16 @@ final class Deletion_Module {
 				'stock_postings' => [ $stores['postings'], 'count_holding_stock_without_order' ],
 			],
 			$has_push,
-			Posting_Noun::for_descriptor( $adapter->settings_descriptor() ),
+			Posting_Noun::for_descriptor( $descriptor ),
 			$adapter instanceof Delivery_Schemes,
 			! $adapter->supports( Capability::NO_WAREHOUSES ),
-			$adapter instanceof Feed_Document
+			$adapter instanceof Feed_Document,
+			$listing
 		);
 
 		return [
 			'job'     => $job,
-			'service' => new Account_Deletion( $accounts, $adapter->id(), $adapter->credential_fields()->identifier(), $preview, $progress, $scheduler ),
+			'service' => new Account_Deletion( $accounts, $adapter->id(), $adapter->credential_fields()->identifier(), $preview, $progress, $scheduler, null !== $listing ),
 		];
 	}
 

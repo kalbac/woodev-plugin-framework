@@ -172,7 +172,7 @@ final class Variation_Bulk_Actions {
 
 		foreach ( $this->offered() as $action ) {
 			if ( $this->shop_may( $action ) ) {
-				$select[ $action ] = Site_Products_Definition::label_of( $action );
+				$select[ $action ] = Site_Products_Definition::label_of( $action, $this->names->listing_noun() );
 			}
 		}
 
@@ -234,7 +234,7 @@ final class Variation_Bulk_Actions {
 			printf( '<optgroup label="%s">', esc_attr( $label ) );
 
 			foreach ( $this->offered() as $action ) {
-				printf( '<option value="%s">%s</option>', esc_attr( $this->value( $account->id(), $action ) ), esc_html( Site_Products_Definition::label_of( $action ) ) );
+				printf( '<option value="%s">%s</option>', esc_attr( $this->value( $account->id(), $action ) ), esc_html( Site_Products_Definition::label_of( $action, $this->names->listing_noun() ) ) );
 			}
 
 			echo '</optgroup>';
@@ -336,7 +336,7 @@ final class Variation_Bulk_Actions {
 			return $this->notice( 'error', __( 'У вас нет прав на это действие.', 'woodev-plugin-framework' ) );
 		}
 
-		$phrase  = Site_Products_Bulk::license_phrase( $action );
+		$phrase  = Site_Products_Bulk::license_phrase( $action, $this->names->listing_noun() );
 		$refusal = null === $phrase ? null : $this->license->refusal_for( $phrase );
 		$refusal = $refusal ?? Product_Action_Parts::refusal( $account, $action );
 
