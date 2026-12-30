@@ -67,7 +67,7 @@ AP2/AP3 (#2399, #2400) validates opt-in catalog lists on save and export admissi
 published ZIP asset 973286890 (5,221,531 bytes). CRC and tagged file bytes verified.
 SHA-256 `28e502aae397402d26975420f04e7a3e2f532906f196443cc3be626768a8223f`.
 #2409 adds initial stock and price sync flags. AF11 (#2410) adds listing wording and warehouse-free UI.
-Next planned release is 2.1.73.
+Next 2.1.73 includes AF9 (#2106).
 
 The first-click checkout guard (#2164) remains until WooCommerce 11.4 is the minimum.
 The [shipping skill](../.ai/skills/woodev-shipping-plugin/references/method-features.md) covers delivery-on-receipt opt-in.

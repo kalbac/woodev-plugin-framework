@@ -57,6 +57,9 @@ final class Site_Products_Reader {
 
 	private ?Feed_Item_Store $feed;
 
+	/** @var string Prepared condition for an existing listing outside the local feed. */
+	private string $takeover_condition;
+
 	/**
 	 * Creates the reader.
 	 *
@@ -67,8 +70,10 @@ final class Site_Products_Reader {
 	 * @param string               $sync_table    Full name of the sync state table.
 	 * @param callable|null        $category_tree `function ( int $term_id ): int[]`; the term and its `product_cat` descendants when null.
 	 * @param Feed_Item_Store|null $feed Catalogue item errors for file adapters.
+	 * @param string               $takeover_condition Prepared candidate condition for opted-in feeds.
 	 */
-	public function __construct( \wpdb $db, string $links_table, string $sync_table, ?callable $category_tree = null, ?Feed_Item_Store $feed = null ) {
+	public function __construct( \wpdb $db, string $links_table, string $sync_table, ?callable $category_tree = null, ?Feed_Item_Store $feed = null, string $takeover_condition = '' ) {
+		$this->takeover_condition = $takeover_condition;
 		$this->db            = $db;
 		$this->links_table   = $links_table;
 		$this->sync_table    = $sync_table;
@@ -325,11 +330,23 @@ final class Site_Products_Reader {
 	 * @return bool
 	 */
 	public function has_admitted_offers( Site_Products_Filter $filter ): bool {
-		if ( null === $this->feed ) {
-			return false;
-		}
+		return null !== $this->feed && $this->has_matching_offer( $filter, $this->feed->offer_has_admission() );
+	}
 
-		$where = $this->where( $filter ) . ' AND ' . $this->member( $filter->account_id(), 'AND ' . $this->feed->offer_has_admission() );
+	/**
+	 * Checks whether a filtered export can reach an existing listing outside the feed.
+	 *
+	 * @internal
+	 * @since 2.1.73
+	 * @param Site_Products_Filter $filter Current account and product selection.
+	 * @return bool
+	 */
+	public function has_takeover_candidates( Site_Products_Filter $filter ): bool {
+		return '' !== $this->takeover_condition && $this->has_matching_offer( $filter, $this->takeover_condition );
+	}
+
+	private function has_matching_offer( Site_Products_Filter $filter, string $condition ): bool {
+		$where = $this->where( $filter ) . ' AND ' . $this->member( $filter->account_id(), 'AND ' . $condition );
 		return '1' === (string) $this->db->get_var( 'SELECT 1 FROM ' . $this->db->prepare( '%i AS p', $this->db->posts ) . ' WHERE ' . $where . ' LIMIT 1' ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.DirectDatabaseQuery -- Every fragment is prepared.
 	}
 
@@ -645,9 +662,10 @@ final class Site_Products_Reader {
 	 */
 	private function links( int $account_id, array $product_ids ): array {
 		$ids   = array_values( array_unique( array_map( 'intval', $product_ids ) ) );
+		$takeover = '' === $this->takeover_condition ? '' : ', (' . $this->takeover_condition . ') AS takeover_candidate';
 		$found = $this->db->get_results(
 			$this->db->prepare(
-				'SELECT link_id, wc_product_id, offer_id, card_state, last_error_text, last_pushed_price, warehouse_id, sync_stock, sync_price FROM %i WHERE account_id = %d AND kind = %s AND wc_product_id IN (' . implode( ', ', array_fill( 0, count( $ids ), '%d' ) ) . ')', // phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- Only placeholders are concatenated.
+				'SELECT link_id, wc_product_id, offer_id, card_state, last_error_text, last_pushed_price, warehouse_id, sync_stock, sync_price' . $takeover . ' FROM %i AS l WHERE account_id = %d AND kind = %s AND wc_product_id IN (' . implode( ', ', array_fill( 0, count( $ids ), '%d' ) ) . ')', // phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- Only placeholders are concatenated.
 				array_merge( [ $this->links_table, $account_id, Link_Record::KIND_OFFER ], $ids )
 			),
 			'ARRAY_A'
@@ -766,7 +784,7 @@ final class Site_Products_Reader {
 			'warehouse_id'     => null === $link || null === $link['warehouse_id'] ? null : (int) $link['warehouse_id'],
 			'sync_stock'       => null === $link ? null : 1 === (int) $link['sync_stock'],
 			'sync_price'       => null === $link ? null : 1 === (int) $link['sync_price'],
-		];
+		] + ( ! empty( $link['takeover_candidate'] ) ? [ 'takeover_candidate' => true ] : [] );
 	}
 
 	/**

@@ -15625,3 +15625,15 @@ msgstr ""
 #: marketplace/admin/pages/products/class-remote-cards-actions.php:977
 msgid "В загруженном списке нет %s. Нажмите «Обновить список» и повторите."
 msgstr ""
+
+#: marketplace/flows/class-takeover-notice.php:119
+msgid "карточку"
+msgstr ""
+
+#: marketplace/flows/class-takeover-notice.php:122
+msgid "При экспорте товара, который уже есть на маркетплейсе, описание, фотографии и поля будут заменены данными магазина. После перехода удалите %s из прежнего файла. Если удалить ссылку на прежний файл до переноса остальных позиций, они уйдут в архив."
+msgstr ""
+
+#: marketplace/admin/product/class-panel-view.php:1198
+msgid "Нажмите ещё раз."
+msgstr ""

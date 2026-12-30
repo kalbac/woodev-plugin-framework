@@ -8,6 +8,8 @@
 namespace Woodev\Tests\Integration\Marketplace;
 
 use Woodev\Framework\Admin\Records\Action_State_Exception;
+use Woodev\Framework\Admin\Records\Records_Definition;
+use Woodev\Framework\Admin\Records\Row_Normalizer;
 use Woodev\Framework\Marketplace\Account\Account;
 use Woodev\Framework\Marketplace\Account\Account_Part;
 use Woodev\Framework\Marketplace\Account\Part_State;
@@ -51,6 +53,7 @@ use Woodev\Framework\Marketplace\Data\Wpdb_Mapping_Store;
 use Woodev\Framework\Marketplace\Data\Wpdb_Profile_Store;
 use Woodev\Framework\Marketplace\Deletion\Deletion_Module;
 use Woodev\Framework\Marketplace\Feed\Feed_Admission;
+use Woodev\Framework\Marketplace\Flows\Listing_Takeover;
 use Woodev\Framework\Marketplace\Feed\Feed_Address;
 use Woodev\Framework\Marketplace\Feed\Feed_Builder;
 use Woodev\Framework\Marketplace\Feed\Feed_Document;
@@ -101,6 +104,7 @@ use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace\Scripted_Article_Life
 use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace\Fake_Export_Facts;
 use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace\Fake_Article_Policy;
 use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace_Adapter;
+use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace\Fake_Listing_Descriptor;
 
 // Feed_Address resolves this test-only SAPI double from the production namespace.
 require_once __DIR__ . '/Feed_Connection_Fixture.php';
@@ -185,7 +189,8 @@ class FeedPublicationTest extends TestCase {
 			$this->adapter = new Fake_Local_Feed_Adapter();
 		}
 		if ( 0 === strpos( $this->getName( false ), 'test_local_feed_admission_' ) ) {
-			$this->adapter = new Fake_Feed_Admission_Adapter();
+			$this->adapter = 'test_local_feed_admission_takeover_notice' === $this->getName( false )
+				? new Fake_Listing_Takeover_Adapter() : new Fake_Feed_Admission_Adapter();
 		}
 		$this->schema    = new Schema( $this->adapter->id(), true );
 
@@ -1199,6 +1204,118 @@ class FeedPublicationTest extends TestCase {
 		$this->assertFalse( as_has_scheduled_action( 'woodev_feed_test_bulk_run', null, 'woodev-feed-test' ) );
 		$this->assertSame( 100, $this->accounts->get( $refused->id() )->setting( 'fixture_ack' ) );
 		$this->assertSame( [], $this->flow_errors );
+	}
+
+	public function test_local_feed_admission_takeover_notice(): void {
+		$this->assert_takeover_surfaces( true );
+	}
+
+	public function test_local_feed_admission_existing_links_without_takeover_notice(): void {
+		$this->assert_takeover_surfaces( false );
+	}
+
+	private function assert_takeover_surfaces( bool $enabled ): void {
+		global $wpdb, $product_object;
+
+		wp_set_current_user( self::factory()->user->create( [ 'role' => 'administrator' ] ) );
+		$allowed = $this->account( 'takeover-allowed' );
+		$refused = $this->account( 'takeover-refused' );
+		$this->set_admission_settings( $allowed, [ 'fixture_seller' => 100, 'fixture_ack' => 100 ] );
+		$this->set_admission_settings( $refused, [ 'fixture_seller' => 200, 'fixture_ack' => 100 ] );
+		$term = self::factory()->term->create( [ 'taxonomy' => 'product_cat' ] );
+		$this->map_feed_category( $term );
+		$prefix   = $enabled ? 'Takeover' : 'Default export';
+		$existing = $this->save_catalogue_product( $prefix . ' External existing', [ $term ] );
+		$managed  = $this->save_catalogue_product( $prefix . ' Managed listing', [ $term ] );
+		$new      = $this->save_catalogue_product( $prefix . ' New product', [ $term ] );
+		$links    = $this->links();
+
+		foreach ( [ $allowed, $refused ] as $account ) {
+			$this->assertTrue( $links->insert_if_absent( Link_Record::offer(
+				$account->id(), $existing->get_id(), 0, 'external', [ 'is_created' => 1, 'card_state' => Link_Record::STATE_CREATED, 'remote_ids' => [ 'product_id' => '7001' ] ]
+			) ) );
+		}
+		$this->assertTrue( $links->insert_if_absent( Link_Record::offer(
+			$allowed->id(), $managed->get_id(), 0, 'managed', [ 'is_created' => 1, 'card_state' => Link_Record::STATE_CREATED, 'remote_ids' => [ 'product_id' => '7002' ] ]
+		) ) );
+		$managed_link = $links->find( $allowed->id(), $managed->get_id() );
+		$this->assertSame( 1, $wpdb->insert(
+			$this->schema->table_name( 'feed_items', $wpdb->prefix ),
+			[
+				'account_id' => $allowed->id(),
+				'link_id' => $managed_link->link_id(),
+				'article_hash' => hash( 'sha256', 'managed' ),
+				'article' => 'managed',
+				'item' => '{}',
+				'price' => '17.25',
+			]
+		) );
+
+		$warning = 'При экспорте товара, который уже есть на маркетплейсе, описание, фотографии и поля будут заменены данными магазина.';
+		$refusal = Fake_Feed_Admission_Adapter::REFUSAL;
+		$previous = $product_object;
+		try {
+			$product_object = $existing;
+			$html = get_echo( static function (): void {
+				do_action( 'woocommerce_product_data_panels' );
+			} );
+		} finally {
+			$product_object = $previous;
+		}
+		$this->assertStringContainsString( 'data-woodev-mp-op="export"', $html );
+		if ( $enabled ) {
+			$this->assertStringContainsString( 'data-confirm="' . $warning, $html );
+			$this->assertStringContainsString( 'После перехода удалите объявление из прежнего файла.', $html );
+			$this->assertStringContainsString( 'Если удалить ссылку на прежний файл до переноса остальных позиций, они уйдут в архив.', $html );
+			$this->assertStringContainsString( $refusal, $html );
+		} else {
+			$this->assertStringNotContainsString( $warning, $html );
+			$this->assertStringNotContainsString( $refusal, $html );
+			$this->assertStringContainsString( 'Обновить карточку', $html );
+		}
+
+		$provider = Site_Products_Module::provider( $this->local_plugin, $this->accounts, $wpdb );
+		$query    = [ 'search' => '', 'filters' => [], 'page' => 1, 'per_page' => 20 ];
+		foreach ( [ $allowed, $refused ] as $account ) {
+			$context = [ 'account_id' => (string) $account->id() ];
+			$existing_row = Site_Products_Ids::row_id( $account->id(), $existing->get_id() );
+			$managed_row  = Site_Products_Ids::row_id( $account->id(), $managed->get_id() );
+			$new_row      = Site_Products_Ids::row_id( $account->id(), $new->get_id() );
+			$definition = Records_Definition::from_array( $provider->get_definition( $context ) );
+			$body = Row_Normalizer::page( $definition, $provider->query( $context, $query ), 20 );
+			$this->assertIsArray( $body );
+			$rows = array_column( $body['rows'], null, 'id' );
+			$tooltip = $rows[ $existing_row ]['cells']['state'][0]['value']['tooltip'] ?? '';
+			if ( $enabled ) {
+				$this->assertStringContainsString( $allowed === $account ? $warning : $refusal, $tooltip );
+			} else {
+				$this->assertStringNotContainsString( $warning, $tooltip );
+				$this->assertStringNotContainsString( $refusal, $tooltip );
+			}
+			$this->assertStringNotContainsString( $warning, $rows[ $managed_row ]['cells']['state'][0]['value']['tooltip'] ?? '' );
+			$this->assertStringNotContainsString( $warning, $rows[ $new_row ]['cells']['state'][0]['value']['tooltip'] ?? '' );
+
+			$preview = $provider->preview( $context, Site_Products_Bulk::EXPORT, [ $existing_row ], [] );
+			if ( $allowed === $account ) {
+				$this->assertSame( 1, $preview['eligible'] );
+				$matching = $provider->preview_matching( $context, Site_Products_Bulk::EXPORT, $query, [] );
+				foreach ( [ $preview, $matching ] as $confirmation ) {
+					if ( $enabled ) {
+						$this->assertStringContainsString( $warning, implode( ' ', $confirmation['warnings'] ?? [] ) );
+					} else {
+						$this->assertArrayNotHasKey( 'warnings', $confirmation );
+					}
+				}
+				$other = $provider->preview( $context, Site_Products_Bulk::EXPORT, [ $managed_row, $new_row ], [] );
+				$this->assertStringNotContainsString( $warning, implode( ' ', $other['warnings'] ?? [] ) );
+			} else {
+				$this->assertSame( 0, $preview['eligible'] );
+				$this->assertSame( [ $refusal ], array_column( $preview['groups'], 'reason' ) );
+			}
+		}
+
+		$this->assertCount( 0, $this->export_actions() );
+		$this->assertNull( $this->stored_item( $allowed, $links->find( $allowed->id(), $existing->get_id() )->link_id() ) );
 	}
 
 	public function test_local_feed_admission_rechecks_queued_rows_and_preserves_a_ready_offer(): void {
@@ -4759,12 +4876,22 @@ class Fake_Local_Feed_Adapter extends Fake_File_Adapter implements Local_Feed_Pu
 	}
 }
 
-final class Fake_Feed_Admission_Adapter extends Fake_Local_Feed_Adapter implements Feed_Admission {
+class Fake_Feed_Admission_Adapter extends Fake_Local_Feed_Adapter implements Feed_Admission {
 	public const REFUSAL = 'Confirm the terms in Tools for this seller.';
 
 	public function feed_admission_refusal( Account $account ): ?string {
 		$seller = $account->setting( 'fixture_seller' );
 		return is_int( $seller ) && $seller > 0 && $seller === $account->setting( 'fixture_ack' ) ? null : self::REFUSAL;
+	}
+}
+
+final class Fake_Listing_Takeover_Adapter extends Fake_Feed_Admission_Adapter implements Listing_Takeover {
+	public function settings_descriptor(): \Woodev\Framework\Marketplace\Settings\Settings_Descriptor {
+		return new Fake_Listing_Descriptor( $this->credential_fields(), 'Local feed test' );
+	}
+
+	public function listing_takeover_warning( Account $account ): ?string {
+		return null;
 	}
 }
 

@@ -30,6 +30,9 @@ final class Site_Products_Rows {
 	/** @var bool Whether to display warehouse data. */
 	private $has_warehouses;
 
+	/** @var string Warning or refusal for a candidate in this account. */
+	private string $takeover_message;
+
 	/**
 	 * Longest text of a cell, in characters.
 	 */
@@ -109,8 +112,10 @@ final class Site_Products_Rows {
 	 * @param string               $remote_currency ISO code of the seller cabinet's currency, for the marketplace side of a price; '' for the
 	 *                                              shop's own (@since 2.1.50).
 	 * @param bool                 $has_warehouses Whether to display warehouse data.
+	 * @param string               $takeover_message Warning or refusal for a candidate in this account.
 	 */
-	public function __construct( string $marketplace, array $warehouses, callable $edit_url, ?callable $image_url = null, ?callable $shown_article = null, ?callable $article_notice = null, ?callable $card_article = null, string $remote_currency = '', bool $has_warehouses = true ) {
+	public function __construct( string $marketplace, array $warehouses, callable $edit_url, ?callable $image_url = null, ?callable $shown_article = null, ?callable $article_notice = null, ?callable $card_article = null, string $remote_currency = '', bool $has_warehouses = true, string $takeover_message = '' ) {
+		$this->takeover_message = $takeover_message;
 		$this->has_warehouses  = $has_warehouses;
 		$this->shown_article   = $shown_article;
 		$this->article_notice  = $article_notice;
@@ -294,7 +299,11 @@ final class Site_Products_Rows {
 				}
 			);
 
-			$badges[ $group ]['value'] = Link_Note_Badge::add( $badge['value'], $this->notes( $members ) );
+			$value = Link_Note_Badge::add( $badge['value'], $this->notes( $members ) );
+			if ( in_array( true, array_column( $members, 'takeover_candidate' ), true ) ) {
+				$value['tooltip'] = $this->with_takeover_message( (string) ( $value['tooltip'] ?? '' ) );
+			}
+			$badges[ $group ]['value'] = $value;
 		}
 
 		return [
@@ -486,7 +495,12 @@ final class Site_Products_Rows {
 			$lines[] = $notice;
 		}
 
-		return mb_substr( implode( "\n", $lines ), 0, Row_Normalizer::MAX_TOOLTIP_LENGTH );
+		$tooltip = implode( "\n", $lines );
+		return empty( $offer['takeover_candidate'] ) ? mb_substr( $tooltip, 0, Row_Normalizer::MAX_TOOLTIP_LENGTH ) : $this->with_takeover_message( $tooltip );
+	}
+
+	private function with_takeover_message( string $tooltip ): string {
+		return mb_substr( trim( $this->takeover_message . "\n" . $tooltip ), 0, Row_Normalizer::MAX_TOOLTIP_LENGTH );
 	}
 
 	/**

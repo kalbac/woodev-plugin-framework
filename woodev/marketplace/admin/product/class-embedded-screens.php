@@ -54,6 +54,7 @@ use Woodev\Framework\Marketplace\Sync\Stock_Intents;
 use Woodev\Framework\Marketplace\Sync\Stock_Model;
 use Woodev\Framework\Marketplace\Admin\Diagnostics\Logging;
 use Woodev\Framework\Marketplace\Flows\Sellable_Units;
+use Woodev\Framework\Marketplace\Flows\Takeover_Notice;
 use Woodev\Framework\Marketplace\Flows\Article_Display;
 use Woodev\Framework\Marketplace\Data\Wpdb_Card_Store;
 use Woodev\Framework\Marketplace\Data\Uninstaller;
@@ -288,7 +289,7 @@ final class Embedded_Screens {
 			$guard,
 			$accounts,
 			$links,
-			new Panel_Reader( $links, $contexts, $adapter->export_facts(), $validator, $mappings, $warehouses, $store, $accounts, $license, Logging::for_plugin( $plugin ), $pinned, $adapter->article_policy(), $facts, null, null !== $renames, new Article_Display( $adapter instanceof Sellable_Units ? $adapter : null, new Wpdb_Card_Store( $db, $table( 'cards' ), $table( 'links' ), Uninstaller::option_prefix( $plugin->get_id() ) ) ), $adapter instanceof Link_Notes ? $adapter : null, $model, $catalog_values, $names->listing_noun() ),
+			new Panel_Reader( $links, $contexts, $adapter->export_facts(), $validator, $mappings, $warehouses, $store, $accounts, $license, Logging::for_plugin( $plugin ), $pinned, $adapter->article_policy(), $facts, null, null !== $renames, new Article_Display( $adapter instanceof Sellable_Units ? $adapter : null, new Wpdb_Card_Store( $db, $table( 'cards' ), $table( 'links' ), Uninstaller::option_prefix( $plugin->get_id() ) ) ), $adapter instanceof Link_Notes ? $adapter : null, $model, $catalog_values, $names->listing_noun(), Takeover_Notice::for_adapter( $adapter, $db, $table( 'feed_items' ) ) ),
 			new Panel_View( $names, ! $local && $facts->supports_oversize(), $local || null !== $adapter->price_pusher(), null !== $renames, $read_only_article, ! $local && $model->has_warehouses(), Detach_Warning_Text::own( $adapter ), ! $adapter->supports( Capability::NO_MIN_PRICE ), $adapter instanceof Feed_Document, $local ),
 			new Link_Settings_Writer( $links, $intents, $mappings, $warehouses, $stock, $pinned, $renames, '' !== $read_only_article, $catalog_values ),
 			new Link_Form_Input( $pinned, ! $adapter->supports( Capability::NO_MIN_PRICE ), $catalog_values ),

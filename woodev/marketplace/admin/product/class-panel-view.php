@@ -593,16 +593,17 @@ final class Panel_View {
 		$cells .= '<td class="woodev-mp-variations__image">' . ( '' === $image ? '' : sprintf( '<img src="%s" alt="" width="36" height="36" loading="lazy" />', esc_url( $image ) ) ) . '</td>';
 		// The words in `data-label` are the headings of a row that is stacked on a narrow panel (the heading row is hidden then).
 		$cells .= '<td class="woodev-mp-variations__name">' . esc_html( $name ) . '</td>';
-		$cells .= '<td class="woodev-mp-variations__state">' . $this->noted_badge( $row['badge'], $suppress_notes ? null : ( $row['note'] ?? null ) ) . '</td>';
+		$cells .= '<td class="woodev-mp-variations__state">' . $this->noted_badge( $row['badge'], $suppress_notes ? null : ( $row['note'] ?? null ) ) . ( isset( $row['takeover'] ) ? $this->quoted_help_tip( $row['takeover']['message'] ) : '' ) . '</td>';
 		$cells .= '<td class="woodev-mp-variations__article" data-label="' . esc_attr__( 'Артикул', 'woodev-plugin-framework' ) . '">' . esc_html( $row['offer_id'] ) . ( $row['planned'] ? $this->help_tip( ( null === $this->names->listing_noun() ? __( 'Артикул будет отправлен на маркетплейс вместе с карточкой.', 'woodev-plugin-framework' ) : sprintf( /* translators: %s: marketplace listing noun. */ __( 'Артикул будет отправлен на маркетплейс вместе %s.', 'woodev-plugin-framework' ), $this->names->listing_noun()->form( 'with_one' ) ) ) ) : '' ) . $this->article_note( $row ) . ( '' !== (string) ( $row['notice'] ?? '' ) ? $this->help_tip( $row['notice'] ) : '' ) . '</td>';
 		$cells .= '<td class="woodev-mp-variations__stock" data-label="' . esc_attr__( 'Остаток', 'woodev-plugin-framework' ) . '">' . esc_html( $this->site_and_remote( (string) ( $row['site_stock'] ?? '' ), (string) $row['stock'] ) ) . '</td>';
 		$cells .= '<td class="woodev-mp-variations__price" data-label="' . esc_attr__( 'Цена', 'woodev-plugin-framework' ) . '">' . esc_html( $this->site_and_remote( (string) ( $row['site_price'] ?? '' ), (string) $row['price'] ) ) . ( '' !== (string) ( $row['price_issue'] ?? '' ) ? $this->quoted_help_tip( $row['price_issue'] ) : '' ) . '</td>';
 
 		if ( null !== $facts ) {
+			$is_new = isset( $row['takeover'] ) || (bool) ( $row['is_new'] ?? true );
 			$group  = $this->button_group(
-				$this->labels_for( (bool) ( $row['is_new'] ?? true ), ! empty( $row['can_archive'] ), ! empty( $row['can_detach'] ) ),
-				(bool) ( $row['is_new'] ?? true ),
-				$this->variation_attributes( (int) $row['id'], (int) $block['product_id'], (int) $block['account']->id(), $facts ),
+				$this->labels_for( $is_new, ! empty( $row['can_archive'] ), ! empty( $row['can_detach'] ) ),
+				$is_new,
+				$this->variation_attributes( (int) $row['id'], (int) $block['product_id'], (int) $block['account']->id(), $facts, $row['takeover'] ?? null ),
 				$block['account'],
 				'woodev-mp-buttons__row--icons'
 			);
@@ -1092,7 +1093,8 @@ final class Panel_View {
 	}
 
 	private function buttons( array $block, array $screen ): void {
-		$confirm = $this->confirmations();
+		$takeover = $block['takeover'] ?? ( array_column( $block['rows'] ?? [], 'takeover' )[0] ?? null );
+		$confirm  = $this->confirmations( $takeover );
 		$group   = $this->button_group(
 			$this->button_labels( $block ),
 			$this->export_is_new( $block ),
@@ -1104,6 +1106,9 @@ final class Panel_View {
 		);
 
 		$this->print_button_line( $group );
+		if ( null !== $takeover && isset( $screen['ops']['export'] ) && null === $this->closed_reason( $block['account'], 'export' ) ) {
+			echo '<p class="form-field woodev-mp-note">' . esc_html( $takeover['message'] ) . '</p>';
+		}
 		$this->print_closed_notes( $block['account'], $this->button_labels( $block ) );
 	}
 
@@ -1123,10 +1128,13 @@ final class Panel_View {
 			$this->button_group(
 				$this->button_labels( $block ),
 				$this->export_is_new( $block ),
-				$this->variation_attributes( (int) $block['product_id'], (int) ( $screen['parent_id'] ?? 0 ), (int) $block['account']->id(), $screen['variations'] ),
+				$this->variation_attributes( (int) $block['product_id'], (int) ( $screen['parent_id'] ?? 0 ), (int) $block['account']->id(), $screen['variations'], $block['takeover'] ?? null ),
 				$block['account']
 			)
 		);
+		if ( isset( $block['takeover'] ) && in_array( 'export', $screen['variations']['buttons'], true ) ) {
+			echo '<p class="form-field woodev-mp-note">' . esc_html( $block['takeover']['message'] ) . '</p>';
+		}
 		$this->print_closed_notes( $block['account'], $this->button_labels( $block ) );
 	}
 
@@ -1147,14 +1155,15 @@ final class Panel_View {
 	/**
 	 * Builds the data attributes a variation's button carries: it posts to the variations' AJAX with the variation's id.
 	 *
-	 * @param int                 $variation_id Variation.
-	 * @param int                 $parent_id    Its variable product.
-	 * @param int                 $account_id   Account.
-	 * @param array<string,mixed> $facts        The variations' actions (`action`, `nonce`, `buttons`).
+	 * @param int                                     $variation_id Variation.
+	 * @param int                                     $parent_id    Its variable product.
+	 * @param int                                     $account_id   Account.
+	 * @param array<string,mixed>                     $facts        The variations' actions (`action`, `nonce`, `buttons`).
+	 * @param array{message:string,refused:bool}|null $takeover Existing listing notice.
 	 * @return callable `function ( string $op ): ?string`: the escaped attributes of the button, null for a button not offered.
 	 */
-	private function variation_attributes( int $variation_id, int $parent_id, int $account_id, array $facts ): callable {
-		$confirm = $this->confirmations();
+	private function variation_attributes( int $variation_id, int $parent_id, int $account_id, array $facts, ?array $takeover = null ): callable {
+		$confirm = $this->confirmations( $takeover );
 
 		return function ( string $op ) use ( $variation_id, $parent_id, $account_id, $facts, $confirm ): ?string {
 			if ( ! in_array( $op, $facts['buttons'], true ) ) {
@@ -1177,13 +1186,20 @@ final class Panel_View {
 	/**
 	 * Returns the question a destructive button asks before it acts (the second click answers it).
 	 *
+	 * @param array{message:string,refused:bool}|null $takeover Existing listing notice.
 	 * @return array<string,string> `op` => question.
 	 */
-	private function confirmations(): array {
-		return [
+	private function confirmations( ?array $takeover = null ): array {
+		$confirm = [
 			'archive' => sprintf( /* translators: %s: marketplace name. */ __( 'Точно архивировать на %s? Нажмите ещё раз.', 'woodev-plugin-framework' ), $this->names->name() ),
 			'detach'  => sprintf( /* translators: %s: warning sentences about what stays on the marketplace. */ __( 'Точно снять связь? %s Нажмите ещё раз.', 'woodev-plugin-framework' ), Detach_Warning_Text::text( $this->detach_warning, $this->names->name(), $this->names->listing_noun() ) ),
 		];
+
+		if ( null !== $takeover && ! $takeover['refused'] ) {
+			$confirm['export'] = $takeover['message'] . ' ' . __( 'Нажмите ещё раз.', 'woodev-plugin-framework' );
+		}
+
+		return $confirm;
 	}
 
 	/**
@@ -1294,7 +1310,7 @@ final class Panel_View {
 	 * @return bool
 	 */
 	private function export_is_new( array $block ): bool {
-		return 'offer' === $block['kind'] ? Card_State_Badge::is_unsent( $block['state'] ) : true;
+		return 'offer' !== $block['kind'] || isset( $block['takeover'] ) || Card_State_Badge::is_unsent( $block['state'] );
 	}
 
 	/**
