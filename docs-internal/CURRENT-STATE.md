@@ -65,9 +65,10 @@ AP12 (#2397, #2398) holds unconfirmed reasonless cancellations. Enablement needs
 [refusal classification](wiki/marketplace-admin.md#reasonless-cancellation-receipts-2397).
 AP2/AP3 (#2399, #2400) validates opt-in catalog lists on save and export admission. Avito opt-in pending.
 
-Planned release 2.1.72 includes AF11 (#2108).
+**2.1.72 pending publication.** Schema 15/7.
+#2409 adds optional initial stock and price sync flags. AF11 (#2410) adds optional listing wording and warehouse-free UI.
+Next planned release is 2.1.73.
 
-See the [changelog](../CHANGELOG.md) for shipped changes and project boards for open work.
 The first-click checkout guard (#2164) remains until WooCommerce 11.4 is the minimum.
 The [shipping skill](../.ai/skills/woodev-shipping-plugin/references/method-features.md) covers delivery-on-receipt opt-in.
 
@@ -341,7 +342,7 @@ against 2.0.x and critic-checked; the framework version is read from `Woodev_Plu
 
 ## Next Actions
 
-- **Marketplace (#2407):** Wildberries will consume optional `Initial_Link_Sync_Flags` for newly exported variations.
+- **Wildberries #68:** Hand off `Initial_Link_Sync_Flags` after verifying the 2.1.72 tag and ZIP.
 - **Avito AP4 (#2380):** Avito will adopt [first feed admission](wiki/marketplace-admin.md#first-admission-to-a-local-feed-2380) once released.
 
 **Next:** use `next-session-prompt.md` for the current handoff and GitHub Project №6 for open work and priorities.
