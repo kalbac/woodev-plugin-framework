@@ -7,6 +7,8 @@
 
 namespace Woodev\Framework\Marketplace\Admin\Pages\Products;
 
+use Woodev\Framework\Marketplace\Settings\Listing_Noun;
+
 use Woodev\Framework\Admin\Records\Action_State_Exception;
 use Woodev\Framework\Marketplace\Account\Account;
 use Woodev\Framework\Marketplace\Data\Bulk_Run;
@@ -27,6 +29,9 @@ defined( 'ABSPATH' ) || exit;
  * @since 2.1.10
  */
 final class Remote_Cards_Run_Actions {
+	/** @var Listing_Noun|null Custom listing noun. */
+	private $listing;
+
 	/**
 	 * @var Bulk_Run_Runner
 	 */
@@ -57,7 +62,8 @@ final class Remote_Cards_Run_Actions {
 	 * @param Remote_Cards_Matching $matching The cards a filter reaches.
 	 * @param License_Gate          $license  Licence gate.
 	 */
-	public function __construct( Bulk_Run_Runner $runner, Bulk_Run_Store $runs, Remote_Cards_Matching $matching, License_Gate $license ) {
+	public function __construct( Bulk_Run_Runner $runner, Bulk_Run_Store $runs, Remote_Cards_Matching $matching, License_Gate $license, ?Listing_Noun $listing = null ) {
+		$this->listing = $listing;
 		$this->runner   = $runner;
 		$this->runs     = $runs;
 		$this->matching = $matching;
@@ -93,7 +99,7 @@ final class Remote_Cards_Run_Actions {
 			$this->runner->recover( $account_id );
 		}
 
-		return Site_Products_Run_Line::line( $run, $now );
+		return Site_Products_Run_Line::line( $run, $now, $this->listing );
 	}
 
 	/**
@@ -128,7 +134,7 @@ final class Remote_Cards_Run_Actions {
 			'eligible'       => $total,
 			'skipped'        => 0,
 			'hide_counts'    => true,
-			'scope_sentence' => Remote_Cards_Run_Line::preview( $total ),
+			'scope_sentence' => Remote_Cards_Run_Line::preview( $total, $this->listing ),
 		];
 	}
 
@@ -158,7 +164,7 @@ final class Remote_Cards_Run_Actions {
 		$text = sprintf(
 			/* translators: %s: «12 345 карточек». */
 			__( 'Импорт запущен в фоне: %s. Ход работы — в строке аккаунта над таблицей.', 'woodev-plugin-framework' ),
-			Remote_Cards_Run_Line::cards( $total )
+			Remote_Cards_Run_Line::cards( $total, $this->listing )
 		);
 
 		return [
@@ -195,7 +201,7 @@ final class Remote_Cards_Run_Actions {
 		$run = $this->shown_run( $account, $payload );
 
 		if ( Site_Products_Bulk::RUN_STOP === $action ) {
-			return Site_Products_Run_Line::stop_preview( $run );
+			return Site_Products_Run_Line::stop_preview( $run, $this->listing );
 		}
 
 		$counts = $run->counts();
@@ -204,7 +210,7 @@ final class Remote_Cards_Run_Actions {
 			'requested'      => $counts['offers_accepted'] + $counts['offers_skipped'] + $counts['offers_failed'],
 			'eligible'       => $counts['offers_accepted'],
 			'skipped'        => $counts['offers_skipped'] + $counts['offers_failed'],
-			'scope_sentence' => $run->is_running() ? Site_Products_Run_Line::running( $run ) : Site_Products_Run_Line::finished( $run ),
+			'scope_sentence' => $run->is_running() ? Site_Products_Run_Line::running( $run, $this->listing ) : Site_Products_Run_Line::finished( $run, $this->listing ),
 			'groups'         => $run->report(),
 			'can_apply'      => false,
 		];
@@ -276,14 +282,14 @@ final class Remote_Cards_Run_Actions {
 	 * @throws Action_State_Exception When it may not start.
 	 */
 	private function startable( Account $account, array $query ): int {
-		$refusal = $this->license->refusal_for( __( 'импортировать карточки с маркетплейса', 'woodev-plugin-framework' ) );
+		$refusal = $this->license->refusal_for( ( null === $this->listing ? __( 'импортировать карточки с маркетплейса', 'woodev-plugin-framework' ) : sprintf( /* translators: %s: marketplace listing noun. */ __( 'импортировать %s с маркетплейса', 'woodev-plugin-framework' ), $this->listing->form( 'many' ) ) ) );
 
 		if ( null !== $refusal ) {
 			throw new Action_State_Exception( $refusal );
 		}
 
 		if ( Remote_Cards_Matching::is_near_report( $query ) ) {
-			throw new Action_State_Exception( __( 'Похожие артикулы не импортируются все сразу: по каждой паре решение принимаете вы. Выберите вид «Карточки» и повторите.', 'woodev-plugin-framework' ) );
+			throw new Action_State_Exception( ( null === $this->listing ? __( 'Похожие артикулы не импортируются все сразу: по каждой паре решение принимаете вы. Выберите вид «Карточки» и повторите.', 'woodev-plugin-framework' ) : sprintf( /* translators: %s: marketplace listing noun. */ __( 'Похожие артикулы не импортируются все сразу: по каждой паре решение принимаете вы. Выберите вид «%s» и повторите.', 'woodev-plugin-framework' ), $this->listing->form( 'many', true ) ) ) );
 		}
 
 		$current = $this->runs->find( $account->id() );
@@ -295,11 +301,11 @@ final class Remote_Cards_Run_Actions {
 		$total = $this->matching->count( $account->id(), $query );
 
 		if ( null === $total ) {
-			throw new Action_State_Exception( __( 'Список карточек устарел — нажмите «Обновить список» и повторите.', 'woodev-plugin-framework' ) );
+			throw new Action_State_Exception( ( null === $this->listing ? __( 'Список карточек устарел — нажмите «Обновить список» и повторите.', 'woodev-plugin-framework' ) : sprintf( /* translators: %s: marketplace listing noun. */ __( 'Список %s устарел — нажмите «Обновить список» и повторите.', 'woodev-plugin-framework' ), $this->listing->form( 'of_many' ) ) ) );
 		}
 
 		if ( 0 === $total ) {
-			throw new Action_State_Exception( __( 'По этому фильтру карточек нет.', 'woodev-plugin-framework' ) );
+			throw new Action_State_Exception( ( null === $this->listing ? __( 'По этому фильтру карточек нет.', 'woodev-plugin-framework' ) : sprintf( /* translators: %s: marketplace listing noun. */ __( 'По этому фильтру %s нет.', 'woodev-plugin-framework' ), $this->listing->form( 'of_many' ) ) ) );
 		}
 
 		return $total;

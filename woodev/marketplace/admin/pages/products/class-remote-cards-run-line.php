@@ -7,6 +7,8 @@
 
 namespace Woodev\Framework\Marketplace\Admin\Pages\Products;
 
+use Woodev\Framework\Marketplace\Settings\Listing_Noun;
+
 use Woodev\Framework\Marketplace\Data\Bulk_Run;
 
 defined( 'ABSPATH' ) || exit;
@@ -51,16 +53,16 @@ final class Remote_Cards_Run_Line {
 	 * @param Bulk_Run $run A running import.
 	 * @return string
 	 */
-	public static function running( Bulk_Run $run ): string {
+	public static function running( Bulk_Run $run, ?Listing_Noun $listing = null ): string {
 		$counts = $run->counts();
 
 		if ( empty( $run->cursor()['frozen'] ) ) {
-			$text = __( 'Импорт по фильтру: готовим список карточек.', 'woodev-plugin-framework' );
+			$text = ( null === $listing ? __( 'Импорт по фильтру: готовим список карточек.', 'woodev-plugin-framework' ) : sprintf( /* translators: %s: marketplace listing noun. */ __( 'Импорт по фильтру: готовим список %s.', 'woodev-plugin-framework' ), $listing->form( 'of_many' ) ) );
 		} else {
 			$text = sprintf(
 				/* translators: 1: cards queued so far, 2: cards the filter reached when the run started. */
 				__( 'Импорт по фильтру: в очередь на импорт поставлено %1$s из ~%2$s.', 'woodev-plugin-framework' ),
-				self::cards( $counts['offers_accepted'] ),
+				self::cards( $counts['offers_accepted'], $listing ),
 				self::number( $counts['products_total'] )
 			);
 		}
@@ -76,7 +78,7 @@ final class Remote_Cards_Run_Line {
 	 * @param Bulk_Run $run A finished import.
 	 * @return string
 	 */
-	public static function finished( Bulk_Run $run ): string {
+	public static function finished( Bulk_Run $run, ?Listing_Noun $listing = null ): string {
 		$counts = $run->counts();
 
 		if ( Bulk_Run::STOPPED === $run->state() ) {
@@ -91,15 +93,15 @@ final class Remote_Cards_Run_Line {
 			? sprintf(
 				/* translators: 1: cards queued, 2: cards the filter reached. */
 				__( 'Импорт по фильтру остановлен: поставлено в очередь %1$s из ~%2$s. ', 'woodev-plugin-framework' ),
-				self::cards( $counts['offers_accepted'] ),
+				self::cards( $counts['offers_accepted'], $listing ),
 				self::number( $counts['products_total'] )
 			)
 			: '';
 
 		return $prefix . sprintf(
 			/* translators: 1: cards queued for import, 2: cards left out. */
-			__( 'Поставлено в очередь на импорт: %1$s; пропущено %2$s. Результат каждой карточки — в её строке.', 'woodev-plugin-framework' ),
-			self::cards( $counts['offers_accepted'] ),
+			( null === $listing ? __( 'Поставлено в очередь на импорт: %1$s; пропущено %2$s. Результат каждой карточки — в её строке.', 'woodev-plugin-framework' ) : __( 'Поставлено в очередь на импорт: %1$s. Пропущено: %2$s. Результат виден в строках списка.', 'woodev-plugin-framework' ) ),
+			self::cards( $counts['offers_accepted'], $listing ),
 			self::number( $counts['offers_skipped'] )
 		);
 	}
@@ -112,16 +114,16 @@ final class Remote_Cards_Run_Line {
 	 * @param int $total Cards under the filter.
 	 * @return string
 	 */
-	public static function preview( int $total ): string {
+	public static function preview( int $total, ?Listing_Noun $listing = null ): string {
 		$reach = sprintf(
 			/* translators: %s: «12 345 карточек». */
 			__( 'Будет затронуто %s по фильтру.', 'woodev-plugin-framework' ),
-			self::cards( $total )
+			self::cards( $total, $listing )
 		);
 		$what  = sprintf(
 			/* translators: %s: «12 345 карточек». */
-			__( 'Будет импортировано до %s: часть из них свяжется с уже существующими товарами. Картинки загружаются по одной — импорт тысяч карточек займёт несколько часов.', 'woodev-plugin-framework' ),
-			self::cards_up_to( $total )
+			( null === $listing ? __( 'Будет импортировано до %s: часть из них свяжется с уже существующими товарами. Картинки загружаются по одной — импорт тысяч карточек займёт несколько часов.', 'woodev-plugin-framework' ) : __( 'Будет импортировано до %s: часть из них свяжется с уже существующими товарами. Картинки загружаются по одной — для большого списка это займёт несколько часов.', 'woodev-plugin-framework' ) ),
+			self::cards_up_to( $total, $listing )
 		);
 
 		return $reach . ' ' . $what . ' ' . __( 'Действие выполняется в фоне частями. Ход работы — в строке аккаунта над таблицей.', 'woodev-plugin-framework' );
@@ -135,7 +137,7 @@ final class Remote_Cards_Run_Line {
 	 * @param int $count Number.
 	 * @return string
 	 */
-	public static function cards( int $count ): string {
+	public static function cards( int $count, ?Listing_Noun $listing = null ): string {
 		$last_two = $count % 100;
 		$last     = $count % 10;
 
@@ -145,6 +147,15 @@ final class Remote_Cards_Run_Line {
 			$word = 'карточка';
 		} else {
 			$word = $last >= 2 && $last <= 4 ? 'карточки' : 'карточек';
+		}
+
+		if ( null !== $listing ) {
+			$forms = [
+				'карточка' => 'one',
+				'карточки' => 'of_one',
+				'карточек' => 'of_many',
+			];
+			$word  = $listing->form( $forms[ $word ] );
 		}
 
 		return self::number( $count ) . ' ' . $word;
@@ -159,8 +170,17 @@ final class Remote_Cards_Run_Line {
 	 * @param int $count Number.
 	 * @return string
 	 */
-	public static function cards_up_to( int $count ): string {
+	public static function cards_up_to( int $count, ?Listing_Noun $listing = null ): string {
 		$word = 1 === $count % 10 && 11 !== $count % 100 ? 'карточки' : 'карточек';
+
+		if ( null !== $listing ) {
+			$forms = [
+				'карточка' => 'one',
+				'карточки' => 'of_one',
+				'карточек' => 'of_many',
+			];
+			$word  = $listing->form( $forms[ $word ] );
+		}
 
 		return self::number( $count ) . ' ' . $word;
 	}

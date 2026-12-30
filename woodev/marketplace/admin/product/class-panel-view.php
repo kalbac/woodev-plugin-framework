@@ -594,7 +594,7 @@ final class Panel_View {
 		// The words in `data-label` are the headings of a row that is stacked on a narrow panel (the heading row is hidden then).
 		$cells .= '<td class="woodev-mp-variations__name">' . esc_html( $name ) . '</td>';
 		$cells .= '<td class="woodev-mp-variations__state">' . $this->noted_badge( $row['badge'], $suppress_notes ? null : ( $row['note'] ?? null ) ) . '</td>';
-		$cells .= '<td class="woodev-mp-variations__article" data-label="' . esc_attr__( 'Артикул', 'woodev-plugin-framework' ) . '">' . esc_html( $row['offer_id'] ) . ( $row['planned'] ? $this->help_tip( __( 'Артикул будет отправлен на маркетплейс вместе с карточкой.', 'woodev-plugin-framework' ) ) : '' ) . $this->article_note( $row ) . ( '' !== (string) ( $row['notice'] ?? '' ) ? $this->help_tip( $row['notice'] ) : '' ) . '</td>';
+		$cells .= '<td class="woodev-mp-variations__article" data-label="' . esc_attr__( 'Артикул', 'woodev-plugin-framework' ) . '">' . esc_html( $row['offer_id'] ) . ( $row['planned'] ? $this->help_tip( ( null === $this->names->listing_noun() ? __( 'Артикул будет отправлен на маркетплейс вместе с карточкой.', 'woodev-plugin-framework' ) : sprintf( /* translators: %s: marketplace listing noun. */ __( 'Артикул будет отправлен на маркетплейс вместе %s.', 'woodev-plugin-framework' ), $this->names->listing_noun()->form( 'with_one' ) ) ) ) : '' ) . $this->article_note( $row ) . ( '' !== (string) ( $row['notice'] ?? '' ) ? $this->help_tip( $row['notice'] ) : '' ) . '</td>';
 		$cells .= '<td class="woodev-mp-variations__stock" data-label="' . esc_attr__( 'Остаток', 'woodev-plugin-framework' ) . '">' . esc_html( $this->site_and_remote( (string) ( $row['site_stock'] ?? '' ), (string) $row['stock'] ) ) . '</td>';
 		$cells .= '<td class="woodev-mp-variations__price" data-label="' . esc_attr__( 'Цена', 'woodev-plugin-framework' ) . '">' . esc_html( $this->site_and_remote( (string) ( $row['site_price'] ?? '' ), (string) $row['price'] ) ) . ( '' !== (string) ( $row['price_issue'] ?? '' ) ? $this->quoted_help_tip( $row['price_issue'] ) : '' ) . '</td>';
 
@@ -1182,7 +1182,7 @@ final class Panel_View {
 	private function confirmations(): array {
 		return [
 			'archive' => sprintf( /* translators: %s: marketplace name. */ __( 'Точно архивировать на %s? Нажмите ещё раз.', 'woodev-plugin-framework' ), $this->names->name() ),
-			'detach'  => sprintf( /* translators: %s: warning sentences about what stays on the marketplace. */ __( 'Точно снять связь? %s Нажмите ещё раз.', 'woodev-plugin-framework' ), Detach_Warning_Text::text( $this->detach_warning, $this->names->name() ) ),
+			'detach'  => sprintf( /* translators: %s: warning sentences about what stays on the marketplace. */ __( 'Точно снять связь? %s Нажмите ещё раз.', 'woodev-plugin-framework' ), Detach_Warning_Text::text( $this->detach_warning, $this->names->name(), $this->names->listing_noun() ) ),
 		];
 	}
 
@@ -1271,7 +1271,7 @@ final class Panel_View {
 		return sprintf(
 			'<span class="%1$s" role="group" aria-label="%2$s">%3$s</span>',
 			esc_attr( trim( 'woodev-mp-buttons__row button-group ' . ( $count > self::LABELLED_MAX ? 'woodev-mp-buttons__row--many ' : '' ) . $modifier ) ),
-			esc_attr__( 'Действия с карточкой', 'woodev-plugin-framework' ),
+			esc_attr( ( null === $this->names->listing_noun() ? __( 'Действия с карточкой', 'woodev-plugin-framework' ) : sprintf( /* translators: %s: marketplace listing noun. */ __( 'Действия %s', 'woodev-plugin-framework' ), $this->names->listing_noun()->form( 'with_one' ) ) ) ),
 			implode( '', $buttons )
 		);
 	}
@@ -1341,7 +1341,7 @@ final class Panel_View {
 		$labels = [];
 
 		if ( $can_export ) {
-			$labels['export'] = $is_new ? __( 'Экспортировать', 'woodev-plugin-framework' ) : __( 'Обновить карточку', 'woodev-plugin-framework' );
+			$labels['export'] = $is_new ? __( 'Экспортировать', 'woodev-plugin-framework' ) : ( null === $this->names->listing_noun() ? __( 'Обновить карточку', 'woodev-plugin-framework' ) : sprintf( /* translators: %s: marketplace listing noun. */ __( 'Обновить %s', 'woodev-plugin-framework' ), $this->names->listing_noun()->form( 'acc' ) ) );
 		}
 
 		if ( $can_archive ) {
@@ -1363,10 +1363,10 @@ final class Panel_View {
 	private function button_tips(): array {
 		return [
 			'export'  => __( 'Проверит товар и поставит его в очередь на отправку на маркетплейс. Результат появится в состоянии выше через минуту-две.', 'woodev-plugin-framework' ),
-			'archive' => __( 'Остаток карточки на маркетплейсе станет нулевым, и карточка уйдёт в архив. Товар на сайте не меняется.', 'woodev-plugin-framework' ),
+			'archive' => ( null === $this->names->listing_noun() ? __( 'Остаток карточки на маркетплейсе станет нулевым, и карточка уйдёт в архив. Товар на сайте не меняется.', 'woodev-plugin-framework' ) : sprintf( /* translators: %s: marketplace listing noun. */ __( 'Остаток %1$s на маркетплейсе станет нулевым, затем %2$s уйдёт в архив. Товар на сайте не меняется.', 'woodev-plugin-framework' ), $this->names->listing_noun()->form( 'of_one' ), $this->names->listing_noun()->form( 'one' ) ) ),
 			'detach'  => ( $this->has_feed
-				? __( 'Сайт забудет связь с карточкой маркетплейса.', 'woodev-plugin-framework' )
-				: __( 'Сайт забудет связь с карточкой маркетплейса. Сама карточка не удаляется и не меняется.', 'woodev-plugin-framework' ) ) . ' ' . Detach_Warning_Text::text( $this->detach_warning, $this->names->name() ),
+				? ( null === $this->names->listing_noun() ? __( 'Сайт забудет связь с карточкой маркетплейса.', 'woodev-plugin-framework' ) : sprintf( /* translators: %s: marketplace listing noun. */ __( 'Сайт забудет связь %s на маркетплейсе.', 'woodev-plugin-framework' ), $this->names->listing_noun()->form( 'with_one' ) ) )
+				: ( null === $this->names->listing_noun() ? __( 'Сайт забудет связь с карточкой маркетплейса. Сама карточка не удаляется и не меняется.', 'woodev-plugin-framework' ) : sprintf( /* translators: %s: marketplace listing noun. */ __( 'Сайт забудет связь %1$s на маркетплейсе. %2$s остаётся на маркетплейсе без изменений.', 'woodev-plugin-framework' ), $this->names->listing_noun()->form( 'with_one' ), $this->names->listing_noun()->form( 'one', true ) ) ) ) . ' ' . Detach_Warning_Text::text( $this->detach_warning, $this->names->name(), $this->names->listing_noun() ),
 		];
 	}
 
@@ -1377,8 +1377,8 @@ final class Panel_View {
 	 */
 	private function parent_hint(): string {
 		return $this->warehouses
-			? __( 'Это вариативный товар: на маркетплейс уходит каждый вариант отдельной карточкой. Остатки, цены, склад и проверка товара — у каждого варианта.', 'woodev-plugin-framework' )
-			: __( 'Это вариативный товар: на маркетплейс уходит каждый вариант отдельной карточкой. Остатки, цены и проверка товара — у каждого варианта.', 'woodev-plugin-framework' );
+			? ( null === $this->names->listing_noun() ? __( 'Это вариативный товар: на маркетплейс уходит каждый вариант отдельной карточкой. Остатки, цены, склад и проверка товара — у каждого варианта.', 'woodev-plugin-framework' ) : __( 'Это вариативный товар: на маркетплейсе для каждого варианта создаётся отдельная запись. Остатки, цены, склад и проверка товара — у каждого варианта.', 'woodev-plugin-framework' ) )
+			: ( null === $this->names->listing_noun() ? __( 'Это вариативный товар: на маркетплейс уходит каждый вариант отдельной карточкой. Остатки, цены и проверка товара — у каждого варианта.', 'woodev-plugin-framework' ) : __( 'Это вариативный товар: на маркетплейсе для каждого варианта создаётся отдельная запись. Остатки, цены и проверка товара — у каждого варианта.', 'woodev-plugin-framework' ) );
 	}
 
 	/**
@@ -1438,8 +1438,10 @@ final class Panel_View {
 	 */
 	private function link_by_sku( array $block, array $screen, string $scope ): void {
 		$explanation = '' !== $scope
-			? sprintf( /* translators: %s: category name. */ __( 'Ищет карточки маркетплейса с таким же артикулом для всех товаров категории «%s», а не только для этого товара.', 'woodev-plugin-framework' ), $scope )
-			: __( 'У товара нет категории, поэтому поиск карточек маркетплейса с таким же артикулом идёт по всем товарам магазина, а не только по этому.', 'woodev-plugin-framework' );
+			? ( null === $this->names->listing_noun()
+				? sprintf( /* translators: %s: category name. */ __( 'Ищет карточки маркетплейса с таким же артикулом для всех товаров категории «%s», а не только для этого товара.', 'woodev-plugin-framework' ), $scope )
+				: sprintf( /* translators: 1: plural listing noun, 2: category name. */ __( 'Ищет %1$s с таким же артикулом на маркетплейсе для всех товаров категории «%2$s», а не только для этого товара.', 'woodev-plugin-framework' ), $this->names->listing_noun()->form( 'many' ), $scope ) )
+			: ( null === $this->names->listing_noun() ? __( 'У товара нет категории, поэтому поиск карточек маркетплейса с таким же артикулом идёт по всем товарам магазина, а не только по этому.', 'woodev-plugin-framework' ) : sprintf( /* translators: %s: marketplace listing noun. */ __( 'У товара нет категории, поэтому поиск %s с таким же артикулом на маркетплейсе идёт по всем товарам магазина, а не только по этому.', 'woodev-plugin-framework' ), $this->names->listing_noun()->form( 'of_many' ) ) );
 		$label       = '' !== $scope ? __( 'Связать категорию по артикулу', 'woodev-plugin-framework' ) : __( 'Связать все товары по артикулу', 'woodev-plugin-framework' );
 
 		$reason = $this->closed_reason( $block['account'], 'link' );

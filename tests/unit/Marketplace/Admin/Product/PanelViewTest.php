@@ -9,11 +9,14 @@ namespace Woodev\Tests\Unit\Marketplace\Admin\Product;
 
 use Brain\Monkey\Functions;
 use Woodev\Framework\Marketplace\Account\Account;
+use Woodev\Framework\Marketplace\Account\Credential_Fields;
 use Woodev\Framework\Marketplace\Admin\Product\Card_State_Badge;
 use Woodev\Framework\Marketplace\Admin\Product\Panel_View;
 use Woodev\Framework\Marketplace\Admin\Product\Screen_Names;
 use Woodev\Framework\Marketplace\Data\Link_Record;
 use Woodev\Framework\Marketplace\Admin\Shared\Link_Note;
+use Woodev\Framework\Marketplace\Settings\Listing_Noun;
+use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace\Fake_Listing_Descriptor;
 use Woodev\Tests\Unit\TestCase;
 
 final class PanelViewTest extends TestCase {
@@ -78,13 +81,15 @@ final class PanelViewTest extends TestCase {
 	public function test_a_marketplace_without_warehouses_shows_no_warehouse_control_or_word(): void {
 		$block              = $this->block();
 		$block['warehouse'] = null;
+		$descriptor         = new Fake_Listing_Descriptor( new Credential_Fields( 'merchant_uid', [ 'access_token' ] ), 'Fake' );
+		$names              = new Screen_Names( 'fake', $descriptor->marketplace_name(), null, Listing_Noun::for_descriptor( $descriptor ) );
 
 		ob_start();
-		( new Panel_View( new Screen_Names( 'fake', 'Fake' ), false, true, false, false, false ) )->render_tab(
+		( new Panel_View( $names, false, true, false, '', false ) )->render_tab(
 			[
 				'blocks'       => [ $block ],
 				'nonce'        => 'save-nonce',
-				'ops'          => [],
+				'ops'          => [ 'export' => 'tok-export', 'detach' => 'tok-detach', 'link' => 'tok-link' ],
 				'link_scope'   => '',
 				'settings_url' => 'https://example.test/settings',
 				'mappings_url' => 'https://example.test/mappings',
@@ -95,6 +100,8 @@ final class PanelViewTest extends TestCase {
 		$this->assertStringContainsString( '[sync_stock]', $html );
 		$this->assertStringNotContainsString( 'warehouse', $html );
 		$this->assertStringNotContainsStringIgnoringCase( 'склад', $html );
+		$this->assertStringContainsString( 'Обновить объявление', $html );
+		$this->assertStringNotContainsStringIgnoringCase( 'карточ', $html );
 	}
 
 	public function test_taking_a_link_off_warns_in_the_adapter_s_words_or_the_framework_s(): void {

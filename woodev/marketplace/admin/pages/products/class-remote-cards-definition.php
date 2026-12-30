@@ -7,6 +7,8 @@
 
 namespace Woodev\Framework\Marketplace\Admin\Pages\Products;
 
+use Woodev\Framework\Marketplace\Settings\Listing_Noun;
+
 use Woodev\Framework\Admin\Records\Records_Definition;
 use Woodev\Framework\Admin\Records\Standard_Messages;
 use Woodev\Framework\Marketplace\Admin\Shared\Detach_Warning_Text;
@@ -89,17 +91,18 @@ final class Remote_Cards_Definition {
 	 * @param bool                                        $importable  Whether the adapter can import cards: only then the table offers «Импортировать» and selects rows.
 	 * @param bool                                        $grouped     Whether the rows are cards over units.
 	 * @param bool                                        $has_feed       Whether unlinking withdraws the listing from a feed.
+	 * @param Listing_Noun|null                           $listing Custom listing noun.
 	 * @param string                                      $detach_warning The adapter's warning of taking a link off, '' for the framework's. Added in 2.1.44.
 	 * @return array<string,mixed>
 	 */
-	public static function build( array $accounts, string $marketplace, bool $importable = false, bool $grouped = false, string $detach_warning = '', bool $has_feed = false ): array {
+	public static function build( array $accounts, string $marketplace, bool $importable = false, bool $grouped = false, string $detach_warning = '', bool $has_feed = false, ?Listing_Noun $listing = null ): array {
 		$definition = [
 			'context'      => [
 				'label'   => __( 'Аккаунт', 'woodev-plugin-framework' ),
 				'options' => $accounts,
 				'default' => (string) ( $accounts[0]['value'] ?? '' ),
 			],
-			'columns'      => self::columns(),
+			'columns'      => self::columns( $listing ),
 			'filters'      => self::filters(),
 			'sorts'        => [ 'keys' => [] ],
 			'pagination'   => [
@@ -108,15 +111,15 @@ final class Remote_Cards_Definition {
 				'max_per_page'     => 100,
 				'max_selection'    => $importable ? self::MAX_IMPORT : 1,
 			],
-			'row_actions'  => self::row_actions( $marketplace, $importable, Detach_Warning_Text::table_scope( Detach_Warning_Text::text( $detach_warning, $marketplace ), $has_feed ) ),
-			'bulk_actions' => self::bulk_actions( $marketplace, $importable ),
+			'row_actions'  => self::row_actions( $marketplace, $importable, Detach_Warning_Text::table_scope( Detach_Warning_Text::text( $detach_warning, $marketplace, $listing ), $has_feed, $listing ), $listing ),
+			'bulk_actions' => self::bulk_actions( $marketplace, $importable, $listing ),
 			'activity'     => [
 				'refresh_ms'     => 10000,
 				'max_refresh_ms' => 60000,
 				'stale_after_ms' => 60000,
 				'id_limit'       => 100,
 			],
-			'messages'     => self::messages( $marketplace ),
+			'messages'     => self::messages( $marketplace, $listing ),
 			'analytics'    => null,
 		];
 
@@ -152,10 +155,10 @@ final class Remote_Cards_Definition {
 	 * @param string $detach_warning What «Отвязать» warns of.
 	 * @return array<int,array<string,mixed>>
 	 */
-	private static function row_actions( string $marketplace, bool $importable, string $detach_warning ): array {
-		$actions = [ self::open_remote( $marketplace ), self::open_product(), self::unlink( $detach_warning ), self::link_to(), self::near_confirm(), self::near_dismiss() ];
+	private static function row_actions( string $marketplace, bool $importable, string $detach_warning, ?Listing_Noun $listing ): array {
+		$actions = [ self::open_remote( $marketplace ), self::open_product(), self::unlink( $detach_warning ), self::link_to( $listing ), self::near_confirm( $listing ), self::near_dismiss( $listing ) ];
 
-		return $importable ? array_merge( [ self::import( self::IMPORT ) ], $actions ) : $actions;
+		return $importable ? array_merge( [ self::import( self::IMPORT, $listing ) ], $actions ) : $actions;
 	}
 
 	/**
@@ -163,10 +166,10 @@ final class Remote_Cards_Definition {
 	 * @param bool   $importable  Whether the adapter can import cards.
 	 * @return array<int,array<string,mixed>>
 	 */
-	private static function bulk_actions( string $marketplace, bool $importable ): array {
-		$actions = [ self::refresh( $marketplace ), Site_Products_Definition::link_by_article( __( 'Связывание идёт по всему магазину или по одной категории. По артикулу сопоставляются все карточки аккаунта.', 'woodev-plugin-framework' ), true ) ];
+	private static function bulk_actions( string $marketplace, bool $importable, ?Listing_Noun $listing ): array {
+		$actions = [ self::refresh( $marketplace, $listing ), Site_Products_Definition::link_by_article( ( null === $listing ? __( 'Связывание идёт по всему магазину или по одной категории. По артикулу сопоставляются все карточки аккаунта.', 'woodev-plugin-framework' ) : sprintf( /* translators: %s: marketplace listing noun. */ __( 'Связывание идёт по всему магазину или по одной категории. По артикулу сопоставляются все %s аккаунта.', 'woodev-plugin-framework' ), $listing->form( 'many' ) ) ), true ) ];
 
-		return $importable ? array_merge( [ self::import( self::IMPORT_SELECTED ) ], $actions, self::run_actions() ) : $actions;
+		return $importable ? array_merge( [ self::import( self::IMPORT_SELECTED, $listing ) ], $actions, self::run_actions() ) : $actions;
 	}
 
 	/**
@@ -175,7 +178,7 @@ final class Remote_Cards_Definition {
 	 *
 	 * @return array<int,array<string,mixed>>
 	 */
-	private static function columns(): array {
+	private static function columns( ?Listing_Noun $listing ): array {
 		return [
 			[
 				'id'        => 'image',
@@ -203,13 +206,13 @@ final class Remote_Cards_Definition {
 				'id'        => 'price',
 				'label'     => __( 'Цена', 'woodev-plugin-framework' ),
 				'cell_type' => 'text',
-				'help'      => __( 'Цена карточки на маркетплейсе. «—» значит, что значения нет.', 'woodev-plugin-framework' ),
+				'help'      => ( null === $listing ? __( 'Цена карточки на маркетплейсе. «—» значит, что значения нет.', 'woodev-plugin-framework' ) : sprintf( /* translators: %s: marketplace listing noun. */ __( 'Цена %s на маркетплейсе. «—» значит, что значения нет.', 'woodev-plugin-framework' ), $listing->form( 'of_one' ) ) ),
 			],
 			[
 				'id'        => 'stock',
 				'label'     => __( 'Остаток', 'woodev-plugin-framework' ),
 				'cell_type' => 'text',
-				'help'      => __( 'Остаток карточки на маркетплейсе. «—» значит, что значения нет.', 'woodev-plugin-framework' ),
+				'help'      => ( null === $listing ? __( 'Остаток карточки на маркетплейсе. «—» значит, что значения нет.', 'woodev-plugin-framework' ) : sprintf( /* translators: %s: marketplace listing noun. */ __( 'Остаток %s на маркетплейсе. «—» значит, что значения нет.', 'woodev-plugin-framework' ), $listing->form( 'of_one' ) ) ),
 			],
 			[
 				'id'        => 'on_site',
@@ -274,7 +277,7 @@ final class Remote_Cards_Definition {
 	 * @param string $id {@see self::IMPORT} or {@see self::IMPORT_SELECTED}.
 	 * @return array<string,mixed>
 	 */
-	private static function import( string $id ): array {
+	private static function import( string $id, ?Listing_Noun $listing ): array {
 		$action = [
 			'id'             => $id,
 			'label'          => __( 'Импортировать', 'woodev-plugin-framework' ),
@@ -284,7 +287,7 @@ final class Remote_Cards_Definition {
 			'interaction'    => 'dialog',
 			'scope'          => 'selection',
 			'capability'     => 'manage_woocommerce',
-			'scope_sentence' => __( 'Для выбранных карточек будут созданы товары на сайте; если товар с таким артикулом уже есть, карточка свяжется с ним. Импорт идёт в фоне.', 'woodev-plugin-framework' ),
+			'scope_sentence' => ( null === $listing ? __( 'Для выбранных карточек будут созданы товары на сайте; если товар с таким артикулом уже есть, карточка свяжется с ним. Импорт идёт в фоне.', 'woodev-plugin-framework' ) : sprintf( /* translators: %s: marketplace listing noun. */ __( 'Для выбранных %s будут созданы товары на сайте. Если товар с таким артикулом уже есть, он будет связан с записью на маркетплейсе. Импорт идёт в фоне.', 'woodev-plugin-framework' ), $listing->form( 'of_many' ) ) ),
 			'confirm_label'  => __( 'Импортировать', 'woodev-plugin-framework' ),
 		];
 
@@ -349,7 +352,7 @@ final class Remote_Cards_Definition {
 	 *
 	 * @return array<string,mixed>
 	 */
-	private static function near_confirm(): array {
+	private static function near_confirm( ?Listing_Noun $listing ): array {
 		return [
 			'id'             => self::NEAR_CONFIRM,
 			'label'          => __( 'Это тот же товар', 'woodev-plugin-framework' ),
@@ -358,7 +361,7 @@ final class Remote_Cards_Definition {
 			'interaction'    => 'dialog',
 			'scope'          => 'selection',
 			'capability'     => 'edit_products',
-			'scope_sentence' => __( 'Карточка будет связана с товаром сайта, на который она похожа.', 'woodev-plugin-framework' ),
+			'scope_sentence' => ( null === $listing ? __( 'Карточка будет связана с товаром сайта, на который она похожа.', 'woodev-plugin-framework' ) : sprintf( /* translators: %s: marketplace listing noun. */ __( 'Будет создана связь %s и похожего товара на сайте.', 'woodev-plugin-framework' ), $listing->form( 'of_one' ) ) ),
 			'confirm_label'  => __( 'Связать', 'woodev-plugin-framework' ),
 		];
 	}
@@ -368,7 +371,7 @@ final class Remote_Cards_Definition {
 	 *
 	 * @return array<string,mixed>
 	 */
-	private static function near_dismiss(): array {
+	private static function near_dismiss( ?Listing_Noun $listing ): array {
 		return [
 			'id'             => self::NEAR_DISMISS,
 			'label'          => __( 'Нет, это разные', 'woodev-plugin-framework' ),
@@ -376,7 +379,7 @@ final class Remote_Cards_Definition {
 			'interaction'    => 'dialog',
 			'scope'          => 'selection',
 			'capability'     => 'edit_products',
-			'scope_sentence' => __( 'Пара будет убрана из списка, товар и карточка останутся несвязанными.', 'woodev-plugin-framework' ),
+			'scope_sentence' => ( null === $listing ? __( 'Пара будет убрана из списка, товар и карточка останутся несвязанными.', 'woodev-plugin-framework' ) : sprintf( /* translators: %s: marketplace listing noun. */ __( 'Пара будет убрана из списка. Товар и %s останутся несвязанными.', 'woodev-plugin-framework' ), $listing->form( 'one' ) ) ),
 			'confirm_label'  => __( 'Убрать из списка', 'woodev-plugin-framework' ),
 		];
 	}
@@ -440,7 +443,7 @@ final class Remote_Cards_Definition {
 	 *
 	 * @return array<string,mixed>
 	 */
-	private static function link_to(): array {
+	private static function link_to( ?Listing_Noun $listing ): array {
 		return [
 			'id'             => self::LINK_TO,
 			'label'          => __( 'Связать с товаром…', 'woodev-plugin-framework' ),
@@ -449,7 +452,7 @@ final class Remote_Cards_Definition {
 			'interaction'    => 'dialog',
 			'scope'          => 'selection',
 			'capability'     => 'edit_products',
-			'scope_sentence' => __( 'Карточка будет связана с выбранным товаром сайта.', 'woodev-plugin-framework' ),
+			'scope_sentence' => ( null === $listing ? __( 'Карточка будет связана с выбранным товаром сайта.', 'woodev-plugin-framework' ) : sprintf( /* translators: %s: marketplace listing noun. */ __( 'Будет создана связь %s и выбранного товара сайта.', 'woodev-plugin-framework' ), $listing->form( 'of_one' ) ) ),
 			'confirm_label'  => __( 'Связать', 'woodev-plugin-framework' ),
 			'fields'         => [
 				[
@@ -471,7 +474,7 @@ final class Remote_Cards_Definition {
 	 * @param string $marketplace Marketplace name.
 	 * @return array<string,mixed>
 	 */
-	private static function refresh( string $marketplace ): array {
+	private static function refresh( string $marketplace, ?Listing_Noun $listing ): array {
 		return [
 			'id'             => self::REFRESH,
 			'label'          => __( 'Обновить список', 'woodev-plugin-framework' ),
@@ -482,11 +485,9 @@ final class Remote_Cards_Definition {
 			'interaction'    => 'dialog',
 			'scope'          => 'account',
 			'capability'     => 'manage_woocommerce',
-			'scope_sentence' => sprintf(
-				/* translators: %s: marketplace name. */
-				__( 'Весь аккаунт — список карточек загрузится с маркетплейса %s заново. Он обновляется и сам: раз в сутки и когда маркетплейс сообщает о новой или изменённой карточке. Товары на сайте и карточки на маркетплейсе не меняются.', 'woodev-plugin-framework' ),
-				$marketplace
-			),
+			'scope_sentence' => ( null === $listing
+				? sprintf( /* translators: %s: marketplace name. */ __( 'Весь аккаунт — список карточек загрузится с маркетплейса %s заново. Он обновляется и сам: раз в сутки и когда маркетплейс сообщает о новой или изменённой карточке. Товары на сайте и карточки на маркетплейсе не меняются.', 'woodev-plugin-framework' ), $marketplace )
+				: sprintf( /* translators: 1: listing noun (genitive plural), 2: marketplace name. */ __( 'Весь аккаунт — список %1$s загрузится с маркетплейса %2$s заново. Он обновляется и сам: раз в сутки и после уведомлений о новых или изменённых записях. Товары на сайте и данные на маркетплейсе не меняются.', 'woodev-plugin-framework' ), $listing->form( 'of_many' ), $marketplace ) ),
 		];
 	}
 
@@ -496,29 +497,29 @@ final class Remote_Cards_Definition {
 	 * @param string $marketplace Marketplace name.
 	 * @return array<string,string>
 	 */
-	private static function messages( string $marketplace ): array {
+	private static function messages( string $marketplace, ?Listing_Noun $listing ): array {
 		return array_merge(
 			Site_Products_Definition::action_messages(),
 			Standard_Messages::bulk(),
-			Standard_Messages::matching( __( 'карточки', 'woodev-plugin-framework' ) ),
+			Standard_Messages::matching( ( null === $listing ? __( 'карточки', 'woodev-plugin-framework' ) : $listing->form( 'many' ) ) ),
 			Standard_Messages::views(),
 			Standard_Messages::pager(),
 			[
 				/* translators: %s: marketplace name. */
-				'description'            => sprintf( __( 'На этой странице отображаются карточки товаров из вашего кабинета %s. Карточки можно загрузить в магазин или связать с товарами сайта, чтобы остатки и цены обновлялись автоматически.', 'woodev-plugin-framework' ), $marketplace ),
-				'empty'                  => __( 'Список карточек ещё не загружен.', 'woodev-plugin-framework' ),
+				'description'            => ( null === $listing ? sprintf( __( 'На этой странице отображаются карточки товаров из вашего кабинета %s. Карточки можно загрузить в магазин или связать с товарами сайта, чтобы остатки и цены обновлялись автоматически.', 'woodev-plugin-framework' ), $marketplace ) : sprintf( /* translators: 1: listing noun, 2: marketplace name. */ __( 'На этой странице отображаются %1$s из вашего кабинета %2$s. Их можно загрузить в магазин или связать с товарами сайта, чтобы остатки и цены обновлялись автоматически.', 'woodev-plugin-framework' ), $listing->form( 'many' ), $marketplace ) ),
+				'empty'                  => ( null === $listing ? __( 'Список карточек ещё не загружен.', 'woodev-plugin-framework' ) : sprintf( /* translators: %s: marketplace listing noun. */ __( 'Список %s ещё не загружен.', 'woodev-plugin-framework' ), $listing->form( 'of_many' ) ) ),
 				'empty_action'           => self::REFRESH,
-				'empty_filtered'         => __( 'По этим фильтрам карточек нет.', 'woodev-plugin-framework' ),
+				'empty_filtered'         => ( null === $listing ? __( 'По этим фильтрам карточек нет.', 'woodev-plugin-framework' ) : sprintf( /* translators: %s: marketplace listing noun. */ __( 'По этим фильтрам %s нет.', 'woodev-plugin-framework' ), $listing->form( 'of_many' ) ) ),
 				/* translators: %s: marketplace name. */
-				'error'                  => sprintf( __( 'Не удалось показать список карточек %s. Повторите чуть позже.', 'woodev-plugin-framework' ), $marketplace ),
+				'error'                  => ( null === $listing ? sprintf( __( 'Не удалось показать список карточек %s. Повторите чуть позже.', 'woodev-plugin-framework' ), $marketplace ) : sprintf( /* translators: 1: listing noun, 2: marketplace name. */ __( 'Не удалось показать список %1$s из кабинета %2$s. Повторите чуть позже.', 'woodev-plugin-framework' ), $listing->form( 'of_many' ), $marketplace ) ),
 				'retry'                  => __( 'Повторить', 'woodev-plugin-framework' ),
 				'reset_filters'          => __( 'Сбросить фильтры', 'woodev-plugin-framework' ),
 				'actions_column'         => __( 'Действия', 'woodev-plugin-framework' ),
-				'select_all'             => __( 'Выбрать все карточки на странице', 'woodev-plugin-framework' ),
+				'select_all'             => ( null === $listing ? __( 'Выбрать все карточки на странице', 'woodev-plugin-framework' ) : sprintf( /* translators: %s: marketplace listing noun. */ __( 'Выбрать все %s на странице', 'woodev-plugin-framework' ), $listing->form( 'many' ) ) ),
 				'select_row'             => __( 'Выбрать', 'woodev-plugin-framework' ),
-				'selection_limit'        => __( 'Выбрано предельное число карточек. Выполните действие и выберите остальные.', 'woodev-plugin-framework' ),
-				'filter_any'             => __( 'Все карточки', 'woodev-plugin-framework' ),
-				'per_page'               => __( 'Карточек на странице', 'woodev-plugin-framework' ),
+				'selection_limit'        => ( null === $listing ? __( 'Выбрано предельное число карточек. Выполните действие и выберите остальные.', 'woodev-plugin-framework' ) : sprintf( /* translators: %s: marketplace listing noun. */ __( 'Выбрано предельное число %s. Выполните действие и выберите остальные.', 'woodev-plugin-framework' ), $listing->form( 'of_many' ) ) ),
+				'filter_any'             => ( null === $listing ? __( 'Все карточки', 'woodev-plugin-framework' ) : sprintf( /* translators: %s: marketplace listing noun. */ __( 'Все %s', 'woodev-plugin-framework' ), $listing->form( 'many' ) ) ),
+				'per_page'               => ( null === $listing ? __( 'Карточек на странице', 'woodev-plugin-framework' ) : sprintf( /* translators: %s: marketplace listing noun. */ __( '%s на странице', 'woodev-plugin-framework' ), $listing->form( 'of_many', true ) ) ),
 				'action_planning'        => __( 'Проверяем…', 'woodev-plugin-framework' ),
 				'action_recovery'        => __( 'Ответа нет: действие могло выполниться. Мы обновили таблицу — проверьте её.', 'woodev-plugin-framework' ),
 				'action_options_loading' => __( 'Ищем товары…', 'woodev-plugin-framework' ),

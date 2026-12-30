@@ -401,6 +401,7 @@ final class AccountDefaultsTest extends TestCase {
 
 	public function test_import_settings_are_hidden_for_an_adapter_that_is_not_a_card_importer(): void {
 		$adapter = \Mockery::mock( Marketplace_Adapter::class );
+		$adapter->shouldReceive( 'settings_descriptor' )->andReturn( $this->adapter_and_store()[0]->settings_descriptor() );
 		$adapter->shouldReceive( 'id' )->andReturn( Sqlite_Tables::MARKETPLACE_ID );
 		$adapter->shouldReceive( 'supports' )->andReturn( true ); // Even one that claims the capability.
 		$adapter->shouldReceive( 'posting_handler' )->andReturn( null );

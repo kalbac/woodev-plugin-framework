@@ -43,6 +43,7 @@ use Woodev\Framework\Marketplace\Jobs\Job_Names;
 use Woodev\Framework\Marketplace\Jobs\License_Gate;
 use Woodev\Framework\Marketplace\Jobs\Link_Scheduler;
 use Woodev\Framework\Marketplace\Ledger\Wpdb_Task_Ledger;
+use Woodev\Framework\Marketplace\Settings\Listing_Noun;
 use Woodev\Framework\Marketplace\Settings\Posting_Noun;
 use Woodev\Framework\Marketplace\Settings\Settings_Extension;
 use Woodev\Framework\Marketplace\Settings\Warehouse_Options;
@@ -129,7 +130,7 @@ final class Embedded_Screens {
 		self::$registered[ $plugin->get_id() ] = true;
 
 		$descriptor = $adapter->settings_descriptor();
-		$names      = new Screen_Names( $adapter->id(), $descriptor->marketplace_name(), Posting_Noun::for_descriptor( $descriptor ) );
+		$names      = new Screen_Names( $adapter->id(), $descriptor->marketplace_name(), Posting_Noun::for_descriptor( $descriptor ), Listing_Noun::for_descriptor( $descriptor ) );
 		$assets_url = (string) preg_replace( '#/assets/?$#', '/marketplace/assets/', $plugin->get_framework_assets_url() );
 		$guard      = Admin_Guard::for_store( $accounts, $adapter->id() );
 
@@ -287,7 +288,7 @@ final class Embedded_Screens {
 			$guard,
 			$accounts,
 			$links,
-			new Panel_Reader( $links, $contexts, $adapter->export_facts(), $validator, $mappings, $warehouses, $store, $accounts, $license, Logging::for_plugin( $plugin ), $pinned, $adapter->article_policy(), $facts, null, null !== $renames, new Article_Display( $adapter instanceof Sellable_Units ? $adapter : null, new Wpdb_Card_Store( $db, $table( 'cards' ), $table( 'links' ), Uninstaller::option_prefix( $plugin->get_id() ) ) ), $adapter instanceof Link_Notes ? $adapter : null, $model, $catalog_values ),
+			new Panel_Reader( $links, $contexts, $adapter->export_facts(), $validator, $mappings, $warehouses, $store, $accounts, $license, Logging::for_plugin( $plugin ), $pinned, $adapter->article_policy(), $facts, null, null !== $renames, new Article_Display( $adapter instanceof Sellable_Units ? $adapter : null, new Wpdb_Card_Store( $db, $table( 'cards' ), $table( 'links' ), Uninstaller::option_prefix( $plugin->get_id() ) ) ), $adapter instanceof Link_Notes ? $adapter : null, $model, $catalog_values, $names->listing_noun() ),
 			new Panel_View( $names, ! $local && $facts->supports_oversize(), $local || null !== $adapter->price_pusher(), null !== $renames, $read_only_article, ! $local && $model->has_warehouses(), Detach_Warning_Text::own( $adapter ), ! $adapter->supports( Capability::NO_MIN_PRICE ), $adapter instanceof Feed_Document, $local ),
 			new Link_Settings_Writer( $links, $intents, $mappings, $warehouses, $stock, $pinned, $renames, '' !== $read_only_article, $catalog_values ),
 			new Link_Form_Input( $pinned, ! $adapter->supports( Capability::NO_MIN_PRICE ), $catalog_values ),

@@ -7,6 +7,8 @@
 
 namespace Woodev\Framework\Marketplace\Admin\Pages\Mappings;
 
+use Woodev\Framework\Marketplace\Settings\Listing_Noun;
+
 use Woodev\Framework\Marketplace\Price\Price_Rule;
 use Woodev\Framework\Marketplace\Price\Price_Source;
 
@@ -23,11 +25,11 @@ final class View_Config {
 	 * The sentences of the view, by key.
 	 *
 	 * @since 2.1.0
-	 *
+	 * @param Listing_Noun|null $listing Custom marketplace listing noun.
 	 * @return array<string,string>
 	 */
-	public static function messages(): array {
-		return array_merge( self::list_messages(), self::mapping_messages(), self::profile_messages() );
+	public static function messages( ?Listing_Noun $listing = null ): array {
+		return array_merge( self::list_messages(), self::mapping_messages( $listing ), self::profile_messages() );
 	}
 
 	/**
@@ -200,7 +202,7 @@ final class View_Config {
 	 *
 	 * @return array<string,string>
 	 */
-	private static function mapping_messages(): array {
+	private static function mapping_messages( ?Listing_Noun $listing ): array {
 		return [
 			'mappingName'         => __( 'Название сопоставления', 'woodev-plugin-framework' ),
 			'groupCategories'     => __( 'Категории', 'woodev-plugin-framework' ),
@@ -227,8 +229,8 @@ final class View_Config {
 			'sourceFixed'         => __( 'Одно значение для всех', 'woodev-plugin-framework' ),
 			'sourceAttribute'     => __( 'Атрибут товара', 'woodev-plugin-framework' ),
 			'sourceMeta'          => __( 'Произвольное поле товара', 'woodev-plugin-framework' ),
-			'sourceField'         => __( 'Поле карточки товара', 'woodev-plugin-framework' ),
-			'attributeKey'        => __( 'Название атрибута, как в карточке товара', 'woodev-plugin-framework' ),
+			'sourceField'         => ( null === $listing ? __( 'Поле карточки товара', 'woodev-plugin-framework' ) : __( 'Поле товара на сайте', 'woodev-plugin-framework' ) ),
+			'attributeKey'        => ( null === $listing ? __( 'Название атрибута, как в карточке товара', 'woodev-plugin-framework' ) : __( 'Название атрибута, как на странице товара', 'woodev-plugin-framework' ) ),
 			'attributeChoose'     => __( 'Выберите атрибут', 'woodev-plugin-framework' ),
 			'attributeCustom'     => __( 'Другой атрибут товара…', 'woodev-plugin-framework' ),
 			'metaKey'             => __( 'Название поля', 'woodev-plugin-framework' ),
@@ -239,13 +241,13 @@ final class View_Config {
 			'check'               => __( 'Проверить товары этой категории', 'woodev-plugin-framework' ),
 			'checking'            => __( 'Проверяем товары…', 'woodev-plugin-framework' ),
 			'checkHelp'           => __( 'Проверка сохранённого сопоставления: что помешает выгрузке его товаров.', 'woodev-plugin-framework' ),
-			'articlesHeading'     => __( 'Артикулы новых карточек', 'woodev-plugin-framework' ),
-			'articlesHelp'        => __( 'Какой артикул получит товар, когда для него будет создана карточка. Показано по сохранённому сопоставлению; если у товара есть своя настройка, показан артикул с ней и причина. Товаров, у которых карточка уже есть или отправлялась на маркетплейс, здесь нет.', 'woodev-plugin-framework' ),
+			'articlesHeading'     => ( null === $listing ? __( 'Артикулы новых карточек', 'woodev-plugin-framework' ) : sprintf( /* translators: %s: marketplace listing noun. */ __( 'Артикулы новых %s', 'woodev-plugin-framework' ), $listing->form( 'of_many' ) ) ),
+			'articlesHelp'        => ( null === $listing ? __( 'Какой артикул получит товар, когда для него будет создана карточка. Показано по сохранённому сопоставлению; если у товара есть своя настройка, показан артикул с ней и причина. Товаров, у которых карточка уже есть или отправлялась на маркетплейс, здесь нет.', 'woodev-plugin-framework' ) : sprintf( /* translators: %s: marketplace listing noun. */ __( 'Какой артикул получит товар при создании %s. Показано по сохранённому сопоставлению. Если у товара есть своя настройка, показан артикул с ней и причина. Здесь только товары, которые ещё не отправлялись на маркетплейс.', 'woodev-plugin-framework' ), $listing->form( 'of_one' ) ) ),
 			'articlesMissing'     => __( 'Прочерк — артикул пока не получается. Что мешает, покажет проверка товаров.', 'woodev-plugin-framework' ),
 			'articlesLoading'     => __( 'Считаем артикулы…', 'woodev-plugin-framework' ),
-			'articlesEmpty'       => __( 'В этом сопоставлении нет товаров, которым нужна новая карточка.', 'woodev-plugin-framework' ),
+			'articlesEmpty'       => ( null === $listing ? __( 'В этом сопоставлении нет товаров, которым нужна новая карточка.', 'woodev-plugin-framework' ) : sprintf( /* translators: %s: marketplace listing noun. */ __( 'В этом сопоставлении нет товаров, для которых нужно создать %s.', 'woodev-plugin-framework' ), $listing->form( 'acc' ) ) ),
 			'articlesMore'        => __( 'Показать ещё', 'woodev-plugin-framework' ),
-			'articlesNoneYet'     => __( 'Среди уже проверенных товаров новые карточки не нужны. Нажмите «Показать ещё», чтобы проверить следующие.', 'woodev-plugin-framework' ),
+			'articlesNoneYet'     => ( null === $listing ? __( 'Среди уже проверенных товаров новые карточки не нужны. Нажмите «Показать ещё», чтобы проверить следующие.', 'woodev-plugin-framework' ) : sprintf( /* translators: %s: marketplace listing noun. */ __( 'Для уже проверенных товаров не нужно создавать %s. Нажмите «Показать ещё», чтобы проверить следующие.', 'woodev-plugin-framework' ), $listing->form( 'many' ) ) ),
 			'columnProduct'       => __( 'Товар', 'woodev-plugin-framework' ),
 			'columnVariations'    => __( 'Вариации', 'woodev-plugin-framework' ),
 			'columnArticle'       => __( 'Артикул', 'woodev-plugin-framework' ),

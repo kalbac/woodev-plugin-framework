@@ -7,6 +7,8 @@
 
 namespace Woodev\Framework\Marketplace\Admin\Pages\Mappings;
 
+use Woodev\Framework\Marketplace\Settings\Listing_Noun;
+
 use Woodev\Framework\Admin\Records\Records_Definition;
 use Woodev\Framework\Admin\Records\Records_Registry;
 use Woodev\Framework\Marketplace\Capabilities\Marketplace_Adapter;
@@ -129,7 +131,8 @@ final class Mappings_Module {
 			$parts['fields'],
 			null === $account_store ? null : self::article_preview( $adapter, $account_store ),
 			$adapter->error_classifier(),
-			[ $plugin, 'log_error' ]
+			[ $plugin, 'log_error' ],
+			Listing_Noun::for_descriptor( $adapter->settings_descriptor() )
 		);
 	}
 

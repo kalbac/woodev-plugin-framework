@@ -7,6 +7,8 @@
 
 namespace Woodev\Framework\Marketplace\Admin\Pages\Products;
 
+use Woodev\Framework\Marketplace\Settings\Listing_Noun;
+
 use Woodev\Framework\Admin\Records\Action_State_Exception;
 use Woodev\Framework\Admin\Records\Activity_Normalizer;
 use Woodev\Framework\Admin\Records\Applies_To_Matching;
@@ -85,7 +87,7 @@ final class Remote_Cards_Provider implements Records_Provider, Provides_Field_Op
 	/**
 	 * `adapter_id`, `marketplace` (merchant-facing name) and `detach_warning` (the adapter's warning of taking a link off, else '').
 	 *
-	 * @var array{adapter_id:string,marketplace:string,detach_warning:string,has_feed:bool}
+	 * @var array{adapter_id:string,marketplace:string,detach_warning:string,has_feed:bool,listing:Listing_Noun|null}
 	 */
 	private $config;
 
@@ -150,6 +152,7 @@ final class Remote_Cards_Provider implements Records_Provider, Provides_Field_Op
 			'marketplace' => (string) ( $config['marketplace'] ?? '' ),
 			'detach_warning' => (string) ( $config['detach_warning'] ?? '' ),
 			'has_feed'       => (bool) ( $config['has_feed'] ?? false ),
+			'listing'        => ( $config['listing'] ?? null ) instanceof Listing_Noun ? $config['listing'] : null,
 		];
 		$this->importer  = $importer;
 		$this->clock     = $clock ?? 'time';
@@ -171,7 +174,7 @@ final class Remote_Cards_Provider implements Records_Provider, Provides_Field_Op
 	 * @return array<string,mixed>
 	 */
 	public function get_definition( array $context ): array {
-		return Remote_Cards_Definition::build( $this->account_options(), $this->config['marketplace'], null !== $this->importer, null !== $this->units, $this->config['detach_warning'], $this->config['has_feed'] );
+		return Remote_Cards_Definition::build( $this->account_options(), $this->config['marketplace'], null !== $this->importer, null !== $this->units, $this->config['detach_warning'], $this->config['has_feed'], $this->config['listing'] );
 	}
 
 	/**
@@ -249,8 +252,8 @@ final class Remote_Cards_Provider implements Records_Provider, Provides_Field_Op
 			'account_activity' => $this->account_activity( $account, $state['importing'] ),
 			'messages'         => [
 				'summary'       => $this->summary( $account->id(), $loaded ),
-				'summary_label' => Russian_Plural::pick( $page['total'], __( 'карточка', 'woodev-plugin-framework' ), __( 'карточки', 'woodev-plugin-framework' ), __( 'карточек', 'woodev-plugin-framework' ) ),
-			] + $this->refreshed_message( $account->id() ) + ( $loaded ? [ 'empty' => __( 'В кабинете нет ни одной карточки.', 'woodev-plugin-framework' ) ] : [] ),
+				'summary_label' => ( null === $this->config['listing'] ? Russian_Plural::pick( $page['total'], __( 'карточка', 'woodev-plugin-framework' ), __( 'карточки', 'woodev-plugin-framework' ), __( 'карточек', 'woodev-plugin-framework' ) ) : Russian_Plural::pick( $page['total'], $this->config['listing']->form( 'one' ), $this->config['listing']->form( 'of_one' ), $this->config['listing']->form( 'of_many' ) ) ),
+			] + $this->refreshed_message( $account->id() ) + ( $loaded ? [ 'empty' => ( null === $this->config['listing'] ? __( 'В кабинете нет ни одной карточки.', 'woodev-plugin-framework' ) : sprintf( /* translators: %s: marketplace listing noun. */ __( 'В кабинете пока нет %s.', 'woodev-plugin-framework' ), $this->config['listing']->form( 'of_many' ) ) ) ] : [] ),
 		];
 	}
 
@@ -546,11 +549,11 @@ final class Remote_Cards_Provider implements Records_Provider, Provides_Field_Op
 		$text = [];
 
 		if ( $refreshing ) {
-			$text[] = __( 'Список карточек загружается с маркетплейса.', 'woodev-plugin-framework' );
+			$text[] = ( null === $this->config['listing'] ? __( 'Список карточек загружается с маркетплейса.', 'woodev-plugin-framework' ) : sprintf( /* translators: %s: marketplace listing noun. */ __( 'Список %s загружается с маркетплейса.', 'woodev-plugin-framework' ), $this->config['listing']->form( 'of_many' ) ) );
 		}
 
 		if ( $importing ) {
-			$text[] = __( 'Импортируем карточки…', 'woodev-plugin-framework' );
+			$text[] = ( null === $this->config['listing'] ? __( 'Импортируем карточки…', 'woodev-plugin-framework' ) : sprintf( /* translators: %s: marketplace listing noun. */ __( 'Импортируем %s…', 'woodev-plugin-framework' ), $this->config['listing']->form( 'many' ) ) );
 		}
 
 		return [
@@ -709,7 +712,13 @@ final class Remote_Cards_Provider implements Records_Provider, Provides_Field_Op
 			$count       = null === $totals ? $this->cards->count( $account_id ) : $totals['cards'];
 			$archived    = null === $totals ? $this->cards->archived_count( $account_id ) : $totals['archived'];
 			$refreshed   = $this->refreshed_message( $account_id );
-			$sentences[] = $archived > 0
+			$listing     = $this->config['listing'];
+			if ( null !== $listing ) {
+				$sentences[] = $archived > 0
+					? sprintf( /* translators: 1: listing noun (genitive plural), 2: total, 3: archived count. */ __( 'В списке %1$s: %2$d, из них в архиве — %3$d.', 'woodev-plugin-framework' ), $listing->form( 'of_many' ), $count, $archived )
+					: sprintf( /* translators: 1: listing noun (genitive plural), 2: total. */ __( 'В списке %1$s: %2$d.', 'woodev-plugin-framework' ), $listing->form( 'of_many' ), $count );
+			} else {
+				$sentences[] = $archived > 0
 				? sprintf(
 					/* translators: 1: number of cards in the list, 2: how many of them are in the marketplace's archive. */
 					_n( 'В списке %1$d карточка, из них в архиве — %2$d.', 'В списке карточек: %1$d, из них в архиве — %2$d.', $count, 'woodev-plugin-framework' ),
@@ -721,6 +730,7 @@ final class Remote_Cards_Provider implements Records_Provider, Provides_Field_Op
 					_n( 'В списке %d карточка.', 'В списке карточек: %d.', $count, 'woodev-plugin-framework' ),
 					$count
 				);
+			}
 
 			if ( [] !== $refreshed ) {
 				array_unshift( $sentences, $refreshed['refreshed_at'] . '.' );
@@ -778,7 +788,7 @@ final class Remote_Cards_Provider implements Records_Provider, Provides_Field_Op
 			'account_activity' => $this->account_activity( $account, $this->import_state( $account->id() )['importing'] ),
 			'messages'         => [
 				'summary'       => trim( Remote_Cards_Summary::near_explained() . ' ' . Remote_Cards_Summary::last_run( $this->reports->last_run( $account->id() ) ) ),
-				'summary_label' => Russian_Plural::pick( $found['total'], __( 'карточка', 'woodev-plugin-framework' ), __( 'карточки', 'woodev-plugin-framework' ), __( 'карточек', 'woodev-plugin-framework' ) ),
+				'summary_label' => ( null === $this->config['listing'] ? Russian_Plural::pick( $found['total'], __( 'карточка', 'woodev-plugin-framework' ), __( 'карточки', 'woodev-plugin-framework' ), __( 'карточек', 'woodev-plugin-framework' ) ) : Russian_Plural::pick( $found['total'], $this->config['listing']->form( 'one' ), $this->config['listing']->form( 'of_one' ), $this->config['listing']->form( 'of_many' ) ) ),
 			],
 		];
 	}

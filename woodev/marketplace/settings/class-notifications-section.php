@@ -250,7 +250,9 @@ final class Notifications_Section implements Settings_Section_Provider {
 				esc_html(
 					sprintf(
 						/* translators: %s: marketplace name. */
-						__( 'Адрес сайта для уведомлений показан в карточке аккаунта ниже; кнопка «Зарегистрировать адрес» сама передаёт его в личный кабинет %s, вписывать его вручную не нужно.', 'woodev-plugin-framework' ),
+						null === Listing_Noun::for_descriptor( $this->adapter->settings_descriptor() )
+							? __( 'Адрес сайта для уведомлений показан в карточке аккаунта ниже; кнопка «Зарегистрировать адрес» сама передаёт его в личный кабинет %s, вписывать его вручную не нужно.', 'woodev-plugin-framework' )
+							: __( 'Адрес сайта для уведомлений показан в настройках аккаунта ниже. Кнопка «Зарегистрировать адрес» сама передаёт его в личный кабинет %s.', 'woodev-plugin-framework' ),
 						$marketplace
 					)
 				)
@@ -259,7 +261,9 @@ final class Notifications_Section implements Settings_Section_Provider {
 
 		return $intro . $this->location_sentences( $types ) . sprintf(
 			'<p>%s</p>',
-			esc_html__( 'Скопируйте адрес сайта для уведомлений из карточки аккаунта ниже и впишите его в личном кабинете там, где это указано выше.', 'woodev-plugin-framework' )
+			null === Listing_Noun::for_descriptor( $this->adapter->settings_descriptor() )
+				? esc_html__( 'Скопируйте адрес сайта для уведомлений из карточки аккаунта ниже и впишите его в личном кабинете там, где это указано выше.', 'woodev-plugin-framework' )
+				: esc_html__( 'Скопируйте адрес сайта для уведомлений из настроек аккаунта ниже и впишите его в личном кабинете.', 'woodev-plugin-framework' )
 		);
 	}
 
@@ -335,7 +339,9 @@ final class Notifications_Section implements Settings_Section_Provider {
 			esc_html(
 				sprintf(
 					/* translators: %s: name of the filter. */
-					__( 'Такой адрес проверяет отправителя по IP, а за прокси сайт видит адрес прокси, поэтому настоящие уведомления могут отклоняться. Замените в личном кабинете старый адрес на новый — с секретным ключом (он показан в карточках ниже): по нему уведомления принимаются и за прокси. Разработчик может указать адреса своих прокси фильтром %s.', 'woodev-plugin-framework' ),
+					null === Listing_Noun::for_descriptor( $this->adapter->settings_descriptor() )
+							? __( 'Такой адрес проверяет отправителя по IP, а за прокси сайт видит адрес прокси, поэтому настоящие уведомления могут отклоняться. Замените в личном кабинете старый адрес на новый — с секретным ключом (он показан в карточках ниже): по нему уведомления принимаются и за прокси. Разработчик может указать адреса своих прокси фильтром %s.', 'woodev-plugin-framework' )
+							: __( 'Такой адрес проверяет отправителя по IP. За прокси сайт видит адрес прокси и может отклонять настоящие уведомления. Замените старый адрес в личном кабинете на адрес с секретным ключом из настроек аккаунта ниже. Разработчик может указать адреса своих прокси фильтром %s.', 'woodev-plugin-framework' ),
 					'woodev_' . str_replace( '-', '_', $this->adapter->id() ) . '_push_trusted_proxies'
 				)
 			)

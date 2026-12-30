@@ -384,6 +384,16 @@ final class Accounts_Sections implements Connection_Section_Provider, Table_Back
 	 * @return string
 	 */
 	public function parameters_description(): string {
+		$listing = Listing_Noun::for_descriptor( $this->adapter->settings_descriptor() );
+		if ( null !== $listing ) {
+			/* translators: %s: plural listing noun. */
+			$template = $this->model()->has_warehouses()
+				? __( 'Здесь задаётся, как плагин работает с каждым аккаунтом по отдельности: склад и учёт остатков, цены, заказы и %s. Параметры появляются после того, как аккаунт добавлен на вкладке «Подключение».', 'woodev-plugin-framework' )
+				: __( 'Здесь задаётся, как плагин работает с каждым аккаунтом по отдельности: учёт остатков, цены, заказы и %s. Параметры появляются после того, как аккаунт добавлен на вкладке «Подключение».', 'woodev-plugin-framework' );
+
+			return esc_html( sprintf( $template, $listing->form( 'many' ) ) );
+		}
+
 		return $this->model()->has_warehouses()
 			? esc_html__( 'Здесь задаётся, как плагин работает с каждым аккаунтом по отдельности: склад и учёт остатков, цены, заказы и карточки товаров. Параметры появляются после того, как аккаунт добавлен на вкладке «Подключение».', 'woodev-plugin-framework' )
 			: esc_html__( 'Здесь задаётся, как плагин работает с каждым аккаунтом по отдельности: учёт остатков, цены, заказы и карточки товаров. Параметры появляются после того, как аккаунт добавлен на вкладке «Подключение».', 'woodev-plugin-framework' );
@@ -1148,7 +1158,9 @@ final class Accounts_Sections implements Connection_Section_Provider, Table_Back
 			],
 			\Woodev_Control::TYPE_TEXT,
 			[
-				'tooltip'     => __( 'Необязательно. Короткая заметка, которая видна на карточке аккаунта и помогает отличить его от других.', 'woodev-plugin-framework' ),
+				'tooltip'     => null === Listing_Noun::for_descriptor( $this->adapter->settings_descriptor() )
+					? __( 'Необязательно. Короткая заметка, которая видна на карточке аккаунта и помогает отличить его от других.', 'woodev-plugin-framework' )
+					: __( 'Необязательно. Короткая заметка рядом с названием аккаунта помогает отличить его от других.', 'woodev-plugin-framework' ),
 				'placeholder' => __( 'Например, одежда и обувь', 'woodev-plugin-framework' ),
 			]
 		);
@@ -1519,7 +1531,7 @@ final class Accounts_Sections implements Connection_Section_Provider, Table_Back
 			$exchange_ids = array_merge( [ self::setting_id( $key, self::OVERRIDE_EXCHANGE ) ], $this->ids_of( $key, $exchange_names ) );
 
 			$all_ids  = array_merge( $all_ids, $exchange_ids );
-			$groups[] = Settings_Group::create( 'exchange_' . $key, __( 'Заказы и карточки', 'woodev-plugin-framework' ) )->with_fields( $exchange_ids );
+			$groups[] = Settings_Group::create( 'exchange_' . $key, Shared_Fields::exchange_title( $this->adapter->settings_descriptor() ) )->with_fields( $exchange_ids );
 		}
 
 		if ( $this->has_order_status_field() ) {

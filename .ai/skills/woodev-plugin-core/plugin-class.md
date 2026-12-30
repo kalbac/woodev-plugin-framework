@@ -157,6 +157,9 @@ public function posting_noun(): Posting_Noun {
   `Capability::CONFIRMED_SELLER_ID` and pass the seller's positive integer ID from the authenticated account response as
   the fifth argument of a successful `Health_Result`. Framework 2.1.56 checks ownership when saving the complete credential
   set, and stores `seller_id` alongside it. Require a Framework version containing this contract before enabling the adapter.
+- **Custom listing terminology** comes from `Listing_Wording` on the settings descriptor. Return a
+  `Listing_Noun` with the translated lower-case forms. Include prepositions in `with_one` and `about_one`.
+  Warehouse wording follows `Capability::NO_WAREHOUSES` independently (#2108).
 - **A marketplace that announces no cards** returns `[]` from `Card_Importer::import_event_types()`; the account settings then
   offer no «Импортировать новые карточки автоматически» switch.
 - `order_source()` and `card_exporter()` are deprecated and never called: throw a `\LogicException`.

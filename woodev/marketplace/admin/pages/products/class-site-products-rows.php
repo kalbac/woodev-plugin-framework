@@ -27,6 +27,9 @@ defined( 'ABSPATH' ) || exit;
  * @since 2.1.4
  */
 final class Site_Products_Rows {
+	/** @var bool Whether to display warehouse data. */
+	private $has_warehouses;
+
 	/**
 	 * Longest text of a cell, in characters.
 	 */
@@ -105,8 +108,10 @@ final class Site_Products_Rows {
 	 * @param callable|null        $card_article `function ( string $offer_id ): string`, the article of a link's card without the unit; the link's article as it is when null.
 	 * @param string               $remote_currency ISO code of the seller cabinet's currency, for the marketplace side of a price; '' for the
 	 *                                              shop's own (@since 2.1.50).
+	 * @param bool                 $has_warehouses Whether to display warehouse data.
 	 */
-	public function __construct( string $marketplace, array $warehouses, callable $edit_url, ?callable $image_url = null, ?callable $shown_article = null, ?callable $article_notice = null, ?callable $card_article = null, string $remote_currency = '' ) {
+	public function __construct( string $marketplace, array $warehouses, callable $edit_url, ?callable $image_url = null, ?callable $shown_article = null, ?callable $article_notice = null, ?callable $card_article = null, string $remote_currency = '', bool $has_warehouses = true ) {
+		$this->has_warehouses  = $has_warehouses;
 		$this->shown_article   = $shown_article;
 		$this->article_notice  = $article_notice;
 		$this->card_article    = $card_article;
@@ -458,7 +463,7 @@ final class Site_Products_Rows {
 				/* translators: %s: what is synchronised, for example «остатки, цены». */
 				: sprintf( __( 'Синхронизируются: %s', 'woodev-plugin-framework' ), implode( ', ', $on ) );
 
-			if ( null !== $offer['warehouse_id'] && $offer['warehouse_id'] > 0 ) {
+			if ( $this->has_warehouses && null !== $offer['warehouse_id'] && $offer['warehouse_id'] > 0 ) {
 				/* translators: %s: warehouse name. */
 				$lines[] = sprintf( __( 'Склад: %s', 'woodev-plugin-framework' ), $this->warehouse_name( $offer['warehouse_id'] ) );
 			}

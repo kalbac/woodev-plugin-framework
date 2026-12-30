@@ -683,7 +683,10 @@ final class Product_Tab {
 			);
 		}
 
-		$message = sprintf( /* translators: %d: number of cards. */ _n( 'Поставили в очередь на отправку: %d карточка.', 'Поставили в очередь на отправку: %d карточек.', $queued, 'woodev-plugin-framework' ), $queued );
+		$listing = $this->names->listing_noun();
+		$message = null === $listing
+			? sprintf( /* translators: %d: number of cards. */ _n( 'Поставили в очередь на отправку: %d карточка.', 'Поставили в очередь на отправку: %d карточек.', $queued, 'woodev-plugin-framework' ), $queued )
+			: sprintf( /* translators: 1: listing noun (genitive plural), 2: number of listings. */ __( 'Поставили в очередь на отправку %1$s: %2$d.', 'woodev-plugin-framework' ), $listing->form( 'of_many' ), $queued );
 		$message = 0 === $blocked ? $message : $message . ' ' . sprintf( /* translators: %s: reasons. */ __( 'Не прошли проверку: %s', 'woodev-plugin-framework' ), $report->summary() );
 
 		$this->succeed( $message . ' ' . __( 'Состояние обновится через минуту-две — обновите страницу.', 'woodev-plugin-framework' ), $account, $product );
@@ -707,8 +710,8 @@ final class Product_Tab {
 
 		$this->succeed(
 			null === $category
-				? __( 'Ищем карточки маркетплейса с совпадающим артикулом среди всех товаров магазина: у этого товара нет категории. Результат появится через минуту-две; обновите страницу.', 'woodev-plugin-framework' )
-				: __( 'Ищем карточки маркетплейса с совпадающим артикулом у товаров этой категории. Результат появится через минуту-две; обновите страницу. Похожие, но не совпавшие артикулы покажет раздел «Товары».', 'woodev-plugin-framework' ),
+				? ( null === $this->names->listing_noun() ? __( 'Ищем карточки маркетплейса с совпадающим артикулом среди всех товаров магазина: у этого товара нет категории. Результат появится через минуту-две; обновите страницу.', 'woodev-plugin-framework' ) : sprintf( /* translators: %s: marketplace listing noun. */ __( 'Ищем %s с совпадающим артикулом на маркетплейсе среди всех товаров магазина: у этого товара нет категории. Результат появится через минуту-две, затем обновите страницу.', 'woodev-plugin-framework' ), $this->names->listing_noun()->form( 'many' ) ) )
+				: ( null === $this->names->listing_noun() ? __( 'Ищем карточки маркетплейса с совпадающим артикулом у товаров этой категории. Результат появится через минуту-две; обновите страницу. Похожие, но не совпавшие артикулы покажет раздел «Товары».', 'woodev-plugin-framework' ) : sprintf( /* translators: %s: marketplace listing noun. */ __( 'Ищем %s с совпадающим артикулом на маркетплейсе у товаров этой категории. Результат появится через минуту-две, затем обновите страницу. Похожие артикулы покажет раздел «Товары».', 'woodev-plugin-framework' ), $this->names->listing_noun()->form( 'many' ) ) ),
 			$account,
 			$product
 		);
@@ -746,7 +749,7 @@ final class Product_Tab {
 			$this->fail( __( 'Товар сейчас выгружается на маркетплейс. Повторите чуть позже.', 'woodev-plugin-framework' ), 409 );
 		}
 
-		$message = __( 'Связь снята. Карточка на маркетплейсе не изменилась. Обновите страницу: после этого можно выбрать артикул и выгрузить товар заново.', 'woodev-plugin-framework' );
+		$message = ( null === $this->names->listing_noun() ? __( 'Связь снята. Карточка на маркетплейсе не изменилась. Обновите страницу: после этого можно выбрать артикул и выгрузить товар заново.', 'woodev-plugin-framework' ) : sprintf( /* translators: %s: marketplace listing noun. */ __( 'Связь снята. %s на маркетплейсе остаётся без изменений. Обновите страницу: после этого можно выбрать артикул и выгрузить товар заново.', 'woodev-plugin-framework' ), $this->names->listing_noun()->form( 'one', true ) ) );
 		$message = $outcome['kept'] > 0 ? $message . ' ' . __( 'Часть вариантов выгружается прямо сейчас — для них повторите позже.', 'woodev-plugin-framework' ) : $message;
 
 		$this->succeed( $message, $account, $product );
@@ -800,10 +803,10 @@ final class Product_Tab {
 		}
 
 		if ( 0 === $recorded ) {
-			$this->fail( __( 'Архивировать нечего: на маркетплейсе нет созданной карточки этого товара.', 'woodev-plugin-framework' ), 409 );
+			$this->fail( ( null === $this->names->listing_noun() ? __( 'Архивировать нечего: на маркетплейсе нет созданной карточки этого товара.', 'woodev-plugin-framework' ) : sprintf( /* translators: %s: marketplace listing noun. */ __( 'Архивировать нечего: на маркетплейсе нет %s для этого товара.', 'woodev-plugin-framework' ), $this->names->listing_noun()->form( 'of_one' ) ) ), 409 );
 		}
 
-		$this->succeed( __( 'Архивация поставлена в очередь: остаток на маркетплейсе станет нулевым, затем карточка уйдёт в архив. Это происходит в течение нескольких минут; состояние обновится — обновите страницу. Товар на сайте не меняется.', 'woodev-plugin-framework' ), $account, $product );
+		$this->succeed( ( null === $this->names->listing_noun() ? __( 'Архивация поставлена в очередь: остаток на маркетплейсе станет нулевым, затем карточка уйдёт в архив. Это происходит в течение нескольких минут; состояние обновится — обновите страницу. Товар на сайте не меняется.', 'woodev-plugin-framework' ) : sprintf( /* translators: %s: marketplace listing noun. */ __( 'Архивация поставлена в очередь: остаток на маркетплейсе станет нулевым, затем %s уйдёт в архив. Это происходит в течение нескольких минут. Обновите страницу, чтобы увидеть результат. Товар на сайте не меняется.', 'woodev-plugin-framework' ), $this->names->listing_noun()->form( 'one' ) ) ), $account, $product );
 	}
 
 	/**
@@ -814,7 +817,7 @@ final class Product_Tab {
 	 * @return void
 	 */
 	private function require_access( Account $account, string $action ): void {
-		$phrase  = Site_Products_Bulk::license_phrase( $action );
+		$phrase  = Site_Products_Bulk::license_phrase( $action, $this->names->listing_noun() );
 		$refusal = null === $phrase ? null : $this->license->refusal_for( $phrase );
 		$refusal = $refusal ?? Product_Action_Parts::refusal( $account, $action );
 

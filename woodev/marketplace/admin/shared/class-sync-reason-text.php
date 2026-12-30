@@ -7,6 +7,8 @@
 
 namespace Woodev\Framework\Marketplace\Admin\Shared;
 
+use Woodev\Framework\Marketplace\Settings\Listing_Noun;
+
 use Woodev\Framework\Marketplace\Account\Part_State;
 use Woodev\Framework\Marketplace\Diagnostics\Sync_Reason;
 
@@ -27,10 +29,11 @@ final class Sync_Reason_Text {
 	 *
 	 * @since 2.1.2
 	 *
-	 * @param Sync_Reason $reason Reason returned by `Why_Not_Syncing`.
+	 * @param Listing_Noun|null $listing Custom listing noun.
+	 * @param Sync_Reason       $reason Reason returned by `Why_Not_Syncing`.
 	 * @return string Localized sentence; falls back to the reason code for unknown future codes.
 	 */
-	public static function sentence( Sync_Reason $reason ): string {
+	public static function sentence( Sync_Reason $reason, ?Listing_Noun $listing = null ): string {
 		$params = $reason->params();
 
 		switch ( $reason->code() ) {
@@ -43,10 +46,12 @@ final class Sync_Reason_Text {
 			case Sync_Reason::KEY_INVALID:
 				return __( 'Ключ недействителен или истёк — введите новый ключ в настройках аккаунта.', 'woodev-plugin-framework' );
 			case Sync_Reason::NOT_LINKED:
-				return __( 'Товар не связан с карточкой маркетплейса — выгрузите товар или свяжите его с существующей карточкой.', 'woodev-plugin-framework' );
+				return ( null === $listing ? __( 'Товар не связан с карточкой маркетплейса — выгрузите товар или свяжите его с существующей карточкой.', 'woodev-plugin-framework' ) : sprintf( /* translators: %s: marketplace listing noun. */ __( 'У товара нет связи %s на маркетплейсе. Выгрузите товар или свяжите его с уже размещённым товаром.', 'woodev-plugin-framework' ), $listing->form( 'with_one' ) ) );
 			case Sync_Reason::CARD_PENDING:
 				/* translators: %s: marketplace card state code. */
-				return sprintf( __( 'Карточка ещё создаётся (статус: %s) — остатки и цены отправятся, когда она будет готова.', 'woodev-plugin-framework' ), (string) ( $params['state'] ?? '' ) );
+				return null === $listing
+					? sprintf( __( 'Карточка ещё создаётся (статус: %s) — остатки и цены отправятся, когда она будет готова.', 'woodev-plugin-framework' ), (string) ( $params['state'] ?? '' ) )
+					: sprintf( /* translators: 1: listing noun, 2: marketplace status. */ __( '%1$s ещё создаётся (статус: %2$s). Остатки и цены отправятся после создания.', 'woodev-plugin-framework' ), $listing->form( 'one', true ), (string) ( $params['state'] ?? '' ) );
 			case Sync_Reason::STOCK_SYNC_OFF:
 				return __( 'Синхронизация остатков выключена для товара — включите её на вкладке товара.', 'woodev-plugin-framework' );
 			case Sync_Reason::NO_WAREHOUSE:
@@ -95,15 +100,16 @@ final class Sync_Reason_Text {
 	 *
 	 * @since 2.1.2
 	 *
-	 * @param Sync_Reason[] $reasons Reasons returned by `Why_Not_Syncing::reasons()`.
+	 * @param Listing_Noun|null $listing Custom listing noun.
+	 * @param Sync_Reason[]     $reasons Reasons returned by `Why_Not_Syncing::reasons()`.
 	 * @return string[]
 	 */
-	public static function sentences( array $reasons ): array {
+	public static function sentences( array $reasons, ?Listing_Noun $listing = null ): array {
 		$result = [];
 
 		foreach ( $reasons as $reason ) {
 			if ( $reason instanceof Sync_Reason ) {
-				$result[] = self::sentence( $reason );
+				$result[] = self::sentence( $reason, $listing );
 			}
 		}
 

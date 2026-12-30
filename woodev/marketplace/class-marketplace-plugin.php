@@ -293,7 +293,17 @@ if ( ! class_exists( '\\Woodev\\Framework\\Marketplace\\Marketplace_Plugin' ) ) 
 			$tables = [ 'products' => __( 'Товары сайта', 'woodev-plugin-framework' ) ];
 
 			if ( Capabilities\Capability::has_catalog( $this->get_marketplace_adapter() ) ) {
-				$name = trim( $this->get_marketplace_adapter()->settings_descriptor()->marketplace_name() );
+				$descriptor = $this->get_marketplace_adapter()->settings_descriptor();
+				$name       = trim( $descriptor->marketplace_name() );
+				$listing    = Settings\Listing_Noun::for_descriptor( $descriptor );
+
+				if ( null !== $listing ) {
+					/* translators: %s: plural marketplace listing noun. */
+					$tables['remote_cards'] = '' === $name
+						? sprintf( __( '%s на маркетплейсе', 'woodev-plugin-framework' ), $listing->form( 'many', true ) )
+						: $listing->form( 'many', true ) . ' ' . $name;
+					return $tables;
+				}
 
 				/* translators: %s: marketplace name, for example «Ozon». */
 				$tables['remote_cards'] = '' === $name ? __( 'Карточки на маркетплейсе', 'woodev-plugin-framework' ) : sprintf( __( 'Карточки %s', 'woodev-plugin-framework' ), $name );

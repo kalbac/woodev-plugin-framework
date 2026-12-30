@@ -7,6 +7,8 @@
 
 namespace Woodev\Framework\Marketplace\Admin\Pages\Products;
 
+use Woodev\Framework\Marketplace\Settings\Listing_Noun;
+
 use Woodev\Framework\Admin\Records\Action_Input_Exception;
 use Woodev\Framework\Admin\Records\Action_State_Exception;
 use Woodev\Framework\Admin\Records\Applies_To_Matching;
@@ -106,7 +108,7 @@ final class Site_Products_Provider implements Records_Provider, Provides_Field_O
 	 * marketplace that sells units shows an article, else null), `notes` (what the plugin says about a link, else null),
 	 * `detach_warning` (the adapter's warning of taking a link off, else '').
 	 *
-	 * @var array{adapter_id:string,marketplace:string,withheld:string[],articles:Article_Display|null,notes:Link_Notes|null,detach_warning:string,waiting_rows_open:bool,has_feed:bool}
+	 * @var array{adapter_id:string,marketplace:string,withheld:string[],articles:Article_Display|null,notes:Link_Notes|null,detach_warning:string,waiting_rows_open:bool,has_feed:bool,listing:Listing_Noun|null,has_warehouses:bool}
 	 */
 	private $config;
 
@@ -144,6 +146,8 @@ final class Site_Products_Provider implements Records_Provider, Provides_Field_O
 			'notes'       => ( $config['notes'] ?? null ) instanceof Link_Notes ? $config['notes'] : null,
 			'detach_warning' => (string) ( $config['detach_warning'] ?? '' ),
 			'has_feed'       => (bool) ( $config['has_feed'] ?? false ),
+			'listing'        => ( $config['listing'] ?? null ) instanceof Listing_Noun ? $config['listing'] : null,
+			'has_warehouses' => (bool) ( $config['has_warehouses'] ?? true ),
 			'waiting_rows_open' => ! empty( $config['waiting_rows_open'] ),
 		];
 	}
@@ -164,7 +168,7 @@ final class Site_Products_Provider implements Records_Provider, Provides_Field_O
 	 * @return array<string,mixed>
 	 */
 	public function get_definition( array $context ): array {
-		return Site_Products_Definition::build( $this->account_options(), $this->config['marketplace'], $this->category_options(), $this->config['withheld'], $this->config['detach_warning'], $this->config['waiting_rows_open'], $this->config['has_feed'] );
+		return Site_Products_Definition::build( $this->account_options(), $this->config['marketplace'], $this->category_options(), $this->config['withheld'], $this->config['detach_warning'], $this->config['waiting_rows_open'], $this->config['has_feed'], $this->config['listing'] );
 	}
 
 	/**
@@ -420,7 +424,7 @@ final class Site_Products_Provider implements Records_Provider, Provides_Field_O
 			'eligible'       => $total,
 			'skipped'        => 0,
 			'hide_counts'    => true,
-			'scope_sentence' => Site_Products_Run_Line::reach( $total ) . ' ' . Site_Products_Run_Line::effect( $action, $name, $this->config['has_feed'] ) . ' ' . Site_Products_Run_Line::background(),
+			'scope_sentence' => Site_Products_Run_Line::reach( $total ) . ' ' . Site_Products_Run_Line::effect( $action, $name, $this->config['has_feed'], $this->config['listing'] ) . ' ' . Site_Products_Run_Line::background(),
 			'messages'       => [ 'summary' => Site_Products_Run_Line::unchecked() ],
 		];
 
@@ -433,7 +437,7 @@ final class Site_Products_Provider implements Records_Provider, Provides_Field_O
 			$out['confirm_label'] = sprintf( __( 'Архивировать %s', 'woodev-plugin-framework' ), $words );
 		} elseif ( Site_Products_Bulk::DETACH === $action ) {
 			// A warning of its own: the adapter's words may be long, and the sentence above has no room for them.
-			$out['warnings'] = [ mb_substr( Detach_Warning_Text::text( $this->config['detach_warning'], $name ), 0, Records_Definition::MAX_STRING_LENGTH ) ];
+			$out['warnings'] = [ mb_substr( Detach_Warning_Text::text( $this->config['detach_warning'], $name, $this->config['listing'] ), 0, Records_Definition::MAX_STRING_LENGTH ) ];
 			/* translators: %s: «120 товаров». */
 			$out['confirm_label'] = sprintf( __( 'Снять связь у %s', 'woodev-plugin-framework' ), $words );
 		}
@@ -683,7 +687,7 @@ final class Site_Products_Provider implements Records_Provider, Provides_Field_O
 		$run = null === $this->run_store ? null : $this->run_store->find( $account_id );
 
 		/* translators: %s: the action's name. */
-		return sprintf( __( 'Уже выполняется «%s» по фильтру — дождитесь окончания или остановите его.', 'woodev-plugin-framework' ), null === $run ? '' : Site_Products_Definition::label_of( $run->action() ) );
+		return sprintf( __( 'Уже выполняется «%s» по фильтру — дождитесь окончания или остановите его.', 'woodev-plugin-framework' ), null === $run ? '' : Site_Products_Definition::label_of( $run->action(), $this->config['listing'] ) );
 	}
 
 	/**
@@ -702,7 +706,7 @@ final class Site_Products_Provider implements Records_Provider, Provides_Field_O
 			'requested'      => $counts['offers_accepted'] + $counts['offers_skipped'] + $counts['offers_failed'],
 			'eligible'       => $counts['offers_accepted'],
 			'skipped'        => $counts['offers_skipped'] + $counts['offers_failed'],
-			'scope_sentence' => $run->is_running() ? Site_Products_Run_Line::running( $run ) : Site_Products_Run_Line::finished( $run ),
+			'scope_sentence' => $run->is_running() ? Site_Products_Run_Line::running( $run, $this->config['listing'] ) : Site_Products_Run_Line::finished( $run, $this->config['listing'] ),
 			'groups'         => $run->report(),
 			'can_apply'      => false,
 		];
@@ -734,7 +738,7 @@ final class Site_Products_Provider implements Records_Provider, Provides_Field_O
 	 * @throws Action_State_Exception When that run is not the account's current one any more.
 	 */
 	private function stop_preview( array $context, array $payload ): array {
-		return Site_Products_Run_Line::stop_preview( $this->shown_run( $context, $payload ) );
+		return Site_Products_Run_Line::stop_preview( $this->shown_run( $context, $payload ), $this->config['listing'] );
 	}
 
 	/**
@@ -825,7 +829,7 @@ final class Site_Products_Provider implements Records_Provider, Provides_Field_O
 	 * @return string|null
 	 */
 	private function write_refusal( Account $account, string $action ): ?string {
-		$phrase = Site_Products_Bulk::license_phrase( $action );
+		$phrase = Site_Products_Bulk::license_phrase( $action, $this->config['listing'] );
 		$lapsed = null === $phrase ? null : $this->license->refusal_for( $phrase );
 
 		return $lapsed ?? Product_Action_Parts::refusal( $account, $action );
@@ -1049,7 +1053,8 @@ final class Site_Products_Provider implements Records_Provider, Provides_Field_O
 			null === $articles ? null : static function ( string $offer_id ) use ( $articles, $account_id ): string {
 				return $articles->card_article_of_link( $account_id, $offer_id );
 			},
-			$currency
+			$currency,
+			$this->config['has_warehouses']
 		);
 	}
 

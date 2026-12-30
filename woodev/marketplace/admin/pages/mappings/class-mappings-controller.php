@@ -7,6 +7,8 @@
 
 namespace Woodev\Framework\Marketplace\Admin\Pages\Mappings;
 
+use Woodev\Framework\Marketplace\Settings\Listing_Noun;
+
 use Woodev\Framework\Admin\Records\Query_Validator;
 use Woodev\Framework\Admin\Records\Records_Error;
 use Woodev\Framework\Marketplace\Data\Persistence_Exception;
@@ -40,6 +42,8 @@ defined( 'ABSPATH' ) || exit;
  * @since 2.1.0
  */
 final class Mappings_Controller {
+	/** @var Listing_Noun|null Custom listing noun. */
+	private $listing;
 	/**
 	 * Owner id as it appears in a route.
 	 */
@@ -151,6 +155,7 @@ final class Mappings_Controller {
 	 * @param Mapping_Article_Preview|null $articles       The article preview, null for an adapter without one.
 	 * @param Error_Classifier|null        $classifier     Tells the marketplace's answers from other failures (since 2.1.29);
 	 *                                                     null answers every failure 502.
+	 * @param Listing_Noun|null            $listing        Custom marketplace listing noun.
 	 * @param callable|null                $log_error      `function ( string $line ): void`, where a database failure's text goes,
 	 *                                                     for the answer does not carry it (since 2.1.31).
 	 */
@@ -166,8 +171,10 @@ final class Mappings_Controller {
 		array $product_fields,
 		?Mapping_Article_Preview $articles = null,
 		?Error_Classifier $classifier = null,
-		?callable $log_error = null
+		?callable $log_error = null,
+		?Listing_Noun $listing = null
 	) {
+		$this->listing        = $listing;
 		$this->owner          = $owner;
 		$this->capability     = $capability;
 		$this->mappings       = $mappings;
@@ -268,7 +275,7 @@ final class Mappings_Controller {
 			function (): \WP_REST_Response {
 				return $this->respond(
 					[
-						'messages'          => View_Config::messages(),
+						'messages'          => View_Config::messages( $this->listing ),
 						'mappings'          => $this->mappings->summaries(),
 						'profiles'          => $this->profiles->summaries(),
 						'shop_categories'   => $this->mappings->shop_categories(),
