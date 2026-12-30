@@ -341,9 +341,8 @@ against 2.0.x and critic-checked; the framework version is read from `Woodev_Plu
 
 ## Next Actions
 
-- **Avito AP4 (#2380):** The optional adapter decision covers first local feed
-  admission across manual, bulk and automatic export. The Avito adapter consumes the
-  contract once the framework version ships. See [marketplace admin](wiki/marketplace-admin.md#first-admission-to-a-local-feed-2380).
+- **Marketplace (#2407):** Wildberries will consume optional `Initial_Link_Sync_Flags` for newly exported variations.
+- **Avito AP4 (#2380):** Avito will adopt [first feed admission](wiki/marketplace-admin.md#first-admission-to-a-local-feed-2380) once released.
 
 **Next:** use `next-session-prompt.md` for the current handoff and GitHub Project №6 for open work and priorities.
 

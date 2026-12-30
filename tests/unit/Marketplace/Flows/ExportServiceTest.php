@@ -9,9 +9,15 @@ namespace Woodev\Tests\Unit\Marketplace\Flows;
 
 use Woodev\Framework\Marketplace\Account\Account;
 use Woodev\Framework\Marketplace\Data\Link_Record;
+use Woodev\Framework\Marketplace\Flows\Card_Created_Seeder;
+use Woodev\Framework\Marketplace\Flows\Card_Outcome;
+use Woodev\Framework\Marketplace\Flows\Import_Outcome;
+use Woodev\Framework\Marketplace\Flows\Initial_Link_Sync_Flags;
 use Woodev\Framework\Marketplace\Flows\Initial_Offer_Id_Source;
 use Woodev\Framework\Marketplace\Jobs\Export_Not_Scheduled;
+use Woodev\Framework\Marketplace\Ledger\Task_Ledger;
 use Woodev\Framework\Marketplace\Settings\Catalog_Value_Fields;
+use Woodev\Framework\Marketplace\Stock\Sync_State_Store;
 use Woodev\Tests\Unit\Marketplace\Support\Export_Test_Case;
 use Woodev\Tests\Unit\Marketplace\Support\Fake_Catalog_Value_Adapter;
 use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace\Fake_Export_Facts;
@@ -20,6 +26,111 @@ use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace\Fake_Export_Facts;
  * @covers \Woodev\Framework\Marketplace\Flows\Export_Service
  */
 final class ExportServiceTest extends Export_Test_Case {
+	/**
+	 * @dataProvider initial_sync_flags
+	 */
+	public function test_first_sync_follows_the_saved_export_flags( ?array $flags, bool $stock, bool $price ): void {
+		if ( null !== $flags ) {
+			$this->facts = $this->facts_with_sync_flags( $flags );
+		}
+
+		$variation = $this->add_product( [ 'parent_id' => 400, 'sku' => 'size-l' ] );
+		$variation->shouldReceive( 'get_stock_quantity' )->andReturn( 7 );
+		$id = (int) $variation->get_id();
+		$this->add_product( [ 'id' => 400, 'type' => 'variable', 'children' => [ $id ] ] );
+
+		$this->assertSame( [ $id ], $this->service()->enqueue( $this->account_now(), [ 400 ] )['queued'] );
+		$link = $this->link_of( $id );
+		$this->assertSame( [ $stock, $price ], [ $link->sync_stock(), $link->sync_price() ] );
+
+		$this->finish_export_and_assert_sync( $id, $stock, $price );
+	}
+
+	public static function initial_sync_flags(): array {
+		return [
+			'legacy adapter'       => [ null, true, true ],
+			'both omitted'         => [ [], true, true ],
+			'both enabled'         => [ [ 'sync_stock' => true, 'sync_price' => true ], true, true ],
+			'both disabled'        => [ [ 'sync_stock' => false, 'sync_price' => false ], false, false ],
+			'stock only'           => [ [ 'sync_stock' => true, 'sync_price' => false ], true, false ],
+			'price only'           => [ [ 'sync_stock' => false, 'sync_price' => true ], false, true ],
+			'stock flag omitted'   => [ [ 'sync_price' => false ], true, false ],
+			'price flag omitted'   => [ [ 'sync_stock' => false ], false, true ],
+		];
+	}
+
+	public function test_a_create_race_and_schedule_retry_keep_the_winning_links_flags(): void {
+		$product = $this->add_product( [ 'sku' => 'race' ] );
+		$product->shouldReceive( 'get_stock_quantity' )->andReturn( 7 );
+		$id          = (int) $product->get_id();
+		$this->facts = $this->facts_with_sync_flags( [ 'sync_stock' => true, 'sync_price' => true ] );
+
+		$winner = null;
+		$guard  = function () use ( $product, &$winner ): void {
+			// A second export committed the link after candidate lookup and before the insert.
+			$winner ??= $this->add_link( $product, Link_Record::STATE_UNLINKED, [ 'sync_stock' => 0, 'sync_price' => 0 ] );
+		};
+		$this->scheduler->zero_for['woodev_fake_seller_export_batch'] = true;
+
+		try {
+			$this->service()->enqueue( $this->account_now(), [ $id ], $guard );
+			$this->fail( 'the refused batch must be reported' );
+		} catch ( Export_Not_Scheduled $e ) {
+			$this->assertInstanceOf( Link_Record::class, $winner );
+			$this->assertSame( [ $winner->link_id() ], $e->link_ids() );
+		}
+
+		$saved = $this->link_of( $id );
+		$this->assertSame( Link_Record::STATE_UNLINKED, $saved->card_state() );
+		$this->assertSame( [ false, false ], [ $saved->sync_stock(), $saved->sync_price() ] );
+
+		unset( $this->scheduler->zero_for['woodev_fake_seller_export_batch'] );
+		$this->facts = new class() extends Fake_Export_Facts implements Initial_Link_Sync_Flags {
+			public function initial_link_sync_flags( Account $account, \WC_Product $product ): array {
+				throw new \LogicException( 'Export must not ask for defaults once the link exists.' );
+			}
+		};
+		$this->assertSame( [ $id ], $this->service()->enqueue( $this->account_now(), [ $id ] )['queued'] );
+		$this->assertSame( $saved->link_id(), $this->link_of( $id )->link_id() );
+		$this->finish_export_and_assert_sync( $id, false, false );
+	}
+
+	private function facts_with_sync_flags( array $flags ): Fake_Export_Facts {
+		return new class( $flags ) extends Fake_Export_Facts implements Initial_Link_Sync_Flags {
+			private array $flags;
+
+			public function __construct( array $flags ) {
+				$this->flags = $flags;
+			}
+
+			public function initial_link_sync_flags( Account $account, \WC_Product $product ): array {
+				return $this->flags;
+			}
+		};
+	}
+
+	private function finish_export_and_assert_sync( int $product_id, bool $stock, bool $price ): void {
+		$batch = $this->scheduler->of( 'woodev_fake_seller_export_batch' );
+		$this->assertCount( 1, $batch );
+		$this->export_runner()->run( ...$batch[0]['args'] );
+
+		$link = $this->link_of( $product_id );
+		$this->assertSame( Link_Record::STATE_SUBMITTED, $link->card_state() );
+		$this->lifecycle->import[ $link->offer_id() ] = new Import_Outcome( true, Link_Record::STATE_OFFER_VALIDATED, Task_Ledger::ITEM_IMPORTED, '', '', [], [ 'card_ref' => 'c-1' ] );
+		$this->lifecycle->cards['c-1'] = new Card_Outcome( Link_Record::STATE_CREATED, true, false, 'created', [ 'card_ref' => 'c-1' ] );
+
+		$poll = $this->scheduler->of( 'woodev_fake_seller_poll_task' );
+		$this->assertCount( 1, $poll );
+		$seeder = new Card_Created_Seeder( $this->intents(), $this->contexts(), $this->adapter->stock_policy() );
+		$this->poll_runner( [ $seeder, 'seed' ] )->run( ...$poll[0]['args'] );
+
+		$created = $this->link_of( $product_id );
+		$this->assertSame( Link_Record::STATE_CREATED, $created->card_state() );
+		$this->assertSame( [ $stock, $price ], [ $created->sync_stock(), $created->sync_price() ] );
+		$this->assertSame( $stock, null !== $this->intents()->pending_of( $this->account_id, (int) $link->link_id(), self::WAREHOUSE, Sync_State_Store::KIND_STOCK ) );
+		$this->assertSame( $price, null !== $this->intents()->pending_of( $this->account_id, (int) $link->link_id(), 0, Sync_State_Store::KIND_PRICE ) );
+	}
+
 	public function test_legacy_invalid_catalog_values_block_admission_before_reserving_an_article(): void {
 		$this->set_account( [ Catalog_Value_Fields::ACCOUNT_KEY => [ 'channels' => [ '3', '2' ] ] ] );
 		$this->facts = new class() extends Fake_Export_Facts implements Initial_Offer_Id_Source {

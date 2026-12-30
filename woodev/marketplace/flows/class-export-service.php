@@ -546,7 +546,7 @@ final class Export_Service {
 	}
 
 	/**
-	 * Creates the offer row of a product seen for the first time, with stock and price sync on.
+	 * Creates the offer row with the adapter's initial sync settings, if supplied.
 	 * An opt-in article is only assigned by the subsequent locked queue write.
 	 *
 	 * @param Account     $account  Account.
@@ -556,6 +556,7 @@ final class Export_Service {
 	 * @throws \RuntimeException When the database refuses the insert.
 	 */
 	private function create_link( Account $account, \WC_Product $product, string $offer_id ): ?Link_Record {
+		$flags  = $this->facts instanceof Initial_Link_Sync_Flags ? $this->facts->initial_link_sync_flags( $account, $product ) : [];
 		$record = Link_Record::offer(
 			$account->id(),
 			(int) $product->get_id(),
@@ -563,8 +564,8 @@ final class Export_Service {
 			$offer_id,
 			[
 				'card_state' => Link_Record::STATE_UNLINKED,
-				'sync_stock' => 1,
-				'sync_price' => 1,
+				'sync_stock' => (int) ( $flags['sync_stock'] ?? true ),
+				'sync_price' => (int) ( $flags['sync_price'] ?? true ),
 			]
 		);
 

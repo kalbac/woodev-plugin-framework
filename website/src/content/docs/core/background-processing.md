@@ -279,6 +279,33 @@ You can tune it with these members:
 | `process_job_status( $job )` method | Override to add properties to the job returned to the browser after each batch. |
 | `get_js_class()` method | Return the name of your own JavaScript class that extends the framework's. |
 
+## Initial sync for a marketplace export
+
+Implement `Woodev\Framework\Marketplace\Flows\Initial_Link_Sync_Flags` on
+the object returned by your marketplace adapter's `export_facts()`.
+The method receives the destination account and the simple product or
+individual variation being exported. For example, to start with stock sync
+disabled and keep the standard price behavior, add this method to that object:
+
+```php
+public function initial_link_sync_flags(
+	\Woodev\Framework\Marketplace\Account\Account $account,
+	\WC_Product $product
+): array {
+	return [ 'sync_stock' => false ];
+}
+```
+
+Return boolean keys `sync_stock` and `sync_price` independently. An omitted
+key defaults to `true`, as both flags do for adapters without the interface.
+Use local data without side effects. The adapter decides whether settings
+from the parent product or related variations apply.
+
+The export saves the flags when it creates the link, before it queues the
+export. Existing links keep their saved values during re-export, retries and
+concurrent creation. When the card is confirmed, the saved flags and the
+account's sync settings decide which initial stock and price updates to queue.
+
 ## Related
 
 - [Calling external APIs](../calling-external-apis/) — the clients that jobs usually call.
