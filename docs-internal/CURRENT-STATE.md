@@ -55,18 +55,18 @@ Confirmed deactivation immediately clears the local signed claim, pauses automat
 successful activation and leaves the saved key editable for reactivation or replacement (#2392, #2394).
 [Tag and ZIP](https://github.com/kalbac/woodev-plugin-framework/releases/tag/v2.1.70) verified after auto-publication.
 
-**Latest public release: [2.1.71](../CHANGELOG.md#2171--2026-12-27)** (#2401, items 245 and 247). Schema 15/7.
-[Stable tag](https://github.com/kalbac/woodev-plugin-framework/releases/tag/v2.1.71) at
-`f990e1816f3e9cce13bf04ac7cd4376b924fd1f9` and
-[ZIP](https://github.com/kalbac/woodev-plugin-framework/releases/download/v2.1.71/woodev-plugin-framework-2.1.71.zip)
-verified after [main CI 52176681028](https://github.com/kalbac/woodev-plugin-framework/actions/runs/52176681028).
-Asset 954688934, 5,202,252 bytes, SHA-256 `6fc47bb12f9c10c5f8d1e052bb100eca4f9e0c9d9a906d8ab2fb2f0a9f7e00ed`.
+[2.1.71](../CHANGELOG.md#2171--2026-12-27) (#2401, items 245 and 247). Schema 15/7.
+[Tag and ZIP verification record](https://github.com/kalbac/woodev-plugin-framework/pull/2402).
 AP12 (#2397, #2398) holds unconfirmed reasonless cancellations. Enablement needs M14 evidence and
 [refusal classification](wiki/marketplace-admin.md#reasonless-cancellation-receipts-2397).
 AP2/AP3 (#2399, #2400) validates opt-in catalog lists on save and export admission. Avito opt-in pending.
 
-**2.1.72 pending publication.** Schema 15/7.
-#2409 adds optional initial stock and price sync flags. AF11 (#2410) adds optional listing wording and warehouse-free UI.
+**Latest public release: [2.1.72](../CHANGELOG.md#2172--2026-12-30)** (#2411, item 262). Schema 15/7.
+[Tag](https://github.com/kalbac/woodev-plugin-framework/releases/tag/v2.1.72) at
+`861de9ed1e8770b7791b72e45be570f90e0cbe4b`. [Main CI 52808485259](https://github.com/kalbac/woodev-plugin-framework/actions/runs/52808485259)
+published ZIP asset 973286890 (5,221,531 bytes). CRC and tagged file bytes verified.
+SHA-256 `28e502aae397402d26975420f04e7a3e2f532906f196443cc3be626768a8223f`.
+#2409 adds initial stock and price sync flags. AF11 (#2410) adds listing wording and warehouse-free UI.
 Next planned release is 2.1.73.
 
 The first-click checkout guard (#2164) remains until WooCommerce 11.4 is the minimum.
@@ -342,7 +342,7 @@ against 2.0.x and critic-checked; the framework version is read from `Woodev_Plu
 
 ## Next Actions
 
-- **Wildberries #68:** Hand off `Initial_Link_Sync_Flags` after verifying the 2.1.72 tag and ZIP.
+- **Wildberries #68:** Adopt `Initial_Link_Sync_Flags` from 2.1.72.
 - **Avito AP4 (#2380):** Avito will adopt [first feed admission](wiki/marketplace-admin.md#first-admission-to-a-local-feed-2380) once released.
 
 **Next:** use `next-session-prompt.md` for the current handoff and GitHub Project №6 for open work and priorities.
