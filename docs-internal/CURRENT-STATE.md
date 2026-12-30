@@ -62,12 +62,12 @@ AP12 (#2397, #2398) holds unconfirmed reasonless cancellations. Enablement needs
 AP2/AP3 (#2399, #2400) validates opt-in catalog lists on save and export admission. Avito opt-in pending.
 
 **Latest public release: [2.1.72](../CHANGELOG.md#2172--2026-12-30)** (#2411, item 262). Schema 15/7.
-[Tag](https://github.com/kalbac/woodev-plugin-framework/releases/tag/v2.1.72) at
-`861de9ed1e8770b7791b72e45be570f90e0cbe4b`. [Main CI 52808485259](https://github.com/kalbac/woodev-plugin-framework/actions/runs/52808485259)
-published ZIP asset 973286890 (5,221,531 bytes). CRC and tagged file bytes verified.
-SHA-256 `28e502aae397402d26975420f04e7a3e2f532906f196443cc3be626768a8223f`.
-#2409 adds initial stock and price sync flags. AF11 (#2410) adds listing wording and warehouse-free UI.
-2.1.73 adds AF9 (#2106, #2414).
+[Tag and ZIP verification record](https://github.com/kalbac/woodev-plugin-framework/pull/2412).
+
+**2.1.73 pending publication.** Schema 15/7.
+AF9 (#2413) shows the optional takeover warning or refusal before export from the marketplace product screens.
+Native WooCommerce Variations bulk export uses the same preflight and submits once on confirmation (#2415).
+Next planned release is 2.1.74.
 
 The first-click checkout guard (#2164) remains until WooCommerce 11.4 is the minimum.
 The [shipping skill](../.ai/skills/woodev-shipping-plugin/references/method-features.md) covers delivery-on-receipt opt-in.
