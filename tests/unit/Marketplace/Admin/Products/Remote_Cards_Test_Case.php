@@ -8,6 +8,9 @@
 
 namespace Woodev\Tests\Unit\Marketplace\Admin\Products;
 
+use Woodev\Framework\Marketplace\Account\Credential_Fields;
+use Woodev\Framework\Marketplace\Settings\Listing_Noun;
+use Woodev\Tests\Unit\Marketplace\Support\Fake_Marketplace\Fake_Listing_Descriptor;
 use Brain\Monkey\Functions;
 use Woodev\Framework\Admin\Records\Records_Definition;
 use Woodev\Framework\Marketplace\Admin\Diagnostics\Logging;
@@ -328,6 +331,7 @@ abstract class Remote_Cards_Test_Case extends Products_Test_Case {
 	 * @return Remote_Cards_Provider
 	 */
 	protected function cards_provider(): Remote_Cards_Provider {
+		$listing  = $this->listing();
 		$products = $this->shop_products();
 		$logging  = new Logging(
 			'woodev_test_advanced_logging',
@@ -364,17 +368,30 @@ abstract class Remote_Cards_Test_Case extends Products_Test_Case {
 				$importer,
 				null === $importer ? null : $this->import_plan(),
 				$this->run_actions,
-				$articles
+				$articles,
+				$listing
 			),
 			[
 				'adapter_id'  => Sqlite_Tables::MARKETPLACE_ID,
 				'marketplace' => 'Тестмаркет',
+				'listing'     => $listing,
 			],
 			$importer,
 			$this->clock(),
 			null === $units ? null : new Remote_Cards_Units( $units, $rows, new Remote_Cards_Cells(), $this->importable ),
 			$this->link_notes
 		);
+	}
+
+	/** @var bool Whether to use the fake descriptor's listing noun. */
+	protected $custom_listing = false;
+
+	protected function listing(): ?Listing_Noun {
+		if ( ! $this->custom_listing ) {
+			return null;
+		}
+
+		return Listing_Noun::for_descriptor( new Fake_Listing_Descriptor( new Credential_Fields( 'merchant_uid', [ 'access_token' ] ) ) );
 	}
 
 	/**

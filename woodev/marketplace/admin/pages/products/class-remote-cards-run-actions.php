@@ -61,6 +61,7 @@ final class Remote_Cards_Run_Actions {
 	 * @param Bulk_Run_Store        $runs     Their store.
 	 * @param Remote_Cards_Matching $matching The cards a filter reaches.
 	 * @param License_Gate          $license  Licence gate.
+	 * @param Listing_Noun|null     $listing Custom listing noun.
 	 */
 	public function __construct( Bulk_Run_Runner $runner, Bulk_Run_Store $runs, Remote_Cards_Matching $matching, License_Gate $license, ?Listing_Noun $listing = null ) {
 		$this->listing = $listing;

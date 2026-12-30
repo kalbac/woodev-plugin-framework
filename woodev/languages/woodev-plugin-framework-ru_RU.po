@@ -15585,3 +15585,43 @@ msgstr ""
 #: marketplace/admin/product/class-panel-view.php:1444
 msgid "У товара нет категории, поэтому поиск %s с таким же артикулом на маркетплейсе идёт по всем товарам магазина, а не только по этому."
 msgstr ""
+
+#: marketplace/admin/pages/products/class-remote-cards-actions.php:943
+msgid "Список %s загружается. Это займёт от нескольких секунд до пары минут. Таблица обновится сама, когда загрузка закончится."
+msgstr ""
+
+#: marketplace/admin/pages/products/class-remote-cards-actions.php:1057
+msgid "загрузить список %s с маркетплейса"
+msgstr ""
+
+#: marketplace/admin/pages/products/class-remote-cards-summary.php:55
+msgid "Последний поиск по артикулу (%1$s): %6$s просмотрено — %2$d, связано — %3$d, уже были связаны — %4$d, неоднозначных — %5$d."
+msgstr ""
+
+#: marketplace/admin/shared/class-detach-warning-text.php:55
+msgid "%s на маркетплейсе не меняется."
+msgstr ""
+
+#: marketplace/flows/class-card-linker.php:261
+msgid "Товар связан %s на маркетплейсе."
+msgstr ""
+
+#: marketplace/flows/class-card-linker.php:263
+msgid "Этот товар уже связан %s на маркетплейсе. Сначала снимите старую связь."
+msgstr ""
+
+#: marketplace/flows/class-card-linker.php:265
+msgid "У %s на маркетплейсе уже есть связь с другим товаром."
+msgstr ""
+
+#: marketplace/flows/class-card-linker.php:267
+msgid "К этому товару нельзя привязать %s. Для вариативного товара выберите один из его вариантов."
+msgstr ""
+
+#: marketplace/flows/class-card-linker.php:269
+msgid "Артикул %s длиннее 191 символа. Сократите артикул в кабинете маркетплейса, чтобы создать связь."
+msgstr ""
+
+#: marketplace/admin/pages/products/class-remote-cards-actions.php:977
+msgid "В загруженном списке нет %s. Нажмите «Обновить список» и повторите."
+msgstr ""

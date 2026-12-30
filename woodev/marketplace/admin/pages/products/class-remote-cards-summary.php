@@ -7,6 +7,8 @@
 
 namespace Woodev\Framework\Marketplace\Admin\Pages\Products;
 
+use Woodev\Framework\Marketplace\Settings\Listing_Noun;
+
 use Woodev\Framework\Marketplace\Admin\Pages\Mappings\Shop_Categories;
 use Woodev\Framework\Marketplace\Admin\Shared\Date_Text;
 use Woodev\Framework\Marketplace\Data\Link_Report_Store;
@@ -25,9 +27,10 @@ final class Remote_Cards_Summary {
 	 * @since 2.1.5
 	 *
 	 * @param array<string,mixed>|null $run The stored summary of the last run ({@see \Woodev\Framework\Marketplace\Data\Link_Report_Store::last_run()}).
+	 * @param Listing_Noun|null        $listing Custom listing noun.
 	 * @return string '' when no run has finished.
 	 */
-	public static function last_run( ?array $run ): string {
+	public static function last_run( ?array $run, ?Listing_Noun $listing = null ): string {
 		if ( null === $run ) {
 			return '';
 		}
@@ -46,12 +49,16 @@ final class Remote_Cards_Summary {
 
 		$sentence = sprintf(
 			/* translators: 1: time of the run, 2: cards checked, 3: linked now, 4: already linked, 5: left without a pair for several candidates. */
-			__( 'Последний поиск по артикулу (%1$s): карточек просмотрено — %2$d, связано — %3$d, уже были связаны — %4$d, неоднозначных — %5$d.', 'woodev-plugin-framework' ),
+			null === $listing
+				? __( 'Последний поиск по артикулу (%1$s): карточек просмотрено — %2$d, связано — %3$d, уже были связаны — %4$d, неоднозначных — %5$d.', 'woodev-plugin-framework' )
+				: /* translators: 1: time, 2: checked, 3: linked now, 4: already linked, 5: ambiguous, 6: listing noun (genitive plural). */
+				__( 'Последний поиск по артикулу (%1$s): %6$s просмотрено — %2$d, связано — %3$d, уже были связаны — %4$d, неоднозначных — %5$d.', 'woodev-plugin-framework' ),
 			$time,
 			(int) ( $run['cards'] ?? 0 ),
 			(int) ( $run['linked'] ?? 0 ),
 			(int) ( $run['already_linked'] ?? 0 ),
-			(int) ( $run['ambiguous'] ?? 0 )
+			(int) ( $run['ambiguous'] ?? 0 ),
+			null === $listing ? '' : $listing->form( 'of_many' )
 		);
 
 		$dropped = (int) ( $run['near_dropped'] ?? 0 );

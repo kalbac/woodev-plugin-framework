@@ -206,8 +206,8 @@ final class Panel_Reader {
 	 * @param Article_Display|null        $articles       How an article is shown; as it is when null.
 	 * @param Link_Notes|null             $notes          What the plugin says about a link, shown at the product.
 	 * @param Stock_Model|null            $model          How the marketplace holds stock ({@see Stock_Model::of()}); warehouses when null. Added in 2.1.36.
-	 * @param Listing_Noun|null           $listing Custom listing noun.
 	 * @param Catalog_Value_Settings|null $adapter Adapter opt-in (since 2.1.57).
+	 * @param Listing_Noun|null           $listing Custom listing noun.
 	 */
 	public function __construct( Wpdb_Link_Store $links, Export_Context_Builder $contexts, Export_Facts $facts, Export_Validator $validator, Wpdb_Mapping_Store $mappings, Warehouse_Options $warehouses, Sync_State_Store $sync_state, Wpdb_Account_Store $accounts, License_Gate $license, Logging $logging, Pinned_Offer_Id $pinned, Article_Policy $article_policy, Product_Tab_Facts $tab_facts, ?callable $clock = null, bool $renames_articles = false, ?Article_Display $articles = null, ?Link_Notes $notes = null, ?Stock_Model $model = null, ?Catalog_Value_Settings $adapter = null, ?Listing_Noun $listing = null ) {
 		$this->listing = $listing;

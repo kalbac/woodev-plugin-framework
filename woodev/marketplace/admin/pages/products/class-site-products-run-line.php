@@ -47,8 +47,9 @@ final class Site_Products_Run_Line {
 	 *
 	 * @since 2.1.8
 	 *
-	 * @param Bulk_Run|null $run Run of the account.
-	 * @param int           $now Unix time.
+	 * @param Bulk_Run|null     $run Run of the account.
+	 * @param int               $now Unix time.
+	 * @param Listing_Noun|null $listing Custom listing noun.
 	 * @return array{active:bool,text:string,actions:array<int,array{action:string,label:string,payload:array<string,string>}>}|null
 	 */
 	public static function line( ?Bulk_Run $run, int $now, ?Listing_Noun $listing = null ): ?array {
@@ -104,7 +105,8 @@ final class Site_Products_Run_Line {
 	 *
 	 * @since 2.1.8
 	 *
-	 * @param Bulk_Run $run A running run.
+	 * @param Bulk_Run          $run A running run.
+	 * @param Listing_Noun|null $listing Custom listing noun.
 	 * @return string
 	 */
 	public static function running( Bulk_Run $run, ?Listing_Noun $listing = null ): string {
@@ -131,7 +133,8 @@ final class Site_Products_Run_Line {
 	 *
 	 * @since 2.1.8
 	 *
-	 * @param Bulk_Run $run A finished run.
+	 * @param Bulk_Run          $run A finished run.
+	 * @param Listing_Noun|null $listing Custom listing noun.
 	 * @return string
 	 */
 	public static function finished( Bulk_Run $run, ?Listing_Noun $listing = null ): string {
@@ -211,7 +214,8 @@ final class Site_Products_Run_Line {
 	 *
 	 * @since 2.1.39
 	 *
-	 * @param Bulk_Run $run The run of the button.
+	 * @param Bulk_Run          $run The run of the button.
+	 * @param Listing_Noun|null $listing Custom listing noun.
 	 * @return array<string,mixed> A preview answer of the records engine.
 	 */
 	public static function stop_preview( Bulk_Run $run, ?Listing_Noun $listing = null ): array {

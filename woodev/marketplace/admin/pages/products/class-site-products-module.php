@@ -168,7 +168,8 @@ final class Site_Products_Module {
 			License_Gate::for_plugin( $plugin ),
 			Account_Pause::over( $accounts, $adapter->error_classifier() ),
 			$adapter->export_facts() instanceof Export_Grouping,
-			$adapter instanceof Local_Feed_Publication ? self::withheld_actions( $adapter ) : []
+			$adapter instanceof Local_Feed_Publication ? self::withheld_actions( $adapter ) : [],
+			Listing_Noun::for_descriptor( $adapter->settings_descriptor() )
 		);
 
 		return new Bulk_Run_Runner(

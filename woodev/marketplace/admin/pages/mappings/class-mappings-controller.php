@@ -155,9 +155,9 @@ final class Mappings_Controller {
 	 * @param Mapping_Article_Preview|null $articles       The article preview, null for an adapter without one.
 	 * @param Error_Classifier|null        $classifier     Tells the marketplace's answers from other failures (since 2.1.29);
 	 *                                                     null answers every failure 502.
-	 * @param Listing_Noun|null            $listing        Custom marketplace listing noun.
 	 * @param callable|null                $log_error      `function ( string $line ): void`, where a database failure's text goes,
 	 *                                                     for the answer does not carry it (since 2.1.31).
+	 * @param Listing_Noun|null            $listing        Custom marketplace listing noun.
 	 */
 	public function __construct(
 		string $owner,

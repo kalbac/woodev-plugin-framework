@@ -50,6 +50,11 @@ final class Detach_Warning_Text {
 		if ( null !== $listing ) {
 			/* translators: %s: listing noun with its preposition («с объявлением»). */
 			$scope = sprintf( __( 'Сайт забудет связь %s. Товар можно будет выгрузить заново или связать с другой записью на маркетплейсе.', 'woodev-plugin-framework' ), $listing->form( 'with_one' ) );
+			if ( ! $has_feed ) {
+				/* translators: %s: marketplace listing noun. */
+				$scope .= ' ' . sprintf( __( '%s на маркетплейсе не меняется.', 'woodev-plugin-framework' ), $listing->form( 'one', true ) );
+			}
+
 			return $scope . ' ' . $warning;
 		}
 
@@ -65,8 +70,8 @@ final class Detach_Warning_Text {
 	 * @since 2.1.44
 	 *
 	 * @param string            $own         The adapter's warning, or ''.
-	 * @param Listing_Noun|null $listing Custom listing noun.
 	 * @param string            $marketplace Merchant-facing marketplace name.
+	 * @param Listing_Noun|null $listing Custom listing noun.
 	 * @return string
 	 */
 	public static function text( string $own, string $marketplace, ?Listing_Noun $listing = null ): string {

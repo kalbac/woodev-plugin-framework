@@ -7,6 +7,8 @@
 
 namespace Woodev\Framework\Marketplace\Settings;
 
+defined( 'ABSPATH' ) || exit;
+
 /**
  * Names the listing shown on the shared marketplace screens.
  *

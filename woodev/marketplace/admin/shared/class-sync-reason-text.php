@@ -29,8 +29,8 @@ final class Sync_Reason_Text {
 	 *
 	 * @since 2.1.2
 	 *
-	 * @param Listing_Noun|null $listing Custom listing noun.
 	 * @param Sync_Reason       $reason Reason returned by `Why_Not_Syncing`.
+	 * @param Listing_Noun|null $listing Custom listing noun.
 	 * @return string Localized sentence; falls back to the reason code for unknown future codes.
 	 */
 	public static function sentence( Sync_Reason $reason, ?Listing_Noun $listing = null ): string {
@@ -100,8 +100,8 @@ final class Sync_Reason_Text {
 	 *
 	 * @since 2.1.2
 	 *
-	 * @param Listing_Noun|null $listing Custom listing noun.
 	 * @param Sync_Reason[]     $reasons Reasons returned by `Why_Not_Syncing::reasons()`.
+	 * @param Listing_Noun|null $listing Custom listing noun.
 	 * @return string[]
 	 */
 	public static function sentences( array $reasons, ?Listing_Noun $listing = null ): array {

@@ -212,6 +212,21 @@ final class RemoteCardsLinkTest extends Remote_Cards_Test_Case {
 		$this->assertSame( 'MUG-1', $this->link_of( 41 )->offer_id() );
 	}
 
+	public function test_manual_link_results_and_stale_list_recovery_use_custom_wording(): void {
+		$this->custom_listing = true;
+		$this->add_product( [ 'id' => 41 ] );
+		$this->add_product( [ 'id' => 42 ] );
+
+		$linked = $this->apply( 'MUG-1', '41' );
+		$this->assertStringContainsString( 'Товар связан с объявлением на маркетплейсе.', (string) json_encode( $linked['messages'], JSON_UNESCAPED_UNICODE ) );
+		$refused = $this->apply( 'MUG-1', '42' );
+		$this->assertSame( 'У объявления на маркетплейсе уже есть связь с другим товаром.', $refused['groups'][0]['reason'] );
+
+		$this->forget_cards();
+		$stale = $this->preview( 'TEE-2', '42' );
+		$this->assertSame( 'В загруженном списке нет объявления. Нажмите «Обновить список» и повторите.', $stale['groups'][0]['reason'] );
+	}
+
 	public function test_a_card_that_left_the_list_is_a_stale_list_with_its_reason(): void {
 		$this->add_product( [ 'id' => 41 ] );
 		$this->forget_cards();

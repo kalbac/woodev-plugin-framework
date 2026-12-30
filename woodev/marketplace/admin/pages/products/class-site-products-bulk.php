@@ -248,6 +248,7 @@ final class Site_Products_Bulk {
 	 * @param Link_Scheduler      $scheduler       Queues the linking job.
 	 * @param array<string,mixed> $callbacks       `link_candidates`, `can_edit`, `describe` (see the properties), `fix_urls` (FIX_* => address) and, optionally, `link_effect` and `pull_prices`.
 	 * @param Stock_Model|null    $model           How the marketplace holds stock ({@see Stock_Model::of()}); warehouses when null. Added in 2.1.36.
+	 * @param Listing_Noun|null   $listing Custom listing noun.
 	 */
 	public function __construct( Export_Service $export, Wpdb_Link_Store $links, Stock_Intents $stock, Price_Intents $prices, Price_Context $contexts, Link_Detacher $detacher, Link_Scheduler $scheduler, Task_Ledger $ledger, array $callbacks, ?Stock_Model $model = null, ?Listing_Noun $listing = null ) {
 		$this->listing = $listing;
@@ -302,7 +303,8 @@ final class Site_Products_Bulk {
 	 *
 	 * @since 2.1.8
 	 *
-	 * @param string $action Action id.
+	 * @param string            $action Action id.
+	 * @param Listing_Noun|null $listing Custom listing noun.
 	 * @return string|null Null for an action that writes only on the site.
 	 */
 	public static function license_phrase( string $action, ?Listing_Noun $listing = null ): ?string {

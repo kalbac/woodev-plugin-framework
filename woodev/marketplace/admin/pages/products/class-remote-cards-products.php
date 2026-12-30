@@ -41,7 +41,8 @@ final class Remote_Cards_Products {
 	 *
 	 * @since 2.1.5
 	 *
-	 * @param callable $search `function ( string $term, int $limit ): int[]`: ids of products and variations that match the text.
+	 * @param callable          $search `function ( string $term, int $limit ): int[]`: ids of products and variations that match the text.
+	 * @param Listing_Noun|null $listing Custom listing noun.
 	 */
 	public function __construct( callable $search, ?Listing_Noun $listing = null ) {
 		$this->listing = $listing;

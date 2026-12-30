@@ -317,9 +317,25 @@ final class RemoteCardsProviderTest extends Remote_Cards_Test_Case {
 		$body   = Action_Response::apply( $this->cards_definition(), $this->cards_definition()->get_action( 'refresh_list' ), $result );
 
 		$this->assertSame( 'queued', $body['status'] );
+		$this->assertStringContainsString( 'Список карточек загружается.', (string) json_encode( $body['messages'], JSON_UNESCAPED_UNICODE ) );
 		$this->assertTrue( $this->card_store()->is_refreshing( $this->account_id ) );
 		$this->assertCount( 1, $this->scheduler->of( ( new Link_Scheduler( $this->names() ) )->refresh_hook() ) );
 		$this->assertSame( [], $this->adapter->link_resolver()->reads, 'The job reads the cabinet later; this request does not.' );
+	}
+
+	public function test_refresh_result_and_licence_refusal_use_the_descriptor_noun(): void {
+		$this->custom_listing = true;
+		$provider             = $this->cards_provider();
+		$action               = $this->cards_definition()->get_action( 'refresh_list' );
+		$this->assertSame( 'Обновить список', $action['label'] );
+		$body = Action_Response::apply( $this->cards_definition(), $action, $provider->apply( $this->context(), 'refresh_list', [], [] ) );
+		$this->assertSame( 'queued', $body['status'] );
+		$this->assertStringContainsString( 'Список объявлений загружается.', (string) json_encode( $body['messages'], JSON_UNESCAPED_UNICODE ) );
+
+		$this->licensed = false;
+		$this->expectException( Action_State_Exception::class );
+		$this->expectExceptionMessage( 'загрузить список объявлений с маркетплейса' );
+		$provider->apply( $this->context(), 'refresh_list', [], [] );
 	}
 
 	public function test_two_clicks_do_not_queue_two_reads(): void {

@@ -143,6 +143,7 @@ final class Remote_Cards_Actions {
 	 * @param Import_Scheduler|null         $importer  Queues the import job, null when the adapter cannot import cards.
 	 * @param Remote_Cards_Import_Plan|null $plan Sorts the cards of an import, null when the adapter cannot import cards.
 	 * @param Remote_Cards_Run_Actions|null $runs The import by filter and its account line, null when the adapter cannot import cards.
+	 * @param Listing_Noun|null             $listing Custom listing noun.
 	 */
 	public function __construct( Wpdb_Card_Store $cards, Wpdb_Link_Store $links, Link_Report_Store $reports, Card_Linker $linker, Link_Scheduler $scheduler, Site_Products_Bulk $bulk, License_Gate $license, Remote_Cards_Products $products, Remote_Cards_Rows $rows, ?Import_Scheduler $importer = null, ?Remote_Cards_Import_Plan $plan = null, ?Remote_Cards_Run_Actions $runs = null, ?Article_Display $articles = null, ?Listing_Noun $listing = null ) {
 		$this->listing = $listing;
@@ -627,13 +628,13 @@ final class Remote_Cards_Actions {
 		}
 
 		if ( Card_Linker::LINKED !== $outcome ) {
-			return $this->refused_apply( Card_Linker::message( $outcome ), (string) $card['offer_id'] );
+			return $this->refused_apply( Card_Linker::message( $outcome, $this->listing ), (string) $card['offer_id'] );
 		}
 
 		$this->reports->settle_near_match( $account->id(), $product['id'], (string) $card['offer_id'], true );
 		$this->reports->clear_import_note( $account->id(), (string) $card['offer_id'] );
 
-		$text = Card_Linker::message( Card_Linker::LINKED );
+		$text = Card_Linker::message( Card_Linker::LINKED, $this->listing );
 
 		return [
 			'requested' => 1,
@@ -770,17 +771,17 @@ final class Remote_Cards_Actions {
 		}
 
 		if ( Card_Linker::BUSY === $outcome || Card_Linker::NOT_A_CARD === $outcome || Card_Linker::CLAIM_LOST === $outcome ) {
-			return $this->refused_apply( Card_Linker::message( $outcome ), $offer );
+			return $this->refused_apply( Card_Linker::message( $outcome, $this->listing ), $offer );
 		}
 
 		// Linked, or one side was linked to something else meanwhile: either way the pair is no longer a question.
 		$this->reports->settle_near_match( $account->id(), $product['id'], $offer, true );
 
 		if ( Card_Linker::LINKED !== $outcome ) {
-			return array_merge( $this->refused_apply( Card_Linker::message( $outcome ), $offer ), [ 'removed_ids' => [ $row_id ] ] );
+			return array_merge( $this->refused_apply( Card_Linker::message( $outcome, $this->listing ), $offer ), [ 'removed_ids' => [ $row_id ] ] );
 		}
 
-		return $this->settled_apply( $row_id, Card_Linker::message( Card_Linker::LINKED ) );
+		return $this->settled_apply( $row_id, Card_Linker::message( Card_Linker::LINKED, $this->listing ) );
 	}
 
 	/**
@@ -834,7 +835,7 @@ final class Remote_Cards_Actions {
 		try {
 			return $this->products->pick( (string) $product_id, Remote_Cards_Definition::PRODUCT_FIELD );
 		} catch ( Action_Input_Exception $e ) {
-			throw new Action_State_Exception( (string) ( array_values( $e->get_errors() )[0] ?? Card_Linker::message( Card_Linker::NOT_A_CARD ) ) );
+			throw new Action_State_Exception( (string) ( array_values( $e->get_errors() )[0] ?? Card_Linker::message( Card_Linker::NOT_A_CARD, $this->listing ) ) );
 		}
 	}
 
@@ -939,7 +940,7 @@ final class Remote_Cards_Actions {
 			throw new Action_State_Exception( $text );
 		}
 
-		$text = __( 'Список карточек загружается. Это займёт от нескольких секунд до пары минут. Таблица обновится сама, когда загрузка закончится.', 'woodev-plugin-framework' );
+		$text = null === $this->listing ? __( 'Список карточек загружается. Это займёт от нескольких секунд до пары минут. Таблица обновится сама, когда загрузка закончится.', 'woodev-plugin-framework' ) : sprintf( /* translators: %s: marketplace listing noun. */ __( 'Список %s загружается. Это займёт от нескольких секунд до пары минут. Таблица обновится сама, когда загрузка закончится.', 'woodev-plugin-framework' ), $this->listing->form( 'of_many' ) );
 
 		return [
 			'requested' => 1,
@@ -973,7 +974,7 @@ final class Remote_Cards_Actions {
 	 */
 	private function reason_not_to_link( Account $account, ?array $card ): ?string {
 		if ( null === $card ) {
-			return ( null === $this->listing ? __( 'Этой карточки нет в загруженном списке — он мог устареть. Нажмите «Обновить список» и повторите.', 'woodev-plugin-framework' ) : sprintf( /* translators: %s: marketplace listing noun. */ __( 'В списке нет нужного элемента. Нажмите «Обновить список %s» и повторите.', 'woodev-plugin-framework' ), $this->listing->form( 'of_many' ) ) );
+			return ( null === $this->listing ? __( 'Этой карточки нет в загруженном списке — он мог устареть. Нажмите «Обновить список» и повторите.', 'woodev-plugin-framework' ) : sprintf( /* translators: %s: marketplace listing noun. */ __( 'В загруженном списке нет %s. Нажмите «Обновить список» и повторите.', 'woodev-plugin-framework' ), $this->listing->form( 'of_one' ) ) );
 		}
 
 		if ( empty( $card['details_ok'] ) ) {
@@ -1053,7 +1054,7 @@ final class Remote_Cards_Actions {
 	 */
 	private function require_access( Account $account, string $action ): void {
 		$phrases = [
-			Remote_Cards_Definition::REFRESH         => __( 'загрузить список карточек с маркетплейса', 'woodev-plugin-framework' ),
+			Remote_Cards_Definition::REFRESH         => null === $this->listing ? __( 'загрузить список карточек с маркетплейса', 'woodev-plugin-framework' ) : sprintf( /* translators: %s: marketplace listing noun. */ __( 'загрузить список %s с маркетплейса', 'woodev-plugin-framework' ), $this->listing->form( 'of_many' ) ),
 			Site_Products_Bulk::LINK_BY_ARTICLE      => ( null === $this->listing ? __( 'искать карточки на маркетплейсе', 'woodev-plugin-framework' ) : sprintf( /* translators: %s: marketplace listing noun. */ __( 'искать %s на маркетплейсе', 'woodev-plugin-framework' ), $this->listing->form( 'many' ) ) ),
 			Remote_Cards_Definition::IMPORT          => ( null === $this->listing ? __( 'импортировать карточки с маркетплейса', 'woodev-plugin-framework' ) : sprintf( /* translators: %s: marketplace listing noun. */ __( 'импортировать %s с маркетплейса', 'woodev-plugin-framework' ), $this->listing->form( 'many' ) ) ),
 			Remote_Cards_Definition::IMPORT_SELECTED => ( null === $this->listing ? __( 'импортировать карточки с маркетплейса', 'woodev-plugin-framework' ) : sprintf( /* translators: %s: marketplace listing noun. */ __( 'импортировать %s с маркетплейса', 'woodev-plugin-framework' ), $this->listing->form( 'many' ) ) ),

@@ -14,6 +14,7 @@ use Woodev\Framework\Marketplace\Admin\Pages\Mappings\View_Config;
 use Woodev\Framework\Marketplace\Admin\Pages\Products\Remote_Cards_Definition;
 use Woodev\Framework\Marketplace\Admin\Pages\Products\Site_Products_Definition;
 use Woodev\Framework\Marketplace\Admin\Pages\Products\Site_Products_Module;
+use Woodev\Framework\Marketplace\Admin\Shared\Detach_Warning_Text;
 use Woodev\Framework\Marketplace\Capabilities\Capability;
 use Woodev\Framework\Marketplace\Deletion\Account_Deletion_Preview;
 use Woodev\Framework\Marketplace\Settings\Listing_Noun;
@@ -51,6 +52,7 @@ final class ListingWordingTest extends TestCase {
 		$deleted    = $this->deletion( $listing, ! $adapter->supports( Capability::NO_WAREHOUSES ) );
 
 		$this->assertStringContainsString( 'Обновить объявление', (string) json_encode( $products, JSON_UNESCAPED_UNICODE ) );
+		$this->assertStringContainsString( 'Здесь также показаны объявления', $products['messages']['description'] );
 		$this->assertSame( 'Все объявления', $catalogue['messages']['filter_any'] );
 		$this->assertSame( 'Артикулы новых объявлений', $mappings['articlesHeading'] );
 		$this->assertStringContainsString( 'Связи товаров и объявлений', $deleted['enabled_note'] );
@@ -67,6 +69,53 @@ final class ListingWordingTest extends TestCase {
 		$this->assertSame( 'Артикулы новых карточек', View_Config::messages()['articlesHeading'] );
 		$this->assertStringContainsString( 'Связи товаров с карточками', $this->deletion( null, true )['enabled_note'] );
 		$this->assertStringContainsString( 'склад', (string) json_encode( $this->deletion( null, true ), JSON_UNESCAPED_UNICODE ) );
+	}
+
+	public function test_detach_dialog_reassurance_depends_on_feed_publication(): void {
+		$listing = new Listing_Noun( $this->forms() );
+		$feed    = Detach_Warning_Text::table_scope( 'Предупреждение.', true, $listing );
+		$direct  = Detach_Warning_Text::table_scope( 'Предупреждение.', false, $listing );
+		$legacy  = Detach_Warning_Text::table_scope( 'Предупреждение.', false );
+		$this->assertStringContainsString( 'с объявлением', $feed );
+		$this->assertStringNotContainsString( 'не меняется', $feed );
+		$this->assertStringContainsString( 'Объявление на маркетплейсе не меняется. Предупреждение.', $direct );
+		$this->assertStringContainsString( 'Карточка на маркетплейсе не меняется. Предупреждение.', $legacy );
+	}
+
+	/** @dataProvider invalid_forms */
+	public function test_listing_noun_rejects_missing_blank_and_non_string_forms( array $forms ): void {
+		$this->expectException( \InvalidArgumentException::class );
+		new Listing_Noun( $forms );
+	}
+
+	public function invalid_forms(): array {
+		$forms = $this->forms();
+		return [
+			'missing' => [ [] ],
+			'blank'   => [ [ 'one' => '   ' ] + $forms ],
+			'invalid' => [ [ 'one' => [] ] + $forms ],
+		];
+	}
+
+	public function test_listing_noun_trims_capitalises_and_rejects_unknown_forms(): void {
+		$listing = new Listing_Noun( [ 'one' => '  объявление  ' ] + $this->forms() );
+		$this->assertSame( 'объявление', $listing->form( 'one' ) );
+		$this->assertSame( 'Объявление', $listing->form( 'one', true ) );
+		$this->expectException( \InvalidArgumentException::class );
+		$listing->form( 'unknown' );
+	}
+
+	private function forms(): array {
+		return [
+			'one'       => 'объявление',
+			'of_one'    => 'объявления',
+			'to_one'    => 'объявлению',
+			'acc'       => 'объявление',
+			'with_one'  => 'с объявлением',
+			'about_one' => 'об объявлении',
+			'many'      => 'объявления',
+			'of_many'   => 'объявлений',
+		];
 	}
 
 	private function deletion( ?Listing_Noun $listing, bool $has_warehouses ): array {

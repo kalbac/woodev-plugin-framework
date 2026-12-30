@@ -106,6 +106,7 @@ final class Remote_Cards_Rows {
 	 * @param callable|null        $card_url  {@see Remote_Card_Address::remote_card_url()}: the address of a card in the seller's cabinet; null when the adapter gives none.
 	 * @param Article_Display|null $articles How an article is shown; as it is when null.
 	 * @param callable|null        $accounts `function ( int $account_id ): ?Account`: a row action of a closed access part is off.
+	 * @param Listing_Noun|null    $listing Custom listing noun.
 	 */
 	public function __construct( callable $describe, ?Logging $logging = null, bool $importable = false, ?callable $card_url = null, ?Article_Display $articles = null, ?callable $accounts = null, ?Listing_Noun $listing = null ) {
 		$this->listing = $listing;
@@ -199,6 +200,7 @@ final class Remote_Cards_Rows {
 	 * The activity of a row whose card is being imported: it is locked, and neither the row's «Импортировать» nor «Связать с…» may run. The bulk
 	 * action is not blocked: it would go grey for a whole selection because of one locked row, and the plan already skips such a card with its own reason.
 	 *
+	 * @param Listing_Noun|null $listing Custom listing noun.
 	 * @return array<string,mixed> Shape of {@see Activity_Normalizer::row()}.
 	 */
 	public static function importing_activity( ?Listing_Noun $listing = null ): array {
@@ -276,6 +278,7 @@ final class Remote_Cards_Rows {
 	/**
 	 * @since 2.1.23 Public: the parent row of a card with several units says it too.
 	 *
+	 * @param Listing_Noun|null $listing Custom listing noun.
 	 * @return string Why a card that is being imported takes no action.
 	 */
 	public static function locked_reason( ?Listing_Noun $listing = null ): string {

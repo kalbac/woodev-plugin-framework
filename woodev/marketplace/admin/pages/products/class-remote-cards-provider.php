@@ -737,7 +737,7 @@ final class Remote_Cards_Provider implements Records_Provider, Provides_Field_Op
 			}
 		}
 
-		$sentences[] = Remote_Cards_Summary::last_run( $this->reports->last_run( $account_id ) );
+		$sentences[] = Remote_Cards_Summary::last_run( $this->reports->last_run( $account_id ), $this->config['listing'] );
 		$sentences[] = Remote_Cards_Summary::waiting( count( $this->reports->near_matches( $account_id ) ) );
 
 		return implode( ' ', array_filter( $sentences ) );
@@ -787,7 +787,7 @@ final class Remote_Cards_Provider implements Records_Provider, Provides_Field_Op
 			'total'            => $found['total'],
 			'account_activity' => $this->account_activity( $account, $this->import_state( $account->id() )['importing'] ),
 			'messages'         => [
-				'summary'       => trim( Remote_Cards_Summary::near_explained() . ' ' . Remote_Cards_Summary::last_run( $this->reports->last_run( $account->id() ) ) ),
+				'summary'       => trim( Remote_Cards_Summary::near_explained() . ' ' . Remote_Cards_Summary::last_run( $this->reports->last_run( $account->id() ), $this->config['listing'] ) ),
 				'summary_label' => ( null === $this->config['listing'] ? Russian_Plural::pick( $found['total'], __( 'карточка', 'woodev-plugin-framework' ), __( 'карточки', 'woodev-plugin-framework' ), __( 'карточек', 'woodev-plugin-framework' ) ) : Russian_Plural::pick( $found['total'], $this->config['listing']->form( 'one' ), $this->config['listing']->form( 'of_one' ), $this->config['listing']->form( 'of_many' ) ) ),
 			],
 		];

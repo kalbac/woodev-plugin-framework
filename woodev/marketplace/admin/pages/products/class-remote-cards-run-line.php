@@ -50,7 +50,8 @@ final class Remote_Cards_Run_Line {
 	 *
 	 * @since 2.1.10
 	 *
-	 * @param Bulk_Run $run A running import.
+	 * @param Bulk_Run          $run A running import.
+	 * @param Listing_Noun|null $listing Custom listing noun.
 	 * @return string
 	 */
 	public static function running( Bulk_Run $run, ?Listing_Noun $listing = null ): string {
@@ -75,7 +76,8 @@ final class Remote_Cards_Run_Line {
 	 *
 	 * @since 2.1.10
 	 *
-	 * @param Bulk_Run $run A finished import.
+	 * @param Bulk_Run          $run A finished import.
+	 * @param Listing_Noun|null $listing Custom listing noun.
 	 * @return string
 	 */
 	public static function finished( Bulk_Run $run, ?Listing_Noun $listing = null ): string {
@@ -111,7 +113,8 @@ final class Remote_Cards_Run_Line {
 	 *
 	 * @since 2.1.10
 	 *
-	 * @param int $total Cards under the filter.
+	 * @param int               $total Cards under the filter.
+	 * @param Listing_Noun|null $listing Custom listing noun.
 	 * @return string
 	 */
 	public static function preview( int $total, ?Listing_Noun $listing = null ): string {
@@ -134,7 +137,8 @@ final class Remote_Cards_Run_Line {
 	 *
 	 * @since 2.1.10
 	 *
-	 * @param int $count Number.
+	 * @param int               $count Number.
+	 * @param Listing_Noun|null $listing Custom listing noun.
 	 * @return string
 	 */
 	public static function cards( int $count, ?Listing_Noun $listing = null ): string {
@@ -167,7 +171,8 @@ final class Remote_Cards_Run_Line {
 	 *
 	 * @since 2.1.10
 	 *
-	 * @param int $count Number.
+	 * @param int               $count Number.
+	 * @param Listing_Noun|null $listing Custom listing noun.
 	 * @return string
 	 */
 	public static function cards_up_to( int $count, ?Listing_Noun $listing = null ): string {

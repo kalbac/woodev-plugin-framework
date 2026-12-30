@@ -70,6 +70,7 @@ final class Remote_Cards_Units {
 	 * @param Remote_Cards_Rows  $rows       Row builder.
 	 * @param Remote_Cards_Cells $cells      Cell builder.
 	 * @param bool               $importable Whether the table offers «Импортировать».
+	 * @param Listing_Noun|null  $listing Custom listing noun.
 	 */
 	public function __construct( Sellable_Units $units, Remote_Cards_Rows $rows, Remote_Cards_Cells $cells, bool $importable, ?Listing_Noun $listing = null ) {
 		$this->listing = $listing;

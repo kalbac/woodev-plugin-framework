@@ -40,10 +40,10 @@ final class Site_Products_Definition {
 	 * @param array<int,array{value:string,label:string}> $categories  Product categories for the filter.
 	 * @param string[]                                    $withheld    Action ids the adapter cannot serve (for example linking without the import capability).
 	 * @param bool                                        $has_feed       Whether unlinking withdraws the listing from a feed.
-	 * @param Listing_Noun|null                           $listing        Custom listing noun.
 	 * @param string                                      $detach_warning The adapter's warning of taking a link off ({@see Detach_Warning_Text}), '' for the framework's. Added in 2.1.44.
 	 * @param bool                                        $waiting_reset Whether a row that waits for the marketplace may carry its own
 	 *                                                              «Сбросить состояние» (since 2.1.45).
+	 * @param Listing_Noun|null                           $listing        Custom listing noun.
 	 * @return array<string,mixed>
 	 */
 	public static function build( array $accounts, string $marketplace, array $categories, array $withheld = [], string $detach_warning = '', bool $waiting_reset = false, bool $has_feed = false, ?Listing_Noun $listing = null ): array {
@@ -162,9 +162,9 @@ final class Site_Products_Definition {
 	 *
 	 * @param string|null       $scope_sentence The sentence that names the reach of the job, for a table whose rows cannot be selected. The
 	 *                                          products table's own wording (which speaks of the marked products) when omitted.
-	 * @param Listing_Noun|null $listing Custom listing noun.
 	 * @param bool              $by_category    Whether the dialog asks «весь магазин / одна категория». Only the products table does: the
 	 *                                          category list is served by its provider.
+	 * @param Listing_Noun|null $listing Custom listing noun.
 	 * @return array<string,mixed>
 	 */
 	public static function link_by_article( ?string $scope_sentence = null, bool $by_category = false, ?Listing_Noun $listing = null ): array {
@@ -369,8 +369,8 @@ final class Site_Products_Definition {
 	 *
 	 * @since 2.1.8
 	 *
-	 * @param Listing_Noun|null $listing Custom listing noun.
 	 * @param string            $action Action id.
+	 * @param Listing_Noun|null $listing Custom listing noun.
 	 * @return string The id itself for an action with no label here.
 	 */
 	public static function label_of( string $action, ?Listing_Noun $listing = null ): string {
@@ -483,7 +483,7 @@ final class Site_Products_Definition {
 			/* translators: %s: marketplace name. */
 			'description'           => null === $listing
 				? sprintf( __( 'На этой странице отображаются товары вашего магазина и их состояние на %s. Отсюда товары можно выгрузить на маркетплейс, обновить остатки и цены или связать с уже существующими карточками.', 'woodev-plugin-framework' ), $marketplace )
-				: sprintf( /* translators: 1: marketplace name, 2: plural listing noun. */ __( 'На этой странице отображаются товары вашего магазина и их состояние на %1$s. Отсюда товары можно выгрузить на маркетплейс, обновить остатки и цены или связать с записями на маркетплейсе. Здесь также показаны %2$s по каждому товару.', 'woodev-plugin-framework' ), $marketplace, $listing->form( 'many', true ) ),
+				: sprintf( /* translators: 1: marketplace name, 2: plural listing noun. */ __( 'На этой странице отображаются товары вашего магазина и их состояние на %1$s. Отсюда товары можно выгрузить на маркетплейс, обновить остатки и цены или связать с записями на маркетплейсе. Здесь также показаны %2$s по каждому товару.', 'woodev-plugin-framework' ), $marketplace, $listing->form( 'many' ) ),
 			'empty'                 => __( 'Товаров не найдено. Добавьте аккаунт в настройках или измените фильтры.', 'woodev-plugin-framework' ),
 			'empty_filtered'        => __( 'По этим фильтрам товаров нет.', 'woodev-plugin-framework' ),
 			'error'                 => __( 'Не удалось загрузить товары. Повторите чуть позже.', 'woodev-plugin-framework' ),
